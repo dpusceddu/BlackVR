@@ -1,7 +1,10 @@
 # Black (original Xbox), statically recompiled
 
 cmake_minimum_required(VERSION 3.25)
-project(black LANGUAGES C CXX RC)
+project(black LANGUAGES C CXX)
+if(WIN32)
+    enable_language(RC)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,11 +24,19 @@ include(${SDK}/cmake/XbeRecomp.cmake)
 # src/sound, src/d3d, src/audio, src/app/game_code.cpp and src/common/game_files.cpp replace the SDK ones
 list(FILTER XBE_RUNTIME_SOURCES EXCLUDE REGEX "/(xdk/dsound|xdk/d3d8|gpu/d3d12|gpu/render_thread|audio/xaudio2|app/game_code|app/game_files)\\.cpp$")
 
+# these game sources are Windows': Linux has src/*/*_linux.cpp in their place
+string(APPEND XBE_WINDOWS_ONLY "|/src/app/game_code\\.cpp$|/src/(d3d/d3d12|audio/xaudio2|common/(cursor|monitor))\\.cpp$")
 file(GLOB XBE_HOST_SOURCES CONFIGURE_DEPENDS src/*/*.cpp)
 list(FILTER XBE_HOST_SOURCES EXCLUDE REGEX "/src/game/")
-# gyro aiming and the compiler window read the controllers through SDL
+xbe_platform_sources(XBE_HOST_SOURCES)
 set_source_files_properties(src/common/gyro.cpp src/app/game_code.cpp
-                            PROPERTIES INCLUDE_DIRECTORIES "${sdl3_SOURCE_DIR}/include")
+    PROPERTIES INCLUDE_DIRECTORIES "${sdl3_SOURCE_DIR}/include")
+if(NOT WIN32)
+    file(GLOB GAME_SDL_SOURCES CONFIGURE_DEPENDS src/*/*_linux.cpp)
+    set_source_files_properties(${GAME_SDL_SOURCES} src/common/mouse_keyboard.cpp src/common/menu.cpp
+        src/common/game_info.cpp src/common/focus_pause.cpp src/common/game_files.cpp
+        PROPERTIES INCLUDE_DIRECTORIES "${sdl3_SOURCE_DIR}/include")
+endif()
 
 # partitions as config/game.toml sets them
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS config/game.toml)
@@ -39,18 +50,30 @@ endif()
 
 add_xbe_image(Black default.xbe game.toml ${GAME_PARTITIONS} game)
 
-# build_info.h for the version resource, rewritten only when the commit changes
-find_package(Git QUIET)
-set(BUILD_INFO ${CMAKE_CURRENT_BINARY_DIR}/build_info.h)
-add_custom_target(build_info
-    COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR} -DOUT=${BUILD_INFO} -DGIT=${GIT_EXECUTABLE}
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/build_info.cmake
-    BYPRODUCTS ${BUILD_INFO}
-    VERBATIM)
-# version.rc also embeds src/common/europe.patch
-set_source_files_properties(src/common/version.rc PROPERTIES
-    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR};${CMAKE_CURRENT_SOURCE_DIR}/src/common"
-    OBJECT_DEPENDS "${BUILD_INFO};${CMAKE_CURRENT_SOURCE_DIR}/src/common/europe.patch")
-target_sources(Black PRIVATE src/common/version.rc)
-add_dependencies(Black build_info)
-set_target_properties(Black PROPERTIES OUTPUT_NAME BLACK)
+if(WIN32)
+    # build_info.h for the version resource, rewritten only when the commit changes
+    find_package(Git QUIET)
+    set(BUILD_INFO ${CMAKE_CURRENT_BINARY_DIR}/build_info.h)
+    add_custom_target(build_info
+        COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR} -DOUT=${BUILD_INFO} -DGIT=${GIT_EXECUTABLE}
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/build_info.cmake
+        BYPRODUCTS ${BUILD_INFO}
+        VERBATIM)
+    # version.rc also embeds src/common/europe.patch
+    set_source_files_properties(src/common/version.rc PROPERTIES
+        INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR};${CMAKE_CURRENT_SOURCE_DIR}/src/common"
+        OBJECT_DEPENDS "${BUILD_INFO};${CMAKE_CURRENT_SOURCE_DIR}/src/common/europe.patch")
+    target_sources(Black PRIVATE src/common/version.rc)
+    add_dependencies(Black build_info)
+    set_target_properties(Black PROPERTIES OUTPUT_NAME BLACK)
+else()
+    # src/common/europe.patch as a byte array, game_files.cpp's in place of the Windows resource
+    set(EUROPE_PATCH ${CMAKE_CURRENT_BINARY_DIR}/europe_patch.cpp)
+    add_custom_command(OUTPUT ${EUROPE_PATCH}
+        COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_CURRENT_SOURCE_DIR}/src/common/europe.patch -DOUT=${EUROPE_PATCH}
+                -DNAME=kEuropePatch -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/embed.cmake
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/common/europe.patch ${CMAKE_CURRENT_SOURCE_DIR}/tools/embed.cmake
+        VERBATIM)
+    target_sources(Black PRIVATE ${EUROPE_PATCH})
+    set_target_properties(Black PROPERTIES OUTPUT_NAME black)
+endif()

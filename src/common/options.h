@@ -65,5 +65,10 @@ inline std::atomic<bool> g_hide_hud{false};  // the toggle HUD key: the gameplay
 inline std::atomic<bool> g_focus_paused{false};  // the game thread waits for the window's focus
 inline std::atomic<uint32_t> g_focus_pauses{0};  // focus pauses ended so far
 void WaitWhileUnfocused();  // focus_pause.cpp: game thread, before the present
+#ifndef _WIN32
+// window thread: the window gained or lost the focus. A Wayland window has none until its first frame is shown, so
+// only a loss pauses
+void SetWindowFocus(bool focused);
+#endif
 
 }  // namespace game
