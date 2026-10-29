@@ -221,7 +221,8 @@ bool OpenXR::BeginFrame() {
     bool located=Check(xrLocateViews(session_,&locate,&state,2,&count,views_.data()),"locate eyes");
     const auto valid=XR_VIEW_STATE_POSITION_VALID_BIT|XR_VIEW_STATE_ORIENTATION_VALID_BIT;
     static bool screen_only=[] {auto* v=std::getenv("BLACK_VR_IMMERSIVE");return v && std::string(v)=="0";}();
-    immersive_=!screen_only && ReadScene().gameplay && located && count==2 && (state.viewStateFlags&valid)==valid;
+    auto scene=ReadScene();
+    immersive_=!screen_only && scene.gameplay && scene.game_head.valid && located && count==2 && (state.viewStateFlags&valid)==valid;
     PollInput();
     if(!frame_.shouldRender) return true;
     if(immersive_) {

@@ -3385,7 +3385,8 @@ void VulkanBackend::StartVrFrame() {
     stereo_frame_ = xr_ && xr_->FrameOpen() && xr_->Immersive();
     if (vr_preview_) {
         vr::SimulateTracking();
-        stereo_frame_ = vr::ReadScene().gameplay;
+        auto scene=vr::ReadScene();
+        stereo_frame_ = scene.gameplay && scene.game_head.valid;
         auto head = vr::ReadTracking().head;
         for (int i=0;i<2;i++) {
             vr_eyes_[i] = {};

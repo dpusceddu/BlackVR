@@ -134,8 +134,8 @@ void DrawOverlay(X86Context& ctx, uint8_t*) {
     const char* hint=nullptr;
     if(in_vr && weapon.manual) switch(weapon.phase) {
         case vr::ReloadPhase::Removed:hint="GRIP AMMUNITION AT LEFT HIP";break;
-        case vr::ReloadPhase::FreshMagazine:hint="RELEASE GRIP AT MAGAZINE WELL";break;
-        case vr::ReloadPhase::NeedsRack:hint="GRIP SLIDE / BOLT AND PULL BACK";break;
+        case vr::ReloadPhase::FreshMagazine:hint=weapon.profile.loader==vr::Loader::Tube ? "INSERT SHELL AND RELEASE GRIP":"RELEASE GRIP AT MAGAZINE WELL";break;
+        case vr::ReloadPhase::NeedsRack:hint=weapon.profile.loader==vr::Loader::Tube ? "RACK PUMP BACK AND FORWARD":"GRIP SLIDE / BOLT AND PULL BACK";break;
         case vr::ReloadPhase::Ready:if(!weapon.ammo.loaded) hint="RELOAD: RIGHT A OR LEFT GRIP";break;
     }
     uint32_t font = R32(kFont);

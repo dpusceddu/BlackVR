@@ -71,8 +71,9 @@ void VrRig(bool begin) {
     for(uint32_t i=0;i<count;i++) {
         uint32_t index=R32(remap+i*4);if(index>=count) continue;
         const auto& name=bone_names[i];
-        bool magazine=name.find(has_magazine ? "Magazine":"Clip")!=std::string::npos;
-        bool slide=name.find("Slide")!=std::string::npos || name.find("Bolt")!=std::string::npos;
+        bool shell=gun.profile.loader!=vr::Loader::Magazine && (name.find("Shell")!=std::string::npos || name.find("Rocket")!=std::string::npos);
+        bool magazine=shell || name.find(has_magazine ? "Magazine":"Clip")!=std::string::npos;
+        bool slide=name.find("Slide")!=std::string::npos || name.find("Bolt")!=std::string::npos || name.find("Pumpgrip")!=std::string::npos;
         float weight=name.find("_lft")!=std::string::npos ? 1.f:0.f;
         if(name=="Shoulder_lft") weight=0;
         if(name=="Elbow_lft") weight=.45f;
@@ -86,7 +87,10 @@ void VrRig(bool begin) {
                 const float delta[]={hand_delta.x,hand_delta.y,hand_delta.z};matrix.m[12+j]+=delta[j]*weight;
             }
             if(magazine && gun.phase!=vr::ReloadPhase::Ready && gun.phase!=vr::ReloadPhase::NeedsRack) {
-                if(gun.magazine_in_hand) {matrix.m[12]=target.x;matrix.m[13]=target.y;matrix.m[14]=target.z;}
+                if(gun.magazine_in_hand) {
+                    if(shell) matrix=left_model;
+                    matrix.m[12]=target.x;matrix.m[13]=target.y;matrix.m[14]=target.z;
+                }
                 else for(int j=0;j<12;j++) matrix.m[j]=0;
             }
             if(slide) matrix.m[14]-=.08f*gun.mechanism_pull;

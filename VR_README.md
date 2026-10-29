@@ -29,6 +29,7 @@ Useful alternatives:
 ./run-vr.sh --screen          # floating-screen presentation throughout
 ./run-vr.sh --smooth-turn     # 90 degrees/second at full stick
 ./run-vr.sh --hand-movement   # locomotion relative to the left controller
+./run-vr.sh --manual-pump     # experimental full hand-operated shotgun cycle after every shot
 ```
 
 Default turning is 30-degree snap turn. Set `BLACK_VR_SNAP_DEGREES=45` to change it (15–90). Default locomotion follows the head. Left grip + Y recenters the tracking origin, useful for standing/seated calibration. The original crouch control remains available.
@@ -69,13 +70,13 @@ For the pistol and magazine-fed weapons:
 
 A tactical reload does not require the last step. No ammunition is reserved invisibly: rounds transfer only on ejection and insertion, so weapon switches cannot duplicate them. Original timed automatic reloads and animation-driven ammo transfers are suppressed for the active physical weapon.
 
-Tube-fed and single-round interaction paths also exist, using individual rounds from the hip. Their geometry and mechanism behavior remain provisional. Use `--button-reload` if a weapon's interaction does not align well.
+Tube-fed weapons take individual shells from the hip: grip at the pouch, move to the loading port under the gun and release. An empty reload needs the pump operated afterward. With `--manual-pump`, every subsequent shotgun shot also needs a full backward-and-forward stroke while holding left grip. Single-round loading also exists; its geometry remains provisional. Use `--button-reload` if a weapon's interaction does not align well.
 
 | Weapon path | Evidence / current limitation |
 | --- | --- |
 | BG1_PST pistol | Live first-level preview: controller-directed shots, tactical reload, empty reload and slide operation checked against guest ammo |
 | Other magazine-fed guns | Generic profiles implemented; individual offsets/rigs need gameplay and headset checks |
-| Shotguns | Per-shell insertion path implemented; pump/animation timing still needs integration checks |
+| BG1_SHG shotgun | Picked up through normal first-level gameplay; tracked pellet shots and shell insertion checked live (`5 + 24 → 6 + 23`). Optional manual pump also checked live: firing stayed blocked through the back stroke and unlocked on the forward stroke. Shell/pump animation timing remains provisional |
 | RPG / grenade launcher | Single-round loading path exists; projectile aiming and detailed loading mechanism remain unfinished |
 | Scopes / suppressors / grenades | Original button actions retained; proper VR optics and hand gestures remain unfinished |
 
@@ -85,7 +86,7 @@ Tube-fed and single-round interaction paths also exist, using individual rounds 
 - Subsequent immersive stereo and weapon work has been built and exercised in the desktop preview. **It has not yet been checked in the headset.**
 - The first level renders separately for both eyes with head pose correction. Simulation and ammunition run once.
 - Live pistol test: `11 loaded + 30 reserve → 0 + 41 → 15 + 26`; empty test: `0 + 26 → 15 + 11`, with firing blocked until slide operation. Controller yaw changed recorded shot direction while head yaw stayed fixed.
-- The focused check covers stereo disparity, ammunition conservation, tactical/empty reload, chamber operation and interruption. It runs with `tools/check-vr.sh` on Mac or Linux.
+- The focused check covers stereo disparity, head pitch, ammunition conservation, tactical/empty reload, chamber operation, interruption and a full pump cycle. It runs with `tools/check-vr.sh` on Mac or Linux.
 - Initial three-view rendering measured roughly 27–30 fps in the first room, CPU limited. Two views with shared geometry and vertex constants measured about **51–54 fps** in the same room. This is desktop preview evidence, not a headset or combat benchmark. A stable 72 Hz combat target is still unfinished.
 - Pausing switches back to a virtual screen and retains an interrupted reload. A live eject → pause → resume → insert check preserved all 45 rounds.
 - Leaning has no world collision constraint yet. Extreme pitch, wall proximity, scopes, particles, shadow cameras, damage effects and scene transitions need further visual checks.

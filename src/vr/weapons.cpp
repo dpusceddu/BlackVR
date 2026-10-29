@@ -48,12 +48,13 @@ const char* PhaseName(ReloadPhase phase) {
 WeaponFrame ReadWeapon() {std::lock_guard guard(weapon_lock);return published;}
 WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tracking,Ammunition& ammo) {
     static WeaponFrame frame;
-    static bool gripped=false,pressed=false,holding_old=false,empty_reload=false,racking=false;
+    static bool gripped=false,pressed=false,holding_old=false,empty_reload=false,racking=false,pump_back=false;
     static Vec3 rack_start;
+    bool fired=id==frame.id && ammo.loaded<frame.ammo.loaded;
     if(id!=frame.id) {
         frame={};frame.id=id;frame.profile=Profile(name);
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
-        holding_old=empty_reload=racking=false;
+        holding_old=empty_reload=racking=pump_back=false;
     }
     auto finish=[&] {frame.ammo=ammo;std::lock_guard guard(weapon_lock);published=frame;return frame;};
     frame.manual=id && frame.profile.loader!=Loader::Unsupported && ManualReloadEnabled();
@@ -67,6 +68,11 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     Vec3 relative=Rotate(Conjugate(right.aim.rotation),left.grip.position-right.grip.position);
     float well=(relative-frame.profile.magazine).Length();
     float slide=(relative-frame.profile.mechanism).Length();
+    static bool manual_pump=[] {auto* value=std::getenv("BLACK_VR_MANUAL_PUMP");return value && std::string(value)=="1";}();
+    bool pump=manual_pump && frame.profile.loader==Loader::Tube;
+    if(pump && frame.manual && fired && ammo.loaded>0 && frame.phase==ReloadPhase::Ready) {
+        frame.phase=ReloadPhase::NeedsRack;racking=pump_back=false;
+    }
     frame.two_handed=left.grip.valid && grip && frame.phase==ReloadPhase::Ready && relative.z<-.08f && well>.12f && relative.Length()<.65f;
     if(frame.two_handed) {
         Vec3 direction=left.grip.position-right.grip.position;
@@ -100,13 +106,16 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         RequestHaptic(0,.45f,.045f);RequestHaptic(1,.3f,.045f);
     }
     if(frame.phase==ReloadPhase::NeedsRack) {
-        if(grab && slide<.16f) {racking=true;rack_start=relative;}
-        if(racking && grip) frame.mechanism_pull=std::clamp((relative.z-rack_start.z)/.08f,0.f,1.f);
-        if(racking && frame.mechanism_pull>=1) {
+        if(!racking && (grab || (pump && grip)) && slide<.16f) {racking=true;rack_start=relative;}
+        if(racking && grip) frame.mechanism_pull=std::clamp((relative.z-(pump ? frame.profile.mechanism.z:rack_start.z))/.08f,0.f,1.f);
+        if(pump && frame.mechanism_pull>=1) pump_back=true;
+        bool complete=pump ? pump_back && frame.mechanism_pull<.2f : frame.mechanism_pull>=1;
+        if(racking && complete) {
             frame.phase=ReloadPhase::Ready;racking=false;frame.mechanism_pull=0;
+            pump_back=false;
             RequestHaptic(0,.4f,.04f);RequestHaptic(1,.3f,.04f);
         }
-        if(release) {racking=false;frame.mechanism_pull=0;}
+        if(release) {racking=pump_back=false;frame.mechanism_pull=0;}
     }
     frame.magazine_in_hand=holding_old || frame.phase==ReloadPhase::FreshMagazine;
     frame.magazine=left.grip;

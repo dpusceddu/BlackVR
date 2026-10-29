@@ -7,6 +7,7 @@ static void Require(bool condition,const char* message) {
     if(!condition) {std::fprintf(stderr,"VR check failed: %s\n",message);std::exit(1);}
 }
 int main() {
+    setenv("BLACK_VR_MANUAL_PUMP","1",1);
     vr::Matrix p;p.m={1.3f,0,0,0,0,1.7f,0,0,0,0,1.001f,1,0,0,-.08008f,0};
     vr::Matrix inverse;Require(vr::Inverse(p,inverse),"projection is invertible");
     auto identity=vr::Product(p,inverse);
@@ -44,5 +45,15 @@ int main() {
     Require(vr::HeadLook(yaw,pitch,0) && std::fabs(pitch+30)<.001f,"initial head pitch follows gravity");
     tracking.head.rotation={std::sin(.6981317f),0,0,std::cos(.6981317f)};vr::PublishTracking(tracking);
     Require(vr::HeadLook(yaw,pitch,-30) && std::fabs(pitch+40)<.001f,"game pitch clamp leaves residual rotation to the eyes");
-    std::puts("VR: stereo disparity, head pitch, tactical/empty reload, chamber operation and interruption passed");
+    tracking.head.rotation={};tracking.hands[1].primary=false;hand.squeeze=0;
+    vr::Ammunition shells{6,24,6};auto shotgun=vr::Profile("BG1_SHG");
+    auto cycle=[&] {return vr::UpdateWeapon(3,"BG1_SHG",tracking,shells);};
+    cycle();shells.loaded--;
+    Require(!cycle().can_fire,"manual pump blocks a second shot");
+    hand.grip.position=tracking.hands[1].grip.position+shotgun.mechanism;hand.squeeze=1;cycle();
+    hand.grip.position.z+=.09f;
+    Require(!cycle().can_fire,"pump needs its forward stroke too");
+    hand.grip.position.z-=.09f;
+    Require(cycle().can_fire && shells.loaded==5 && shells.reserve==24,"full pump cycle preserves ammunition");
+    std::puts("VR: stereo, head pitch, magazine reloads, chamber operation, interruption and full pump cycle passed");
 }

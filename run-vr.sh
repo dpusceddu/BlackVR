@@ -15,13 +15,14 @@ while [[ $# -gt 0 ]]; do
         --button-reload) export BLACK_VR_MANUAL_RELOAD=0 ;;
         --smooth-turn) export BLACK_VR_TURN=smooth ;;
         --hand-movement) export BLACK_VR_MOVE=hand ;;
+        --manual-pump) export BLACK_VR_MANUAL_PUMP=1 ;;
         --diagnostics)
             mkdir -p .local
             export XBE_PERF=1 BLACK_VR_STATE="$PWD/.local/game-state.txt" BLACK_PAD_COMMAND="$PWD/.local/pad-command"
             rm -f .local/game-state.txt .local/pad-command
             ;;
         --help)
-            echo 'Usage: ./run-vr.sh [--preview] [--screen] [--button-reload] [--smooth-turn] [--hand-movement] [--diagnostics]'
+            echo 'Usage: ./run-vr.sh [--preview] [--screen] [--button-reload] [--manual-pump] [--smooth-turn] [--hand-movement] [--diagnostics]'
             exit 0 ;;
         *) break ;;
     esac
@@ -33,6 +34,14 @@ fi
 if [[ ! -x ./out/build/release/black ]]; then
     echo 'Build first: cmake --preset release && cmake --build --preset release -j2' >&2
     exit 1
+fi
+if command -v flock >/dev/null 2>&1; then
+    mkdir -p .local
+    exec 9>.local/black-vr.lock
+    if ! flock -n 9; then
+        echo 'Black VR is already running.' >&2
+        exit 1
+    fi
 fi
 if [[ "${BLACK_VR_GAMEMODE:-1}" != 0 ]] && command -v gamemoderun >/dev/null 2>&1; then
     exec gamemoderun ./out/build/release/black "$@"
