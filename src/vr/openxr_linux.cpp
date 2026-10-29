@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <string>
+#include <cstdlib>
 
 namespace vr {
 std::array<float,2> TakeHaptic(int hand);
@@ -137,6 +138,19 @@ bool OpenXR::Bind(VkInstance instance,VkPhysicalDevice physical,VkDevice device,
     xrEnumerateSwapchainImages(screen_,0,&count,nullptr);
     images_.assign(count,{XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR});
     if(!Check(xrEnumerateSwapchainImages(screen_,count,&count,reinterpret_cast<XrSwapchainImageBaseHeader*>(images_.data())),"get screen images")) return false;
+    std::array<XrViewConfigurationView,2> configuration{{{XR_TYPE_VIEW_CONFIGURATION_VIEW},{XR_TYPE_VIEW_CONFIGURATION_VIEW}}};
+    if(!Check(xrEnumerateViewConfigurationViews(instance_,system_,XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,
+             2,&count,configuration.data()),"query eye resolution") || count!=2) return false;
+    for(int i=0;i<2;i++) {
+        auto& eye=eyes_[i];
+        eye.width=configuration[i].recommendedImageRectWidth;eye.height=configuration[i].recommendedImageRectHeight;
+        swap.width=eye.width;swap.height=eye.height;
+        if(!Check(xrCreateSwapchain(session_,&swap,&eye.handle),"create eye swapchain")) return false;
+        xrEnumerateSwapchainImages(eye.handle,0,&count,nullptr);
+        eye.images.assign(count,{XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR});
+        if(!Check(xrEnumerateSwapchainImages(eye.handle,count,&count,
+                  reinterpret_cast<XrSwapchainImageBaseHeader*>(eye.images.data())),"get eye images")) return false;
+    }
     LOGR("VR: session and Touch controls ready; virtual-screen presentation available");
     return true;
 }
@@ -154,6 +168,7 @@ void OpenXR::PollInput() {
     Tracking tracking;
     static uint64_t serial=0;
     tracking.serial=++serial; tracking.active=running_; tracking.focused=focused_;
+    tracking.external_pacing=running_;
     tracking.display_seconds=double(frame_.predictedDisplayTime)*1e-9; tracking.head=Locate(view_);
     XrActiveActionSet active{actions_,XR_NULL_PATH}; XrActionsSyncInfo sync{XR_TYPE_ACTIONS_SYNC_INFO};
     sync.countActiveActionSets=1; sync.activeActionSets=&active;
@@ -203,20 +218,25 @@ bool OpenXR::BeginFrame() {
     XrViewLocateInfo locate{XR_TYPE_VIEW_LOCATE_INFO}; locate.viewConfigurationType=XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
     locate.displayTime=frame_.predictedDisplayTime; locate.space=local_;
     XrViewState state{XR_TYPE_VIEW_STATE}; uint32_t count=0;
-    Check(xrLocateViews(session_,&locate,&state,2,&count,views_.data()),"locate eyes");
+    bool located=Check(xrLocateViews(session_,&locate,&state,2,&count,views_.data()),"locate eyes");
+    const auto valid=XR_VIEW_STATE_POSITION_VALID_BIT|XR_VIEW_STATE_ORIENTATION_VALID_BIT;
+    static bool screen_only=[] {auto* v=std::getenv("BLACK_VR_IMMERSIVE");return v && std::string(v)=="0";}();
+    immersive_=!screen_only && ReadScene().gameplay && located && count==2 && (state.viewStateFlags&valid)==valid;
     PollInput();
     if(!frame_.shouldRender) return true;
-    XrSwapchainImageAcquireInfo acquire{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
-    if(!Check(xrAcquireSwapchainImage(screen_,&acquire,&acquired_),"acquire image")) return true;
-    image_acquired_=true;
-    XrSwapchainImageWaitInfo image_wait{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO}; image_wait.timeout=XR_INFINITE_DURATION;
-    if(!Check(xrWaitSwapchainImage(screen_,&image_wait),"wait image")) { EndFrame(); return false; }
+    if(immersive_) {
+        for(auto& eye:eyes_) {eye.copied=false;eye.acquired=Acquire(eye.handle,eye.index);}
+    } else image_acquired_=Acquire(screen_,acquired_);
     return true;
 }
-
-void OpenXR::CopyScreen(VkCommandBuffer command,VkImage source,uint32_t width,uint32_t height) {
-    if(!frame_open_ || !image_acquired_ || !width || !height) return;
-    VkImage image=images_[acquired_].image;
+bool OpenXR::Acquire(XrSwapchain swapchain,uint32_t& index) {
+    XrSwapchainImageAcquireInfo acquire{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+    if(!Check(xrAcquireSwapchainImage(swapchain,&acquire,&index),"acquire image")) return false;
+    XrSwapchainImageWaitInfo wait{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};wait.timeout=XR_INFINITE_DURATION;
+    return Check(xrWaitSwapchainImage(swapchain,&wait),"wait image");
+}
+void OpenXR::Blit(VkCommandBuffer command,VkImage source,uint32_t width,uint32_t height,
+                  VkImage image,uint32_t destination_width,uint32_t destination_height) {
     VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
     barrier.srcQueueFamilyIndex=barrier.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
     barrier.image=image; barrier.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
@@ -224,12 +244,21 @@ void OpenXR::CopyScreen(VkCommandBuffer command,VkImage source,uint32_t width,ui
     barrier.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
     vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&barrier);
     VkImageBlit blit{}; blit.srcSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1}; blit.dstSubresource=blit.srcSubresource;
-    blit.srcOffsets[1]={int32_t(width),int32_t(height),1}; blit.dstOffsets[1]={int32_t(width_),int32_t(height_),1};
+    blit.srcOffsets[1]={int32_t(width),int32_t(height),1};
+    blit.dstOffsets[1]={int32_t(destination_width),int32_t(destination_height),1};
     vkCmdBlitImage(command,source,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&blit,VK_FILTER_LINEAR);
     barrier.oldLayout=barrier.newLayout; barrier.newLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     barrier.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT; barrier.dstAccessMask=VK_ACCESS_COLOR_ATTACHMENT_READ_BIT|VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
     vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,0,0,nullptr,0,nullptr,1,&barrier);
-    copied_=true;
+}
+void OpenXR::CopyScreen(VkCommandBuffer command,VkImage source,uint32_t width,uint32_t height) {
+    if(!frame_open_ || !image_acquired_ || !width || !height) return;
+    Blit(command,source,width,height,images_[acquired_].image,width_,height_);copied_=true;
+}
+void OpenXR::CopyEye(int eye,VkCommandBuffer command,VkImage source,uint32_t width,uint32_t height) {
+    auto& target=eyes_[eye];
+    if(!frame_open_ || !target.acquired || !width || !height) return;
+    Blit(command,source,width,height,target.images[target.index].image,target.width,target.height);target.copied=true;
 }
 void OpenXR::EndFrame() {
     if(!frame_open_) return;
@@ -237,14 +266,29 @@ void OpenXR::EndFrame() {
         XrSwapchainImageReleaseInfo release{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
         Check(xrReleaseSwapchainImage(screen_,&release),"release image"); image_acquired_=false;
     }
+    for(auto& eye:eyes_) if(eye.acquired) {
+        XrSwapchainImageReleaseInfo release{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+        Check(xrReleaseSwapchainImage(eye.handle,&release),"release eye");eye.acquired=false;
+    }
+    std::array<XrCompositionLayerProjectionView,2> projected{{{XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW},
+                                                           {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW}}};
+    for(int i=0;i<2;i++) {
+        projected[i].pose=views_[i].pose;projected[i].fov=views_[i].fov;
+        projected[i].subImage.swapchain=eyes_[i].handle;
+        projected[i].subImage.imageRect.extent={int32_t(eyes_[i].width),int32_t(eyes_[i].height)};
+    }
+    XrCompositionLayerProjection projection{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
+    projection.space=local_;projection.viewCount=2;projection.views=projected.data();
     XrCompositionLayerQuad quad{XR_TYPE_COMPOSITION_LAYER_QUAD}; quad.space=view_;
     quad.eyeVisibility=XR_EYE_VISIBILITY_BOTH; quad.pose.orientation.w=1; quad.pose.position.z=-2.5f;
     quad.size={3.2f,1.8f}; quad.subImage.swapchain=screen_;
     quad.subImage.imageRect.extent={int32_t(width_),int32_t(height_)};
-    const auto* layer=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quad);
+    const auto* layer=immersive_ ? reinterpret_cast<const XrCompositionLayerBaseHeader*>(&projection)
+                                : reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quad);
     XrFrameEndInfo end{XR_TYPE_FRAME_END_INFO}; end.displayTime=frame_.predictedDisplayTime;
     end.environmentBlendMode=XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
-    end.layerCount=copied_ ? 1 : 0; end.layers=copied_ ? &layer : nullptr;
+    bool complete=frame_.shouldRender && (immersive_ ? eyes_[0].copied && eyes_[1].copied : copied_);
+    end.layerCount=complete ? 1 : 0; end.layers=complete ? &layer : nullptr;
     Check(xrEndFrame(session_,&end),"end frame"); frame_open_=false;
 }
 OpenXR::~OpenXR() {
@@ -252,6 +296,7 @@ OpenXR::~OpenXR() {
     if(device_) vkDeviceWaitIdle(device_);
     if(frame_open_) EndFrame();
     if(screen_) xrDestroySwapchain(screen_);
+    for(auto& eye:eyes_) if(eye.handle) xrDestroySwapchain(eye.handle);
     for(auto space:grip_spaces_) if(space) xrDestroySpace(space);
     for(auto space:aim_spaces_) if(space) xrDestroySpace(space);
     if(local_) xrDestroySpace(local_); if(view_) xrDestroySpace(view_);

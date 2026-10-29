@@ -46,12 +46,19 @@
 #include "gpu/vertex.h"
 #include "kernel/kernel.h"
 #include "vr/openxr_linux.h"
+#include "vr/stereo.h"
 
 namespace gpu {
 
 namespace {
 
 constexpr int kFrames = 3;
+thread_local uint32_t g_vr_eye = 0; // 0 desktop, 1 left, 2 right; guest readbacks always use the desktop
+struct EyeScope {
+    uint32_t old = g_vr_eye;
+    explicit EyeScope(uint32_t eye) { g_vr_eye = eye; }
+    ~EyeScope() { g_vr_eye = old; }
+};
 constexpr uint64_t kUploadSize = 64ull << 20;
 constexpr VkFormat kBgra = VK_FORMAT_B8G8R8A8_UNORM;
 // HDR10 output: back buffers in PQ over BT.2020; SDR white and peak in nits, XBE_HDR_PAPER_NITS and
@@ -837,6 +844,19 @@ struct PassPipe {
 
 class VulkanBackend final : public Backend {
     std::unique_ptr<vr::OpenXR> xr_;
+    bool vr_frame_started_ = false, stereo_frame_ = false;
+    std::array<vr::Eye,2> vr_eyes_;
+    bool vr_preview_ = false;
+    bool vr_draw_assembled_ = false, vr_geometry_uploaded_ = false;
+    std::array<VkBuffer,16> vr_vertex_buffers_{};
+    std::array<VkDeviceSize,16> vr_vertex_offsets_{},vr_vertex_sizes_{},vr_vertex_strides_{};
+    VkBuffer vr_index_buffer_ = VK_NULL_HANDLE;
+    VkDeviceSize vr_index_offset_ = 0;
+    VkDescriptorBufferInfo vr_vertex_constants_{};
+    void StartVrFrame();
+    void DrawOne(const State&, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices);
+    void ClearOne(const State&, uint32_t count, const uint8_t* rects, uint32_t flags, uint32_t color, float z, uint32_t stencil);
+    void CopyOne(const Surface&, const Surface&, uint32_t count, uint32_t src_rects, uint32_t dst_points);
 public:
     ~VulkanBackend() override;
     bool Init(uint32_t width, uint32_t height) override;
@@ -1198,7 +1218,9 @@ VulkanBackend::~VulkanBackend() {
 bool VulkanBackend::Init(uint32_t width, uint32_t height) {
     guest_w_ = width;
     guest_h_ = height;
-    if (const char* enable = std::getenv("BLACK_VR"); enable && std::strcmp(enable, "0")) {
+    vr_preview_ = std::getenv("BLACK_VR_PREVIEW") != nullptr;
+    if (vr_preview_) vr::SimulateTracking();
+    if (const char* enable = std::getenv("BLACK_VR"); !vr_preview_ && enable && std::strcmp(enable, "0")) {
         xr_ = std::make_unique<vr::OpenXR>();
         if (!xr_->Initialize()) {
             LOGR("VR: headset/runtime unavailable; continuing on the desktop");
@@ -1802,7 +1824,9 @@ uint64_t VulkanBackend::CompletedFence() {
 
 
 // targets_ key of a surface's colour or depth target
-uint64_t TargetMapKey(uint32_t data, bool depth) { return uint64_t(data) << 1 | (depth ? 1 : 0); }
+uint64_t TargetMapKey(uint32_t data, bool depth) {
+    return (uint64_t(g_vr_eye) << 60) | (uint64_t(data) << 1) | (depth ? 1 : 0);
+}
 
 // a resized target gives back its resources once the frame is done
 void VulkanBackend::ReleaseTarget(std::unordered_map<uint64_t, Target>::iterator it) {
@@ -2799,8 +2823,11 @@ uint64_t VertexKey(const State& s, const Assembled& a, const DrawShaders& sh) {
 }
 
 std::string VertexHlsl(const State& s, const Assembled& a, const DrawShaders& sh) {
-    if (sh.prog) return VertexProgram(*s.vs, a.regs, a.decode);
-    return FixedVertexHlsl(a.regs, a.pretransformed, a.decode, sh.fk);
+    std::string source = sh.prog ? VertexProgram(*s.vs, a.regs, a.decode)
+                                 : FixedVertexHlsl(a.regs, a.pretransformed, a.decode, sh.fk);
+    size_t end = source.rfind("return o;");
+    if (end != std::string::npos) source.insert(end, "o.pos = mul(o.pos, vr_clip);\n    ");
+    return source;
 }
 
 // sets sh.vh and sh.vs_code, compiling the shader on a cache miss
@@ -3163,7 +3190,8 @@ float VulkanBackend::RenderTargetShift(const State& s, const DrawShaders& sh) co
 
 void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const PsoKey& k, const DrawTextures& stages,
                                     GuestExtent size, DrawConstants& c, Bindings& b) {
-    b.cb[0] = ConstantBuffer(s.vsc.data(), sizeof(s.vsc));
+    if (!vr_vertex_constants_.buffer) vr_vertex_constants_ = ConstantBuffer(s.vsc.data(), sizeof(s.vsc));
+    b.cb[0] = vr_vertex_constants_;
     FillSurfaceConstants(s, size, c);
     FillFogConstants(s, c);
     FillCombinerConstants(s, c);
@@ -3172,6 +3200,16 @@ void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const
         FillTransformConstants(s, size, c);
         FillLightConstants(s, sh.fk, c);
     }
+    vr::Matrix correction = vr::Matrix::Identity();
+    // Light/shadow cameras and compositing passes retain their own transforms.
+    if (stereo_frame_ && s.vr_space && size.w == guest_w_ && size.h == guest_h_) {
+        vr::Pose head{{s.vr_game_head[0],s.vr_game_head[1],s.vr_game_head[2],s.vr_game_head[3]},
+                      {s.vr_game_head[4],s.vr_game_head[5],s.vr_game_head[6]},s.vr_game_head[7] != 0};
+        const auto& eye = vr_eyes_[g_vr_eye == 2 ? 1 : 0];
+        if (s.vr_space == 2) correction = vr::HudClip(vr::ReadTracking().head,eye);
+        else if (head.valid) correction = vr::EyeClip(s.transforms[kTsProjection], head, eye);
+    }
+    Transpose(correction.m.data(), c.vr_clip);
     (void)k;
     b.cb[1] = ConstantBuffer(&c, sizeof(c));
 }
@@ -3299,11 +3337,9 @@ VkPrimitiveTopology PrimitiveTopology(const Assembled& a) {
 }
 
 void VulkanBackend::DrawGeometry(const Assembled& a) {
-    VkBuffer buffers[16];
-    VkDeviceSize offsets[16];
-    VkDeviceSize sizes[16];
-    VkDeviceSize strides[16];
-    for (uint32_t i = 0; i < a.buffer_count; i++) {
+    auto& buffers=vr_vertex_buffers_;auto& offsets=vr_vertex_offsets_;
+    auto& sizes=vr_vertex_sizes_;auto& strides=vr_vertex_strides_;
+    for (uint32_t i = 0; !vr_geometry_uploaded_ && i < a.buffer_count; i++) {
         const VertexBuffer& b = a.buffers[i];
         Alloc vb = Upload(std::max<uint32_t>(b.bytes, 4), 16);
         if (b.bytes) std::memcpy(vb.cpu, b.src, b.bytes);
@@ -3312,19 +3348,23 @@ void VulkanBackend::DrawGeometry(const Assembled& a) {
         sizes[i] = std::max<uint32_t>(b.bytes, 4);
         strides[i] = b.stride;
     }
-    if (a.buffer_count) vkCmdBindVertexBuffers2(cl_, 0, a.buffer_count, buffers, offsets, sizes, strides);
+    if (a.buffer_count) vkCmdBindVertexBuffers2(cl_, 0, a.buffer_count, buffers.data(), offsets.data(), sizes.data(), strides.data());
     vkCmdSetPrimitiveTopology(cl_, PrimitiveTopology(a));
     if (a.index_count) {
         uint32_t ibytes = a.index_count * (a.index16 ? 2 : 4);
-        Alloc ib = Upload(ibytes, 4);
-        std::memcpy(ib.cpu, a.index_src, ibytes);
-        vkCmdBindIndexBuffer(cl_, ib.buffer, ib.off, a.index16 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
+        if (!vr_geometry_uploaded_) {
+            Alloc ib = Upload(ibytes, 4);
+            std::memcpy(ib.cpu, a.index_src, ibytes);
+            vr_index_buffer_=ib.buffer;vr_index_offset_=ib.off;
+        }
+        vkCmdBindIndexBuffer(cl_, vr_index_buffer_, vr_index_offset_, a.index16 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
         EnsureRendering();
         vkCmdDrawIndexed(cl_, a.index_count, 1, 0, a.base_vertex, 0);
     } else {
         EnsureRendering();
         vkCmdDraw(cl_, a.draw_count, 1, 0, 0);
     }
+    vr_geometry_uploaded_=true;
 }
 
 // Assemble, timed and counted
@@ -3338,13 +3378,46 @@ bool VulkanBackend::AssembleDraw(const State& s, uint32_t prim, uint32_t start, 
     return assembled;
 }
 
+void VulkanBackend::StartVrFrame() {
+    if (vr_frame_started_) return;
+    vr_frame_started_ = true;
+    if (xr_) xr_->BeginFrame();
+    stereo_frame_ = xr_ && xr_->FrameOpen() && xr_->Immersive();
+    if (vr_preview_) {
+        vr::SimulateTracking();
+        stereo_frame_ = vr::ReadScene().gameplay;
+        auto head = vr::ReadTracking().head;
+        for (int i=0;i<2;i++) {
+            vr_eyes_[i] = {};
+            vr_eyes_[i].pose = head;
+            vr_eyes_[i].pose.position = head.position + vr::Rotate(head.rotation,{i ? .032f : -.032f,0,0});
+        }
+    }
+    if (xr_ && stereo_frame_) for (int i=0;i<2;i++) {
+        const auto& v = xr_->Views()[i];
+        vr_eyes_[i] = {{{v.pose.orientation.x,v.pose.orientation.y,v.pose.orientation.z,v.pose.orientation.w},
+                        {v.pose.position.x,v.pose.position.y,v.pose.position.z},true},
+                       v.fov.angleLeft,v.fov.angleRight,v.fov.angleUp,v.fov.angleDown};
+    }
+}
+
 void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) {
+    StartVrFrame();
+    // Both views consume the same protected inputs and uploaded geometry; the desktop mirrors the left eye.
+    vr_draw_assembled_=vr_geometry_uploaded_=false;vr_vertex_constants_={};
+    for (uint32_t eye=0;eye<(stereo_frame_ ? 2u : 1u);eye++) {
+        EyeScope scope(eye ? 2 : 0); DrawOne(s,prim,start,count,indices);
+    }
+}
+
+void VulkanBackend::DrawOne(const State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) {
     PerfScope perf_draw{g_perf.draw};
     g_perf.draws++;
     if (cap_) CapStep(s.rt);
     if (DepthCopy(s)) return;
     Assembled& a = asm_;
-    if (!AssembleDraw(s, prim, start, count, indices, a)) return;
+    if (!vr_draw_assembled_ && !AssembleDraw(s, prim, start, count, indices, a)) return;
+    vr_draw_assembled_=true;
     if (!BindTargets(s)) return;
 
     // vertex shader
@@ -3446,6 +3519,14 @@ void VulkanBackend::ClearTarget(Target& t, const State& s, const ClearArgs& c, s
 
 void VulkanBackend::Clear(const State& s, uint32_t count, const uint8_t* rects, uint32_t flags, uint32_t color, float z,
                           uint32_t stencil) {
+    StartVrFrame();
+    for (uint32_t eye=0;eye<(stereo_frame_ ? 2u : 1u);eye++) {
+        EyeScope scope(eye ? 2 : 0); ClearOne(s,count,rects,flags,color,z,stencil);
+    }
+}
+
+void VulkanBackend::ClearOne(const State& s, uint32_t count, const uint8_t* rects, uint32_t flags, uint32_t color, float z,
+                             uint32_t stencil) {
     if (flags & kClearOcclusion) {
         if (count != kOcclusionRects || !rects) return;
         float p[4 * kOcclusionRects];
@@ -3619,6 +3700,14 @@ void VulkanBackend::CopyByRegion(const Target& src_t, Image* src_res, Target& ds
 
 void VulkanBackend::Copy(const Surface& src, const Surface& dst, uint32_t count, uint32_t src_rects,
                          uint32_t dst_points) {
+    StartVrFrame();
+    for (uint32_t eye=0;eye<(stereo_frame_ ? 2u : 1u);eye++) {
+        EyeScope scope(eye ? 2 : 0); CopyOne(src,dst,count,src_rects,dst_points);
+    }
+}
+
+void VulkanBackend::CopyOne(const Surface& src, const Surface& dst, uint32_t count, uint32_t src_rects,
+                            uint32_t dst_points) {
     PerfScope perf_copy{g_perf.copy};
     Target* src_t = FindTarget(src, false);
     if (cap_) {
@@ -3628,6 +3717,10 @@ void VulkanBackend::Copy(const Surface& src, const Surface& dst, uint32_t count,
     }
     // pixels the CPU made: the copy happens in memory, textures and targets pick it up from there
     if (!src_t || !src_t->drawn) {
+        if (g_vr_eye) {
+            if (Target* target = FindTarget(dst,false)) UploadTarget(*target,dst);
+            return;
+        }
         if (!CopySurfaceMemory(src, dst, count, src_rects, dst_points)) {
             LOG_FIRST(8, "vulkan: CopyRects %08X to %08X skipped", src.data, dst.data);
         } else if (Target* dst_t = FindTarget(dst, false)) {
@@ -4110,12 +4203,12 @@ void LogPerf() {
         Perf& p = g_perf;
         double n = double(perf_frames);
         double host = p.draw + p.clear + p.copy + p.present + p.sync;
-        LOGI("perf: %.1f fps %.2f ms/frame | host %.2f (draw %.2f: assemble %.2f bind %.2f [check %.2f, upload %.2f] compile %.2f; "
+        LOGR("perf: %.1f fps %.2f ms/frame | host %.2f (draw %.2f: assemble %.2f bind %.2f [check %.2f, upload %.2f] compile %.2f; "
              "clear %.2f copy %.2f sync %.2f present %.2f [swap %.2f wait %.2f]) other %.2f",
              n * 1000.0 / el, el / n, host / n, p.draw / n, p.assemble / n, p.bind / n, p.sig / n, p.texup / n,
              p.compile / n, p.clear / n, p.copy / n, p.sync / n, p.present / n, p.swap / n, p.wait / n,
              (el - host) / n);
-        LOGI("perf: title thread per frame: recording %.2f ms, waiting %.2f ms (%.1f waits: read-back %.2f resource %.2f fence %.2f "
+        LOGR("perf: title thread per frame: recording %.2f ms, waiting %.2f ms (%.1f waits: read-back %.2f resource %.2f fence %.2f "
              "flush %.2f copy %.2f, next frame %.2f) | read-backs waited for: %.1f lock, %.1f NOOVERWRITE",
              g_perf_capture_ns.exchange(0) / n / 1e6, g_perf_wait_ns.exchange(0) / n / 1e6,
              g_perf_waits.exchange(0) / n, g_perf_wait_kind_ns[0].exchange(0) / n / 1e6,
@@ -4123,7 +4216,7 @@ void LogPerf() {
              g_perf_wait_kind_ns[3].exchange(0) / n / 1e6, g_perf_wait_kind_ns[4].exchange(0) / n / 1e6,
              g_perf_wait_kind_ns[5].exchange(0) / n / 1e6, g_perf_sync_block.exchange(0) / n,
              g_perf_sync_late.exchange(0) / n);
-        LOGI("perf: per frame %.0f draws (%.0f raw) %.0fk verts %.1f MB upload %.1f overflow | %.0f checks %.2f MB hashed | %.1f tex uploads "
+        LOGR("perf: per frame %.0f draws (%.0f raw) %.0fk verts %.1f MB upload %.1f overflow | %.0f checks %.2f MB hashed | %.1f tex uploads "
              "%.2f MB, %.1f new tex, %.1f new targets, %.1f target uploads, %.1f shrinks, %.1f read-backs %.1f late | %llu shaders %llu psos this second",
              p.draws / n, p.raw / n, p.verts / n / 1000.0, p.upload / n / 1048576.0, p.overflow / n, p.sigs / n,
              p.sig_bytes / n / 1048576.0, p.texups / n, p.texup_bytes / n / 1048576.0, p.newtex / n,
@@ -4172,7 +4265,7 @@ void VulkanBackend::SubmitPresent(bool acquired, uint32_t bi) {
 
 void VulkanBackend::Present(const Surface& front) {
     PerfScope perf_present{g_perf.present};
-    if (xr_) xr_->BeginFrame();
+    StartVrFrame();
     if (cap_) {
         FinishCapture(front);
     } else if (g_capture.exchange(false) && CaptureOn()) {
@@ -4185,11 +4278,37 @@ void VulkanBackend::Present(const Surface& front) {
     if (ramp_dirty_) UploadGammaRamp();
     Transition(*lut_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
+    if (xr_ && stereo_frame_) for (uint32_t eye=1;eye<=2;eye++) {
+        EyeScope scope(eye == 1 ? 0 : 2);
+        if (Target* target = FindTarget(front,false)) if (Image* image = Flat(*target)) {
+            Transition(*image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+            xr_->CopyEye(int(eye-1),cl_,image->image,image->w,image->h);
+        }
+    }
+
     uint32_t bi = 0;
     bool acquired = Acquire(bi);
     if (acquired) {
         DrawFrame(t, bi);
-        if (xr_ && xr_->FrameOpen()) {
+        if (vr_preview_ && stereo_frame_) {
+            Image& output = *bb_[bi];
+            Transition(output,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            for (uint32_t eye=1;eye<=2;eye++) {
+                EyeScope scope(eye == 1 ? 0 : 2);
+                if (Target* target = FindTarget(front,false)) if (Image* image = Flat(*target)) {
+                    Transition(*image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+                    VkImageBlit blit{};
+                    blit.srcSubresource=blit.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
+                    blit.srcOffsets[1]={int32_t(image->w),int32_t(image->h),1};
+                    blit.dstOffsets[0]={int32_t((eye-1)*output.w/2),0,0};
+                    blit.dstOffsets[1]={int32_t(eye*output.w/2),int32_t(output.h),1};
+                    vkCmdBlitImage(cl_,image->image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,output.image,
+                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&blit,VK_FILTER_LINEAR);
+                }
+            }
+            Transition(output,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        }
+        if (xr_ && xr_->FrameOpen() && !stereo_frame_) {
             Transition(*bb_[bi], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
             xr_->CopyScreen(cl_, bb_[bi]->image, bb_[bi]->w, bb_[bi]->h);
             Transition(*bb_[bi], VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
@@ -4200,6 +4319,7 @@ void VulkanBackend::Present(const Surface& front) {
     auto perf_swap = PerfClock::now();
     SubmitPresent(acquired, bi);
     if (xr_) xr_->EndFrame();
+    vr_frame_started_ = false;
     g_perf.swap += PerfMs(perf_swap);
     if (snapshot) {
         WaitFence(fence_value_);

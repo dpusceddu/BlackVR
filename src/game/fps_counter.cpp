@@ -12,6 +12,8 @@
 #include "game/layout.h"
 #include "xdk/hle.h"
 #include "xdk/layout.h"
+#include "xdk/d3d8.h"
+#include "vr/weapons.h"
 
 using namespace kernel;
 using namespace layout;
@@ -127,6 +129,15 @@ constexpr uint32_t kViewportHeight = 12;
 
 // the back buffer is the target here, the frame is shown next
 void DrawOverlay(X86Context& ctx, uint8_t*) {
+    auto weapon=vr::ReadWeapon();
+    bool in_vr=vr::ReadTracking().active && vr::ReadScene().gameplay;
+    const char* hint=nullptr;
+    if(in_vr && weapon.manual) switch(weapon.phase) {
+        case vr::ReloadPhase::Removed:hint="GRIP AMMUNITION AT LEFT HIP";break;
+        case vr::ReloadPhase::FreshMagazine:hint="RELEASE GRIP AT MAGAZINE WELL";break;
+        case vr::ReloadPhase::NeedsRack:hint="GRIP SLIDE / BOLT AND PULL BACK";break;
+        case vr::ReloadPhase::Ready:if(!weapon.ammo.loaded) hint="RELOAD: RIGHT A OR LEFT GRIP";break;
+    }
     uint32_t font = R32(kFont);
     uint32_t viewport = SYM(D3D_Device) + XDK_CDevice_Viewport;
     float w = float(R32(viewport + kViewportWidth));
@@ -135,13 +146,16 @@ void DrawOverlay(X86Context& ctx, uint8_t*) {
     const TitlePage* title = CurrentTitlePage();
     std::optional<float> slide = title ? LegendSlide(*title) : std::nullopt;
     bool watermark = slide.has_value();
-    if (!(fps || watermark) || !font || !(h > 0)) return;
+    if (!(fps || watermark || hint) || !font || !(h > 0)) return;
     View view{h / 480, w / h / game::Aspect()};
     float& width = G<float>(font + kFontScale);
     float game_width = width;
     float output_width = game::Aspect() * 480;
     float watermark_x = output_width - kWatermarkRight - TextWidth(font, kWatermark) + slide.value_or(0.0f);
     CallGuest(ctx, kBegin, {});
+    std::lock_guard<std::recursive_mutex> guard(d3d::Lock());
+    uint32_t previous_space=d3d::State().vr_space;
+    if(in_vr) d3d::State().vr_space=2;
     width = game_width * view.narrow;
     if (fps) {
         char text[32];
@@ -149,9 +163,11 @@ void DrawOverlay(X86Context& ctx, uint8_t*) {
         DrawText(ctx, font, view, text, kMargin, kMargin, true);
     }
     if (watermark) DrawText(ctx, font, view, kWatermark, watermark_x, kWatermarkTop, false);
+    if (hint) DrawText(ctx,font,view,hint,(output_width-TextWidth(font,hint))*.5f,390,true);
     width = game_width;
     if (R32(kQuads)) CallGuest(ctx, kFlush, {});
     CallGuest(ctx, kEnd, {});
+    d3d::State().vr_space=previous_space;
     W32(kTexture, 0);
     CallGuest(ctx, kApplyStates, {});
 }

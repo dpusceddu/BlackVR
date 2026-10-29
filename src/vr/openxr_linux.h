@@ -19,9 +19,11 @@ public:
     bool Bind(VkInstance, VkPhysicalDevice, VkDevice, VkQueue, uint32_t family);
     bool BeginFrame();
     void CopyScreen(VkCommandBuffer, VkImage source, uint32_t width, uint32_t height);
+    void CopyEye(int eye, VkCommandBuffer, VkImage source, uint32_t width, uint32_t height);
     void EndFrame(); // after commands touching acquired images have been submitted on the bound queue
     bool Ready() const { return session_ != XR_NULL_HANDLE; }
     bool FrameOpen() const { return frame_open_; }
+    bool Immersive() const { return immersive_; }
     const std::array<XrView,2>& Views() const { return views_; }
     XrTime DisplayTime() const { return frame_.predictedDisplayTime; }
 private:
@@ -31,6 +33,9 @@ private:
     XrAction Action(const char* name, XrActionType type);
     Pose Locate(XrSpace space);
     void ClearTracking();
+    bool Acquire(XrSwapchain swapchain, uint32_t& index);
+    void Blit(VkCommandBuffer, VkImage source, uint32_t width, uint32_t height,
+              VkImage destination, uint32_t destination_width, uint32_t destination_height);
     XrInstance instance_=XR_NULL_HANDLE;
     XrSystemId system_=XR_NULL_SYSTEM_ID;
     XrSession session_=XR_NULL_HANDLE;
@@ -39,6 +44,14 @@ private:
     std::vector<XrSwapchainImageVulkanKHR> images_;
     uint32_t width_=0, height_=0, acquired_=0;
     bool running_=false, focused_=false, frame_open_=false, image_acquired_=false, copied_=false;
+    bool immersive_=false;
+    struct EyeSwapchain {
+        XrSwapchain handle=XR_NULL_HANDLE;
+        std::vector<XrSwapchainImageVulkanKHR> images;
+        uint32_t width=0,height=0,index=0;
+        bool acquired=false,copied=false;
+    };
+    std::array<EyeSwapchain,2> eyes_;
     XrFrameState frame_{XR_TYPE_FRAME_STATE};
     std::array<XrView,2> views_{{{XR_TYPE_VIEW},{XR_TYPE_VIEW}}};
     XrActionSet actions_=XR_NULL_HANDLE;

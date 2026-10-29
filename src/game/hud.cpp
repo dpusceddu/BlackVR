@@ -12,6 +12,7 @@
 #include "game/layout.h"
 #include "xdk/d3d8.h"
 #include "xdk/hle.h"
+#include "vr/types.h"
 
 using namespace kernel;
 using namespace layout;
@@ -222,14 +223,18 @@ constexpr uint32_t kFrameHeight = 0xC;
 // List draw, ecx the list
 X86_EXTERN_FUNC(__imp__sub_000DA4B0);
 X86_FUNC(sub_000DA4B0) {
+    std::lock_guard<std::recursive_mutex> guard(d3d::Lock());
+    uint32_t previous_space=d3d::State().vr_space;
     bool hud = R32(ctx.esp) == kFromHud;
     g_hud = hud ? ctx.ecx - kHudList : 0;
     __imp__sub_000DA4B0(ctx, base);
+    d3d::State().vr_space=previous_space;
     g_hud = 0;
 }
 
 // A list's item before it draws, ebx. Hidden, the HUD draws only the title card's fade: false skips the callback
 bool HudItem(X86Context& ctx, uint8_t*) {
+    if(g_hud) d3d::State().vr_space=vr::ReadScene().gameplay && R32(ctx.ebx+kItemCallback)!=kTitleFade ? 2:0;
     if (g_hud && game::g_hide_hud && R32(ctx.ebx + kItemCallback) != kTitleFade) return false;
     uint32_t frame = R32(ctx.ebx + kItemFrame);
     float anchor = kCentre;

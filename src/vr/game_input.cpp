@@ -1,5 +1,6 @@
 #include "vr/game_input.h"
 #include "vr/types.h"
+#include "vr/weapons.h"
 #include "core/input.h"
 #include <algorithm>
 #include <cmath>
@@ -44,7 +45,8 @@ static bool CommandPad(input::Pad& pad) {
             LOGR("Development input: %s (%d ms)",name.c_str(),milliseconds);
         }
     }
-    pad=now<until ? held : input::Pad{}; pad.connected=true; return true;
+    if(now>=until) return false;
+    pad=held;pad.connected=true;return true;
 }
 bool ApplyPad(int port, input::Pad& pad) {
     if(port!=0) return false;
@@ -56,15 +58,24 @@ bool ApplyPad(int port, input::Pad& pad) {
     const auto& left=tracking.hands[0]; const auto& right=tracking.hands[1];
     auto axis=[](float v) { return int16_t(std::lround(std::clamp(v,-1.f,1.f)*32767)); };
     pad.lx=axis(left.stick_x); pad.ly=axis(left.stick_y);
-    pad.rx=axis(right.stick_x); pad.ry=axis(right.stick_y);
+    static bool hand_move=[] {auto* value=std::getenv("BLACK_VR_MOVE");return value && std::string(value)=="hand";}();
+    if(hand_move && ReadScene().gameplay && left.aim.valid && tracking.head.valid) {
+        float yaw=Yaw(left.aim.rotation)-Yaw(tracking.head.rotation);
+        pad.lx=axis(std::cos(yaw)*left.stick_x-std::sin(yaw)*left.stick_y);
+        pad.ly=axis(std::sin(yaw)*left.stick_x+std::cos(yaw)*left.stick_y);
+    }
+    // Turning is applied as a discrete yaw change beside head tracking in MouseLook.
     pad.analog[7]=uint8_t(std::clamp(right.trigger,0.f,1.f)*255);
-    pad.analog[0]=right.primary ? 255 : 0; // reload
+    const auto weapon=ReadWeapon();
+    if(ReadScene().gameplay && weapon.manual) {
+        if(!weapon.can_fire) pad.analog[7]=0;
+    } else pad.analog[0]=right.primary ? 255 : 0; // confirm / button reload fallback
     pad.analog[2]=right.secondary ? 255 : 0; // interact
     pad.analog[1]=right.stick_click ? 255 : 0; // melee
     pad.analog[6]=left.primary ? 255 : 0; // grenade
     if(left.trigger>0.6f) pad.buttons|=0x80; // aim/scope
     if(left.stick_click) pad.buttons|=0x40; // crouch
-    if(left.secondary) pad.buttons|=4; // next weapon
+    if(left.secondary && left.squeeze<0.8f) pad.buttons|=4; // next weapon; grip+Y recenters
     if(left.menu) pad.buttons|=0x10; // pause/start
     return true;
 }

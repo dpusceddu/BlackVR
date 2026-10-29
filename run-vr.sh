@@ -3,7 +3,38 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export BLACK_VR="${BLACK_VR:-1}"
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --preview)
+            export BLACK_VR_PREVIEW=1
+            mkdir -p .local
+            [[ -f .local/vr-preview.toml ]] || cp tools/vr-preview.toml .local/vr-preview.toml
+            export BLACK_VR_POSES="${BLACK_VR_POSES:-$PWD/.local/vr-preview.toml}"
+            ;;
+        --screen) export BLACK_VR_IMMERSIVE=0 ;;
+        --button-reload) export BLACK_VR_MANUAL_RELOAD=0 ;;
+        --smooth-turn) export BLACK_VR_TURN=smooth ;;
+        --hand-movement) export BLACK_VR_MOVE=hand ;;
+        --diagnostics)
+            mkdir -p .local
+            export XBE_PERF=1 BLACK_VR_STATE="$PWD/.local/game-state.txt" BLACK_PAD_COMMAND="$PWD/.local/pad-command"
+            rm -f .local/game-state.txt .local/pad-command
+            ;;
+        --help)
+            echo 'Usage: ./run-vr.sh [--preview] [--screen] [--button-reload] [--smooth-turn] [--hand-movement] [--diagnostics]'
+            exit 0 ;;
+        *) break ;;
+    esac
+    shift
+done
 if [[ -z "${XR_RUNTIME_JSON:-}" && -S "$XDG_RUNTIME_DIR/wivrn/comp_ipc" && -f /usr/share/openxr/1/openxr_wivrn.json ]]; then
     export XR_RUNTIME_JSON=/usr/share/openxr/1/openxr_wivrn.json
+fi
+if [[ ! -x ./out/build/release/black ]]; then
+    echo 'Build first: cmake --preset release && cmake --build --preset release -j2' >&2
+    exit 1
+fi
+if [[ "${BLACK_VR_GAMEMODE:-1}" != 0 ]] && command -v gamemoderun >/dev/null 2>&1; then
+    exec gamemoderun ./out/build/release/black "$@"
 fi
 exec ./out/build/release/black "$@"

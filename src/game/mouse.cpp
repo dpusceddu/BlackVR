@@ -15,6 +15,7 @@
 #include "game/flash.h"
 #include "game/layout.h"
 #include "xdk/hle.h"
+#include "vr/types.h"
 
 using namespace kernel;
 using namespace layout;
@@ -67,6 +68,11 @@ void UpdateSway(X86Context& ctx, float yaw, float pitch) {
 void MouseLook(X86Context& ctx, uint8_t*) {
     float yaw = 0.0f;
     float pitch = 0.0f;
+    if (vr::HeadLook(yaw, pitch)) {
+        G<float>(ctx.esi + kControllerYaw) += yaw;
+        G<float>(ctx.esi + kControllerPitch) += pitch;
+        return;
+    }
     float dx;
     float dy;
     if (input::TakeMouse(dx, dy, Zoomed(ctx))) {
@@ -88,7 +94,7 @@ void MouseLook(X86Context& ctx, uint8_t*) {
 }
 
 // false with the keyboard or mouse used last or the option off: no pull of the view to a target, no shots bent to one
-bool AimAssist(X86Context&, uint8_t*) { return game::Opt().aim_assist && !input::KeyboardActive(); }
+bool AimAssist(X86Context&, uint8_t*) { return !vr::ReadTracking().active && game::Opt().aim_assist && !input::KeyboardActive(); }
 
 // the look update: xmm3 the stick's yaw speed, xmm0 its pitch speed, before the zoom scale and frame time
 void StickLook(X86Context& ctx, uint8_t*) {
@@ -110,7 +116,7 @@ constexpr uint32_t kHoldAimWeapon = 0x18;  // esp offset of the weapon at the ho
 // ebx the player's controller past the game's toggle aim, scopes and all.
 // A toggle on a weapon that cannot aim would stay on and aim the next weapon.
 void HoldAim(X86Context& ctx, uint8_t*) {
-    bool hold = input::KeyboardActive() ? game::Opt().hold_aim : game::Opt().controller_hold_aim;
+    bool hold = vr::ReadTracking().active || (input::KeyboardActive() ? game::Opt().hold_aim : game::Opt().controller_hold_aim);
     if (!hold && CanAim(R32(ctx.esp + kHoldAimWeapon))) return;
     G<uint8_t>(ctx.ebx + kControllerAimWanted) = G<uint8_t>(ctx.ebx + kControllerAimHeld);
 }

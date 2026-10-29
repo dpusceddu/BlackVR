@@ -18,6 +18,12 @@ inline Vec3 Rotate(Quat q, Vec3 v) {
     return v+t*q.w+Vec3{q.y*t.z-q.z*t.y,q.z*t.x-q.x*t.z,q.x*t.y-q.y*t.x};
 }
 inline Quat Conjugate(Quat q) { return {-q.x,-q.y,-q.z,q.w}; }
+inline Quat Multiply(Quat a, Quat b) {
+    return {a.w*b.x+a.x*b.w+a.y*b.z-a.z*b.y,
+            a.w*b.y-a.x*b.z+a.y*b.w+a.z*b.x,
+            a.w*b.z+a.x*b.y-a.y*b.x+a.z*b.w,
+            a.w*b.w-a.x*b.x-a.y*b.y-a.z*b.z};
+}
 inline float Yaw(Quat q) { auto v=Rotate(q,{0,0,-1}); return std::atan2(-v.x,-v.z); }
 struct Hand {
     Pose grip, aim;
@@ -29,10 +35,19 @@ struct Tracking {
     std::array<Hand,2> hands;
     double display_seconds=0;
     uint64_t serial=0;
-    bool active=false, focused=false;
+    bool active=false, focused=false, external_pacing=false;
 };
 // A complete snapshot is handed between XR/render and game threads.
 Tracking ReadTracking();
 void PublishTracking(const Tracking& value);
 void RequestHaptic(int hand, float amplitude, float seconds);
+struct Scene {
+    bool gameplay=false;
+    uint32_t weapon=0;
+    Pose game_head; // orientation applied to the game camera; translation origin before physical leaning
+};
+Scene ReadScene();
+void SetGameplay(bool playing, uint32_t weapon);
+bool HeadLook(float& yaw_degrees, float& pitch_degrees);
+void SimulateTracking();
 } // namespace vr

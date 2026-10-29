@@ -389,5 +389,5 @@ const app::GameInfo app::kGame = {
 #ifndef _WIN32
     .event = game::Event,
 #endif
-    .external_pacing = [] { return vr::ReadTracking().active; },
+    .external_pacing = [] { return vr::ReadTracking().external_pacing; },
 };

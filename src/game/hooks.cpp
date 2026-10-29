@@ -9,9 +9,11 @@
 #include "common/options.h"
 #include "core/input.h"
 #include "game/layout.h"
+#include "game/vr.h"
 #include "xdk/d3d8.h"
 #include "xdk/hle.h"
 #include "xdk/layout.h"
+#include "vr/types.h"
 
 using namespace kernel;
 using namespace layout;
@@ -138,6 +140,7 @@ X86_FUNC(sub_001F9130) { Return(ctx, ctx.eax, 1); }
 
 // The Flash menus and HUD tick in milliseconds, 33 a call: the real ones, the part of one carried over
 void MenuTick(X86Context& ctx, uint8_t*) {
+    game::VrTick(ctx);
     using clock = std::chrono::steady_clock;
     static clock::time_point last;
     static float carry;
@@ -189,8 +192,10 @@ void FieldOfView(X86Context& ctx, uint8_t*) {
     float aim = data ? G<float>(data + kDataAimZoom) : 1;
     float zoom = ctx.xmm[0].f[0];
     float hip = aim > 1 ? std::clamp((aim - zoom) / (aim - 1), 0.0f, 1.0f) : 1.0f;
-    float view = 1 + (Widen(game::Opt().fov) - 1) * hip;
+    bool vr = vr::ReadTracking().active;
+    float view = vr ? Widen(120u) : 1 + (Widen(game::Opt().fov) - 1) * hip;
     g_gun = view / (1 + (Widen(game::Opt().viewmodel_fov) - 1) * hip);
+    if (vr) g_gun = 1;
     float& fov = ctx.xmm[1].f[0];
     g_game_fov = fov;
     if (view != 1) fov = std::atan(std::tan(fov * kHalf) * view) / kHalf;
@@ -219,14 +224,24 @@ constexpr float kNearPlane = 0.08f;  // every camera's, set once at renderer ini
 // Wider than the game's 70 it shows parts nearer than the near plane, which are kept
 X86_EXTERN_FUNC(__imp__sub_00176F60);
 X86_FUNC(sub_00176F60) {
+    std::lock_guard<std::recursive_mutex> guard(d3d::Lock());
+    auto& state = d3d::State();
+    uint32_t previous_space = state.vr_space;
+    state.vr_space = 1;
+    auto head = vr::ReadScene().game_head;
+    state.vr_game_head = {head.rotation.x,head.rotation.y,head.rotation.z,head.rotation.w,
+                          head.position.x,head.position.y,head.position.z,head.valid ? 1.f : 0.f};
     bool list = ctx.esi == R32(kDisplay) + kDisplayDrawLists + kGunDrawList * kDrawListSize;
+    if (list) game::VrRig(true);
     bool scale = list && g_gun != 1;
     bool keep_near = list && game::Opt().viewmodel_fov > kGameFov;
     if (scale) d3d::ViewScale(g_gun);
     if (keep_near) d3d::NearDepth(kNearPlane);
     __imp__sub_00176F60(ctx, base);
+    if (list) game::VrRig(false);
     if (scale) d3d::ViewScale(1);
     if (keep_near) d3d::NearDepth(0);
+    state.vr_space = previous_space;
 }
 
 static uint32_t Player() { return R32(kWorld) + kWorldPlayer; }
@@ -289,7 +304,13 @@ X86_EXTERN_FUNC(__imp__sub_001D2860);
 X86_FUNC(sub_001D2860) {
     uint32_t from = R32(ctx.esp);
     uint32_t out = R32(ctx.esp + 4);
+    uint32_t player = ctx.ecx;
     __imp__sub_001D2860(ctx, base);
+    vr::Matrix muzzle;
+    if (game::VrMuzzle(player,muzzle)) {
+        std::memcpy(HostPtr(out),muzzle.m.data(),64);
+        return;
+    }
     if (g_gun != 1 && (from == kFromTracerA || from == kFromTracerB)) OnGun(out + kMatrixPosition, true);
 }
 
@@ -344,7 +365,7 @@ X86_FUNC(sub_001EEFD0) {
     float& wait = G<float>(weapon + kWeaponWait);
     float rest = wait;
     float dt = Dt();
-    __imp__sub_001EEFD0(ctx, base);
+    game::VrWeaponUpdate(ctx, base);
     uint32_t me = R32(weapon + kWeaponOwner);
     if (me == Player()) {
         if (R32(weapon + kWeaponState) != 1 || wait != rest) g_idle_early = false;
@@ -607,7 +628,7 @@ void DrawListRoom(X86Context&, uint8_t*) {
 }
 
 // reload animations start the screen blur
-bool ReloadBlur(X86Context&, uint8_t*) { return game::Opt().reload_blur; }
+bool ReloadBlur(X86Context&, uint8_t*) { return !vr::ReadTracking().active && game::Opt().reload_blur; }
 
 // the blur holds for the animation's frames times the last frame's time: frames of the game's frame rate instead
 constexpr uint32_t kAnimationFrames = 0x1C;

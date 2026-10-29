@@ -1,9 +1,12 @@
 #include "vr/types.h"
 #include <algorithm>
 #include <mutex>
+#include <chrono>
+#include <cstdlib>
+#include <string>
 
 namespace vr {
-namespace { std::mutex lock; Tracking current; std::array<std::array<float,2>,2> haptics{}; }
+namespace { std::mutex lock; Tracking current; Scene scene; std::array<std::array<float,2>,2> haptics{}; }
 Tracking ReadTracking() { std::lock_guard guard(lock); return current; }
 void PublishTracking(const Tracking& value) { std::lock_guard guard(lock); current=value; }
 void RequestHaptic(int hand, float amplitude, float seconds) {
@@ -13,5 +16,44 @@ void RequestHaptic(int hand, float amplitude, float seconds) {
 }
 std::array<float,2> TakeHaptic(int hand) {
     std::lock_guard guard(lock); auto value=haptics[hand]; haptics[hand]={}; return value;
+}
+Scene ReadScene() {std::lock_guard guard(lock);return scene;}
+void SetGameplay(bool playing,uint32_t weapon) {
+    std::lock_guard guard(lock); scene.gameplay=playing; scene.weapon=weapon;
+}
+bool HeadLook(float& yaw_degrees,float& pitch_degrees) {
+    auto tracking=ReadTracking();
+    static bool initialized=false,turned=false,recentered=false;
+    static Vec3 origin;
+    static float last_yaw=0,last_pitch=0;
+    static auto last_time=std::chrono::steady_clock::now();
+    auto now=std::chrono::steady_clock::now();
+    float dt=std::clamp(std::chrono::duration<float>(now-last_time).count(),0.f,.05f);last_time=now;
+    if(!tracking.active || !tracking.focused || !tracking.head.valid) {initialized=false;return false;}
+    auto head=tracking.head;
+    const Vec3 forward=Rotate(head.rotation,{0,0,-1});
+    float yaw=std::atan2(-forward.x,-forward.z),pitch=std::asin(std::clamp(forward.y,-1.f,1.f));
+    bool recenter=tracking.hands[0].secondary && tracking.hands[0].squeeze>0.8f;
+    if(!initialized || (recenter && !recentered)) {
+        origin=head.position;last_yaw=yaw;last_pitch=pitch;initialized=true;
+    }
+    recentered=recenter;
+    constexpr float degrees=57.295779513f;
+    yaw_degrees=std::remainder(yaw-last_yaw,6.283185307f)*degrees;
+    pitch_degrees=-(pitch-last_pitch)*degrees;
+    last_yaw=yaw;last_pitch=pitch;
+    float turn=tracking.hands[1].stick_x;
+    static bool smooth=[] {auto* value=std::getenv("BLACK_VR_TURN");return value && std::string(value)=="smooth";}();
+    static float snap=[] {auto* value=std::getenv("BLACK_VR_SNAP_DEGREES");return value ? std::clamp(std::strtof(value,nullptr),15.f,90.f):30.f;}();
+    if(smooth) {
+        if(std::fabs(turn)>.2f) yaw_degrees-=std::copysign((std::fabs(turn)-.2f)/.8f*90.f*dt,turn);
+    } else {
+        if(std::fabs(turn)<0.3f) turned=false;
+        if(std::fabs(turn)>0.7f && !turned) {yaw_degrees-=std::copysign(snap,turn);turned=true;}
+    }
+    Quat yaw_q{0,std::sin(yaw*0.5f),0,std::cos(yaw*0.5f)};
+    Quat pitch_q{std::sin(pitch*0.5f),0,0,std::cos(pitch*0.5f)};
+    {std::lock_guard guard(lock);scene.game_head={Multiply(yaw_q,pitch_q),origin,true};}
+    return true;
 }
 }

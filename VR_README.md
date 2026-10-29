@@ -1,0 +1,101 @@
+# Black VR alpha — Quest 3 / Linux
+
+This branch runs the Xbox recomp natively through Vulkan and OpenXR on the Legion, streamed by WiVRn to Quest 3. The Mac is the development machine. The verified GPU is an **RTX 3060 Laptop, 6 GB**, with a Ryzen 7 5800H.
+
+The implementation plan and unfinished work are in [VR_PLAN.md](VR_PLAN.md).
+
+## Play on the Legion
+
+1. Start WiVRn: `systemctl --user start wivrn.service`.
+2. Connect the Quest's WiVRn application to the Legion, as during the successful initial test.
+3. From the Legion checkout: `./run-vr.sh --diagnostics`.
+
+The installed development checkout is `/home/valvey/src/black-vr`. From the Mac:
+
+```sh
+ssh valvey@legion5
+cd /home/valvey/src/black-vr
+DISPLAY=:0 SDL_VIDEODRIVER=x11 ./run-vr.sh --diagnostics
+```
+
+Menus and films appear on a floating screen; gameplay switches to immersive stereo. The desktop mirrors the left eye. Close Black before launching another copy.
+
+Useful alternatives:
+
+```sh
+./run-vr.sh --button-reload   # original timed reload as a fallback
+./run-vr.sh --screen          # floating-screen presentation throughout
+./run-vr.sh --smooth-turn     # 90 degrees/second at full stick
+./run-vr.sh --hand-movement   # locomotion relative to the left controller
+```
+
+Default turning is 30-degree snap turn. Set `BLACK_VR_SNAP_DEGREES=45` to change it (15–90). Default locomotion follows the head. Left grip + Y recenters the tracking origin, useful for standing/seated calibration. The original crouch control remains available.
+
+## Controls
+
+| Quest control | Action |
+| --- | --- |
+| Left stick | Move / menu navigation |
+| Right stick horizontal | Snap turn (or optional smooth turn) |
+| Right trigger | Fire from the tracked muzzle |
+| Right A | Confirm in menus; eject magazine in physical reload mode |
+| Right B | Interact |
+| Right stick click | Original melee action |
+| Left trigger | Aim / scope input |
+| Left X | Original grenade action |
+| Left Y | Change weapon |
+| Left stick click | Crouch |
+| Left menu | Start / pause |
+| Left grip + Y | Recenter |
+| Left grip near weapon fore-end | Two-hand support / aim alignment |
+
+Motion aiming is currently right handed. The original arms follow the controllers using the existing rig; this is an initial pose adjustment, with visible stretching possible. Aim assist is disabled during VR tracking. Reload blur is disabled and headset projection retains its own FOV while aiming.
+
+## Physical reload
+
+For the pistol and magazine-fed weapons:
+
+1. Press right A to eject, or grip the magazine well with the left hand. Retained rounds return to the ammunition pouch once.
+2. Release the old magazine. Grip near the **left hip**, about 24 cm left, 53 cm below, and 10 cm behind the recentered head position, to take fresh ammunition.
+3. Bring the left hand to the magazine well and release grip to insert.
+4. After an empty reload, grip near the slide/bolt and pull backward about 8 cm.
+
+A tactical reload does not require the last step. No ammunition is reserved invisibly: rounds transfer only on ejection and insertion, so weapon switches cannot duplicate them. Original timed automatic reloads and animation-driven ammo transfers are suppressed for the active physical weapon.
+
+Tube-fed and single-round interaction paths also exist, using individual rounds from the hip. Their geometry and mechanism behavior remain provisional. Use `--button-reload` if a weapon's interaction does not align well.
+
+| Weapon path | Evidence / current limitation |
+| --- | --- |
+| BG1_PST pistol | Live first-level preview: controller-directed shots, tactical reload, empty reload and slide operation checked against guest ammo |
+| Other magazine-fed guns | Generic profiles implemented; individual offsets/rigs need gameplay and headset checks |
+| Shotguns | Per-shell insertion path implemented; pump/animation timing still needs integration checks |
+| RPG / grenade launcher | Single-round loading path exists; projectile aiming and detailed loading mechanism remain unfinished |
+| Scopes / suppressors / grenades | Original button actions retained; proper VR optics and hand gestures remain unfinished |
+
+## Evidence and limitations
+
+- The user verified **picture and Touch controls on Quest 3** at the floating-screen stage.
+- Subsequent immersive stereo and weapon work has been built and exercised in the desktop preview. **It has not yet been checked in the headset.**
+- The first level renders separately for both eyes with head pose correction. Simulation and ammunition run once.
+- Live pistol test: `11 loaded + 30 reserve → 0 + 41 → 15 + 26`; empty test: `0 + 26 → 15 + 11`, with firing blocked until slide operation. Controller yaw changed recorded shot direction while head yaw stayed fixed.
+- The focused check covers stereo disparity, ammunition conservation, tactical/empty reload, chamber operation and interruption. It runs with `tools/check-vr.sh` on Mac or Linux.
+- Initial three-view rendering measured roughly 27–30 fps in the first room, CPU limited. The renderer now uses two views and shares geometry and vertex constants. A stable 72 Hz combat target is still unfinished; performance claims require measurements of the final build and later headset checks.
+- Leaning has no world collision constraint yet. Extreme pitch, wall proximity, scopes, particles, shadow cameras, damage effects and scene transitions need further visual checks.
+- Left-hand pose placement is provisional, not full arm IK. Magazine and slide names are discovered from the original rig; weapons with different naming/hierarchy can need adjustment.
+- Runtime loss/reconnection may require restarting Black. Do not infer tracking or controller alignment from a successful build.
+
+## Development and diagnostics
+
+```sh
+python3 tools/prepare_assets.py '.assets/Black (USA).iso' --compact
+cmake --preset release
+cmake --build --preset release -j2
+tools/check-vr.sh
+./run-vr.sh --preview --diagnostics
+```
+
+The preview works without a connected headset. Edit `.local/vr-preview.toml` while it runs: position is OpenXR meters, angles are degrees, `grip` and `trigger` range from zero to one. `primary`, `secondary`, `menu` and `stick_click` are booleans. It uses the same interaction code as OpenXR.
+
+Diagnostics write `.local/game-state.txt` and log frame timings, reload transfers and shot origin/direction. For scoped remote menu checks, write `START 250`, `A 250`, `LY=1 1000` or `RT 500` to `.local/pad-command`. This affects this game instance only. `XBE_SNAPSHOT=4` captures the desktop every four seconds; snapshots contain game imagery and remain ignored.
+
+The original ISO is untouched. Extracted assets, compact ISO, saves, local captures and analysis dumps remain outside Git. The Linux SDK's provenance is recorded in [sdk/UPSTREAM.md](sdk/UPSTREAM.md).
