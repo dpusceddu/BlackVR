@@ -14,6 +14,7 @@
 #include "core/log.h"
 #include "game/flash.h"
 #include "game/layout.h"
+#include "game/vr.h"
 #include "xdk/hle.h"
 #include "vr/types.h"
 
@@ -72,6 +73,7 @@ void MouseLook(X86Context& ctx, uint8_t*) {
         ctx.xmm[3].f[0]=ctx.xmm[0].f[0]=0;
         G<float>(ctx.esi + kControllerYaw) += yaw;
         G<float>(ctx.esi + kControllerPitch) += pitch;
+        game::VrCameraState();
         return;
     }
     float dx;

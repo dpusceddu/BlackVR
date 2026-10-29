@@ -228,9 +228,6 @@ X86_FUNC(sub_00176F60) {
     auto& state = d3d::State();
     uint32_t previous_space = state.vr_space;
     state.vr_space = 1;
-    auto head = vr::ReadScene().game_head;
-    state.vr_game_head = {head.rotation.x,head.rotation.y,head.rotation.z,head.rotation.w,
-                          head.position.x,head.position.y,head.position.z,head.valid ? 1.f : 0.f};
     bool list = ctx.esi == R32(kDisplay) + kDisplayDrawLists + kGunDrawList * kDrawListSize;
     if (list) game::VrRig(true);
     bool scale = list && g_gun != 1;

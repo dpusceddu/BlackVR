@@ -10,6 +10,7 @@
 #include <fstream>
 #include <sstream>
 #include "core/log.h"
+#include "gpu/backend.h"
 #include "common/mouse_keyboard.h"
 
 namespace vr {
@@ -41,6 +42,7 @@ static bool CommandPad(input::Pad& pad) {
             const char* names[]={"A","B","X","Y","BLACK","WHITE","LT","RT"};
             for(int i=0;i<8;i++) if(name==names[i]) held.analog[i]=255;
             if(name.rfind("TEXT:",0)==0) for(unsigned char c:name.substr(5)) input::OnChar(c);
+            if(name=="CAPTURE") gpu::g_capture=true;
             until=now+std::chrono::milliseconds(std::clamp(milliseconds,1,10000));
             LOGR("Development input: %s (%d ms)",name.c_str(),milliseconds);
         }
@@ -68,9 +70,11 @@ bool ApplyPad(int port, input::Pad& pad) {
     // Turning is applied as a discrete yaw change beside head tracking in MouseLook.
     pad.analog[7]=uint8_t(std::clamp(right.trigger,0.f,1.f)*255);
     const auto weapon=ReadWeapon();
+    // Notices use A over the active world; the weapon hook blocks timed reloads.
+    pad.analog[0]=right.primary ? 255:0;
     if(gameplay && weapon.manual) {
         if(!weapon.can_fire) pad.analog[7]=0;
-    } else pad.analog[0]=right.primary ? 255 : 0; // confirm / button reload fallback
+    }
     pad.analog[2]=right.secondary ? 255 : 0; // interact
     pad.analog[1]=right.stick_click ? 255 : 0; // melee
     pad.analog[6]=left.primary ? 255 : 0; // grenade

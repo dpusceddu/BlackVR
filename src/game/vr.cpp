@@ -1,7 +1,9 @@
 #include "vr/types.h"
 #include "vr/weapons.h"
+#include "vr/rig.h"
 #include "game/vr.h"
 #include "game/layout.h"
+#include "xdk/d3d8.h"
 #include "core/log.h"
 #include "xdk/hle.h"
 #include <chrono>
@@ -14,6 +16,13 @@ using namespace kernel;
 using namespace layout;
 
 namespace game {
+void VrCameraState() {
+    auto head=vr::ReadScene().game_head;
+    std::lock_guard<std::recursive_mutex> guard(d3d::Lock());
+    d3d::State().vr_game_head={head.rotation.x,head.rotation.y,head.rotation.z,head.rotation.w,
+        head.position.x,head.position.y,head.position.z,head.valid ? 1.f:0.f};
+}
+
 static vr::Matrix ReadMatrix(uint32_t at) {
     vr::Matrix m;
     std::memcpy(m.m.data(),HostPtr(at),64);
@@ -21,7 +30,7 @@ static vr::Matrix ReadMatrix(uint32_t at) {
     m.m[3]=m.m[7]=m.m[11]=0;m.m[15]=1;return m;
 }
 static bool VrPose(uint32_t player,vr::Pose pose,vr::Matrix& world) {
-    auto scene=vr::ReadScene();auto tracking=vr::ReadTracking();
+    auto scene=vr::ReadScene();auto tracking=vr::ReadGameTracking();
     uint32_t actual=R32(kWorld)+kWorldPlayer;
     if(!scene.gameplay || player!=actual || !tracking.active || !tracking.focused || !scene.game_head.valid || !pose.valid) return false;
     pose.position=vr::Rotate(vr::Conjugate(scene.game_head.rotation),pose.position-scene.game_head.position);
@@ -38,14 +47,14 @@ bool VrMuzzle(uint32_t player,vr::Matrix& world) {
 }
 
 void VrRig(bool begin) {
-    struct Saved {uint32_t address;std::array<float,16> matrix;};
-    static thread_local std::vector<Saved> saved;
-    if(!begin) {
-        for(auto& bone:saved) std::memcpy(HostPtr(bone.address),bone.matrix.data(),64);
-        saved.clear();return;
-    }
-    auto gun=vr::ReadWeapon();auto tracking=vr::ReadTracking();
-    if(!gun.id || !tracking.active || !tracking.focused || !tracking.hands[0].grip.valid) return;
+    static thread_local vr::RigPatch patch;
+    if(!begin) {patch.Restore();return;}
+    auto gun=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
+    if(!gun.id || !tracking.active || !tracking.focused) return;
+    static vr::Pose last_left;
+    if(tracking.hands[0].grip.valid) last_left=tracking.hands[0].grip;
+    else if(last_left.valid) tracking.hands[0].grip=last_left;
+    else return;
     uint32_t player=R32(kWorld)+kWorldPlayer,model=R32(player+0x320),anim=R32(player+0x328);
     uint32_t mesh=model ? R32(model) : 0,instance=anim ? R32(anim+0x54) : 0;
     if(!mesh || !instance) return;
@@ -53,48 +62,95 @@ void VrRig(bool begin) {
     if(!count || count>192 || !names || !remap) return;
     uint32_t palettes[]={R32(instance+0x50),R32(instance+0x54)};
     for(auto address:palettes) if(!address || !mem::IsCommitted(address) || !mem::IsCommitted(address+count*64-1)) return;
-    vr::Matrix left_world,inverse_root;
-    if(!VrPose(player,tracking.hands[0].grip,left_world) || !vr::Inverse(ReadMatrix(player+0x460),inverse_root)) return;
-    auto left_model=vr::Product(left_world,inverse_root);
-    vr::Vec3 target{left_model.m[12],left_model.m[13],left_model.m[14]},hand_delta;
-    bool wrist=false,has_magazine=false;
+    vr::Matrix inverse_root;
+    if(!vr::Inverse(ReadMatrix(player+0x460),inverse_root)) return;
+    auto model_pose=[&](vr::Pose pose,vr::Matrix& result) {
+        vr::Matrix world;if(!VrPose(player,pose,world)) return false;
+        result=vr::Product(world,inverse_root);return true;
+    };
+    vr::Matrix left_model;
+    if(!model_pose(tracking.hands[0].grip,left_model)) return;
     std::vector<std::string> bone_names(count);
+    std::vector<uint32_t> indices(count);
+    bool has_magazine=false;
+    int shoulder[2]={-1,-1},elbow[2]={-1,-1},wrist[2]={-1,-1};
     for(uint32_t i=0;i<count;i++) {
-        bone_names[i]=ReadCString(R32(names+i*4),24);
+        bone_names[i]=ReadCString(R32(names+i*4),24);indices[i]=R32(remap+i*4);
         if(bone_names[i].find("Magazine")!=std::string::npos) has_magazine=true;
-        if(bone_names[i]=="Wrist_lft") {
-            uint32_t index=R32(remap+i*4);if(index>=count) continue;
-            auto matrix=ReadMatrix(palettes[0]+index*64);
-            hand_delta=target-vr::Vec3{matrix.m[12],matrix.m[13],matrix.m[14]};wrist=true;
+        for(int hand=0;hand<2;hand++) {
+            const std::string suffix=hand ? "_rt":"_lft";
+            if(bone_names[i]=="Shoulder"+suffix) shoulder[hand]=int(i);
+            if(bone_names[i]=="Elbow"+suffix) elbow[hand]=int(i);
+            if(bone_names[i]=="Wrist"+suffix) wrist[hand]=int(i);
+        }
+    }
+    auto bone=[&](int i) {return ReadMatrix(palettes[0]+indices[size_t(i)]*64);};
+    vr::Matrix arm_delta[2][3];bool arm_valid[2]={};
+    static uint32_t calibrated_mesh=0,calibrated_instance=0;static uint64_t calibrated_weapon=0;
+    static vr::Matrix left_alignment;
+    if(mesh!=calibrated_mesh || instance!=calibrated_instance || gun.generation!=calibrated_weapon) {
+        calibrated_mesh=calibrated_instance=0;
+    }
+    for(int hand=0;hand<2;hand++) {
+        if(shoulder[hand]<0 || elbow[hand]<0 || wrist[hand]<0 ||
+           indices[size_t(shoulder[hand])]>=count || indices[size_t(elbow[hand])]>=count || indices[size_t(wrist[hand])]>=count) continue;
+        vr::Matrix old_s=bone(shoulder[hand]),old_e=bone(elbow[hand]),old_w=bone(wrist[hand]);
+        auto body=tracking.head;float yaw=vr::Yaw(body.rotation);
+        body.rotation={0,std::sin(yaw*.5f),0,std::cos(yaw*.5f)};
+        auto shoulder_pose=body,pole_pose=body;
+        shoulder_pose.position=body.position+vr::Rotate(body.rotation,{hand ? .18f:-.18f,-.23f,.06f});
+        pole_pose.position=body.position+vr::Rotate(body.rotation,{hand ? .42f:-.42f,-.50f,.12f});
+        vr::Matrix shoulder_model,pole_model;
+        if(!model_pose(shoulder_pose,shoulder_model) || !model_pose(pole_pose,pole_model)) continue;
+        // The right palm stays on the original gun grip; the left follows its controller in all six axes.
+        vr::Matrix desired_w=hand ? old_w:left_model;
+        if(!hand) {
+            if(!calibrated_mesh) {
+                vr::Matrix reference_hand,inverse_hand;
+                // Align the native palm against the gun grip, independent of where the left hand was at equip.
+                if(!model_pose(tracking.hands[1].grip,reference_hand) ||
+                   !vr::Inverse(vr::RotationOnly(reference_hand),inverse_hand)) continue;
+                left_alignment=vr::Product(vr::RotationOnly(old_w),inverse_hand);
+                calibrated_mesh=mesh;calibrated_instance=instance;calibrated_weapon=gun.generation;
+            }
+            desired_w=vr::Product(left_alignment,vr::RotationOnly(left_model));
+            vr::Position(desired_w,vr::Position(left_model));
+        }
+        auto joints=vr::SolveArm(vr::Position(shoulder_model),vr::Position(desired_w),vr::Position(pole_model),
+            (vr::Position(old_e)-vr::Position(old_s)).Length(),(vr::Position(old_w)-vr::Position(old_e)).Length());
+        auto new_s=vr::Product(vr::RotationOnly(old_s),vr::RotateFromTo(vr::Position(old_e)-vr::Position(old_s),joints.elbow-joints.shoulder));
+        auto new_e=vr::Product(vr::RotationOnly(old_e),vr::RotateFromTo(vr::Position(old_w)-vr::Position(old_e),joints.wrist-joints.elbow));
+        vr::Position(new_s,joints.shoulder);vr::Position(new_e,joints.elbow);vr::Position(desired_w,joints.wrist);
+        vr::Matrix previous[]={old_s,old_e,old_w},next[]={new_s,new_e,desired_w};
+        arm_valid[hand]=true;
+        for(int part=0;part<3;part++) {
+            vr::Matrix inverse;
+            if(!vr::Inverse(previous[part],inverse)) {arm_valid[hand]=false;break;}
+            arm_delta[hand][part]=vr::Product(inverse,next[part]);
         }
     }
     for(uint32_t i=0;i<count;i++) {
-        uint32_t index=R32(remap+i*4);if(index>=count) continue;
+        if(indices[i]>=count) continue;
         const auto& name=bone_names[i];
         bool shell=gun.profile.loader!=vr::Loader::Magazine && (name.find("Shell")!=std::string::npos || name.find("Rocket")!=std::string::npos);
         bool magazine=shell || name.find(has_magazine ? "Magazine":"Clip")!=std::string::npos;
         bool slide=name.find("Slide")!=std::string::npos || name.find("Bolt")!=std::string::npos || name.find("Pumpgrip")!=std::string::npos;
-        float weight=name.find("_lft")!=std::string::npos ? 1.f:0.f;
-        if(name=="Shoulder_lft") weight=0;
-        if(name=="Elbow_lft") weight=.45f;
-        if(name=="Joint_wrist_twist") weight=.8f;
-        if(!weight && !magazine && !slide) continue;
-        for(uint32_t palette:palettes) {
-            uint32_t address=palette+index*64;Saved old{address,{}};
-            std::memcpy(old.matrix.data(),HostPtr(address),64);saved.push_back(old);
+        int hand=name.find("_lft")!=std::string::npos || name=="Joint_wrist_twist" ? 0:name.find("_rt")!=std::string::npos ? 1:-1;
+        int part=name.find("Shoulder")!=std::string::npos ? 0:name.find("Elbow")!=std::string::npos || name=="Joint_wrist_twist" ? 1:2;
+        if(hand<0 && !magazine && !slide) continue;
+        for(int p=0;p<2;p++) {
+            if(p && palettes[1]==palettes[0]) continue;
+            uint32_t address=palettes[p]+indices[i]*64;
             auto matrix=ReadMatrix(address);
-            if(weight && wrist) for(int j=0;j<3;j++) {
-                const float delta[]={hand_delta.x,hand_delta.y,hand_delta.z};matrix.m[12+j]+=delta[j]*weight;
-            }
+            if(hand>=0 && arm_valid[hand]) matrix=vr::Product(matrix,arm_delta[hand][part]);
             if(magazine && gun.phase!=vr::ReloadPhase::Ready && gun.phase!=vr::ReloadPhase::NeedsRack) {
                 if(gun.magazine_in_hand) {
                     if(shell) matrix=left_model;
-                    matrix.m[12]=target.x;matrix.m[13]=target.y;matrix.m[14]=target.z;
-                }
-                else for(int j=0;j<12;j++) matrix.m[j]=0;
+                    vr::Position(matrix,vr::Position(left_model));
+                } else for(int j=0;j<12;j++) matrix.m[j]=0;
             }
             if(slide) matrix.m[14]-=.08f*gun.mechanism_pull;
-            std::memcpy(HostPtr(address),matrix.m.data(),64);
+            patch.Apply(&G<float>(address),matrix);
         }
     }
 }
@@ -129,7 +185,7 @@ void VrTick(X86Context&) {
     uint32_t reserve=data && type<10 ? G<uint16_t>(player+0x278+type*2) : 0;
     std::string name=weapon ? DecodeWeapon(weapon) : "";
     vr::Ammunition ammo{int(clip),int(reserve),data ? int(R32(data+0x60)) : 0};
-    auto tracking=vr::ReadTracking();
+    auto tracking=vr::LatchGameTracking();
     auto interaction_tracking=tracking;interaction_tracking.focused=tracking.focused && immersive;
     auto interaction=vr::UpdateWeapon(weapon,name,interaction_tracking,ammo);
     if(tracking.active && magazine && data && type<10) {
@@ -143,9 +199,9 @@ void VrTick(X86Context&) {
             }
             LOGR("VR reload %s: %u/%u -> %d/%d (%s)",name.c_str(),clip,reserve,ammo.loaded,ammo.reserve,vr::PhaseName(interaction.phase));
         }
-        static uint32_t last_weapon=0,last_clip=0;
-        if(last_weapon==weapon && clip<last_clip) vr::RequestHaptic(1,interaction.two_handed ?.45f:.7f,.045f);
-        last_weapon=weapon;last_clip=uint32_t(ammo.loaded);
+        static uint64_t last_weapon=0;static uint32_t last_clip=0;
+        if(last_weapon==interaction.generation && clip<last_clip) vr::RequestHaptic(1,interaction.two_handed ?.45f:.7f,.045f);
+        last_weapon=interaction.generation;last_clip=uint32_t(ammo.loaded);
     }
     static const char* debug=std::getenv("BLACK_VR_STATE");
     if(!debug) return;
@@ -201,14 +257,14 @@ X86_FUNC(sub_001CEF40) {
 
 // In VR physical mode, the guest must not start a timed automatic reload or transfer rounds on an animation event.
 static bool PhysicalWeapon(uint32_t weapon) {
-    auto tracking=vr::ReadTracking();auto current=vr::ReadWeapon();
+    auto tracking=vr::ReadGameTracking();auto current=vr::ReadWeapon();
     return weapon && current.id==weapon && current.manual && tracking.active && vr::ReadScene().gameplay;
 }
 X86_EXTERN_FUNC(__imp__sub_001EEFD0);
 void VrWeaponUpdate(X86Context& ctx,uint8_t* base) {
     uint32_t stack=ctx.esp,weapon=R32(stack+4);
     if(!PhysicalWeapon(weapon)) {__imp__sub_001EEFD0(ctx,base);return;}
-    auto interaction=vr::ReadWeapon();auto tracking=vr::ReadTracking();
+    auto interaction=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
     uint32_t fire=R32(stack+8),alternate=R32(stack+12),reload=R32(stack+20);
     W32(stack+20,0);
     if(!interaction.can_fire || !tracking.focused || !tracking.hands[1].aim.valid) {W32(stack+8,0);W32(stack+12,0);}

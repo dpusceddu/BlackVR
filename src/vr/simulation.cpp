@@ -25,6 +25,7 @@ void SimulateTracking() {
             modified=stamp;
             try {
                 auto table=toml::parse_file(file);
+                tracking.preview_stereo=table["preview"]["stereo"].value_or(true);
                 auto pose=[&](const char* name,Pose& p) {
                     auto t=table[name];if(!t.is_table()) return;
                     if(auto* a=t["position"].as_array();a && a->size()==3)
@@ -33,7 +34,7 @@ void SimulateTracking() {
                     float y=t["yaw"].value_or(0.f)*half,x=t["pitch"].value_or(0.f)*half,z=t["roll"].value_or(0.f)*half;
                     p.rotation=Multiply(Multiply({0,std::sin(y),0,std::cos(y)},
                                                 {std::sin(x),0,0,std::cos(x)}),{0,0,std::sin(z),std::cos(z)});
-                    p.valid=true;
+                    p.valid=t["valid"].value_or(true);
                 };
                 pose("head",tracking.head);
                 for(int i=0;i<2;i++) {

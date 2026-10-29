@@ -36,9 +36,13 @@ struct Tracking {
     double display_seconds=0;
     uint64_t serial=0;
     bool active=false, focused=false, external_pacing=false;
+    bool preview_stereo=true;
 };
 // A complete snapshot is handed between XR/render and game threads.
 Tracking ReadTracking();
+Tracking ReadGameTracking();
+// Latch once per native game frame; rendering may use a newer prediction.
+Tracking LatchGameTracking();
 void PublishTracking(const Tracking& value);
 void RequestHaptic(int hand, float amplitude, float seconds);
 struct Scene {

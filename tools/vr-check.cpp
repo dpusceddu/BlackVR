@@ -1,7 +1,15 @@
 #include "vr/stereo.h"
+#include "vr/rig.h"
+#include "vr/game_input.h"
+#include "core/input.h"
+#include "core/log.h"
 #include "vr/weapons.h"
 #include <cstdio>
 #include <cstdlib>
+
+// The input regression uses the actual pad mapper without a window or a guest process.
+namespace input {void OnChar(unsigned) {}}
+namespace logx {void Write(Level,const char*,...) {}}
 
 static void Require(bool condition,const char* message) {
     if(!condition) {std::fprintf(stderr,"VR check failed: %s\n",message);std::exit(1);}
@@ -22,28 +30,31 @@ int main() {
     tracking.hands[1].aim=tracking.hands[1].grip={{},{.25f,1.3f,-.4f},true};
     auto& hand=tracking.hands[0];hand.grip={{},{-.25f,1.3f,-.4f},true};
     vr::Ammunition ammo{12,30,15};auto profile=vr::Profile("BG1_PST");
-    auto step=[&] {auto frame=vr::UpdateWeapon(1,"BG1_PST",tracking,ammo);Require(ammo.loaded+ammo.reserve==42,"conserve ammunition through reload");return frame;};
+    auto step=[&] {tracking.display_seconds+=.4;auto frame=vr::UpdateWeapon(1,"BG1_PST",tracking,ammo);Require(ammo.loaded+ammo.reserve==42,"conserve ammunition through reload");return frame;};
     step();tracking.hands[1].primary=true;
+    Require(step().phase==vr::ReloadPhase::Ready && ammo.loaded==12,"tapping A does not eject a magazine");
+    vr::PublishTracking(tracking);vr::LatchGameTracking();vr::SetGameplay(true,1);input::Pad pad;
+    Require(vr::ApplyPad(0,pad) && pad.analog[0]==255,"A reaches native tutorial notices during manual gameplay");
     Require(step().phase==vr::ReloadPhase::Removed && ammo.loaded==0 && ammo.reserve==42,"eject returns retained rounds exactly once");
     step();tracking.hands[1].primary=false;step();
     hand.grip.position={-.24f,1.12f,.10f};hand.squeeze=1;
     Require(step().phase==vr::ReloadPhase::FreshMagazine,"retrieve magazine from pouch");
     hand.grip.position=tracking.hands[1].grip.position+profile.magazine;hand.squeeze=0;
     Require(step().can_fire && ammo.loaded==15 && ammo.reserve==27,"tactical insertion commits once");
-    ammo={0,42,15};tracking.hands[1].primary=true;step();tracking.hands[1].primary=false;step();
+    ammo={0,42,15};tracking.hands[1].primary=true;step();step();tracking.hands[1].primary=false;step();
     hand.grip.position={-.24f,1.12f,.10f};hand.squeeze=1;step();
     hand.grip.position=tracking.hands[1].grip.position+profile.magazine;hand.squeeze=0;
     Require(step().phase==vr::ReloadPhase::NeedsRack,"empty reload requires chamber operation");
     hand.grip.position=tracking.hands[1].grip.position+profile.mechanism;hand.squeeze=1;step();
     hand.grip.position.z+=.09f;
     Require(step().can_fire,"slide pull makes weapon ready");
-    tracking.hands[1].primary=true;step();
+    tracking.hands[1].primary=true;step();step();
     auto switched=vr::UpdateWeapon(2,"BG1_AK1",tracking,ammo);
     Require(switched.phase==vr::ReloadPhase::Ready && ammo.loaded+ammo.reserve==42,"interrupted reload survives weapon switch without hidden rounds");
     float yaw=0,pitch=0;
-    tracking.head.rotation={std::sin(.2617994f),0,0,std::cos(.2617994f)};vr::PublishTracking(tracking);
+    tracking.head.rotation={std::sin(.2617994f),0,0,std::cos(.2617994f)};vr::PublishTracking(tracking);vr::LatchGameTracking();
     Require(vr::HeadLook(yaw,pitch,0) && std::fabs(pitch+30)<.001f,"initial head pitch follows gravity");
-    tracking.head.rotation={std::sin(.6981317f),0,0,std::cos(.6981317f)};vr::PublishTracking(tracking);
+    tracking.head.rotation={std::sin(.6981317f),0,0,std::cos(.6981317f)};vr::PublishTracking(tracking);vr::LatchGameTracking();
     Require(vr::HeadLook(yaw,pitch,-30) && std::fabs(pitch+40)<.001f,"game pitch clamp leaves residual rotation to the eyes");
     tracking.head.rotation={};tracking.hands[1].primary=false;hand.squeeze=0;
     vr::Ammunition shells{6,24,6};auto shotgun=vr::Profile("BG1_SHG");
@@ -55,5 +66,27 @@ int main() {
     Require(!cycle().can_fire,"pump needs its forward stroke too");
     hand.grip.position.z-=.09f;
     Require(cycle().can_fire && shells.loaded==5 && shells.reserve==24,"full pump cycle preserves ammunition");
-    std::puts("VR: stereo, head pitch, magazine reloads, chamber operation, interruption and full pump cycle passed");
+    auto old_generation=vr::ReadWeapon().generation;
+    vr::Ammunition rifle{60,120,60};auto replaced=vr::UpdateWeapon(3,"BG1_AK1",tracking,rifle);
+    Require(replaced.profile.loader==vr::Loader::Magazine && replaced.phase==vr::ReloadPhase::Ready &&
+        replaced.generation!=old_generation,"pickup replaces the profile even when the guest reuses the weapon address");
+    vr::Ammunition interrupted{12,30,15};tracking.hands[1].primary=false;hand.squeeze=0;
+    auto resume=[&] {tracking.display_seconds+=.4;return vr::UpdateWeapon(4,"BG1_PST",tracking,interrupted);};
+    resume();tracking.hands[1].primary=true;resume();resume();tracking.hands[1].primary=false;resume();
+    hand.grip.valid=false;resume();hand.grip.valid=true;hand.squeeze=1;hand.grip.position={-.24f,1.12f,.10f};
+    Require(resume().phase==vr::ReloadPhase::Removed,"tracking recovery does not invent a grip gesture");
+    hand.squeeze=0;resume();hand.squeeze=1;
+    Require(resume().phase==vr::ReloadPhase::FreshMagazine && interrupted.loaded+interrupted.reserve==42,"a fresh grip resumes an interrupted reload");
+    std::array<float,16> native=vr::Matrix::Identity().m;native[3]=.4f;native[15]=.95f;
+    auto original=native;vr::RigPatch patch;auto changed=vr::Matrix::Identity();changed.m[12]=.3f;
+    patch.Apply(native.data(),changed);changed.m[12]=.6f;patch.Apply(native.data(),changed);
+    Require(native[12]==.3f && native[3]==.4f && native[15]==.95f,"aliased palettes are patched once and preserve W data");
+    patch.Restore();Require(native==original,"bone palettes restore exactly after drawing");
+    for(int i=0;i<1000;i++) {
+        vr::Vec3 target{std::sin(i*.07f),std::cos(i*.09f)*.7f,std::sin(i*.11f)*.8f};
+        auto arm=vr::SolveArm({0,0,0},target,{-.4f,-.3f,.1f},.27f,.25f);
+        Require(std::fabs((arm.elbow-arm.shoulder).Length()-.27f)<.0001f &&
+            std::fabs((arm.wrist-arm.elbow).Length()-.25f)<.0001f,"arm reach sweep preserves bone lengths");
+    }
+    std::puts("VR: stereo, input, head tracking, reloads, tracking recovery, palette restoration and arm reach passed");
 }

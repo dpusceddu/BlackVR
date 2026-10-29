@@ -3202,12 +3202,18 @@ void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const
     }
     vr::Matrix correction = vr::Matrix::Identity();
     // Light/shadow cameras and compositing passes retain their own transforms.
-    if (stereo_frame_ && s.vr_space && size.w == guest_w_ && size.h == guest_h_) {
+    // Level geometry and light volumes also draw directly, outside the model lists.
+    // Their depth-tested perspective passes must share the models' eye transform.
+    bool world_pass=s.vr_space==1 || (s.vr_space==0 && s.rs[kRsZEnable] &&
+        Cmp(SimpleState(s,kMZFunc))!=8 && (sh.prog || sh.fixed_transform));
+    if (stereo_frame_ && (world_pass || s.vr_space==2) && size.w == guest_w_ && size.h == guest_h_) {
         vr::Pose head{{s.vr_game_head[0],s.vr_game_head[1],s.vr_game_head[2],s.vr_game_head[3]},
                       {s.vr_game_head[4],s.vr_game_head[5],s.vr_game_head[6]},s.vr_game_head[7] != 0};
         const auto& eye = vr_eyes_[g_vr_eye == 2 ? 1 : 0];
         if (s.vr_space == 2) correction = vr::HudClip(vr::ReadTracking().head,eye);
-        else if (head.valid) correction = vr::EyeClip(s.transforms[kTsProjection], head, eye);
+        else {
+            if (head.valid) correction=vr::EyeClip(s.transforms[kTsProjection],head,eye);
+        }
     }
     Transpose(correction.m.data(), c.vr_clip);
     (void)k;
@@ -3257,6 +3263,8 @@ void VulkanBackend::CaptureInputs(const State& s, const Assembled& a, const Draw
 // the draw's line: its state, then its textures
 void VulkanBackend::CaptureDraw(const State& s, uint32_t prim, uint32_t count, const PsoKey& k, const DrawConstants& c,
                                const DrawTextures& stages) {
+    fprintf(cap_, "eye %u space %u proj %.4f %.4f %.4f %.4f | ",g_vr_eye,s.vr_space,
+        s.transforms[3][0],s.transforms[3][5],s.transforms[3][10],s.transforms[3][14]);
     fprintf(cap_,
             "%04u draw rt %08X ds %08X prim %u count %u vs %08X ps %08X blend %u %X %X zen %u %X zwrite %u zbias %d %.2f cull %u cw %X c0 %.3f %.3f %.3f %.3f",
             cap_i_++, s.rt.data, bound_ds_ ? s.zs.data : 0, prim, count, s.vs_handle, s.ps ? s.ps->handle : 0, k.blend,
@@ -3386,7 +3394,7 @@ void VulkanBackend::StartVrFrame() {
     if (vr_preview_) {
         vr::SimulateTracking();
         auto scene=vr::ReadScene();
-        stereo_frame_ = scene.gameplay && scene.game_head.valid;
+        stereo_frame_ = scene.gameplay && scene.game_head.valid && vr::ReadTracking().preview_stereo;
         auto head = vr::ReadTracking().head;
         for (int i=0;i<2;i++) {
             vr_eyes_[i] = {};

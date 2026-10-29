@@ -41,7 +41,8 @@ Default turning is 30-degree snap turn. Set `BLACK_VR_SNAP_DEGREES=45` to change
 | Left stick | Move / menu navigation |
 | Right stick horizontal | Snap turn (or optional smooth turn) |
 | Right trigger | Fire from the tracked muzzle |
-| Right A | Confirm in menus; eject magazine in physical reload mode |
+| Right A tap | Confirm menus and tutorial notices |
+| Right A hold (0.35 s) | Eject magazine in physical reload mode |
 | Right B | Interact |
 | Right B in menus | Back |
 | Right stick click | Original melee action |
@@ -57,13 +58,13 @@ Default turning is 30-degree snap turn. Set `BLACK_VR_SNAP_DEGREES=45` to change
 | Left grip + menu | Objectives |
 | Left grip near weapon fore-end | Two-hand support / aim alignment |
 
-Motion aiming is currently right handed. The original arms follow the controllers using the existing rig; this is an initial pose adjustment, with visible stretching possible. Aim assist is disabled during VR tracking. Reload blur is disabled and headset projection retains its own FOV while aiming. Quest button labels replace keyboard/Xbox prompts, and reload steps appear in the HUD. The HUD sits on a head-relative plane at 2.5 m rather than at infinite stereo depth.
+Motion aiming is currently right handed. The original arms use a bounded two-bone solve with shoulder anchors and tracked hands. Temporary pose changes preserve the original animation buffers, including when the engine aliases them. A brief loss of left-controller tracking retains the last valid hand pose. Aim assist is disabled during VR tracking. Reload blur is disabled and headset projection retains its own FOV while aiming. Quest button labels replace keyboard/Xbox prompts, and reload steps appear in the HUD. The HUD sits on a head-relative plane at 2.5 m rather than at infinite stereo depth.
 
 ## Physical reload
 
 For the pistol and magazine-fed weapons:
 
-1. Press right A to eject, or grip the magazine well with the left hand. Retained rounds return to the ammunition pouch once.
+1. Hold right A for 0.35 seconds to eject, or grip the magazine well with the left hand. Retained rounds return to the ammunition pouch once.
 2. Release the old magazine. Grip near the **left hip**, about 24 cm left, 53 cm below, and 10 cm behind the recentered head position, to take fresh ammunition.
 3. Bring the left hand to the magazine well and release grip to insert.
 4. After an empty reload, grip near the slide/bolt and pull backward about 8 cm.
@@ -75,6 +76,7 @@ Tube-fed weapons take individual shells from the hip: grip at the pouch, move to
 | Weapon path | Evidence / current limitation |
 | --- | --- |
 | BG1_PST pistol | Live first-level preview: controller-directed shots, tactical reload, empty reload and slide operation checked against guest ammo |
+| BG1_AK1 rifle | Picked up after dismissing the health-pack tutorial. Live two-hand support, firing and tactical magazine reload checked (`57 + 120 → 0 + 177 → 60 + 117`). Detailed hand/magazine alignment still needs a headset check |
 | Other magazine-fed guns | Generic profiles implemented; individual offsets/rigs need gameplay and headset checks |
 | BG1_SHG shotgun | Picked up through normal first-level gameplay; tracked pellet shots and shell insertion checked live (`5 + 24 → 6 + 23`). Optional manual pump also checked live: firing stayed blocked through the back stroke and unlocked on the forward stroke. Shell/pump animation timing remains provisional |
 | RPG / grenade launcher | Single-round loading path exists; projectile aiming and detailed loading mechanism remain unfinished |
@@ -83,14 +85,18 @@ Tube-fed weapons take individual shells from the hip: grip at the pouch, move to
 ## Evidence and limitations
 
 - The user verified **picture and Touch controls on Quest 3** at the floating-screen stage.
-- Subsequent immersive stereo and weapon work has been built and exercised in the desktop preview. **It has not yet been checked in the headset.**
+- The user subsequently tried immersive gameplay on Quest 3 and reported blocked tutorial confirmation, unstable arms and scenery appearing inside the first room. The polishing pass addresses all three causes below; **the revised build still needs a headset check**.
+- Tutorial A now reaches the native game during manual reload mode. Tapping A confirms; holding A ejects. Timed weapon reloads remain blocked by the weapon hook. A live preview check reached the stored-health-pack notice through normal gameplay, dismissed it with simulated Touch A and continued moving with unchanged ammunition.
+- The arm fix deduplicates aliased animation buffers, restores them exactly and preserves their auxiliary W values. The arm solve bounds reach and keeps bone lengths. Weapon, hand and game-camera calculations share one latched tracking sample. Neutral, raised/reaching left hand, tracking loss/recovery and head-lean captures were checked in the first room.
+- Direct level geometry and lighting passes now receive the same eye correction as model draw lists. Previously those paths could use different projections in the same depth buffer.
+- Weapon pickups can reuse the same guest object address. Reload profiles and hand calibration now also reset when the weapon type changes, preventing a picked-up rifle from retaining shotgun interactions.
 - The first level renders separately for both eyes with head pose correction. Simulation and ammunition run once.
 - Live pistol test: `11 loaded + 30 reserve → 0 + 41 → 15 + 26`; empty test: `0 + 26 → 15 + 11`, with firing blocked until slide operation. Controller yaw changed recorded shot direction while head yaw stayed fixed.
-- The focused check covers stereo disparity, head pitch, ammunition conservation, tactical/empty reload, chamber operation, interruption and a full pump cycle. It runs with `tools/check-vr.sh` on Mac or Linux.
+- The focused check covers stereo disparity, head pitch, tutorial A forwarding, tap/hold separation, ammunition conservation, tactical/empty reload, chamber operation, interruption, a full pump cycle, aliased palette restoration and arm reach. It runs with `tools/check-vr.sh` on Mac or Linux.
 - Initial three-view rendering measured roughly 27–30 fps in the first room, CPU limited. Two views with shared geometry and vertex constants measured about **51–54 fps** in the same room. This is desktop preview evidence, not a headset or combat benchmark. A stable 72 Hz combat target is still unfinished.
 - Pausing switches back to a virtual screen and retains an interrupted reload. A live eject → pause → resume → insert check preserved all 45 rounds.
 - Leaning has no world collision constraint yet. Extreme pitch, wall proximity, scopes, particles, shadow cameras, damage effects and scene transitions need further visual checks.
-- Left-hand pose placement is provisional, not full arm IK. Magazine and slide names are discovered from the original rig; weapons with different naming/hierarchy can need adjustment.
+- Arm and hand alignment still needs headset assessment across different weapons. Magazine and slide names are discovered from the original rig; weapons with different naming/hierarchy can need adjustment.
 - Runtime loss/reconnection may require restarting Black. Do not infer tracking or controller alignment from a successful build.
 
 ## Development and diagnostics
@@ -103,7 +109,7 @@ tools/check-vr.sh
 ./run-vr.sh --preview --diagnostics
 ```
 
-The preview works without a connected headset. Edit `.local/vr-preview.toml` while it runs: position is OpenXR meters, angles are degrees, `grip` and `trigger` range from zero to one. `primary`, `secondary`, `menu` and `stick_click` are booleans. It uses the same interaction code as OpenXR.
+The preview works without a connected headset. Edit `.local/vr-preview.toml` while it runs: position is OpenXR meters, angles are degrees, `grip` and `trigger` range from zero to one. `primary`, `secondary`, `menu` and `stick_click` are booleans. Per-pose `valid = false` simulates tracking loss; `[preview] stereo = false` provides a monoscopic rendering comparison. It uses the same interaction code as OpenXR.
 
 Diagnostics write `.local/game-state.txt` and log frame timings, reload transfers and shot origin/direction. For scoped remote menu checks, write `START 250`, `A 250`, `LY=1 1000` or `RT 500` to `.local/pad-command`. This affects this game instance only. `XBE_SNAPSHOT=4` captures the desktop every four seconds; snapshots contain game imagery and remain ignored.
 

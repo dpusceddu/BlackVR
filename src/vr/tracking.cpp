@@ -6,9 +6,14 @@
 #include <string>
 
 namespace vr {
-namespace { std::mutex lock; Tracking current; Scene scene; std::array<std::array<float,2>,2> haptics{}; }
+namespace { std::mutex lock; Tracking current,game_tracking; Scene scene; std::array<std::array<float,2>,2> haptics{}; }
 Tracking ReadTracking() { std::lock_guard guard(lock); return current; }
-void PublishTracking(const Tracking& value) { std::lock_guard guard(lock); current=value; }
+Tracking ReadGameTracking() {std::lock_guard guard(lock);return game_tracking;}
+Tracking LatchGameTracking() {std::lock_guard guard(lock);game_tracking=current;return game_tracking;}
+void PublishTracking(const Tracking& value) {
+    std::lock_guard guard(lock);current=value;
+    if(!value.active || !value.focused) {game_tracking.active=value.active;game_tracking.focused=value.focused;}
+}
 void RequestHaptic(int hand, float amplitude, float seconds) {
     if(hand<0 || hand>1) return;
     std::lock_guard guard(lock);
@@ -23,7 +28,7 @@ void SetGameplay(bool playing,uint32_t weapon) {
     std::lock_guard guard(lock); scene.gameplay=playing; scene.weapon=weapon;
 }
 bool HeadLook(float& yaw_degrees,float& pitch_degrees,float current_pitch_degrees) {
-    auto tracking=ReadTracking();
+    auto tracking=ReadGameTracking();
     static bool initialized=false,turned=false,recentered=false;
     static Vec3 origin;
     static float last_yaw=0;

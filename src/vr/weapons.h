@@ -14,6 +14,7 @@ WeaponProfile Profile(const std::string& name);
 struct Ammunition { int loaded=0,reserve=0,capacity=0; };
 struct WeaponFrame {
     uint32_t id=0;
+    uint64_t generation=0;
     WeaponProfile profile;
     ReloadPhase phase=ReloadPhase::Ready;
     Ammunition ammo;

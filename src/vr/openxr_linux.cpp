@@ -174,8 +174,13 @@ void OpenXR::PollInput() {
     sync.countActiveActionSets=1; sync.activeActionSets=&active;
     if(XR_FAILED(xrSyncActions(session_,&sync))) { PublishTracking(tracking); return; }
     for(int hand=0;hand<2;hand++) {
-        auto& h=tracking.hands[hand]; h.grip=Locate(grip_spaces_[hand]); h.aim=Locate(aim_spaces_[hand]);
+        auto& h=tracking.hands[hand];
         XrActionStateGetInfo info{XR_TYPE_ACTION_STATE_GET_INFO}; info.subactionPath=hands_[hand];
+        auto pose=[&](XrAction action,XrSpace space) {
+            info.action=action;XrActionStatePose state{XR_TYPE_ACTION_STATE_POSE};
+            return XR_SUCCEEDED(xrGetActionStatePose(session_,&info,&state)) && state.isActive ? Locate(space):Pose{};
+        };
+        h.grip=pose(grip_,grip_spaces_[hand]);h.aim=pose(aim_,aim_spaces_[hand]);
         auto scalar=[&](XrAction action) { info.action=action; XrActionStateFloat s{XR_TYPE_ACTION_STATE_FLOAT}; xrGetActionStateFloat(session_,&info,&s); return s.isActive ? s.currentState : 0.f; };
         auto button=[&](XrAction action) { info.action=action; XrActionStateBoolean s{XR_TYPE_ACTION_STATE_BOOLEAN}; xrGetActionStateBoolean(session_,&info,&s); return s.isActive && s.currentState; };
         h.trigger=scalar(trigger_); h.squeeze=scalar(squeeze_);
