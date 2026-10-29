@@ -34,4 +34,10 @@ Standalone Quest execution, native macOS gameplay, full-body IK and general worl
 
 - Planning/source review completed at upstream `10b8464fa06ebd6e54e814b250e9e3554a48ef1c`.
 - Linux reference: `datfooldive/BLACK-XBERecomp-Linux`, `37febd18e0040ae5ba64dfab4320231d3983b53c`.
-- Implementation started. ISO is present locally. Legion development dependencies are being prepared.
+- Plan saved and implementation branch: `codex/quest3-vr-alpha`.
+- USA ISO prepared without changing the original: `assets/default.xbe`, SHA-1 `c5bfed25449c8212d7a976f15246e87ead57713f`; compact game partition in ignored `.assets/game.iso`.
+- Linux platform port integrated while retaining upstream game changes; SDK updated to `91146ff` with Linux additions. Native Legion build succeeds, all 64 translated partitions compiled.
+- Desktop Vulkan boot and title rendering confirmed on the RTX 3060 Laptop GPU. Isolated build/run directory: `/home/valvey/src/black-vr`.
+- OpenXR Vulkan device/session, virtual-screen submission, Touch input and haptic plumbing implemented. Host development packages and WiVRn installed; server started with a temporary LAN firewall allowance.
+- **User verified on Quest 3: picture and controls work** (2026-10-29). This verifies the virtual-screen stage, not immersive stereo or manual reloading.
+- Next: immersive stereo, head tracking and tracked weapon integration. The current running application is recorded in the remote `.local/black.pid`; logs are `.local/vr-run.log`. `XR_RUNTIME_JSON=/usr/share/openxr/1/openxr_wivrn.json` is needed when WiVRn has not selected its manifest automatically.

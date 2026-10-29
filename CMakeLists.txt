@@ -26,6 +26,9 @@ list(FILTER XBE_RUNTIME_SOURCES EXCLUDE REGEX "/(xdk/dsound|xdk/d3d8|gpu/d3d12|g
 
 # these game sources are Windows': Linux has src/*/*_linux.cpp in their place
 string(APPEND XBE_WINDOWS_ONLY "|/src/app/game_code\\.cpp$|/src/(d3d/d3d12|audio/xaudio2|common/(cursor|monitor))\\.cpp$")
+if(NOT WIN32)
+    list(FILTER XBE_RUNTIME_SOURCES EXCLUDE REGEX "/gpu/texturedumper\\.cpp$")
+endif()
 file(GLOB XBE_HOST_SOURCES CONFIGURE_DEPENDS src/*/*.cpp)
 list(FILTER XBE_HOST_SOURCES EXCLUDE REGEX "/src/game/")
 xbe_platform_sources(XBE_HOST_SOURCES)
@@ -49,6 +52,12 @@ if(NOT GAME_PARTITIONS)
 endif()
 
 add_xbe_image(Black default.xbe game.toml ${GAME_PARTITIONS} game)
+if(NOT WIN32)
+    find_path(OPENXR_INCLUDE_DIR openxr/openxr.h REQUIRED)
+    find_library(OPENXR_LOADER openxr_loader REQUIRED)
+    target_include_directories(Black PRIVATE ${OPENXR_INCLUDE_DIR})
+    target_link_libraries(Black PRIVATE ${OPENXR_LOADER})
+endif()
 
 if(WIN32)
     # build_info.h for the version resource, rewritten only when the commit changes

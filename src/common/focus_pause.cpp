@@ -19,6 +19,7 @@
 #include "audio/output.h"
 #include "common/options.h"
 #include "core/log.h"
+#include "vr/types.h"
 
 namespace game {
 
@@ -31,6 +32,7 @@ std::atomic<bool> g_focused{true};
 
 // a hidden window, behind the splash or for a handover, never pauses: it opens from the game thread
 bool Unfocused() {
+    if (vr::ReadTracking().active) return false;
 #ifdef _WIN32
     HWND hwnd = static_cast<HWND>(app::Window());
     if (!hwnd || !IsWindowVisible(hwnd)) return false;

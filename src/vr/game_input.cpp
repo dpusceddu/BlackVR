@@ -1,0 +1,71 @@
+#include "vr/game_input.h"
+#include "vr/types.h"
+#include "core/input.h"
+#include <algorithm>
+#include <cmath>
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include "core/log.h"
+#include "common/mouse_keyboard.h"
+
+namespace vr {
+// Development input goes to this game instance alone, allowing remote menu/combat checks.
+// Write "START 300", "A 200", "LY=1 1000", or "TEXT:VR" to BLACK_PAD_COMMAND.
+static bool CommandPad(input::Pad& pad) {
+    static const char* path=std::getenv("BLACK_PAD_COMMAND");
+    if(!path || !*path) return false;
+    using Clock=std::chrono::steady_clock;
+    static Clock::time_point next{},until{};
+    static input::Pad held;
+    auto now=Clock::now();
+    if(now>=next) {
+        next=now+std::chrono::milliseconds(50);
+        std::ifstream file(path);
+        std::string command;
+        if(std::getline(file,command)) {
+            file.close(); std::error_code error; std::filesystem::remove(path,error);
+            std::istringstream line(command); std::string name; int milliseconds=200;
+            line>>name>>milliseconds; held={}; held.connected=true;
+            auto axis=[&](const char* prefix,int16_t& field) { if(name.rfind(prefix,0)==0) { try {field=int16_t(std::clamp(std::stof(name.substr(3)),-1.f,1.f)*32767);}catch(...){} } };
+            axis("LX=",held.lx);axis("LY=",held.ly);axis("RX=",held.rx);axis("RY=",held.ry);
+            if(name=="START") held.buttons=0x10;
+            if(name=="BACK") held.buttons=0x20;
+            if(name=="UP") held.buttons=1;
+            if(name=="DOWN") held.buttons=2;
+            if(name=="LEFT") held.buttons=4;
+            if(name=="RIGHT") held.buttons=8;
+            const char* names[]={"A","B","X","Y","BLACK","WHITE","LT","RT"};
+            for(int i=0;i<8;i++) if(name==names[i]) held.analog[i]=255;
+            if(name.rfind("TEXT:",0)==0) for(unsigned char c:name.substr(5)) input::OnChar(c);
+            until=now+std::chrono::milliseconds(std::clamp(milliseconds,1,10000));
+            LOGR("Development input: %s (%d ms)",name.c_str(),milliseconds);
+        }
+    }
+    pad=now<until ? held : input::Pad{}; pad.connected=true; return true;
+}
+bool ApplyPad(int port, input::Pad& pad) {
+    if(port!=0) return false;
+    if(CommandPad(pad)) return true;
+    auto tracking=ReadTracking();
+    if(!tracking.active) return false;
+    pad={}; pad.connected=true;
+    if(!tracking.focused) return true;
+    const auto& left=tracking.hands[0]; const auto& right=tracking.hands[1];
+    auto axis=[](float v) { return int16_t(std::lround(std::clamp(v,-1.f,1.f)*32767)); };
+    pad.lx=axis(left.stick_x); pad.ly=axis(left.stick_y);
+    pad.rx=axis(right.stick_x); pad.ry=axis(right.stick_y);
+    pad.analog[7]=uint8_t(std::clamp(right.trigger,0.f,1.f)*255);
+    pad.analog[0]=right.primary ? 255 : 0; // reload
+    pad.analog[2]=right.secondary ? 255 : 0; // interact
+    pad.analog[1]=right.stick_click ? 255 : 0; // melee
+    pad.analog[6]=left.primary ? 255 : 0; // grenade
+    if(left.trigger>0.6f) pad.buttons|=0x80; // aim/scope
+    if(left.stick_click) pad.buttons|=0x40; // crouch
+    if(left.secondary) pad.buttons|=4; // next weapon
+    if(left.menu) pad.buttons|=0x10; // pause/start
+    return true;
+}
+}

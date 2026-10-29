@@ -1,0 +1,56 @@
+#pragma once
+#include <vulkan/vulkan.h>
+#define XR_USE_GRAPHICS_API_VULKAN
+#include <openxr/openxr.h>
+#include <openxr/openxr_platform.h>
+#include <array>
+#include <vector>
+#include "vr/types.h"
+
+namespace vr {
+// Owned by the graphics backend; all XR session and Vulkan submission calls use its render thread.
+class OpenXR {
+public:
+    ~OpenXR();
+    bool Initialize();
+    VkResult CreateInstance(const VkInstanceCreateInfo&, VkInstance*);
+    VkPhysicalDevice GraphicsDevice(VkInstance);
+    VkResult CreateDevice(VkPhysicalDevice, const VkDeviceCreateInfo&, VkDevice*);
+    bool Bind(VkInstance, VkPhysicalDevice, VkDevice, VkQueue, uint32_t family);
+    bool BeginFrame();
+    void CopyScreen(VkCommandBuffer, VkImage source, uint32_t width, uint32_t height);
+    void EndFrame(); // after commands touching acquired images have been submitted on the bound queue
+    bool Ready() const { return session_ != XR_NULL_HANDLE; }
+    bool FrameOpen() const { return frame_open_; }
+    const std::array<XrView,2>& Views() const { return views_; }
+    XrTime DisplayTime() const { return frame_.predictedDisplayTime; }
+private:
+    bool Check(XrResult, const char* operation);
+    bool CreateInput();
+    void PollInput();
+    XrAction Action(const char* name, XrActionType type);
+    Pose Locate(XrSpace space);
+    void ClearTracking();
+    XrInstance instance_=XR_NULL_HANDLE;
+    XrSystemId system_=XR_NULL_SYSTEM_ID;
+    XrSession session_=XR_NULL_HANDLE;
+    XrSpace local_=XR_NULL_HANDLE, view_=XR_NULL_HANDLE;
+    XrSwapchain screen_=XR_NULL_HANDLE;
+    std::vector<XrSwapchainImageVulkanKHR> images_;
+    uint32_t width_=0, height_=0, acquired_=0;
+    bool running_=false, focused_=false, frame_open_=false, image_acquired_=false, copied_=false;
+    XrFrameState frame_{XR_TYPE_FRAME_STATE};
+    std::array<XrView,2> views_{{{XR_TYPE_VIEW},{XR_TYPE_VIEW}}};
+    XrActionSet actions_=XR_NULL_HANDLE;
+    XrAction grip_=XR_NULL_HANDLE, aim_=XR_NULL_HANDLE, trigger_=XR_NULL_HANDLE, squeeze_=XR_NULL_HANDLE;
+    XrAction stick_=XR_NULL_HANDLE, primary_=XR_NULL_HANDLE, secondary_=XR_NULL_HANDLE;
+    XrAction click_=XR_NULL_HANDLE, menu_=XR_NULL_HANDLE, haptic_=XR_NULL_HANDLE;
+    std::array<XrPath,2> hands_{};
+    std::array<XrSpace,2> grip_spaces_{}, aim_spaces_{};
+    VkDevice device_=VK_NULL_HANDLE;
+    VkQueue queue_=VK_NULL_HANDLE;
+    PFN_xrCreateVulkanInstanceKHR create_instance_=nullptr;
+    PFN_xrGetVulkanGraphicsDevice2KHR graphics_device_=nullptr;
+    PFN_xrCreateVulkanDeviceKHR create_device_=nullptr;
+};
+} // namespace vr

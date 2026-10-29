@@ -15,14 +15,18 @@ struct Pad;
 namespace app {
 
 enum class DisplayMode : uint32_t { Fullscreen, Borderless, Windowed };
+inline constexpr uint32_t kFpsCapRefresh = 1;  // fps_cap: the monitor's refresh rate
 
 struct Settings {
     DisplayMode display_mode = DisplayMode::Borderless;
     uint32_t width = 0, height = 0;  // 0 is the desktop mode
     uint32_t render_percent = 100;   // of the output height
-    uint32_t fps_cap = 60;           // 0 unlimited
+    uint32_t fps_cap = 60;           // 0 unlimited, kFpsCapRefresh the monitor's refresh rate
     bool vsync = true;
     uint32_t aniso = 0;              // 0 as the game asks
+    bool custom_textures = true;     // images in textures\replacement\ beside the exe replace the game's
+    bool dump_textures = false;      // each texture once into textures\dumps\ beside the exe
+    uint32_t texture_dump_format = 0;  // 0 PNG, 1 DDS
     std::string join_ip;                   // co-op: a host past the LAN the system link search also asks
 };
 
@@ -111,6 +115,7 @@ struct GameInfo {
     void (*rumble)(int port, uint16_t& left, uint16_t& right);
     // Linux: window thread, each SDL_Event after ImGui's; true leaves it unhandled by the host
     bool (*event)(const void* sdl_event) = nullptr;
+    bool (*external_pacing)() = nullptr; // a game-owned display runtime paces its frames
 };
 extern const GameInfo kGame;
 

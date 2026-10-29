@@ -29,6 +29,8 @@
 #include "common/mouse_keyboard.h"
 #include "common/options.h"
 #include "core/log.h"
+#include "vr/game_input.h"
+#include "vr/types.h"
 
 namespace game {
 
@@ -200,6 +202,7 @@ void ApplyDeadZone(input::Pad& pad, float zone) {
 }
 
 void Pad(int port, input::Pad& pad) {
+    if (vr::ApplyPad(port, pad)) return;
     UpdateTriggerRest(port, pad);
     input::SeenPad(pad);
     if (port == 0) pad.connected = true;
@@ -386,4 +389,5 @@ const app::GameInfo app::kGame = {
 #ifndef _WIN32
     .event = game::Event,
 #endif
+    .external_pacing = [] { return vr::ReadTracking().active; },
 };

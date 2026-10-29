@@ -1,0 +1,262 @@
+#include "vr/openxr_linux.h"
+#include "core/log.h"
+#include <algorithm>
+#include <cstring>
+#include <string>
+
+namespace vr {
+std::array<float,2> TakeHaptic(int hand);
+
+bool OpenXR::Check(XrResult result, const char* operation) {
+    if(XR_SUCCEEDED(result)) return true;
+    char text[XR_MAX_RESULT_STRING_SIZE]{};
+    if(instance_) xrResultToString(instance_, result, text);
+    LOGR("VR: %s failed: %s (%d)",operation,text,int(result));
+    return false;
+}
+
+bool OpenXR::Initialize() {
+    XrInstanceCreateInfo info{XR_TYPE_INSTANCE_CREATE_INFO};
+    std::strcpy(info.applicationInfo.applicationName,"Black VR");
+    std::strcpy(info.applicationInfo.engineName,"XboxXBE-Recomp");
+    info.applicationInfo.apiVersion=XR_MAKE_VERSION(1,0,0);
+    const char* extensions[]={XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME};
+    info.enabledExtensionCount=1; info.enabledExtensionNames=extensions;
+    if(!Check(xrCreateInstance(&info,&instance_),"create instance")) return false;
+    XrSystemGetInfo system{XR_TYPE_SYSTEM_GET_INFO}; system.formFactor=XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
+    if(!Check(xrGetSystem(instance_,&system,&system_),"find headset")) return false;
+    xrGetInstanceProcAddr(instance_,"xrCreateVulkanInstanceKHR",reinterpret_cast<PFN_xrVoidFunction*>(&create_instance_));
+    xrGetInstanceProcAddr(instance_,"xrGetVulkanGraphicsDevice2KHR",reinterpret_cast<PFN_xrVoidFunction*>(&graphics_device_));
+    xrGetInstanceProcAddr(instance_,"xrCreateVulkanDeviceKHR",reinterpret_cast<PFN_xrVoidFunction*>(&create_device_));
+    PFN_xrGetVulkanGraphicsRequirements2KHR requirements=nullptr;
+    xrGetInstanceProcAddr(instance_,"xrGetVulkanGraphicsRequirements2KHR",reinterpret_cast<PFN_xrVoidFunction*>(&requirements));
+    if(!create_instance_ || !graphics_device_ || !create_device_ || !requirements) return false;
+    XrGraphicsRequirementsVulkan2KHR required{XR_TYPE_GRAPHICS_REQUIREMENTS_VULKAN2_KHR};
+    if(!Check(requirements(instance_,system_,&required),"Vulkan requirements")) return false;
+    if(required.minApiVersionSupported>XR_MAKE_VERSION(1,3,0) || required.maxApiVersionSupported<XR_MAKE_VERSION(1,3,0)) {
+        LOGR("VR: runtime does not accept the renderer's Vulkan 1.3 API"); return false;
+    }
+    XrInstanceProperties properties{XR_TYPE_INSTANCE_PROPERTIES}; xrGetInstanceProperties(instance_,&properties);
+    LOGR("VR: runtime %s; Vulkan binding initialized",properties.runtimeName);
+    return true;
+}
+
+VkResult OpenXR::CreateInstance(const VkInstanceCreateInfo& info, VkInstance* instance) {
+    XrVulkanInstanceCreateInfoKHR create{XR_TYPE_VULKAN_INSTANCE_CREATE_INFO_KHR};
+    create.systemId=system_; create.pfnGetInstanceProcAddr=vkGetInstanceProcAddr; create.vulkanCreateInfo=&info;
+    VkResult result=VK_ERROR_INITIALIZATION_FAILED;
+    if(!Check(create_instance_(instance_,&create,instance,&result),"create Vulkan instance")) return VK_ERROR_INITIALIZATION_FAILED;
+    return result;
+}
+VkPhysicalDevice OpenXR::GraphicsDevice(VkInstance instance) {
+    XrVulkanGraphicsDeviceGetInfoKHR info{XR_TYPE_VULKAN_GRAPHICS_DEVICE_GET_INFO_KHR};
+    info.systemId=system_; info.vulkanInstance=instance;
+    VkPhysicalDevice physical=VK_NULL_HANDLE;
+    Check(graphics_device_(instance_,&info,&physical),"choose Vulkan GPU"); return physical;
+}
+VkResult OpenXR::CreateDevice(VkPhysicalDevice physical, const VkDeviceCreateInfo& info, VkDevice* device) {
+    XrVulkanDeviceCreateInfoKHR create{XR_TYPE_VULKAN_DEVICE_CREATE_INFO_KHR};
+    create.systemId=system_; create.pfnGetInstanceProcAddr=vkGetInstanceProcAddr;
+    create.vulkanPhysicalDevice=physical; create.vulkanCreateInfo=&info;
+    VkResult result=VK_ERROR_INITIALIZATION_FAILED;
+    if(!Check(create_device_(instance_,&create,device,&result),"create Vulkan device")) return VK_ERROR_INITIALIZATION_FAILED;
+    return result;
+}
+
+XrAction OpenXR::Action(const char* name, XrActionType type) {
+    XrActionCreateInfo info{XR_TYPE_ACTION_CREATE_INFO};
+    std::strcpy(info.actionName,name); std::strcpy(info.localizedActionName,name);
+    info.actionType=type; info.countSubactionPaths=2; info.subactionPaths=hands_.data();
+    XrAction action=XR_NULL_HANDLE;
+    Check(xrCreateAction(actions_,&info,&action),name); return action;
+}
+bool OpenXR::CreateInput() {
+    xrStringToPath(instance_,"/user/hand/left",&hands_[0]);
+    xrStringToPath(instance_,"/user/hand/right",&hands_[1]);
+    XrActionSetCreateInfo set{XR_TYPE_ACTION_SET_CREATE_INFO};
+    std::strcpy(set.actionSetName,"game"); std::strcpy(set.localizedActionSetName,"Black controls");
+    if(!Check(xrCreateActionSet(instance_,&set,&actions_),"create actions")) return false;
+    grip_=Action("grip_pose",XR_ACTION_TYPE_POSE_INPUT); aim_=Action("aim_pose",XR_ACTION_TYPE_POSE_INPUT);
+    trigger_=Action("trigger",XR_ACTION_TYPE_FLOAT_INPUT); squeeze_=Action("squeeze",XR_ACTION_TYPE_FLOAT_INPUT);
+    stick_=Action("thumbstick",XR_ACTION_TYPE_VECTOR2F_INPUT);
+    primary_=Action("primary",XR_ACTION_TYPE_BOOLEAN_INPUT); secondary_=Action("secondary",XR_ACTION_TYPE_BOOLEAN_INPUT);
+    click_=Action("stick_click",XR_ACTION_TYPE_BOOLEAN_INPUT); menu_=Action("menu",XR_ACTION_TYPE_BOOLEAN_INPUT);
+    haptic_=Action("haptic",XR_ACTION_TYPE_VIBRATION_OUTPUT);
+    std::vector<XrActionSuggestedBinding> bindings;
+    auto bind=[&](XrAction action,const std::string& path) {
+        XrPath p; if(XR_SUCCEEDED(xrStringToPath(instance_,path.c_str(),&p))) bindings.push_back({action,p});
+    };
+    for(int hand=0;hand<2;hand++) {
+        std::string p=hand ? "/user/hand/right" : "/user/hand/left";
+        bind(grip_,p+"/input/grip/pose"); bind(aim_,p+"/input/aim/pose");
+        bind(trigger_,p+"/input/trigger/value"); bind(squeeze_,p+"/input/squeeze/value");
+        bind(stick_,p+"/input/thumbstick"); bind(click_,p+"/input/thumbstick/click");
+        bind(primary_,p+(hand ? "/input/a/click" : "/input/x/click"));
+        bind(secondary_,p+(hand ? "/input/b/click" : "/input/y/click")); bind(haptic_,p+"/output/haptic");
+        for(auto pair:{std::pair{grip_,&grip_spaces_[hand]},std::pair{aim_,&aim_spaces_[hand]}}) {
+            XrActionSpaceCreateInfo space{XR_TYPE_ACTION_SPACE_CREATE_INFO};
+            space.action=pair.first; space.subactionPath=hands_[hand]; space.poseInActionSpace.orientation.w=1;
+            if(!Check(xrCreateActionSpace(session_,&space,pair.second),"create controller space")) return false;
+        }
+    }
+    bind(menu_,"/user/hand/left/input/menu/click");
+    XrInteractionProfileSuggestedBinding profile{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
+    xrStringToPath(instance_,"/interaction_profiles/oculus/touch_controller",&profile.interactionProfile);
+    profile.countSuggestedBindings=uint32_t(bindings.size()); profile.suggestedBindings=bindings.data();
+    if(!Check(xrSuggestInteractionProfileBindings(instance_,&profile),"Touch bindings")) return false;
+    XrSessionActionSetsAttachInfo attach{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
+    attach.countActionSets=1; attach.actionSets=&actions_;
+    return Check(xrAttachSessionActionSets(session_,&attach),"attach controls");
+}
+
+bool OpenXR::Bind(VkInstance instance,VkPhysicalDevice physical,VkDevice device,VkQueue queue,uint32_t family) {
+    device_=device; queue_=queue;
+    XrGraphicsBindingVulkan2KHR binding{XR_TYPE_GRAPHICS_BINDING_VULKAN2_KHR};
+    binding.instance=instance; binding.physicalDevice=physical; binding.device=device;
+    binding.queueFamilyIndex=family; binding.queueIndex=0;
+    XrSessionCreateInfo create{XR_TYPE_SESSION_CREATE_INFO}; create.next=&binding; create.systemId=system_;
+    if(!Check(xrCreateSession(instance_,&create,&session_),"create session")) return false;
+    XrReferenceSpaceCreateInfo space{XR_TYPE_REFERENCE_SPACE_CREATE_INFO}; space.poseInReferenceSpace.orientation.w=1;
+    space.referenceSpaceType=XR_REFERENCE_SPACE_TYPE_LOCAL;
+    if(!Check(xrCreateReferenceSpace(session_,&space,&local_),"create local space")) return false;
+    space.referenceSpaceType=XR_REFERENCE_SPACE_TYPE_VIEW;
+    if(!Check(xrCreateReferenceSpace(session_,&space,&view_),"create head space")) return false;
+    if(!CreateInput()) return false;
+    uint32_t count=0; if(!Check(xrEnumerateSwapchainFormats(session_,0,&count,nullptr),"query image formats")) return false;
+    std::vector<int64_t> formats(count); xrEnumerateSwapchainFormats(session_,count,&count,formats.data());
+    int64_t chosen=0;
+    for(auto format:{VK_FORMAT_B8G8R8A8_UNORM,VK_FORMAT_R8G8B8A8_UNORM})
+        if(std::find(formats.begin(),formats.end(),int64_t(format))!=formats.end()) { chosen=format; break; }
+    if(!chosen) { LOGR("VR: runtime has no supported SDR swapchain format"); return false; }
+    width_=1600; height_=900;
+    XrSwapchainCreateInfo swap{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+    swap.usageFlags=XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT|XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
+    swap.format=chosen; swap.sampleCount=1; swap.width=width_; swap.height=height_;
+    swap.faceCount=1; swap.arraySize=1; swap.mipCount=1;
+    if(!Check(xrCreateSwapchain(session_,&swap,&screen_),"create screen swapchain")) return false;
+    xrEnumerateSwapchainImages(screen_,0,&count,nullptr);
+    images_.assign(count,{XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR});
+    if(!Check(xrEnumerateSwapchainImages(screen_,count,&count,reinterpret_cast<XrSwapchainImageBaseHeader*>(images_.data())),"get screen images")) return false;
+    LOGR("VR: session and Touch controls ready; virtual-screen presentation available");
+    return true;
+}
+
+Pose OpenXR::Locate(XrSpace space) {
+    XrSpaceLocation location{XR_TYPE_SPACE_LOCATION};
+    if(!space || XR_FAILED(xrLocateSpace(space,local_,frame_.predictedDisplayTime,&location))) return {};
+    const auto valid=XR_SPACE_LOCATION_POSITION_VALID_BIT|XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+    const auto& p=location.pose;
+    return {{p.orientation.x,p.orientation.y,p.orientation.z,p.orientation.w},
+            {p.position.x,p.position.y,p.position.z},(location.locationFlags&valid)==valid};
+}
+void OpenXR::ClearTracking() { PublishTracking({}); }
+void OpenXR::PollInput() {
+    Tracking tracking;
+    static uint64_t serial=0;
+    tracking.serial=++serial; tracking.active=running_; tracking.focused=focused_;
+    tracking.display_seconds=double(frame_.predictedDisplayTime)*1e-9; tracking.head=Locate(view_);
+    XrActiveActionSet active{actions_,XR_NULL_PATH}; XrActionsSyncInfo sync{XR_TYPE_ACTIONS_SYNC_INFO};
+    sync.countActiveActionSets=1; sync.activeActionSets=&active;
+    if(XR_FAILED(xrSyncActions(session_,&sync))) { PublishTracking(tracking); return; }
+    for(int hand=0;hand<2;hand++) {
+        auto& h=tracking.hands[hand]; h.grip=Locate(grip_spaces_[hand]); h.aim=Locate(aim_spaces_[hand]);
+        XrActionStateGetInfo info{XR_TYPE_ACTION_STATE_GET_INFO}; info.subactionPath=hands_[hand];
+        auto scalar=[&](XrAction action) { info.action=action; XrActionStateFloat s{XR_TYPE_ACTION_STATE_FLOAT}; xrGetActionStateFloat(session_,&info,&s); return s.isActive ? s.currentState : 0.f; };
+        auto button=[&](XrAction action) { info.action=action; XrActionStateBoolean s{XR_TYPE_ACTION_STATE_BOOLEAN}; xrGetActionStateBoolean(session_,&info,&s); return s.isActive && s.currentState; };
+        h.trigger=scalar(trigger_); h.squeeze=scalar(squeeze_);
+        h.primary=button(primary_); h.secondary=button(secondary_); h.stick_click=button(click_); h.menu=button(menu_);
+        info.action=stick_; XrActionStateVector2f stick{XR_TYPE_ACTION_STATE_VECTOR2F};
+        xrGetActionStateVector2f(session_,&info,&stick); if(stick.isActive) {h.stick_x=stick.currentState.x;h.stick_y=stick.currentState.y;}
+        auto pulse=TakeHaptic(hand);
+        if(focused_ && pulse[0]>0 && pulse[1]>0) {
+            XrHapticActionInfo action{XR_TYPE_HAPTIC_ACTION_INFO}; action.action=haptic_; action.subactionPath=hands_[hand];
+            XrHapticVibration vibration{XR_TYPE_HAPTIC_VIBRATION}; vibration.amplitude=pulse[0];
+            vibration.duration=XrDuration(pulse[1]*1e9f); vibration.frequency=XR_FREQUENCY_UNSPECIFIED;
+            xrApplyHapticFeedback(session_,&action,reinterpret_cast<XrHapticBaseHeader*>(&vibration));
+        }
+    }
+    PublishTracking(tracking);
+}
+
+bool OpenXR::BeginFrame() {
+    if(!session_) return false;
+    XrEventDataBuffer event{XR_TYPE_EVENT_DATA_BUFFER};
+    while(xrPollEvent(instance_,&event)==XR_SUCCESS) {
+        if(event.type==XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
+            auto state=reinterpret_cast<XrEventDataSessionStateChanged*>(&event)->state;
+            focused_=state==XR_SESSION_STATE_FOCUSED;
+            if(state==XR_SESSION_STATE_READY && !running_) {
+                XrSessionBeginInfo begin{XR_TYPE_SESSION_BEGIN_INFO}; begin.primaryViewConfigurationType=XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+                running_=Check(xrBeginSession(session_,&begin),"begin session");
+            }
+            if(state==XR_SESSION_STATE_STOPPING && running_) { xrEndSession(session_); running_=false; ClearTracking(); }
+            if(state==XR_SESSION_STATE_EXITING || state==XR_SESSION_STATE_LOSS_PENDING) {running_=false;ClearTracking();}
+        } else if(event.type==XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) {running_=false;ClearTracking();}
+        event={XR_TYPE_EVENT_DATA_BUFFER};
+    }
+    if(!running_) return false;
+    XrFrameWaitInfo wait{XR_TYPE_FRAME_WAIT_INFO};
+    if(!Check(xrWaitFrame(session_,&wait,&frame_),"wait frame")) {ClearTracking();return false;}
+    XrFrameBeginInfo begin{XR_TYPE_FRAME_BEGIN_INFO};
+    if(!Check(xrBeginFrame(session_,&begin),"begin frame")) return false;
+    frame_open_=true; copied_=false;
+    XrViewLocateInfo locate{XR_TYPE_VIEW_LOCATE_INFO}; locate.viewConfigurationType=XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+    locate.displayTime=frame_.predictedDisplayTime; locate.space=local_;
+    XrViewState state{XR_TYPE_VIEW_STATE}; uint32_t count=0;
+    Check(xrLocateViews(session_,&locate,&state,2,&count,views_.data()),"locate eyes");
+    PollInput();
+    if(!frame_.shouldRender) return true;
+    XrSwapchainImageAcquireInfo acquire{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
+    if(!Check(xrAcquireSwapchainImage(screen_,&acquire,&acquired_),"acquire image")) return true;
+    image_acquired_=true;
+    XrSwapchainImageWaitInfo image_wait{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO}; image_wait.timeout=XR_INFINITE_DURATION;
+    if(!Check(xrWaitSwapchainImage(screen_,&image_wait),"wait image")) { EndFrame(); return false; }
+    return true;
+}
+
+void OpenXR::CopyScreen(VkCommandBuffer command,VkImage source,uint32_t width,uint32_t height) {
+    if(!frame_open_ || !image_acquired_ || !width || !height) return;
+    VkImage image=images_[acquired_].image;
+    VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    barrier.srcQueueFamilyIndex=barrier.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
+    barrier.image=image; barrier.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
+    barrier.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED; barrier.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    barrier.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+    vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&barrier);
+    VkImageBlit blit{}; blit.srcSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1}; blit.dstSubresource=blit.srcSubresource;
+    blit.srcOffsets[1]={int32_t(width),int32_t(height),1}; blit.dstOffsets[1]={int32_t(width_),int32_t(height_),1};
+    vkCmdBlitImage(command,source,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&blit,VK_FILTER_LINEAR);
+    barrier.oldLayout=barrier.newLayout; barrier.newLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    barrier.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT; barrier.dstAccessMask=VK_ACCESS_COLOR_ATTACHMENT_READ_BIT|VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,0,0,nullptr,0,nullptr,1,&barrier);
+    copied_=true;
+}
+void OpenXR::EndFrame() {
+    if(!frame_open_) return;
+    if(image_acquired_) {
+        XrSwapchainImageReleaseInfo release{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+        Check(xrReleaseSwapchainImage(screen_,&release),"release image"); image_acquired_=false;
+    }
+    XrCompositionLayerQuad quad{XR_TYPE_COMPOSITION_LAYER_QUAD}; quad.space=view_;
+    quad.eyeVisibility=XR_EYE_VISIBILITY_BOTH; quad.pose.orientation.w=1; quad.pose.position.z=-2.5f;
+    quad.size={3.2f,1.8f}; quad.subImage.swapchain=screen_;
+    quad.subImage.imageRect.extent={int32_t(width_),int32_t(height_)};
+    const auto* layer=reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quad);
+    XrFrameEndInfo end{XR_TYPE_FRAME_END_INFO}; end.displayTime=frame_.predictedDisplayTime;
+    end.environmentBlendMode=XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+    end.layerCount=copied_ ? 1 : 0; end.layers=copied_ ? &layer : nullptr;
+    Check(xrEndFrame(session_,&end),"end frame"); frame_open_=false;
+}
+OpenXR::~OpenXR() {
+    ClearTracking();
+    if(device_) vkDeviceWaitIdle(device_);
+    if(frame_open_) EndFrame();
+    if(screen_) xrDestroySwapchain(screen_);
+    for(auto space:grip_spaces_) if(space) xrDestroySpace(space);
+    for(auto space:aim_spaces_) if(space) xrDestroySpace(space);
+    if(local_) xrDestroySpace(local_); if(view_) xrDestroySpace(view_);
+    if(session_) xrDestroySession(session_);
+    if(actions_) xrDestroyActionSet(actions_);
+    if(instance_) xrDestroyInstance(instance_);
+}
+} // namespace vr

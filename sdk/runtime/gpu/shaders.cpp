@@ -54,6 +54,7 @@ const char* kCommonTail = R"(    float4 spread[4];
     float4 amb;
     float4 lt[56];
     float4 rtshift;
+    float4 zparams;
 };
 )";
 
@@ -73,7 +74,7 @@ int mac_arl(float v) { return (int)floor(v + 1e-3); }
 float magclamp(float v) { float m = clamp(abs(v), 5.42101e-20, 1.84467e+19); return v < 0 ? -m : m; }
 float4 ilu_rcp(float v) { return (1.0 / v).xxxx; }
 float4 ilu_rcc(float v) { return magclamp(1.0 / v).xxxx; }
-float4 ilu_rsq(float v) { return v == 0 ? (1.#INF).xxxx : (rsqrt(abs(v))).xxxx; }
+float4 ilu_rsq(float v) { return v == 0 ? (asfloat(0x7F800000u)).xxxx : (rsqrt(abs(v))).xxxx; }
 // 2^floor(v), fraction, 2^v
 float4 ilu_exp(float v) {
     float whole = floor(v);
@@ -82,7 +83,7 @@ float4 ilu_exp(float v) {
 // exponent, mantissa, log2 of |v|; zero logs to negative infinity
 float4 ilu_log(float v) {
     float mag = abs(v), l2 = log2(mag), ex = floor(l2);
-    return mag == 0 ? float4(-1.#INF, 1, -1.#INF, 1) : float4(ex, mag / exp2(ex), l2, 1);
+    return mag == 0 ? float4(asfloat(0xFF800000u), 1, asfloat(0xFF800000u), 1) : float4(ex, mag / exp2(ex), l2, 1);
 }
 // power clamped to 128 less 1/256
 float4 ilu_lit(float4 s) {
@@ -543,10 +544,11 @@ bool PixelKey::operator==(const PixelKey& o) const { return std::memcmp(this, &o
 std::string ShaderHooks::Constants() const { return "    float4 ext;\n"; }
 
 std::string ShaderHooks::Shadow() const {
+    std::string r = g_reversed_depth ? "1 - clamp(z, 0, mx) / mx" : "clamp(z, 0, mx) / mx";
     return R"(// the sampler compares, a linear filter blends the four results like the console does
 float4 shadow(Texture2D<float> t, SamplerComparisonState s, float2 uv, float z, int fmt, float2 px, float2 size) {
     float mx = fmt == 2 ? 65535.0 : 16777215.0;
-    return t.SampleCmpLevelZero(s, uv, clamp(z, 0, mx) / mx).xxxx;
+    return t.SampleCmpLevelZero(s, uv, )" + r + R"().xxxx;
 }
 )";
 }
@@ -630,6 +632,7 @@ PixelKey MakePixelKey(const State& s, const TexInfo tex[4]) {
     }
     k.flat = s.simple[kMShadeMode >> 2] == 0x1D00;  // D3DSHADE_FLAT
     k.two_sided = s.rs[kRsTwoSidedLighting] != 0;
+    k.alphatest = s.simple[kMAlphaTestEnable >> 2] != 0;
     if (s.ps) {
         const uint32_t* d = s.ps->def;
         k.programmable = 1;
@@ -940,7 +943,8 @@ std::string PixelHlsl(const PixelKey& k) {
         body += "cur.rgb = saturate(cur.rgb + v1.rgb);\n";
         body += "float4 outc = float4(lerp(fogin.rgb, cur.rgb, fogin.a), cur.a);\n";
     }
-    body += "alphatest(outc.a);\n" + Hooks().Output() + "return outc;\n}\n";
+    if (k.alphatest) body += "alphatest(outc.a);\n";
+    body += Hooks().Output() + "return outc;\n}\n";
     s += body;
     return k.quad ? QuadHlsl(std::move(s)) : s;
 }
@@ -961,6 +965,33 @@ std::string QuadHlsl(std::string s) {
 }
 )", "");
     for (int i = 0; i < 4; i++) sub(F("i.tc%d", i).c_str(), "unstretch(", ", i.e)");
+    return s;
+}
+
+namespace {
+
+// A w buffer's reversed depth comes from the clip w alone, zparams.x * (zparams.y / w - 1), exact where z / w had
+// already rounded away; a z buffer's is 1 - z. zparams.z is the polygon offset in the units of each
+const char* kReversedClipHlsl = R"(float ReversedClip(float z, float w) {
+    if (zparams.x != 0) return zparams.x * (zparams.y - (w + zparams.z));
+    return w - z - zparams.z * w;
+}
+)";
+
+bool InsertAfter(std::string& s, const char* at, const char* text) {
+    size_t p = s.find(at);
+    if (p == std::string::npos) return false;
+    s.insert(p + std::strlen(at), text);
+    return true;
+}
+
+}  // namespace
+
+std::string ReversedDepthHlsl(std::string s) {
+    size_t entry = s.find("VOut main(");
+    if (entry != std::string::npos) s.insert(entry, kReversedClipHlsl);
+    InsertAfter(s, "    o.pos = q;\n", "    o.pos.z = ReversedClip(q.z, q.w);\n");
+    InsertAfter(s, "    o.pos = cp;\n", "    o.pos.z = ReversedClip(cp.z, cp.w);\n");
     return s;
 }
 

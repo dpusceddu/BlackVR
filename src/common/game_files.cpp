@@ -213,7 +213,8 @@ bool FindGame(GameFiles& game) {
     };
 
     std::vector<uint8_t> xbe;
-    bool extracted = !assets.empty() && ReadHostFile(assets / IMAGE_XBE, xbe);
+    // A build can keep only default.xbe beside an ISO. That is not an extracted game.
+    bool extracted = !assets.empty() && fs::exists(assets / "GlobData.bin", ec) && ReadHostFile(assets / IMAGE_XBE, xbe);
     if (extracted && consider(assets, std::move(xbe), nullptr)) return true;
     for (const fs::path& iso : isos) {
         auto disc = std::make_unique<kernel::Disc>();

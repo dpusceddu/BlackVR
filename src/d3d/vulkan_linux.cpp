@@ -45,6 +45,7 @@
 #include "gpu/texture.h"
 #include "gpu/vertex.h"
 #include "kernel/kernel.h"
+#include "vr/openxr_linux.h"
 
 namespace gpu {
 
@@ -835,6 +836,7 @@ struct PassPipe {
     } while (0)
 
 class VulkanBackend final : public Backend {
+    std::unique_ptr<vr::OpenXR> xr_;
 public:
     ~VulkanBackend() override;
     bool Init(uint32_t width, uint32_t height) override;
@@ -1190,23 +1192,35 @@ private:
 
 VulkanBackend::~VulkanBackend() {
     if (dev_) vkDeviceWaitIdle(dev_);
+    xr_.reset();
 }
 
 bool VulkanBackend::Init(uint32_t width, uint32_t height) {
     guest_w_ = width;
     guest_h_ = height;
+    if (const char* enable = std::getenv("BLACK_VR"); enable && std::strcmp(enable, "0")) {
+        xr_ = std::make_unique<vr::OpenXR>();
+        if (!xr_->Initialize()) {
+            LOGR("VR: headset/runtime unavailable; continuing on the desktop");
+            xr_.reset();
+        }
+    }
     if (!CreateInstance()) return false;
     if (!SDL_Vulkan_CreateSurface(static_cast<SDL_Window*>(app::Window()), instance_, nullptr, &surface_)) {
         LOGE("vulkan: no surface for the window: %s", SDL_GetError());
         return false;
     }
     if (!PickDevice() || !CreateDevice() || !CreateLayouts()) return false;
+    if (xr_ && !xr_->Bind(instance_, phys_, dev_, queue_, family_)) {
+        LOGR("VR: session initialization failed; continuing on the desktop");
+        xr_.reset();
+    }
     CreateFrames();
     Begin();
     CreateDefaults();
     UpdateHdrDisplay();
     app::Mode px = app::WindowPixels();
-    vsync_ = app::Get().vsync;
+    vsync_ = !xr_ && app::Get().vsync;
     if (!CreateSwapchain(px.width, px.height, false)) return false;
     if (!InitUi()) return false;
     LoadSettings();
@@ -1238,11 +1252,11 @@ bool VulkanBackend::CreateInstance() {
     ci.ppEnabledExtensionNames = ext.data();
     ci.enabledLayerCount = uint32_t(layers.size());
     ci.ppEnabledLayerNames = layers.data();
-    VkResult r = vkCreateInstance(&ci, nullptr, &instance_);
+    VkResult r = xr_ ? xr_->CreateInstance(ci, &instance_) : vkCreateInstance(&ci, nullptr, &instance_);
     if (r != VK_SUCCESS && !layers.empty()) {
         LOGW("vulkan: no validation layer, going on without it");
         ci.enabledLayerCount = 0;
-        r = vkCreateInstance(&ci, nullptr, &instance_);
+        r = xr_ ? xr_->CreateInstance(ci, &instance_) : vkCreateInstance(&ci, nullptr, &instance_);
     }
     if (r != VK_SUCCESS) {
         LOGE("vulkan: no instance (%d), a Vulkan 1.3 driver is needed", int(r));
@@ -1257,6 +1271,11 @@ bool VulkanBackend::PickDevice() {
     vkEnumeratePhysicalDevices(instance_, &n, nullptr);
     std::vector<VkPhysicalDevice> list(n);
     vkEnumeratePhysicalDevices(instance_, &n, list.data());
+    if (xr_) {
+        auto required = xr_->GraphicsDevice(instance_);
+        if (!required) return false;
+        list = {required};
+    }
     int best = -1;
     for (VkPhysicalDevice pd : list) {
         VkPhysicalDeviceProperties p;
@@ -1362,7 +1381,7 @@ bool VulkanBackend::CreateDevice() {
     di.pQueueCreateInfos = &qi;
     di.enabledExtensionCount = uint32_t(ext.size());
     di.ppEnabledExtensionNames = ext.data();
-    VkResult r = vkCreateDevice(phys_, &di, nullptr, &dev_);
+    VkResult r = xr_ ? xr_->CreateDevice(phys_, di, &dev_) : vkCreateDevice(phys_, &di, nullptr, &dev_);
     if (r != VK_SUCCESS) {
         LOGE("vulkan: no device (%d)", int(r));
         return false;
@@ -3780,8 +3799,8 @@ bool VulkanBackend::CreateSwapchain(uint32_t w, uint32_t h, bool hdr) {
 // the window's size, HDR or vsync changed: the swap chain made again, once the GPU is done with the old one
 void VulkanBackend::ResizeSwap() {
     app::Mode px = app::WindowPixels();
-    bool hdr = hdr_display_ && game::Opt().hdr_output;
-    bool vsync = app::Get().vsync;
+    bool hdr = !xr_ && hdr_display_ && game::Opt().hdr_output;
+    bool vsync = !xr_ && app::Get().vsync;
     bool same = px.width == bb_w_ && px.height == bb_h_ && hdr == hdr_want_ && vsync == vsync_;
     if (same && !swap_dirty_ && swap_) return;
     Flush();
@@ -4153,6 +4172,7 @@ void VulkanBackend::SubmitPresent(bool acquired, uint32_t bi) {
 
 void VulkanBackend::Present(const Surface& front) {
     PerfScope perf_present{g_perf.present};
+    if (xr_) xr_->BeginFrame();
     if (cap_) {
         FinishCapture(front);
     } else if (g_capture.exchange(false) && CaptureOn()) {
@@ -4167,11 +4187,19 @@ void VulkanBackend::Present(const Surface& front) {
 
     uint32_t bi = 0;
     bool acquired = Acquire(bi);
-    if (acquired) DrawFrame(t, bi);
+    if (acquired) {
+        DrawFrame(t, bi);
+        if (xr_ && xr_->FrameOpen()) {
+            Transition(*bb_[bi], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+            xr_->CopyScreen(cl_, bb_[bi]->image, bb_[bi]->w, bb_[bi]->h);
+            Transition(*bb_[bi], VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        }
+    }
     BufferRef snapshot = acquired ? RecordSnapshot(bi) : nullptr;
     present_fence_[presents_ % (kFrames + 1)].store(fence_value_ + 1);
     auto perf_swap = PerfClock::now();
     SubmitPresent(acquired, bi);
+    if (xr_) xr_->EndFrame();
     g_perf.swap += PerfMs(perf_swap);
     if (snapshot) {
         WaitFence(fence_value_);

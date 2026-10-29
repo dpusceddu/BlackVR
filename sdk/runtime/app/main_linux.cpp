@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
@@ -472,9 +473,23 @@ void UiFrame() {
 }
 
 void Pace() {
+    if (kGame.external_pacing && kGame.external_pacing()) return;
     using clock = std::chrono::steady_clock;
     static clock::time_point next = clock::now();
     uint32_t cap = Get().fps_cap;
+    if (cap == kFpsCapRefresh) {
+        static std::atomic<uint32_t> refresh{60};
+        static auto update = clock::time_point{};
+        if (clock::now() >= update) {
+            update = clock::now() + std::chrono::seconds(1);
+            Post([] {
+                auto* w = static_cast<SDL_Window*>(Window());
+                const auto* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(w));
+                refresh = mode && mode->refresh_rate > 1 ? uint32_t(std::lround(mode->refresh_rate)) : 60;
+            });
+        }
+        cap = refresh;
+    }
     auto now = clock::now();
     if (!cap) {
         next = now;
