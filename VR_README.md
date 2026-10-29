@@ -18,6 +18,8 @@ cd /home/valvey/src/black-vr
 DISPLAY=:0 SDL_VIDEODRIVER=x11 ./run-vr.sh --diagnostics
 ```
 
+`tools/install-vr-launcher.sh` installs **Black VR** in the Legion's application menu, with button-reload and virtual-screen alternatives. GameMode is used when installed; set `BLACK_VR_GAMEMODE=0` to disable it.
+
 Menus and films appear on a floating screen; gameplay switches to immersive stereo. The desktop mirrors the left eye. Close Black before launching another copy.
 
 Useful alternatives:
@@ -40,16 +42,21 @@ Default turning is 30-degree snap turn. Set `BLACK_VR_SNAP_DEGREES=45` to change
 | Right trigger | Fire from the tracked muzzle |
 | Right A | Confirm in menus; eject magazine in physical reload mode |
 | Right B | Interact |
+| Right B in menus | Back |
 | Right stick click | Original melee action |
+| Right stick up | Firing mode / scope zoom |
+| Right stick down | Health pack |
 | Left trigger | Aim / scope input |
 | Left X | Original grenade action |
 | Left Y | Change weapon |
 | Left stick click | Crouch |
 | Left menu | Start / pause |
 | Left grip + Y | Recenter |
+| Left grip + X | Toggle suppressor |
+| Left grip + menu | Objectives |
 | Left grip near weapon fore-end | Two-hand support / aim alignment |
 
-Motion aiming is currently right handed. The original arms follow the controllers using the existing rig; this is an initial pose adjustment, with visible stretching possible. Aim assist is disabled during VR tracking. Reload blur is disabled and headset projection retains its own FOV while aiming.
+Motion aiming is currently right handed. The original arms follow the controllers using the existing rig; this is an initial pose adjustment, with visible stretching possible. Aim assist is disabled during VR tracking. Reload blur is disabled and headset projection retains its own FOV while aiming. Quest button labels replace keyboard/Xbox prompts, and reload steps appear in the HUD. The HUD sits on a head-relative plane at 2.5 m rather than at infinite stereo depth.
 
 ## Physical reload
 
@@ -79,7 +86,8 @@ Tube-fed and single-round interaction paths also exist, using individual rounds 
 - The first level renders separately for both eyes with head pose correction. Simulation and ammunition run once.
 - Live pistol test: `11 loaded + 30 reserve → 0 + 41 → 15 + 26`; empty test: `0 + 26 → 15 + 11`, with firing blocked until slide operation. Controller yaw changed recorded shot direction while head yaw stayed fixed.
 - The focused check covers stereo disparity, ammunition conservation, tactical/empty reload, chamber operation and interruption. It runs with `tools/check-vr.sh` on Mac or Linux.
-- Initial three-view rendering measured roughly 27–30 fps in the first room, CPU limited. The renderer now uses two views and shares geometry and vertex constants. A stable 72 Hz combat target is still unfinished; performance claims require measurements of the final build and later headset checks.
+- Initial three-view rendering measured roughly 27–30 fps in the first room, CPU limited. Two views with shared geometry and vertex constants measured about **51–54 fps** in the same room. This is desktop preview evidence, not a headset or combat benchmark. A stable 72 Hz combat target is still unfinished.
+- Pausing switches back to a virtual screen and retains an interrupted reload. A live eject → pause → resume → insert check preserved all 45 rounds.
 - Leaning has no world collision constraint yet. Extreme pitch, wall proximity, scopes, particles, shadow cameras, damage effects and scene transitions need further visual checks.
 - Left-hand pose placement is provisional, not full arm IK. Magazine and slide names are discovered from the original rig; weapons with different naming/hierarchy can need adjustment.
 - Runtime loss/reconnection may require restarting Black. Do not infer tracking or controller alignment from a successful build.

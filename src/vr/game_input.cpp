@@ -56,6 +56,7 @@ bool ApplyPad(int port, input::Pad& pad) {
     pad={}; pad.connected=true;
     if(!tracking.focused) return true;
     const auto& left=tracking.hands[0]; const auto& right=tracking.hands[1];
+    bool gameplay=ReadScene().gameplay;
     auto axis=[](float v) { return int16_t(std::lround(std::clamp(v,-1.f,1.f)*32767)); };
     pad.lx=axis(left.stick_x); pad.ly=axis(left.stick_y);
     static bool hand_move=[] {auto* value=std::getenv("BLACK_VR_MOVE");return value && std::string(value)=="hand";}();
@@ -67,16 +68,20 @@ bool ApplyPad(int port, input::Pad& pad) {
     // Turning is applied as a discrete yaw change beside head tracking in MouseLook.
     pad.analog[7]=uint8_t(std::clamp(right.trigger,0.f,1.f)*255);
     const auto weapon=ReadWeapon();
-    if(ReadScene().gameplay && weapon.manual) {
+    if(gameplay && weapon.manual) {
         if(!weapon.can_fire) pad.analog[7]=0;
     } else pad.analog[0]=right.primary ? 255 : 0; // confirm / button reload fallback
     pad.analog[2]=right.secondary ? 255 : 0; // interact
     pad.analog[1]=right.stick_click ? 255 : 0; // melee
     pad.analog[6]=left.primary ? 255 : 0; // grenade
+    if(gameplay && left.squeeze>.8f && left.primary) {pad.analog[6]=0;pad.analog[3]=255;} // suppressor
+    if(!gameplay) {pad.analog[2]=0;pad.analog[1]=right.secondary || right.stick_click ? 255:0;} // menu back
     if(left.trigger>0.6f) pad.buttons|=0x80; // aim/scope
     if(left.stick_click) pad.buttons|=0x40; // crouch
     if(left.secondary && left.squeeze<0.8f) pad.buttons|=4; // next weapon; grip+Y recenters
-    if(left.menu) pad.buttons|=0x10; // pause/start
+    if(left.menu) pad.buttons|=left.squeeze>.8f ? 0x20:0x10; // objectives / pause
+    if(gameplay && right.stick_y>.7f) pad.buttons|=1; // firing mode / scope zoom
+    if(gameplay && right.stick_y<-.7f) pad.buttons|=2; // health pack
     return true;
 }
 }

@@ -3,6 +3,8 @@ An unofficial native PC port of the original Xbox version of Black, with extende
 
 This port was created using the [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp) tool.
 
+This branch adds a **Linux / Quest 3 VR alpha**, including OpenXR stereo, tracked aiming and physical reload interactions. See [VR setup, controls and current limitations](VR_README.md), and the [implementation plan](VR_PLAN.md).
+
 > [!NOTE]
 > This project does not include any game assets. You must provide the files from your own legally acquired copy of the game to install or build.
 

@@ -39,5 +39,10 @@ int main() {
     tracking.hands[1].primary=true;step();
     auto switched=vr::UpdateWeapon(2,"BG1_AK1",tracking,ammo);
     Require(switched.phase==vr::ReloadPhase::Ready && ammo.loaded+ammo.reserve==42,"interrupted reload survives weapon switch without hidden rounds");
-    std::puts("VR: stereo disparity, tactical/empty reload, chamber operation and interruption passed");
+    float yaw=0,pitch=0;
+    tracking.head.rotation={std::sin(.2617994f),0,0,std::cos(.2617994f)};vr::PublishTracking(tracking);
+    Require(vr::HeadLook(yaw,pitch,0) && std::fabs(pitch+30)<.001f,"initial head pitch follows gravity");
+    tracking.head.rotation={std::sin(.6981317f),0,0,std::cos(.6981317f)};vr::PublishTracking(tracking);
+    Require(vr::HeadLook(yaw,pitch,-30) && std::fabs(pitch+40)<.001f,"game pitch clamp leaves residual rotation to the eyes");
+    std::puts("VR: stereo disparity, head pitch, tactical/empty reload, chamber operation and interruption passed");
 }

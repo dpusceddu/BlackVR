@@ -12,7 +12,8 @@ void PublishTracking(const Tracking& value) { std::lock_guard guard(lock); curre
 void RequestHaptic(int hand, float amplitude, float seconds) {
     if(hand<0 || hand>1) return;
     std::lock_guard guard(lock);
-    haptics[hand]={std::clamp(amplitude,0.f,1.f),std::clamp(seconds,0.f,1.f)};
+    haptics[hand]={std::max(haptics[hand][0],std::clamp(amplitude,0.f,1.f)),
+                   std::max(haptics[hand][1],std::clamp(seconds,0.f,1.f))};
 }
 std::array<float,2> TakeHaptic(int hand) {
     std::lock_guard guard(lock); auto value=haptics[hand]; haptics[hand]={}; return value;
@@ -21,11 +22,11 @@ Scene ReadScene() {std::lock_guard guard(lock);return scene;}
 void SetGameplay(bool playing,uint32_t weapon) {
     std::lock_guard guard(lock); scene.gameplay=playing; scene.weapon=weapon;
 }
-bool HeadLook(float& yaw_degrees,float& pitch_degrees) {
+bool HeadLook(float& yaw_degrees,float& pitch_degrees,float current_pitch_degrees) {
     auto tracking=ReadTracking();
     static bool initialized=false,turned=false,recentered=false;
     static Vec3 origin;
-    static float last_yaw=0,last_pitch=0;
+    static float last_yaw=0;
     static auto last_time=std::chrono::steady_clock::now();
     auto now=std::chrono::steady_clock::now();
     float dt=std::clamp(std::chrono::duration<float>(now-last_time).count(),0.f,.05f);last_time=now;
@@ -35,13 +36,15 @@ bool HeadLook(float& yaw_degrees,float& pitch_degrees) {
     float yaw=std::atan2(-forward.x,-forward.z),pitch=std::asin(std::clamp(forward.y,-1.f,1.f));
     bool recenter=tracking.hands[0].secondary && tracking.hands[0].squeeze>0.8f;
     if(!initialized || (recenter && !recentered)) {
-        origin=head.position;last_yaw=yaw;last_pitch=pitch;initialized=true;
+        origin=head.position;last_yaw=yaw;initialized=true;
     }
     recentered=recenter;
     constexpr float degrees=57.295779513f;
     yaw_degrees=std::remainder(yaw-last_yaw,6.283185307f)*degrees;
-    pitch_degrees=-(pitch-last_pitch)*degrees;
-    last_yaw=yaw;last_pitch=pitch;
+    // The original controller clamps at +/-70 degrees. The eye correction supplies the remaining pitch.
+    float game_pitch=std::clamp(-pitch*degrees,-70.f,70.f);
+    pitch_degrees=game_pitch-current_pitch_degrees;
+    last_yaw=yaw;
     float turn=tracking.hands[1].stick_x;
     static bool smooth=[] {auto* value=std::getenv("BLACK_VR_TURN");return value && std::string(value)=="smooth";}();
     static float snap=[] {auto* value=std::getenv("BLACK_VR_SNAP_DEGREES");return value ? std::clamp(std::strtof(value,nullptr),15.f,90.f):30.f;}();
@@ -52,7 +55,8 @@ bool HeadLook(float& yaw_degrees,float& pitch_degrees) {
         if(std::fabs(turn)>0.7f && !turned) {yaw_degrees-=std::copysign(snap,turn);turned=true;}
     }
     Quat yaw_q{0,std::sin(yaw*0.5f),0,std::cos(yaw*0.5f)};
-    Quat pitch_q{std::sin(pitch*0.5f),0,0,std::cos(pitch*0.5f)};
+    float applied_pitch=-game_pitch/degrees;
+    Quat pitch_q{std::sin(applied_pitch*0.5f),0,0,std::cos(applied_pitch*0.5f)};
     {std::lock_guard guard(lock);scene.game_head={Multiply(yaw_q,pitch_q),origin,true};}
     return true;
 }

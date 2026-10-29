@@ -24,7 +24,7 @@ fail() {
 if [ ! -f "assets/$GAME_XBE" ]; then
     echo "  Put the full game files in the assets folder first:"
     echo "    $PWD/assets"
-    echo "  It needs $GAME_XBE with GlobData.bin and the chars, data, export, language, levels, sound and videos folders beside it."
+    echo "  Prepare an ISO with tools/prepare_assets.py, or supply the extracted game with its XBE."
     fail
 fi
 
@@ -34,16 +34,16 @@ missing=
 for tool in clang++ cmake ninja git pkg-config; do
     command -v $tool >/dev/null || missing="$missing $tool"
 done
-for lib in vulkan shaderc; do
+for lib in vulkan shaderc openxr; do
     pkg-config --exists $lib 2>/dev/null || missing="$missing $lib"
 done
 if [ -n "$missing" ]; then
     echo "      missing:$missing"
-    echo "      Arch:          sudo pacman -S clang lld cmake ninja git pkgconf vulkan-headers vulkan-icd-loader shaderc"
-    echo "      Debian/Ubuntu: sudo apt install clang lld cmake ninja-build git pkg-config libvulkan-dev libshaderc-dev"
+    echo "      Arch:          sudo pacman -S clang lld cmake ninja git pkgconf vulkan-headers vulkan-icd-loader shaderc openxr"
+    echo "      Debian/Ubuntu: sudo apt install clang lld cmake ninja-build git pkg-config libvulkan-dev libshaderc-dev libopenxr-dev"
     echo "                     and SDL3's build dependencies (libx11-dev libxext-dev libwayland-dev libxkbcommon-dev"
     echo "                     libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev libdecor-0-dev)"
-    echo "      Fedora:        sudo dnf install clang lld cmake ninja-build git pkgconf vulkan-loader-devel libshaderc-devel"
+    echo "      Fedora:        sudo dnf install clang lld cmake ninja-build git pkgconf vulkan-loader-devel libshaderc-devel openxr-devel"
     fail "Install the missing tools, then run this again."
 fi
 echo "      $(clang++ --version | head -1)"
@@ -64,7 +64,7 @@ fi
 # ---------------------------------------------------------------- game
 echo "[3/3] Game code"
 echo "      the first build recompiles $GAME_XBE: 15 to 60 minutes on weaker systems ..."
-cmake --build "$OUT" || fail "Read the last message above."
+cmake --build "$OUT" -j "${BLACK_BUILD_JOBS:-2}" || fail "Read the last message above."
 
 echo
 echo "  $GAME_TITLE built."

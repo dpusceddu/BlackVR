@@ -13,6 +13,7 @@
 #include "common/translations.h"
 #include "game/flash.h"
 #include "xdk/hle.h"
+#include "vr/types.h"
 
 using namespace kernel;
 
@@ -68,9 +69,16 @@ constexpr std::string_view kConsoleWords[][2] = {
 };
 
 // a string as this PC words it, on the keyboard with its keys; empty when it stays
-std::string Wording(uint32_t id, const std::string& pad, bool keyboard) {
+std::string Wording(uint32_t id, const std::string& pad, bool keyboard,bool vr) {
     std::string text = pad;
     for (const auto& [from, to] : kConsoleWords) Replace(text, from, to);
+    if(vr) {
+        if(id==kConfirm) return "(A) "+text;
+        if(id==kBack || id==kBackspace) return "(B) "+text;
+        if(std::find(std::begin(kPressStart),std::end(kPressStart),id)!=std::end(kPressStart)) return "PRESS LEFT MENU";
+        Replace(text,"\xC2\xB2","A");Replace(text,"\xC2\xB9","B");
+        return text==pad ? std::string():text;
+    }
     if (!keyboard) return text == pad ? std::string() : text;
     if (id == kConfirm) text = "(ENTER) " + text;
     else if (id == kBack || id == kBackspace) text = "(ESC) " + text;
@@ -88,6 +96,11 @@ std::string Wording(uint32_t id, const std::string& pad, bool keyboard) {
 std::mutex g_lock;
 // string id, and in bit 0 the keyboard, to its wording in guest memory, 0 for none
 std::unordered_map<uint64_t, uint32_t> g_wordings;
+std::string VrButton(int button) {
+    static const char* labels[]={"A","R STICK","B","GRIP+X","","","X","R TRIGGER",
+        "R STICK UP","R STICK DOWN","Y","Y","L MENU","GRIP+MENU","L STICK","L TRIGGER"};
+    return button>=0 && button<16 ? labels[button]:"";
+}
 
 // a prompt is a clip of a "Button" icon and a "Text": on the keyboard the icon goes and the text takes its place
 void Prompts(uint32_t clip, bool keyboard, int depth) {
@@ -129,17 +142,18 @@ X86_FUNC(sub_001F3A80) {
     }
     if (!ctx.eax) return;
     bool keyboard = input::KeyboardActive();
+    bool vr=vr::ReadTracking().active;
     std::lock_guard lock(g_lock);
-    auto [it, fresh] = g_wordings.try_emplace(uint64_t(id) << 1 | keyboard, 0);
+    auto [it, fresh] = g_wordings.try_emplace(uint64_t(id) << 2 | (vr ? 2:keyboard), 0);
     const uint32_t* button = std::find(std::begin(kButtons), std::end(kButtons), id);
-    if (keyboard && button != std::end(kButtons)) {
+    if ((keyboard || vr) && button != std::end(kButtons)) {
         // follows the bindings: worded at every ask
-        std::string key = input::ButtonKey(int(button - kButtons));
+        std::string key = vr ? VrButton(int(button-kButtons)):input::ButtonKey(int(button - kButtons));
         if (key.empty() || (!it->second && !(it->second = mem::AllocSystem(kHintSize)))) return;
         std::string press = game::Translated() ? app::Ui("PRESS") : "PRESS";
         std::snprintf(static_cast<char*>(HostPtr(it->second)), kHintSize, "%s %s :", press.c_str(), key.c_str());
     } else if (fresh) {
-        std::string text = Wording(id, ReadCString(ctx.eax, 1024), keyboard);
+        std::string text = Wording(id, ReadCString(ctx.eax, 1024), keyboard,vr);
         if (!text.empty() && (it->second = mem::AllocSystem(uint32_t(text.size() + 1))))
             std::memcpy(HostPtr(it->second), text.c_str(), text.size() + 1);
     }
@@ -150,21 +164,22 @@ X86_FUNC(sub_001F3A80) {
 void MenuPrompts(X86Context& ctx, uint8_t*) {
     static int was = -1;
     bool keyboard = input::KeyboardActive();
-    if (int(keyboard) != was) {
+    bool vr=vr::ReadTracking().active;int device=vr ? 2:int(keyboard);
+    if (device != was) {
         if (was >= 0 && R32(flash::kPlayerReady) == 1 && R32(flash::kPlayer)) {
             X86Context saved = ctx;
             CallGuest(ctx, kResetTexts, {});
             ctx = saved;
         }
-        was = keyboard;
+        was = device;
     }
-    Prompts(flash::Level(flash::kMenuLevel), keyboard, 0);
+    Prompts(flash::Level(flash::kMenuLevel), keyboard || vr, 0);
     static uint32_t glyphs[4];
     static uint32_t keys;
     if (!keys && (keys = mem::AllocSystem(4 * kKeySize)))
         for (uint32_t i = 0; i < 4; i++) glyphs[i] = R32(kPickupGlyphs + i * 4);
     for (uint32_t i = 0; keys && i < 4; i++) {
-        std::string key = keyboard ? input::ButtonKey(kPickupButtons[i]) : std::string();
+        std::string key = vr ? VrButton(kPickupButtons[i]):keyboard ? input::ButtonKey(kPickupButtons[i]) : std::string();
         std::snprintf(static_cast<char*>(HostPtr(keys + i * kKeySize)), kKeySize, "%s", key.c_str());
         W32(kPickupGlyphs + i * 4, key.empty() ? glyphs[i] : keys + i * kKeySize);
     }

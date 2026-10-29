@@ -202,7 +202,11 @@ void ApplyDeadZone(input::Pad& pad, float zone) {
 }
 
 void Pad(int port, input::Pad& pad) {
-    if (vr::ApplyPad(port, pad)) return;
+    if (vr::ApplyPad(port, pad)) {
+        input::SeenPad(pad);
+        if(app::MenuOpen()) pad=input::Pad{.connected=pad.connected};
+        return;
+    }
     UpdateTriggerRest(port, pad);
     input::SeenPad(pad);
     if (port == 0) pad.connected = true;
@@ -218,6 +222,10 @@ void Rumble(int port, uint16_t& left, uint16_t& right) {
     if (port == 0 && input::KeyboardActive()) percent = 0;
     left = uint16_t(std::min(left * percent / 100, 0xFFFFu));  // past 100% the motors saturate
     right = uint16_t(std::min(right * percent / 100, 0xFFFFu));
+    if(port==0 && vr::ReadTracking().active) {
+        if(left) vr::RequestHaptic(0,float(left)/65535.f*.4f,.04f);
+        if(right) vr::RequestHaptic(1,float(right)/65535.f*.4f,.04f);
+    }
 }
 
 #ifdef _WIN32

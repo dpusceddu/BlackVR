@@ -48,6 +48,6 @@ struct Scene {
 };
 Scene ReadScene();
 void SetGameplay(bool playing, uint32_t weapon);
-bool HeadLook(float& yaw_degrees, float& pitch_degrees);
+bool HeadLook(float& yaw_degrees, float& pitch_degrees,float current_pitch_degrees);
 void SimulateTracking();
 } // namespace vr

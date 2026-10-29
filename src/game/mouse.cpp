@@ -68,7 +68,8 @@ void UpdateSway(X86Context& ctx, float yaw, float pitch) {
 void MouseLook(X86Context& ctx, uint8_t*) {
     float yaw = 0.0f;
     float pitch = 0.0f;
-    if (vr::HeadLook(yaw, pitch)) {
+    if (vr::HeadLook(yaw, pitch,G<float>(ctx.esi+kControllerPitch))) {
+        ctx.xmm[3].f[0]=ctx.xmm[0].f[0]=0;
         G<float>(ctx.esi + kControllerYaw) += yaw;
         G<float>(ctx.esi + kControllerPitch) += pitch;
         return;
