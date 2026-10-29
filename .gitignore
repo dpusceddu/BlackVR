@@ -12,6 +12,8 @@
 
 # user's own game files
 /assets/
+/.assets/
+/.inspiration/
 
 # runtime files
 black.toml

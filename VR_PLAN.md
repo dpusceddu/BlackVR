@@ -1,0 +1,37 @@
+# Black Quest 3 VR implementation
+
+## Product target and working approach
+
+A Linux-first PC VR alpha on the Legion (Ryzen 7 5800H, RTX 3060 Laptop 6 GB), streamed to a Quest 3 with Touch controllers. The Mac is the development workstation. The user supplies the USA Xbox ISO in `.assets/`.
+
+Product first: prioritize playable builds, visible progress and real game integration. Keep checks focused on graphics correctness, input, ammunition accounting, resource lifetime and crashes. Do not spend time testing trivial changes or building speculative frameworks. Preserve existing game improvements and saves. Keep assets, generated code and local captures out of Git.
+
+## Implementation batch
+
+1. **Linux baseline:** bring the native Vulkan/SDL platform work forward from datfooldive/BLACK-XBERecomp-Linux, pin the SDK, build on the Legion, establish desktop rendering, audio, input and saves. Preserve newer upstream fixes.
+2. **Diagnostics:** add a desktop VR diagnostic mode, simulated/replayed poses, rendering capture and a portable interaction core. Use a small set of meaningful automated checks.
+3. **OpenXR:** session lifecycle, runtime-compatible Vulkan device/queue, swapchains, frame pacing, predicted views, Touch actions, haptics, recentering and recovery. WiVRn is the first runtime to evaluate; SteamVR/ALVR is an alternative.
+4. **Stereo:** simulate once and render both eyes with correct resource lifetimes, programmable/fixed shaders, separate eye targets, culling, transparency and effects. Menus/cinematics use a virtual screen.
+5. **Player:** separate head, body and weapon orientation; configurable locomotion and snap/smooth turn; standing/seated calibration, crouching and collision-aware leaning; headset-oriented audio.
+6. **Weapons:** inspect rigs/locators/animations, create individual profiles, aim and shoot from the tracked muzzle, align effects, implement one/two-handed grips, recoil, hand presentation and haptics. A first working magazine-fed rifle is an integration checkpoint, not the end of the batch.
+7. **Reloads:** identify actual magazine/reserve ammunition and reload events; implement physical removal, retrieval, insertion and mechanism operation with game-authoritative ammunition. Handle interruption, switches, death, checkpoints and lost tracking. Preserve the existing reserve-ammunition economy.
+8. **Arsenal:** extend profiles across verified loading mechanisms, then scopes, alternate fire, suppressor controls, grenades and motion-triggered melee using existing combat rules. Maintain an honest per-weapon support matrix.
+9. **Presentation:** readable HUD/subtitles, pointer menus, pause/loading/death/cinematic transitions, VR settings and comfort adaptations for shake, sway, blur and zoom.
+10. **Performance and delivery:** target 72 Hz with adjustable resolution; profile representative combat/destruction, frame pacing, latency, VRAM and memory. Package launch/setup tools and record evidence and remaining headset checks.
+
+## Acceptance
+
+- Correct stereo and responsive Quest 3 tracking.
+- Independent weapon aiming and matching actual shot behavior.
+- Verified physical reload profiles across the support matrix; unfinished entries remain unfinished.
+- Usable campaign input, menus, subtitles, saves and transitions.
+- Measured configuration on the Legion, reproducible builds and focused regression checks.
+- Separate build/source verification from actual headset validation and subjective comfort testing.
+
+Standalone Quest execution, native macOS gameplay, full-body IK and general world physics interaction are outside this batch. D3D12/Proton is a fallback if a reproducible native Linux blocker warrants it.
+
+## Progress
+
+- Planning/source review completed at upstream `10b8464fa06ebd6e54e814b250e9e3554a48ef1c`.
+- Linux reference: `datfooldive/BLACK-XBERecomp-Linux`, `37febd18e0040ae5ba64dfab4320231d3983b53c`.
+- Implementation started. ISO is present locally. Legion development dependencies are being prepared.
