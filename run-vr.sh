@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export BLACK_VR="${BLACK_VR:-1}"
+diagnostics=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --preview)
@@ -17,9 +18,7 @@ while [[ $# -gt 0 ]]; do
         --hand-movement) export BLACK_VR_MOVE=hand ;;
         --manual-pump) export BLACK_VR_MANUAL_PUMP=1 ;;
         --diagnostics)
-            mkdir -p .local
-            export XBE_PERF=1 BLACK_VR_STATE="$PWD/.local/game-state.txt" BLACK_PAD_COMMAND="$PWD/.local/pad-command"
-            rm -f .local/game-state.txt .local/pad-command
+            diagnostics=1
             ;;
         --help)
             echo 'Usage: ./run-vr.sh [--preview] [--screen] [--button-reload] [--manual-pump] [--smooth-turn] [--hand-movement] [--diagnostics]'
@@ -42,6 +41,11 @@ if command -v flock >/dev/null 2>&1; then
         echo 'Black VR is already running.' >&2
         exit 1
     fi
+fi
+if [[ "$diagnostics" == 1 ]]; then
+    mkdir -p .local
+    export XBE_PERF=1 BLACK_VR_STATE="$PWD/.local/game-state.txt" BLACK_PAD_COMMAND="$PWD/.local/pad-command"
+    rm -f .local/game-state.txt .local/pad-command
 fi
 if [[ "${BLACK_VR_GAMEMODE:-1}" != 0 ]] && command -v gamemoderun >/dev/null 2>&1; then
     exec gamemoderun ./out/build/release/black "$@"

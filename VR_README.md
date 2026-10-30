@@ -6,19 +6,19 @@ The implementation plan and unfinished work are in [VR_PLAN.md](VR_PLAN.md).
 
 ## Play on the Legion
 
-1. Start WiVRn: `systemctl --user start wivrn.service`.
-2. Connect the Quest's WiVRn application to the Legion, as during the successful initial test.
-3. From the Legion checkout: `./run-vr.sh --diagnostics`.
+1. Leave the Legion awake with its desktop session signed in.
+2. Open **WiVRn** on the Quest and connect to the Legion.
+3. **Black starts automatically.** If you quit it, select **Black VR** in WiVRn's headset application launcher to play again. The same entry is also in the Legion's application menu.
 
-The installed development checkout is `/home/valvey/src/black-vr`. From the Mac:
+The installed checkout is `/home/valvey/src/black-vr`. WiVRn is enabled as a user service, so no laptop terminal command is needed for normal play. Its built-in application launcher manages the game as a separate user service. The launch wrapper supplies the display environment and writes `.local/vr-run.log`; the existing process lock prevents duplicate games.
+
+One-time installation on another Linux checkout:
 
 ```sh
-ssh valvey@legion5
-cd /home/valvey/src/black-vr
-DISPLAY=:0 SDL_VIDEODRIVER=x11 ./run-vr.sh --diagnostics
+tools/install-vr-launcher.sh --wivrn
 ```
 
-`tools/install-vr-launcher.sh` installs **Black VR** in the Legion's application menu, with button-reload and virtual-screen alternatives. GameMode is used when installed; set `BLACK_VR_GAMEMODE=0` to disable it.
+This installs the `X-WiVRn-VR` application entry, configures WiVRn's [launch-on-connection setting](https://github.com/WiVRn/WiVRn/blob/master/docs/configuration.md#application), and enables its user service. Existing WiVRn settings are preserved, with a backup when changing the application. Without `--wivrn`, the installer only adds the application entry. Button-reload and virtual-screen alternatives remain in the desktop shortcut's actions. GameMode is used when installed; set `BLACK_VR_GAMEMODE=0` to disable it.
 
 Menus and films appear on a floating screen; gameplay switches to immersive stereo. The desktop mirrors the left eye. Close Black before launching another copy.
 

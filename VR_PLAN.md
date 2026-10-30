@@ -62,3 +62,9 @@ Standalone Quest execution, native macOS gameplay, full-body IK and general worl
 Polish evidence: native Linux build and focused Mac/Linux checks passed. Preview captures cover both separate and aliased bone palettes, neutral/raised/extended hands, left tracking loss/recovery and head leaning. A short simulated Touch A press dismissed the actual stored-health-pack tutorial, removed the blur and allowed continued movement without changing ammo. Normal gameplay reached the AK pickup, exposing a reused guest weapon address; profile/rig reset now includes a weapon generation. Revised headset alignment remains to be checked by the user.
 
 The final build replayed the opening sequence and passed the tutorial again, then picked up BG1_AK1 in the reused shotgun object. Live two-hand support stayed active without ejecting the magazine. Rifle firing and tactical reload passed with guest ammunition `57 + 120 → 0 + 177 → 60 + 117`. Final preview logs/captures remain in the ignored `.local/` evidence directory on the Legion.
+
+## Headset launch setup (2026-10-30)
+
+The user should be able to play from the Quest without a laptop command. Install Black in WiVRn's headset launcher using the `X-WiVRn-VR` desktop category, configure automatic launch on headset connection, and enable the WiVRn user service. Use the same display-aware wrapper for desktop and headset launches. Refresh configuration without stopping the user's active game. Acquire the game lock before clearing diagnostics so a duplicate launch preserves the running session's state.
+
+Installed on the Legion without restarting the active game. The WiVRn D-Bus configuration reads back the launch wrapper, the service is enabled, and the desktop entry passes validation. A duplicate launcher invocation was refused while preserving the running process and diagnostics file. Automatic launch on a new headset connection still needs the next natural reconnect; the active session was left alone.
