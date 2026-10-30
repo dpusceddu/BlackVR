@@ -20,6 +20,8 @@ tools/install-vr-launcher.sh --wivrn
 
 This installs the `X-WiVRn-VR` application entry, configures WiVRn's [launch-on-connection setting](https://github.com/WiVRn/WiVRn/blob/master/docs/configuration.md#application), and enables its user service. Existing WiVRn settings are preserved, with a backup when changing the application. Without `--wivrn`, the installer only adds the application entry. Button-reload and virtual-screen alternatives remain in the desktop shortcut's actions. GameMode is used when installed; set `BLACK_VR_GAMEMODE=0` to disable it.
 
+VR audio selects the **WiVRn / Quest** playback device when available, independently of the Legion's default speakers. The server speakers can stay muted.
+
 Menus and films appear on a floating screen; gameplay switches to immersive stereo. The desktop mirrors the left eye. Close Black before launching another copy.
 
 Useful alternatives:
@@ -108,6 +110,8 @@ cmake --build --preset release -j2
 tools/check-vr.sh
 ./run-vr.sh --preview --diagnostics
 ```
+
+`BLACK_AUDIO_DEVICE` can select another SDL playback device by name. VR mode otherwise prefers WiVRn; desktop preview uses the system default.
 
 The preview works without a connected headset. Edit `.local/vr-preview.toml` while it runs: position is OpenXR meters, angles are degrees, `grip` and `trigger` range from zero to one. `primary`, `secondary`, `menu` and `stick_click` are booleans. Per-pose `valid = false` simulates tracking loss; `[preview] stereo = false` provides a monoscopic rendering comparison. It uses the same interaction code as OpenXR.
 

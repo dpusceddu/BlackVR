@@ -1,5 +1,6 @@
 // mixer output through SDL's audio stream
 #include <atomic>
+#include <cstdlib>
 #include <vector>
 
 #include <SDL3/SDL.h>
@@ -82,12 +83,36 @@ void SDLCALL Feed(void* user, SDL_AudioStream* stream, int additional, int) {
     }
 }
 
+SDL_AudioDeviceID PlaybackDevice() {
+    const char* preferred = std::getenv("BLACK_AUDIO_DEVICE");
+    const char* vr = std::getenv("BLACK_VR");
+    if (!preferred && vr && SDL_strcmp(vr, "0") && !std::getenv("BLACK_VR_PREVIEW")) preferred = "WiVRn";
+    if (preferred && *preferred) {
+        int count = 0;
+        SDL_AudioDeviceID* devices = SDL_GetAudioPlaybackDevices(&count);
+        SDL_AudioDeviceID selected = 0;
+        for (int i = 0; i < count; i++) {
+            const char* name = SDL_GetAudioDeviceName(devices[i]);
+            if (name && SDL_strcasestr(name, preferred)) {
+                selected = devices[i];
+                LOGI("audio: selected %s (%s)", name, SDL_GetCurrentAudioDriver());
+                break;
+            }
+        }
+        SDL_free(devices);
+        if (selected) return selected;
+        LOGI("audio: requested output '%s' unavailable; using the system default", preferred);
+    }
+    return SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+}
+
 bool Open(Output& o) {
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) return false;
+    SDL_AudioDeviceID output = PlaybackDevice();
     SDL_AudioSpec device{};
-    if (SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &device, nullptr)) o.device_channels = device.channels;
+    if (SDL_GetAudioDeviceFormat(output, &device, nullptr)) o.device_channels = device.channels;
     SDL_AudioSpec spec{SDL_AUDIO_F32, 2, int(kRate)};
-    o.stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, Feed, &o);
+    o.stream = SDL_OpenAudioDeviceStream(output, &spec, Feed, &o);
     if (!o.stream) return false;
     SDL_LockAudioStream(o.stream);
     Apply(o);

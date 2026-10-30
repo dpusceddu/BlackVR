@@ -68,3 +68,7 @@ The final build replayed the opening sequence and passed the tutorial again, the
 The user should be able to play from the Quest without a laptop command. Install Black in WiVRn's headset launcher using the `X-WiVRn-VR` desktop category, configure automatic launch on headset connection, and enable the WiVRn user service. Use the same display-aware wrapper for desktop and headset launches. Refresh configuration without stopping the user's active game. Acquire the game lock before clearing diagnostics so a duplicate launch preserves the running session's state.
 
 Installed on the Legion without restarting the active game. The WiVRn D-Bus configuration reads back the launch wrapper, the service is enabled, and the desktop entry passes validation. A duplicate launcher invocation was refused while preserving the running process and diagnostics file. Automatic launch on a new headset connection still needs the next natural reconnect; the active session was left alone.
+
+## Quest audio routing (2026-10-30)
+
+The live Black stream was linked to the Legion's muted analog speakers. Moved that stream to `wivrn.sink`; the user confirmed sound in the Quest. Native VR audio now selects the WiVRn playback device through SDL instead of opening the system-default device. The Linux build passed, and a silent probe using the production audio source opened `WiVRn` through the native PipeWire backend with two channels. The default server sink and speaker mute setting remain unchanged, and the user's running game was left active.
