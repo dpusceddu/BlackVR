@@ -26,7 +26,8 @@ struct WeaponProfile {
     // braces at the support palm. Rig-seated weapons register once the native rig reports both.
     // The support hand may hold anywhere from `support_back` behind to `support_front` ahead of
     // the support palm, within `support_capture` of the line through it parallel to the barrel.
-    bool registered=false;
+    // `support` is false when the native support hand is not on the gun (a one-handed weapon).
+    bool registered=false,support=false;
     Vec3 rear_palm,support_palm;
     float support_capture=.08f,support_back=.12f,support_front=.30f;
     float seating_seconds=.14f; // remaining travel after the grip opens on a captured item
@@ -34,6 +35,9 @@ struct WeaponProfile {
     SpasGrasp spas_grasp;
 };
 WeaponProfile Profile(const std::string& name);
+// Take registered palms: support only where the native support palm lies on the gun, ahead of
+// the rear palm, and never closer to it than 10 cm, where tracking jitter would swing the aim.
+void RegisterPalms(WeaponProfile& profile,Vec3 rear_palm,Vec3 support_palm);
 // Rendering reports where the native rig draws the inserted ammunition, the action and both
 // palms, in the tracked gun frame, for the weapon generation it drew.
 struct RigReport {
@@ -51,6 +55,7 @@ struct WeaponFrame {
     ReloadPhase phase=ReloadPhase::Ready;
     Ammunition ammo;
     Pose aim, magazine, left_hand;
+    Pose held; // the ammunition pose interaction reads, from the tracked controller
     bool manual=false,can_fire=true,two_handed=false,magazine_in_hand=false;
     float mechanism_pull=0;
     HandShape left_shape=HandShape::Relaxed;

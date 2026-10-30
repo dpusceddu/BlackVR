@@ -6,9 +6,11 @@
 #include "xdk/d3d8.h"
 #include "core/log.h"
 #include "xdk/hle.h"
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -54,6 +56,21 @@ bool VrAimMarker(vr::Pose& marker) {
 
 // The latest unsettled rig measurement, for the diagnostics state file.
 static vr::RigReport rig_live;static int rig_steady=0;
+// What the player sees, measured from the drawn rig in the tracked gun frame (metres) for the
+// diagnostics state file. Tests aim at drawn geometry, and drawn geometry that disagrees with
+// the interaction logic shows up as a number instead of in the headset.
+struct DrawnRig {
+    uint64_t generation=0;
+    bool palms=false,held=false,seat=false;
+    vr::Vec3 rear_error,support_error;   // drawn palm minus its controller's grip
+    vr::Vec3 held_at,held_y,held_z;      // drawn primary ammunition: origin and axes
+    vr::Vec3 hand_at,hand_y,hand_z;      // the same in the left controller's grip frame
+    vr::Vec3 seat_at,seat_y,seat_z;      // the same while the native rig draws it inserted
+    float held_error=-1,rigid_error=0;   // against the interaction's ammunition, and its parts' spread
+    std::string ammo;                    // bones drawn as ammunition
+    vr::Pose aim,left;                   // the gun and left grip these were measured against
+};
+static std::mutex drawn_lock;static DrawnRig drawn_rig;
 void VrRig(bool begin) {
     static thread_local vr::RigPatch patch;
     if(!begin) {patch.Restore();return;}
@@ -86,7 +103,7 @@ void VrRig(bool begin) {
     std::vector<std::string> bone_names(count);
     std::vector<uint32_t> indices(count);
     bool has_magazine=false;
-    int shoulder[2]={-1,-1},elbow[2]={-1,-1},wrist[2]={-1,-1},pump_bone=-1;
+    int shoulder[2]={-1,-1},elbow[2]={-1,-1},wrist[2]={-1,-1},knuckle[2]={-1,-1},pump_bone=-1;
     for(uint32_t i=0;i<count;i++) {
         bone_names[i]=ReadCString(R32(names+i*4),24);indices[i]=R32(remap+i*4);
         if(bone_names[i].find("Magazine")!=std::string::npos) has_magazine=true;
@@ -96,9 +113,11 @@ void VrRig(bool begin) {
             if(bone_names[i]=="Shoulder"+suffix) shoulder[hand]=int(i);
             if(bone_names[i]=="Elbow"+suffix) elbow[hand]=int(i);
             if(bone_names[i]=="Wrist"+suffix) wrist[hand]=int(i);
+            if(bone_names[i]=="Finger2_Top"+suffix) knuckle[hand]=int(i);
         }
     }
     auto bone=[&](int i) {return ReadMatrix(palettes[0]+indices[size_t(i)]*64);};
+    auto drawn_bone=[&](int i) {return i>=0 && indices[size_t(i)]<count;};
     // The primary ammunition bone carries the magazine, shell or rocket; a magazine's top
     // rounds (e.g. BG1_AK1's "Bullets") are separate bones that travel with it.
     auto primary_ammo=[&](const std::string& name) {
@@ -117,26 +136,25 @@ void VrRig(bool begin) {
     // (wrist/middle-knuckle midpoints) in the tracked gun frame, so weapons need no
     // hand-measured offsets. A report is published once it holds still for a few frames.
     vr::Matrix muzzle_inverse;
-    if(gun.phase==vr::ReloadPhase::Ready && gun.ammo.loaded>0 &&
-       R32(anim+0x44) && vr::Inverse(ReadMatrix(R32(anim+0x44)),muzzle_inverse)) {
-        auto local=[&](int i) {
-            auto relative=vr::Product(bone(i),muzzle_inverse);
-            // Player X/Z point the other way from tracking; see VrPose.
-            return gun.profile.muzzle+vr::Vec3{-relative.m[12],relative.m[13],-relative.m[14]};
-        };
+    bool muzzle=R32(anim+0x44) && vr::Inverse(ReadMatrix(R32(anim+0x44)),muzzle_inverse);
+    auto local=[&](int i) {
+        auto relative=vr::Product(bone(i),muzzle_inverse);
+        // Player X/Z point the other way from tracking; see VrPose.
+        return gun.profile.muzzle+vr::Vec3{-relative.m[12],relative.m[13],-relative.m[14]};
+    };
+    auto local_axes=[&](int i,vr::Vec3& y,vr::Vec3& z) {
+        auto relative=vr::Product(bone(i),muzzle_inverse);
+        y={-relative.m[4],relative.m[5],-relative.m[6]};z={-relative.m[8],relative.m[9],-relative.m[10]};
+    };
+    if(gun.phase==vr::ReloadPhase::Ready && gun.ammo.loaded>0 && muzzle) {
         vr::RigReport report{gun.generation};
-        int knuckle[2]={-1,-1};
         for(uint32_t i=0;i<count;i++) {
             if(indices[i]>=count) continue;
             const auto& name=bone_names[i];
             if(int(i)==primary) {report.seat_at=local(int(i));report.seat=report.seat_at.Length()<.8f;}
             if(!report.action && slide_bone(name)) {report.action_at=local(int(i));report.action=report.action_at.Length()<.8f;}
-            if(name=="Finger2_Top_lft") knuckle[0]=int(i);
-            if(name=="Finger2_Top_rt") knuckle[1]=int(i);
         }
-        if(wrist[0]>=0 && wrist[1]>=0 && knuckle[0]>=0 && knuckle[1]>=0 &&
-           indices[size_t(wrist[0])]<count && indices[size_t(wrist[1])]<count &&
-           indices[size_t(knuckle[0])]<count && indices[size_t(knuckle[1])]<count) {
+        if(drawn_bone(wrist[0]) && drawn_bone(wrist[1]) && drawn_bone(knuckle[0]) && drawn_bone(knuckle[1])) {
             report.rear_palm=(local(wrist[1])+local(knuckle[1]))*.5f;
             report.support_palm=(local(wrist[0])+local(knuckle[0]))*.5f;
             report.palms=report.rear_palm.Length()<.8f && report.support_palm.Length()<.8f;
@@ -265,6 +283,7 @@ void VrRig(bool begin) {
         vr::Position(held_primary,vr::Position(ammo_model));
     }
     auto ammo_presentation=vr::PresentAmmo(gun);
+    std::vector<std::pair<int,vr::Vec3>> native_ammo; // model-space origins before this frame's patch
     vr::Vec3 slide_delta;
     if(pistol_hand) {
         const auto& rail=gun.profile.rail;
@@ -283,6 +302,7 @@ void VrRig(bool begin) {
             if(p && palettes[1]==palettes[0]) continue;
             uint32_t address=palettes[p]+indices[i]*64;
             auto matrix=ReadMatrix(address);
+            if(!p && magazine) native_ammo.push_back({int(i),vr::Position(matrix)});
             if(hand>=0 && arm_valid[hand]) matrix=vr::Product(matrix,arm_delta[hand][part]);
             int finger=vr::HandFingerSlot(name);
             if(fingers_ready && arm_valid[0] && finger>=0) matrix=vr::Product(finger_pose[size_t(finger)],posed_left_wrist);
@@ -313,11 +333,47 @@ void VrRig(bool begin) {
             patch.Apply(&G<float>(address),matrix);
         }
     }
+    if(!muzzle) return;
+    // Bones now read as drawn.
+    DrawnRig drawn{gun.generation};
+    {std::lock_guard guard(drawn_lock);if(drawn_rig.generation==gun.generation) {
+        drawn.seat=drawn_rig.seat;drawn.seat_at=drawn_rig.seat_at;drawn.seat_y=drawn_rig.seat_y;drawn.seat_z=drawn_rig.seat_z;
+    }}
+    drawn.aim=gun.aim;drawn.left=tracking.hands[0].grip;
+    auto in_gun=[&](vr::Vec3 p) {return vr::Rotate(vr::Conjugate(gun.aim.rotation),p-gun.aim.position);};
+    if(drawn_bone(wrist[0]) && drawn_bone(wrist[1]) && drawn_bone(knuckle[0]) && drawn_bone(knuckle[1])) {
+        drawn.palms=true;
+        drawn.rear_error=(local(wrist[1])+local(knuckle[1]))*.5f-in_gun(tracking.hands[1].grip.position);
+        drawn.support_error=(local(wrist[0])+local(knuckle[0]))*.5f-in_gun(tracking.hands[0].grip.position);
+    }
+    for(uint32_t i=0;i<count;i++) if(indices[i]<count && ammo_bone(bone_names[i])) drawn.ammo+=(drawn.ammo.empty() ? "":",")+bone_names[i];
+    if(drawn_bone(primary)) {
+        if(ammo_presentation==vr::AmmoPresentation::Held) {
+            drawn.held=true;drawn.held_at=local(primary);local_axes(primary,drawn.held_y,drawn.held_z);
+            if(gun.held.valid && !gun.magazine_guided) drawn.held_error=(drawn.held_at-in_gun(gun.held.position)).Length();
+            const auto& left=tracking.hands[0].grip;
+            auto to_hand=[&](vr::Vec3 v) {return vr::Rotate(vr::Conjugate(left.rotation),vr::Rotate(gun.aim.rotation,v));};
+            drawn.hand_at=to_hand(drawn.held_at)+vr::Rotate(vr::Conjugate(left.rotation),gun.aim.position-left.position);
+            drawn.hand_y=to_hand(drawn.held_y);drawn.hand_z=to_hand(drawn.held_z);
+            // Every part drawn as ammunition keeps its native offset from the primary bone.
+            vr::Vec3 native_primary;
+            for(auto& [i,at]:native_ammo) if(i==primary) native_primary=at;
+            for(auto& [i,at]:native_ammo) drawn.rigid_error=std::max(drawn.rigid_error,std::fabs(
+                (vr::Position(bone(i))-vr::Position(bone(primary))).Length()-(at-native_primary).Length()));
+        } else if(ammo_presentation==vr::AmmoPresentation::Inserted && gun.phase==vr::ReloadPhase::Ready) {
+            drawn.seat=true;drawn.seat_at=local(primary);local_axes(primary,drawn.seat_y,drawn.seat_z);
+        }
+    }
+    std::lock_guard guard(drawn_lock);drawn_rig=drawn;
 }
-static std::string DecodeWeapon(uint32_t weapon) {
+// Weapon types: the manager's table holds a 0x20-byte entry per type, its name key first and
+// its data at +8.
+static uint32_t WeaponTypes(uint32_t& count) {
     uint32_t manager=R32(0x2D12D0),table=manager ? R32(manager) : 0;
-    if(!table) return {};
-    uint32_t type=G<uint8_t>(weapon),count=G<uint8_t>(table+1),entries=R32(table+4);
+    count=table ? G<uint8_t>(table+1) : 0;return table ? R32(table+4) : 0;
+}
+static std::string WeaponTypeName(uint32_t type) {
+    uint32_t count,entries=WeaponTypes(count);
     if(type>=count || !entries) return {};
     uint64_t key=G<uint64_t>(entries+type*0x20);
     char text[13]{};
@@ -327,6 +383,38 @@ static std::string DecodeWeapon(uint32_t weapon) {
     }
     std::string result=text;size_t end=result.find_last_not_of(' ');
     return end==std::string::npos ? "" : result.substr(0,end+1);
+}
+static std::string DecodeWeapon(uint32_t weapon) {return WeaponTypeName(G<uint8_t>(weapon));}
+
+// BLACK_VR_GIVE hands the player a weapon without walking to its pickup: either a weapon name
+// (BG1_AK1), given once, or a file naming one, given whenever its contents change. It queues
+// the inventory's own pickup (player+0x278): the player's tick streams the weapon's first-person
+// assets, then builds it in a free slot (or drops the current gun) and equips it.
+static void GiveWeapon(uint32_t player) {
+    static const char* setting=std::getenv("BLACK_VR_GIVE");
+    if(!setting) return;
+    static std::string given;std::string wanted=setting;
+    if(wanted.rfind("BG1_",0)!=0) {
+        wanted.clear();
+        if(FILE* file=std::fopen(setting,"r")) {
+            char line[32]{};if(std::fgets(line,sizeof line,file)) wanted=line;std::fclose(file);
+        }
+        wanted.erase(wanted.find_last_not_of(" \r\n")+1);
+    }
+    uint32_t inventory=player+0x278;
+    if(wanted.empty() || wanted==given || R32(inventory+0x38)) return; // +0x38: a pickup or switch in progress
+    given=wanted;
+    uint32_t count,entries=WeaponTypes(count),type=0;
+    while(type<count && WeaponTypeName(type)!=wanted) type++;
+    uint32_t data=type<count ? R32(entries+type*0x20+8) : 0;
+    if(!data) {LOGR("VR give: no weapon %s",wanted.c_str());return;}
+    uint32_t capacity=R32(data+0x60),ammo=R32(data+0x64);
+    // The pickup reads the type's name key (+0x30), type (+0x44) and rounds (+0x40) once its timer (+0x3C) is spent.
+    W32(inventory+0x30,R32(entries+type*0x20));W32(inventory+0x34,R32(entries+type*0x20+4));
+    G<uint8_t>(inventory+0x44)=uint8_t(type);G<uint16_t>(inventory+0x40)=uint16_t(capacity);
+    G<float>(inventory+0x3C)=0;W32(inventory+0x38,1);
+    if(ammo<10) G<uint16_t>(inventory+ammo*2)=uint16_t(std::max<uint32_t>(G<uint16_t>(inventory+ammo*2),std::min(capacity*3,999u)));
+    LOGR("VR give: %s",wanted.c_str());
 }
 
 void VrTick(X86Context&) {
@@ -338,6 +426,7 @@ void VrTick(X86Context&) {
     uint32_t ui=R32(kUi);std::string page=ui ? ReadCString(ui+kPageName,64) : "";
     bool immersive=playing && page.empty();
     vr::SetGameplay(immersive,weapon);
+    if(immersive && weapon) GiveWeapon(player);
     uint32_t magazine=weapon ? R32(weapon+0xF4) : 0;
     uint32_t data=magazine ? R32(magazine+8) : 0;
     uint32_t type=data ? R32(data+0x64) : 0;
@@ -378,11 +467,43 @@ void VrTick(X86Context&) {
         std::fprintf(output,"socketed=%d\ncaptured=%d\nseat=%.4f,%.4f,%.4f\naction=%.4f,%.4f,%.4f\nregistered=%d\nrear_palm=%.4f,%.4f,%.4f\n",
                      interaction.profile.socketed,interaction.magazine_guided,feed.x,feed.y,feed.z,rest.x,rest.y,rest.z,
                      interaction.profile.registered,rear.x,rear.y,rear.z);
+        const auto& open=interaction.profile.feed.open.position;const auto& rail=interaction.profile.rail;
+        const auto& support=interaction.profile.support_palm;
+        std::fprintf(output,"feed_open=%.4f,%.4f,%.4f\nrail_axis=%.4f,%.4f,%.4f\nrail_travel=%.4f\nmanual_pump=%d\n",
+                     open.x,open.y,open.z,rail.axis.x,rail.axis.y,rail.axis.z,rail.travel,interaction.manual_pump);
+        std::fprintf(output,"support=%d\nsupport_palm=%.4f,%.4f,%.4f\nsupport_back=%.4f\nsupport_front=%.4f\n",interaction.profile.support,
+                     support.x,support.y,support.z,interaction.profile.support_back,interaction.profile.support_front);
+        const auto& held=interaction.held;const auto& seated=interaction.profile.feed.seated.rotation;
+        if(held.valid) std::fprintf(output,"logic_held=%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",held.position.x,held.position.y,held.position.z,
+                                    held.rotation.x,held.rotation.y,held.rotation.z,held.rotation.w);
+        std::fprintf(output,"seat_rotation=%.4f,%.4f,%.4f,%.4f\n",seated.x,seated.y,seated.z,seated.w);
         std::fprintf(output,"rig_steady=%d\nrig_live_rear=%.4f,%.4f,%.4f\nrig_live_seat=%.4f,%.4f,%.4f\n",rig_steady,
                      rig_live.rear_palm.x,rig_live.rear_palm.y,rig_live.rear_palm.z,rig_live.seat_at.x,rig_live.seat_at.y,rig_live.seat_at.z);
         if(rig.generation==interaction.generation && rig.palms)
             std::fprintf(output,"rig_rear_palm=%.4f,%.4f,%.4f\nrig_support_palm=%.4f,%.4f,%.4f\n",rig.rear_palm.x,rig.rear_palm.y,rig.rear_palm.z,
                          rig.support_palm.x,rig.support_palm.y,rig.support_palm.z);
+        DrawnRig drawn;{std::lock_guard guard(drawn_lock);drawn=drawn_rig;}
+        if(drawn.generation==interaction.generation) {
+            auto vec=[&](const char* key,vr::Vec3 v) {std::fprintf(output,"%s=%.4f,%.4f,%.4f\n",key,v.x,v.y,v.z);};
+            auto pose=[&](const char* key,const vr::Pose& p) {
+                std::fprintf(output,"%s=%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",key,p.position.x,p.position.y,p.position.z,
+                             p.rotation.x,p.rotation.y,p.rotation.z,p.rotation.w);
+            };
+            std::fprintf(output,"drawn_ammo=%s\n",drawn.ammo.c_str());pose("drawn_aim",drawn.aim);pose("drawn_left",drawn.left);
+            if(drawn.palms) {
+                vec("drawn_rear_error",drawn.rear_error);vec("drawn_support_error",drawn.support_error);
+                std::fprintf(output,"drawn_rear_distance=%.4f\n",drawn.rear_error.Length());
+            }
+            if(drawn.held) {
+                vec("drawn_held",drawn.held_at);vec("drawn_held_y",drawn.held_y);vec("drawn_held_z",drawn.held_z);
+                vec("drawn_hand",drawn.hand_at);vec("drawn_hand_y",drawn.hand_y);vec("drawn_hand_z",drawn.hand_z);
+                std::fprintf(output,"drawn_held_error=%.4f\ndrawn_rigid_error=%.4f\n",drawn.held_error,drawn.rigid_error);
+            }
+            if(drawn.seat) {
+                vec("drawn_seat",drawn.seat_at);vec("drawn_seat_y",drawn.seat_y);vec("drawn_seat_z",drawn.seat_z);
+                std::fprintf(output,"drawn_seat_error=%.4f\n",(drawn.seat_at-feed).Length());
+            }
+        }
         std::fclose(output);
     }
 }

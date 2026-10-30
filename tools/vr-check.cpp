@@ -256,6 +256,18 @@ static void CheckSocketForgiveness(const char* name) {
     Require(!state.captured,"moving clearly off the path releases the capture");
     Require(!Captures(feed,gun,Approach(feed,gun,-.07f,{},0,0)),"ammunition far outside the opening is not captured");
 }
+// Palms measured from the first level's native rigs: a support palm counts only on the gun,
+// and the window keeps the hands at least 10 cm apart.
+static void CheckPalmRegistration() {
+    checking="palm registration";
+    auto uzi=vr::Profile("BG1_SMG");vr::RegisterPalms(uzi,{.0279f,-.0398f,.0212f},{-.2324f,-.4645f,.2983f});
+    Require(uzi.registered && !uzi.support,"a native support hand hanging beside the gun offers no support");
+    auto rpg=vr::Profile("BG1_RPG");vr::RegisterPalms(rpg,{.026f,-.0544f,-.3881f},{-.0368f,-.0624f,-.5515f});
+    Require(rpg.support && std::fabs(rpg.support_back-.0634f)<1e-3f,"a short launcher grip keeps the hands 10 cm apart");
+    auto ak=vr::Profile("BG1_AK1");
+    Require(ak.support && ak.support_back==.12f,"the rifle fore-end keeps its full window");
+    checking="";
+}
 // The full live sequence through UpdateWeapon, with a tilted, offset hand and no exact poses.
 static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
     checking=name;auto profile=vr::Profile(name);
@@ -583,6 +595,6 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_AK1",72,{0,90,30});CheckLiveReload("BG1_SMG",73,{0,64,32});
     CheckLiveReload("BG1_RPG",74,{0,3,1});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
-    CheckSpasGrasp();CheckSpasPalmRegistration();
+    CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();
     std::puts("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles and rig restoration passed");
 }

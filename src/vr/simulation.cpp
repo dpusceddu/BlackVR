@@ -34,6 +34,9 @@ void SimulateTracking() {
                     float y=t["yaw"].value_or(0.f)*half,x=t["pitch"].value_or(0.f)*half,z=t["roll"].value_or(0.f)*half;
                     p.rotation=Multiply(Multiply({0,std::sin(y),0,std::cos(y)},
                                                 {std::sin(x),0,0,std::cos(x)}),{0,0,std::sin(z),std::cos(z)});
+                    // A quaternion [x,y,z,w] replaces yaw/pitch/roll.
+                    if(auto* q=t["rotation"].as_array();q && q->size()==4)
+                        p.rotation={(*q)[0].value_or(0.f),(*q)[1].value_or(0.f),(*q)[2].value_or(0.f),(*q)[3].value_or(1.f)};
                     p.valid=t["valid"].value_or(true);
                 };
                 pose("head",tracking.head);

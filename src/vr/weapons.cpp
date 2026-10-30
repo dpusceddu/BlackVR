@@ -42,20 +42,26 @@ WeaponProfile Profile(const std::string& name) {
     if(p.spas_grasp.enabled) {
         const auto& spas=p.spas_grasp;
         p.socketed=p.action=p.pump=true;p.feed=SpasGate(spas);p.rail=SpasPump(spas);p.seating_seconds=.18f;
-        p.registered=true;p.rear_palm=spas.rear_palm;p.support_palm=p.rail.rest;
         p.support_capture=spas.support_capture;p.support_back=.12f;p.support_front=.25f;
+        RegisterPalms(p,spas.rear_palm,p.rail.rest);
     }
     if(code=="AK1" || code=="SMG") {p.socketed=p.action=p.rig_seat=true;p.feed.key={0,0,-1};}
     if(code=="AK1") {
         // Measured from BG1_AK1's native rig in the preview; the live rig report refines them.
         p.magazine={0,-.0507f,.2690f};p.mechanism={0,.0521f,.2859f};
-        p.registered=true;p.rear_palm={.0217f,-.0507f,.4689f};p.support_palm={.0030f,-.0072f,.2035f};
+        RegisterPalms(p,{.0217f,-.0507f,.4689f},{.0030f,-.0072f,.2035f});
     }
     // A rocket enters the front of the tube tail first, with any roll.
     if(code=="RPG") {p.socketed=p.rig_seat=true;p.feed_axis={0,0,1};p.feed_travel=.12f;}
     if(p.rig_seat) {SeatSocket(p.feed,p.magazine,p.feed_axis,p.feed_travel);p.rail={p.mechanism,{0,0,1}};}
     else if(p.socketed) {p.magazine=SocketEntry(p.feed);p.mechanism=p.rail.rest;}
     return p;
+}
+void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm) {
+    p.registered=true;p.rear_palm=rear_palm;p.support_palm=support_palm;
+    Vec3 line=support_palm-rear_palm;float ahead=-line.z;
+    p.support=std::sqrt(line.x*line.x+line.y*line.y)<.15f && ahead>.12f;
+    p.support_back=std::min(p.support_back,std::max(0.f,ahead-.10f));
 }
 const char* PhaseName(ReloadPhase phase) {
     switch(phase) {
@@ -97,7 +103,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(seen.generation==frame.generation) {
             if(seen.seat) {SeatSocket(profile.feed,seen.seat_at,profile.feed_axis,profile.feed_travel);profile.magazine=seen.seat_at;}
             if(seen.action) profile.rail.rest=profile.mechanism=seen.action_at;
-            if(seen.palms) {profile.registered=true;profile.rear_palm=seen.rear_palm;profile.support_palm=seen.support_palm;}
+            if(seen.palms) RegisterPalms(profile,seen.rear_palm,seen.support_palm);
         }
     }
     auto finish=[&] {
@@ -135,6 +141,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // Interaction reads the controller itself; the arm's reach limit only shapes what is drawn.
     Pose held=articulated ? PistolMagazine(pistol,left.grip):spas_hand ? SpasShell(spas,SpasWristFromGrip(spas,left.grip)):
         Attach(left.grip,frame.profile.item_from_hand);
+    frame.held=held;
     if(left.grip.valid) {
         frame.left_hand=articulated ? PistolReach(pistol,tracking.head,left.grip):
             spas.enabled ? TrackedHandReach(tracking.head,SpasWristFromGrip(spas,left.grip)):left.grip;
@@ -186,7 +193,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             float x=local.x-line.x,y=local.y-line.y;
             if(std::sqrt(x*x+y*y)<profile.support_capture) {along=-local.z;support_x=local.x;support_y=local.y;}
         }
-        frame.two_handed=left.grip.valid && grip && phase &&
+        frame.two_handed=profile.support && left.grip.valid && grip && phase &&
             along>-line.z-profile.support_back && along<-line.z+profile.support_front;
         if(frame.two_handed) {
             if(!supported) RequestHaptic(0,.2f,.025f);
