@@ -24,9 +24,11 @@ struct WeaponProfile {
     Pose item_from_hand{{},{0,-.015f,-.075f},true};
     // Palm registration: the rear palm sits on the right controller's grip, and the left hand
     // braces at the support palm. Rig-seated weapons register once the native rig reports both.
+    // The support hand may hold anywhere from `support_back` behind to `support_front` ahead of
+    // the support palm, within `support_capture` of the line through it parallel to the barrel.
     bool registered=false;
     Vec3 rear_palm,support_palm;
-    float support_capture=.08f,support_retention=.14f;
+    float support_capture=.08f,support_back=.12f,support_front=.30f;
     float seating_seconds=.14f; // remaining travel after the grip opens on a captured item
     PistolGrasp pistol_grasp;
     SpasGrasp spas_grasp;

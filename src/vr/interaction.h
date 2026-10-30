@@ -89,10 +89,13 @@ inline bool GrabRail(const Rail& r,RailState& state,const Pose& gun,Vec3 hand) {
     if(reading.distance>=r.grab_radius) return false;
     state={true,false,reading.along,0};return true;
 }
-// Returns false once the hand slips off; a released mechanism springs back to rest.
+// Returns false once the hand slips off the stroke that starts where it took hold; a
+// released mechanism springs back to rest.
 inline bool TrackRail(const Rail& r,RailState& state,const Pose& gun,Vec3 hand) {
     auto reading=ReadRail(r,gun,hand);
-    if(!state.held || reading.distance>r.retention_radius) {state={};return false;}
+    auto offset=Rotate(Conjugate(gun.rotation),hand-gun.position)-r.rest;
+    float distance=(offset-r.axis*std::clamp(reading.along,state.grab,state.grab+r.travel)).Length();
+    if(!state.held || distance>r.retention_radius) {state={};return false;}
     state.pull=std::clamp((reading.along-state.grab)/r.travel,0.f,1.f);
     state.reached=state.reached || state.pull>=1;return true;
 }

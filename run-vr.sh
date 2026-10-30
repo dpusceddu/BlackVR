@@ -17,11 +17,12 @@ while [[ $# -gt 0 ]]; do
         --smooth-turn) export BLACK_VR_TURN=smooth ;;
         --hand-movement) export BLACK_VR_MOVE=hand ;;
         --manual-pump) export BLACK_VR_MANUAL_PUMP=1 ;;
+        --auto-pump) export BLACK_VR_MANUAL_PUMP=0 ;;
         --diagnostics)
             diagnostics=1
             ;;
         --help)
-            echo 'Usage: ./run-vr.sh [--preview] [--screen] [--button-reload] [--manual-pump] [--smooth-turn] [--hand-movement] [--diagnostics]'
+            echo 'Usage: ./run-vr.sh [--preview] [--screen] [--button-reload] [--manual-pump|--auto-pump] [--smooth-turn] [--hand-movement] [--diagnostics]'
             exit 0 ;;
         *) break ;;
     esac

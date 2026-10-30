@@ -31,7 +31,7 @@ Useful alternatives:
 ./run-vr.sh --screen          # floating-screen presentation throughout
 ./run-vr.sh --smooth-turn     # 90 degrees/second at full stick
 ./run-vr.sh --hand-movement   # locomotion relative to the left controller
-./run-vr.sh --manual-pump     # experimental full hand-operated shotgun cycle after every shot
+./run-vr.sh --auto-pump       # keep the SPAS's native automatic pump after ordinary shots
 ```
 
 Default turning is 30-degree snap turn. Set `BLACK_VR_SNAP_DEGREES=45` to change it (15–90). Default locomotion follows the head. Left grip + Y recenters the tracking origin, useful for standing/seated calibration. The original crouch control remains available.
@@ -64,7 +64,7 @@ Motion aiming is currently right handed. The aim dot follows the tracked muzzle 
 
 The SPAS uses measured native palm references for both controller grips. Its rear palm stays at the right grip origin while the aim pose supplies barrel direction, including when two-hand steering rotates the gun. The free left wrist sits behind its controller's palm reference, and the fore-end target uses the native palm rather than the wrist. The resulting controller span at the closed fore-end is about 31.4 cm. Mesh scale and headset FOV are unchanged; these offsets use wrist/knuckle midpoint estimates and still need a headset comfort check.
 
-SPAS support attaches within 6 cm of the fore-end palm and detaches beyond 10 cm after accounting for steering. Pump grabs use the same palm target and release if the controller leaves the pump stroke. Other long guns retain the generous generic attachment region. A long gun keeps its existing aim when the left hand attaches; subsequent hand movement steers it, while the rendered support wrist stays at the weapon's fore-end attachment point. Pistol support keeps the right controller's aim and follows the left controller with the support hand. Gripping either weapon never ejects its magazine.
+On the SPAS, AK, Uzi and RPG the support hand holds a **line along the fore-end**, parallel to the barrel: grip within 6 cm (SPAS) or 8 cm (others) of it, anywhere from 12 cm behind to 25 cm (SPAS) or 30 cm ahead of the native support palm. The gun turns about the right palm so that line keeps passing through the left hand, so shouldering the gun or sliding the hand along the handguard changes the hands' spacing without changing the aim or detaching; only opening the hand or moving past either end releases it. The SPAS support hand also works the pump: support stays attached through the stroke, so the gun keeps its two-handed aim while cycling. Other long guns retain the generous generic attachment region. A long gun keeps its existing aim when the left hand attaches; subsequent hand movement steers it, while the rendered support wrist stays at the weapon's fore-end attachment point. Pistol support keeps the right controller's aim and follows the left controller with the support hand. Gripping either weapon never ejects its magazine.
 
 ## Physical reload
 
@@ -85,7 +85,7 @@ Tube-fed weapons take individual shells from the hip. For the SPAS (BG1_SHG), br
 
 The AK, Uzi and RPG take their geometry from the native rig while it is drawn: the inserted magazine or rocket, the bolt, and both palms (wrist/middle-knuckle midpoints). The shooting palm is registered to the right controller grip, as on the SPAS, and the left hand braces at the native support palm, which keeps its animated wrist on the handguard. A magazine enters straight up into its well; a rocket enters the front of the tube tail first, and a loaded launcher shows its rocket.
 
-BG1_PST and BG1_SHG use their original textured ammunition meshes, materials and game lighting. The SPAS has a shell grasp and retains its artist-authored fore-end grasp, which follows the pump. An empty SPAS reload requires a full back-and-forward stroke while gripping the fore-end. Default pumping after ordinary shots stays automatic, including its native animation; `--manual-pump` requires that full physical cycle after every shot too. Other tube-fed weapons retain the generic shell path. Single-round loading remains provisional. Use `--button-reload` if a weapon's interaction does not align well.
+BG1_PST and BG1_SHG use their original textured ammunition meshes, materials and game lighting. The SPAS has a shell grasp and retains its artist-authored fore-end grasp, which follows the pump. The SPAS needs a full back-and-forward pump stroke after every shot and after an empty reload, worked by the supporting hand without letting go. `--auto-pump` restores the native automatic pump after ordinary shots (an empty reload still needs the physical stroke). Other tube-fed weapons retain the generic shell path. Single-round loading remains provisional. Use `--button-reload` if a weapon's interaction does not align well.
 
 | Weapon path | Evidence / current limitation |
 | --- | --- |

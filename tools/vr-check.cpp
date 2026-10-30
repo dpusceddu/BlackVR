@@ -70,10 +70,12 @@ static void CheckSpasPalmRegistration() {
         (steered.aim.position+vr::Rotate(steered.aim.rotation,grasp.rear_palm)-right.grip.position).Length()<1e-5f &&
         (vr::SpasGripFromWrist(grasp,steered.left_hand).position-left.grip.position).Length()<1e-4f,
         "two-hand steering rotates about the rear palm and retains both palm attachments");
-    left.grip.position=right.grip.position+(left.grip.position-right.grip.position)*1.65f;
-    Require(!tick().two_handed,"20 cm of support stretch detaches instead of snapping the wrist back");
+    left.grip.position=right.grip.position+(left.grip.position-right.grip.position)*1.95f;
+    Require(!tick().two_handed,"30 cm of support stretch, past the fore-end, detaches");
+    left.squeeze=0;tick();left.grip=support;left.grip.position.x-=.20f;left.squeeze=1;
+    Require(!tick().two_handed,"a grip 20 cm beside the fore-end does not capture");
     left.squeeze=0;tick();left.grip=support;left.grip.position.z-=.20f;left.squeeze=1;
-    Require(!tick().two_handed,"the old 20 cm support capture is rejected");
+    Require(tick().two_handed,"a grip anywhere along the fore-end captures");
     left.squeeze=0;tick();left.grip=support;left.grip.position.z-=.05f;left.squeeze=1;
     Require(tick().two_handed,"a 5 cm approach remains usable inside the new capture tolerance");
     left.grip.valid=false;
@@ -105,6 +107,7 @@ static void CheckSpasAutomaticPump() {
     Require(tick().can_fire && ammo.loaded==1 && ammo.reserve==9,"default full pump cycle chambers without spending another round");
 }
 static void CheckSpasGrasp() {
+    checking="BG1_SHG grasp";
     auto profile=vr::Profile("BG1_SHG");const auto& grasp=profile.spas_grasp;
     Require(grasp.enabled && !vr::Profile("BG1_RM1").spas_grasp.enabled &&
         !vr::Profile("BG1_PST").spas_grasp.enabled,"native shell calibration is scoped to SPAS");
@@ -163,15 +166,57 @@ static void CheckSpasGrasp() {
     left.grip.position.z+=.09f;
     Require(!tick().can_fire,"SPAS back stroke alone cannot chamber a round");
     left.squeeze=0;Require(!tick().can_fire,"releasing a partly cycled pump keeps firing blocked");
-    left.grip=vr::SpasPumpGrip(grasp,gun);left.squeeze=1;tick();left.grip.position.x+=.20f;
+    left.grip=vr::SpasPumpGrip(grasp,gun);left.squeeze=1;tick();left.grip.position.z-=.25f;
     auto detached=tick();
-    Require(!detached.slide_grabbed && !detached.can_fire,
-        "leaving the pump stroke detaches the palm without clearing the pending cycle");
+    Require(!detached.slide_grabbed && !detached.two_handed && !detached.can_fire,
+        "sliding off the front of the fore-end detaches the palm without clearing the pending cycle");
     left.grip=vr::SpasPumpGrip(grasp,gun);left.squeeze=1;tick();
     left.grip.position.z+=.09f;tick();left.grip.position.z-=.09f;
     Require(tick().can_fire && ammo.loaded==2 && ammo.reserve==10,"SPAS full back/forward pump unlocks firing exactly once");
     ammo.loaded--;remaining--;
     Require(!tick().can_fire,"optional manual pumping still applies after a SPAS shot");
+}
+// Two-handed holding as players use it: brace, shoulder the gun (the hands' spacing changes),
+// slide along the handguard and, on a pump gun, cycle after every shot without letting go.
+static void CheckSupportSliding(const char* name,uint32_t id,vr::Ammunition ammo) {
+    checking=name;
+    vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
+    auto& right=tracking.hands[1];auto& left=tracking.hands[0];
+    right.aim=right.grip={Turn({0,1,0},.4f),{.18f,1.3f,-.2f},true};left.grip={{},{-.25f,1.3f,-.4f},true};
+    auto tick=[&] {tracking.display_seconds+=.05;return vr::UpdateWeapon(id,name,tracking,ammo);};
+    auto first=tick();const auto& profile=first.profile;auto gun=first.aim;
+    Require(profile.registered,"long guns are palm-registered");
+    auto forward=[&](const vr::Pose& g) {return vr::Rotate(g.rotation,{0,0,-1});};
+    auto barrel=forward(gun);
+    left.grip={{},vr::Attach(gun,{{},profile.support_palm+vr::Vec3{.02f,-.01f,0},true}).position,true};left.squeeze=1;
+    Require(tick().two_handed,"bracing at the support palm attaches");
+    // Shoulder: the right hand comes back 15 cm along the barrel and 3 cm up; the left hand stays.
+    for(int i=1;i<=5;i++) {
+        right.grip.position=right.grip.position-barrel*.03f+vr::Vec3{0,.006f,0};right.aim.position=right.grip.position;
+        auto f=tick();
+        Require(f.two_handed,"shouldering the gun keeps the support hand attached");
+        Require(vr::Dot(forward(f.aim),vr::Normalized(left.grip.position-right.grip.position-
+            vr::Rotate(f.aim.rotation,{0,0,0})))>.95f,"the barrel still points through the support hand");
+    }
+    auto shouldered=tick();
+    // Slide the support hand 8 cm back along the barrel: the aim must not change.
+    left.grip.position=left.grip.position-forward(shouldered.aim)*.08f;
+    auto slid=tick();
+    Require(slid.two_handed && vr::Dot(forward(slid.aim),forward(shouldered.aim))>.9999f,
+        "sliding along the handguard keeps the aim");
+    if(profile.pump) {
+        Require(slid.manual_pump,"socketed pumps are cycled by hand after every shot by default");
+        ammo.loaded--;auto fired=tick();
+        Require(fired.phase==vr::ReloadPhase::NeedsRack && fired.two_handed && !fired.can_fire,
+            "a shot needs the pump while the support hand keeps holding");
+        auto steady=fired.aim;
+        left.grip.position=left.grip.position-forward(steady)*.09f;auto back=tick();
+        Require(back.two_handed && back.mechanism_pull>.99f && !back.can_fire,"the back stroke keeps two-handed aim");
+        left.grip.position=left.grip.position+forward(steady)*.09f;auto home=tick();
+        Require(home.can_fire && home.two_handed && vr::Dot(forward(home.aim),forward(steady))>.9999f,
+            "the forward stroke readies the gun without dropping the support or moving the aim");
+    }
+    left.squeeze=0;Require(!tick().two_handed,"releasing grip detaches the support");
 }
 // Reloads must tolerate imprecise hands: sweep approach errors instead of checking one ideal pose.
 static void CheckSocketForgiveness(const char* name) {
@@ -537,6 +582,7 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_PST",70,{0,30,15});CheckLiveReload("BG1_SHG",71,{0,12,6});
     CheckLiveReload("BG1_AK1",72,{0,90,30});CheckLiveReload("BG1_SMG",73,{0,64,32});
     CheckLiveReload("BG1_RPG",74,{0,3,1});
+    CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckSpasGrasp();CheckSpasPalmRegistration();
     std::puts("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles and rig restoration passed");
 }
