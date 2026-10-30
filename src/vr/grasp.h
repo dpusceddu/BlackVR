@@ -3,12 +3,21 @@
 #include <algorithm>
 
 namespace vr {
+inline float Dot(Vec3 a,Vec3 b) {return a.x*b.x+a.y*b.y+a.z*b.z;}
+inline Vec3 Normalized(Vec3 value,Vec3 fallback={0,0,1}) {
+    float n=value.Length();return n>1e-5f ? value*(1/n):fallback;
+}
 inline Pose Attach(const Pose& parent,const Pose& local) {
     return {Multiply(parent.rotation,local.rotation),parent.position+Rotate(parent.rotation,local.position),parent.valid && local.valid};
 }
 inline Pose Detach(const Pose& object,const Pose& attachment) {
     auto rotation=Multiply(object.rotation,Conjugate(attachment.rotation));
     return {rotation,object.position-Rotate(rotation,attachment.position),object.valid && attachment.valid};
+}
+// Place a gun so its rear (shooting) palm sits on the grip origin, keeping the aim direction.
+inline Pose GunFromGrip(Vec3 rear_palm,const Pose& grip,Pose aim) {
+    aim.position=grip.position-Rotate(aim.rotation,rear_palm);
+    aim.valid=aim.valid && grip.valid;return aim;
 }
 inline Quat BlendRotation(Quat a,Quat b,float t) {
     if(a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w<0) b={-b.x,-b.y,-b.z,-b.w};

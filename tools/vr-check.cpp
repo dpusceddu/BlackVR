@@ -11,8 +11,30 @@
 namespace input {void OnChar(unsigned) {}}
 namespace logx {void Write(Level,const char*,...) {}}
 
+static const char* checking="";
 static void Require(bool condition,const char* message) {
-    if(!condition) {std::fprintf(stderr,"VR check failed: %s\n",message);std::exit(1);}
+    if(!condition) {std::fprintf(stderr,"VR check failed%s%s: %s\n",*checking ? " for ":"",checking,message);std::exit(1);}
+}
+// Ammunition at a distance in metres along its insertion path (negative: outside the gun).
+static vr::Pose FeedAt(const vr::Socket& feed,const vr::Pose& gun,float metres) {
+    return vr::SocketPose(feed,gun,metres/vr::SocketTravel(feed));
+}
+static vr::Pose PistolAt(const vr::Pose& gun,float metres) {return FeedAt(vr::PistolWell(),gun,metres);}
+static bool Captures(const vr::Socket& feed,const vr::Pose& gun,const vr::Pose& item) {
+    vr::SocketState state;return vr::TrackSocket(feed,state,gun,item,.05f);
+}
+static bool Captures(const vr::Pose& gun,const vr::Pose& magazine) {return Captures(vr::PistolWell(),gun,magazine);}
+static vr::Quat Turn(vr::Vec3 axis,float angle) {
+    axis=vr::Normalized(axis);float s=std::sin(angle/2);return {axis.x*s,axis.y*s,axis.z*s,std::cos(angle/2)};
+}
+// Rotate the ideal item about its feed point by a gun-space error, then shift it off the path.
+static vr::Pose Approach(const vr::Socket& feed,const vr::Pose& gun,float metres,vr::Quat error,float side,float around) {
+    auto axis=vr::SocketAxis(feed),u=vr::Normalized(vr::Cross(axis,std::fabs(axis.x)<.9f ? vr::Vec3{1,0,0}:vr::Vec3{0,1,0})),v=vr::Cross(axis,u);
+    auto ideal=FeedAt(feed,gun,metres);
+    auto point=ideal.position+vr::Rotate(ideal.rotation,feed.feed);
+    auto lateral=vr::Rotate(gun.rotation,(u*std::cos(around)+v*std::sin(around))*side);
+    vr::Pose item{vr::Multiply(vr::Multiply(gun.rotation,error),vr::Multiply(vr::Conjugate(gun.rotation),ideal.rotation)),{},true};
+    item.position=point+lateral-vr::Rotate(item.rotation,feed.feed);return item;
 }
 static void CheckSpasPalmRegistration() {
     const auto grasp=vr::Profile("BG1_SHG").spas_grasp;
@@ -93,12 +115,12 @@ static void CheckSpasGrasp() {
             {std::sin(angle*.37f),0,0,std::cos(angle*.37f)});
         auto shell=vr::SpasLoadPose(grasp,gun,-.015f);
         auto hand=vr::SpasHand(grasp,shell);
-        Require(vr::SpasApproach(grasp,gun,vr::SpasShell(grasp,hand)).aligned,
-            "SPAS crimp alignment follows rotated loading ports");
+        auto gate=vr::SpasGate(grasp);
+        Require(Captures(gate,gun,vr::SpasShell(grasp,hand)),"SPAS crimp alignment follows rotated loading ports");
         auto rolled=shell;rolled.rotation=vr::Multiply(shell.rotation,{0,0,.70710678f,.70710678f});
-        Require(vr::SpasApproach(grasp,gun,rolled).aligned,"axial shell roll does not prevent loading");
+        Require(Captures(gate,gun,rolled),"axial shell roll does not prevent loading");
         auto backwards=shell;backwards.rotation=vr::Multiply(shell.rotation,{0,1,0,0});
-        Require(!vr::SpasApproach(grasp,gun,backwards).aligned,"a brass-first shell cannot load");
+        Require(!Captures(gate,gun,backwards),"a brass-first shell cannot load");
         auto front=vr::SpasPumpHand(grasp,gun),back=vr::SpasPumpHand(grasp,gun,1);
         Require((back.position-front.position-vr::Rotate(gun.rotation,{0,0,.08f})).Length()<1e-5f,
             "SPAS hand and pump use the same gun-relative stroke");
@@ -151,6 +173,142 @@ static void CheckSpasGrasp() {
     ammo.loaded--;remaining--;
     Require(!tick().can_fire,"optional manual pumping still applies after a SPAS shot");
 }
+// Reloads must tolerate imprecise hands: sweep approach errors instead of checking one ideal pose.
+static void CheckSocketForgiveness(const char* name) {
+    checking=name;auto profile=vr::Profile(name);const auto& feed=profile.feed;
+    Require(profile.socketed,"first-level weapons load through sockets");
+    float travel=vr::SocketTravel(feed),limit=std::min(.70f,std::acos(feed.capture_cos)-.17f);
+    vr::Vec3 axis=vr::SocketAxis(feed),u=vr::Normalized(vr::Cross(axis,std::fabs(axis.x)<.9f ? vr::Vec3{1,0,0}:vr::Vec3{0,1,0}));
+    uint32_t seed=12345;auto random=[&] {seed=seed*1664525u+1013904223u;return float(seed>>8)/float(1u<<24);};
+    for(int i=0;i<1000;i++) {
+        vr::Pose gun{Turn({random()-.5f,random()-.5f,random()-.5f},random()*6.2832f),{.2f,1.3f,-.4f},true};
+        auto error=Turn({random()-.5f,random()-.5f,random()-.5f},random()*limit); // up to 40 degrees, or 10 inside a wider cone
+        float side=random()*.035f,around=random()*6.2832f,start=-.03f+random()*.04f;
+        vr::SocketState state;
+        Require(vr::TrackSocket(feed,state,gun,Approach(feed,gun,start,error,side,around),.05f),
+            "roughly aligned ammunition near the opening is captured");
+        for(float metres=start;metres<travel+.03f;metres+=.01f) {
+            vr::TrackSocket(feed,state,gun,Approach(feed,gun,metres,error,side,around),.05f);
+            Require(state.captured,"captured ammunition stays on its path while pushed in");
+        }
+        Require(state.depth==1.f,"pushing past the seat stops at the seat instead of failing");
+        Require((vr::SocketHeld(feed,state,gun,{}).position-FeedAt(feed,gun,travel).position).Length()<1e-4f,
+            "captured ammunition is drawn on its path, not at the hand");
+        // Wrong end first never loads; a keyed magazine also rejects facing backwards.
+        auto inverted=Turn(u,3.1416f),backwards=Turn(axis,3.1416f);
+        for(float metres=-.03f;metres<travel+.03f;metres+=.02f) {
+            auto wrong=feed.key.Length()>0 && random()<.5f ? backwards:inverted;
+            auto small=Turn({random()-.5f,random()-.5f,random()-.5f},random()*.52f);
+            Require(!Captures(feed,gun,Approach(feed,gun,metres,vr::Multiply(small,vr::Multiply(error,wrong)),side,around)),
+                "ammunition inserted wrong end first is never captured");
+        }
+    }
+    vr::Pose gun{{},{.25f,1.3f,-.4f},true};
+    vr::SocketState state;vr::TrackSocket(feed,state,gun,Approach(feed,gun,0,{},.02f,0),.05f);
+    vr::TrackSocket(feed,state,gun,Approach(feed,gun,.02f,{},.06f,0),.05f);
+    Require(state.captured,"capture has hysteresis: modest drift keeps the ammunition");
+    vr::TrackSocket(feed,state,gun,Approach(feed,gun,.02f,{},.10f,0),.05f);
+    Require(!state.captured,"moving clearly off the path releases the capture");
+    Require(!Captures(feed,gun,Approach(feed,gun,-.07f,{},0,0)),"ammunition far outside the opening is not captured");
+}
+// The full live sequence through UpdateWeapon, with a tilted, offset hand and no exact poses.
+static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
+    checking=name;auto profile=vr::Profile(name);
+    vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
+    tracking.hands[1].aim=tracking.hands[1].grip={{},{.18f,1.3f,-.2f},true};
+    auto& left=tracking.hands[0];left.grip={{},{-.25f,1.3f,-.4f},true};
+    int total=ammo.loaded+ammo.reserve;
+    auto tick=[&] {tracking.display_seconds+=.05;auto f=vr::UpdateWeapon(id,name,tracking,ammo);
+        Require(ammo.loaded+ammo.reserve==total,"live reloads conserve ammunition");return f;};
+    auto first=tick();auto gun=first.aim;
+    if(profile.rig_seat) {
+        // Rendering reports the native seat, action and palms; the weapon must follow them.
+        vr::RigReport rig{first.generation,true,true,true};
+        rig.seat_at=profile.magazine+vr::Vec3{.004f,-.006f,.003f};rig.action_at=profile.mechanism+vr::Vec3{.01f,0,0};
+        rig.rear_palm={.01f,-.05f,.33f};rig.support_palm={-.01f,-.03f,-.05f};
+        vr::PublishRig(rig);
+        auto registered=tick();profile=registered.profile;gun=registered.aim;
+        Require((profile.feed.seated.position-rig.seat_at).Length()<1e-6f && (profile.rail.rest-rig.action_at).Length()<1e-6f,
+            "rig-seated sockets and rails follow the native rig");
+        Require(profile.registered &&
+            (gun.position+vr::Rotate(gun.rotation,rig.rear_palm)-tracking.hands[1].grip.position).Length()<1e-5f,
+            "the native rear palm is registered to the right controller grip");
+        // Brace at the measured support palm, steer 20 degrees, then release.
+        left.grip={{},vr::Attach(gun,{{},rig.support_palm,true}).position+vr::Vec3{.03f,0,0},true};left.squeeze=1;
+        auto braced=tick();
+        Require(braced.two_handed && std::fabs(vr::Dot(vr::Rotate(braced.aim.rotation,{0,0,-1}),vr::Rotate(gun.rotation,{0,0,-1}))-1)<1e-4f,
+            "support attaches at the native support palm without an aim jump");
+        auto span=left.grip.position-tracking.hands[1].grip.position;
+        left.grip.position=tracking.hands[1].grip.position+vr::Rotate(Turn({0,1,0},.35f),span);
+        auto steered=tick();
+        Require(steered.two_handed &&
+            (steered.aim.position+vr::Rotate(steered.aim.rotation,rig.rear_palm)-tracking.hands[1].grip.position).Length()<1e-5f,
+            "two-hand steering pivots about the registered rear palm");
+        left.squeeze=0;left.grip={{},{-.25f,1.3f,-.4f},true};tick();
+    }
+    const auto& feed=profile.feed;float travel=vr::SocketTravel(feed);
+    auto grip_for=[&](const vr::Pose& item) {
+        if(profile.pistol_grasp.enabled) return vr::PistolHand(profile.pistol_grasp,item);
+        if(profile.spas_grasp.enabled) return vr::SpasGripFromWrist(profile.spas_grasp,vr::SpasHand(profile.spas_grasp,item));
+        return vr::Detach(item,profile.item_from_hand);
+    };
+    auto retrieve=[&] {left.squeeze=0;tick();left.grip={{},{-.24f,1.12f,.1f},true};left.squeeze=1;tick();};
+    if(profile.loader==vr::Loader::Magazine) {
+        tracking.hands[1].primary=true;for(int i=0;i<9;i++) tick();tracking.hands[1].primary=false;tick();
+        Require(ammo.loaded==0,"the magazine ejects");
+    }
+    int before=ammo.loaded;
+    retrieve();
+    auto tilted=Turn({1,0,1},.52f);
+    left.grip=grip_for(Approach(feed,gun,-.02f,tilted,.02f,1));
+    Require(tick().magazine_guided,"tilted, offset ammunition is captured at the opening");
+    left.grip=grip_for(Approach(feed,gun,.5f*travel,tilted,.02f,1));tick();tick();
+    auto half=tick();
+    Require(half.phase==vr::ReloadPhase::FreshMagazine && ammo.loaded==before &&
+        (half.magazine.position-FeedAt(feed,gun,.5f*travel).position).Length()<1e-4f,"the ammunition follows the push along its path");
+    left.grip=grip_for(Approach(feed,gun,travel+.03f,tilted,.02f,1));
+    auto home=tick();
+    int expected=profile.loader==vr::Loader::Magazine ? ammo.capacity:before+1;
+    Require(ammo.loaded==expected,"pushing home loads once without releasing the grip");
+    tick();Require(ammo.loaded==expected,"a held grip after loading cannot transfer again");
+    Require(home.phase==(profile.action ? vr::ReloadPhase::NeedsRack:vr::ReloadPhase::Ready),
+        "an empty load needs the action exactly when the weapon has one");
+    if(profile.loader==vr::Loader::Single)
+        Require(vr::PresentAmmo(home)==vr::AmmoPresentation::Inserted,"a loaded launcher shows its rocket");
+    if(profile.action) {
+        // Grab off-centre and let the hand drift while pulling the action.
+        const auto& rail=profile.rail;float off=std::min(.05f,rail.grab_radius*.5f);
+        auto at=[&](float pull,float drift) {
+            return gun.position+vr::Rotate(gun.rotation,rail.rest+rail.axis*(rail.travel*pull)+vr::Vec3{0,off+drift,0});
+        };
+        left.squeeze=0;tick();left.grip={{},at(0,0),true};left.squeeze=1;
+        Require(tick().slide_grabbed,"the action can be grabbed off-centre");
+        left.grip.position=at(.6f,.02f);tick();
+        left.grip.position=at(1.1f,.03f);auto pulled=tick();
+        if(profile.pump) {
+            Require(!pulled.can_fire,"a pump also needs its return stroke");
+            left.grip.position=at(0,.02f);
+        }
+        Require(tick().can_fire && ammo.loaded==expected,"operating the action readies the weapon without another transfer");
+    }
+    // Opening the hand partway in seats from that depth.
+    left.squeeze=0;tick();
+    if(profile.loader==vr::Loader::Magazine) {
+        tracking.hands[1].primary=true;for(int i=0;i<9;i++) tick();tracking.hands[1].primary=false;tick();
+    } else ammo.loaded=0,ammo.reserve=total;
+    before=ammo.loaded;retrieve();
+    left.grip=grip_for(Approach(feed,gun,0,tilted,.02f,1));tick();
+    left.grip=grip_for(Approach(feed,gun,.4f*travel,tilted,.02f,1));tick();left.squeeze=0;
+    Require(tick().phase==vr::ReloadPhase::Seating && ammo.loaded==before,"releasing captured ammunition seats it from its depth");
+    for(int i=0;i<6;i++) tick();
+    Require(ammo.loaded==(profile.loader==vr::Loader::Magazine ? ammo.capacity:before+1),"partial-depth seating commits exactly once");
+    // Releasing uncaptured ammunition drops it without spending rounds.
+    if(profile.loader==vr::Loader::Magazine) {
+        tracking.hands[1].primary=true;for(int i=0;i<9;i++) tick();tracking.hands[1].primary=false;tick();
+    } else ammo.loaded=0,ammo.reserve=total;
+    retrieve();left.grip=grip_for(Approach(feed,gun,-.02f,{},.12f,0));left.squeeze=0;tick();
+    Require(ammo.loaded==0 && ammo.reserve==total && !vr::ReadWeapon().magazine_in_hand,"an uncaptured release drops the ammunition");
+}
 static void CheckPistolGrasp() {
     auto profile=vr::Profile("BG1_PST");const auto& grasp=profile.pistol_grasp;
     Require(grasp.enabled && !vr::Profile("BG1_AK1").pistol_grasp.enabled &&
@@ -160,11 +318,10 @@ static void CheckPistolGrasp() {
         float angle=i*.017453293f;
         gun.rotation=vr::Multiply({0,std::sin(angle/2),0,std::cos(angle/2)},
             {std::sin(angle*.37f),0,0,std::cos(angle*.37f)});
-        auto seated=vr::PistolSeat(grasp,gun,profile.magazine,.02f);
+        auto seated=PistolAt(gun,-.02f);
         auto hand=vr::PistolHand(grasp,seated);
         auto magazine=vr::PistolMagazine(grasp,hand);
-        Require(vr::PistolApproach(grasp,gun,profile.magazine,magazine).aligned,
-            "feed-end insertion works with pitched, yawed and rolled weapons");
+        Require(Captures(gun,magazine),"feed-end insertion works with pitched, yawed and rolled weapons");
         auto arm=vr::SolveAttachedArm({-.18f,1.42f,.06f},hand.position,{-.42f,1.15f,.12f},.255f,.25f);
         Require((arm.wrist-hand.position).Length()<1e-5f &&
             std::fabs((arm.elbow-arm.shoulder).Length()-.255f)<1e-4f &&
@@ -172,9 +329,9 @@ static void CheckPistolGrasp() {
             "reach resolution keeps the magazine grasp attached and preserves arm lengths");
         Require((magazine.position-seated.position).Length()<1e-5f,"hand/object attachment survives arbitrary rotation");
         auto backwards=magazine;backwards.rotation=vr::Multiply(gun.rotation,{0,1,0,0});
-        Require(!vr::PistolApproach(grasp,gun,profile.magazine,backwards).aligned,"backwards magazine is rejected");
+        Require(!Captures(gun,backwards),"backwards magazine is rejected");
         auto inverted=magazine;inverted.rotation=vr::Multiply(gun.rotation,{0,0,1,0});
-        Require(!vr::PistolApproach(grasp,gun,profile.magazine,inverted).aligned,"upside-down magazine is rejected");
+        Require(!Captures(gun,inverted),"upside-down magazine is rejected");
     }
     gun.rotation={};
     vr::Pose head{{},{0,1.65f,0},true},far_hand{{},{-1.2f,2,-1.5f},true};
@@ -183,7 +340,7 @@ static void CheckPistolGrasp() {
         (reachable.position-far_hand.position).Length()>.3f,"extreme reach moves the shared hand/object pose, not the whole arm away from the body");
     // A wrist at the old trigger sphere leaves the actual feed end in front of it.
     vr::Pose old_wrist{{},gun.position+profile.magazine,true};
-    Require(!vr::PistolApproach(grasp,gun,profile.magazine,vr::PistolMagazine(grasp,old_wrist)).aligned,
+    Require(!Captures(gun,vr::PistolMagazine(grasp,old_wrist)),
         "wrist proximity alone cannot insert a magazine");
 
     std::array<vr::Matrix,15> reference;
@@ -209,15 +366,15 @@ static void CheckPistolGrasp() {
     Require(vr::ReadWeapon().phase==vr::ReloadPhase::Removed,"empty pistol magazine ejects");
     auto retrieve=[&] {left.squeeze=0;tick();left.grip={{},{-.24f,1.12f,.1f},true};left.squeeze=1;tick();};
     retrieve();
-    auto bad=vr::PistolSeat(grasp,gun,profile.magazine,.02f);bad.rotation={0,1,0,0};
+    auto bad=PistolAt(gun,-.02f);bad.rotation={0,1,0,0};
     left.grip=vr::PistolHand(grasp,bad);left.squeeze=0;
     Require(tick().phase==vr::ReloadPhase::Removed && ammo.loaded==0 && ammo.reserve==30,
         "releasing a misaligned magazine drops it without spending ammunition");
-    retrieve();left.grip=vr::PistolHand(grasp,vr::PistolSeat(grasp,gun,profile.magazine,.02f));
+    retrieve();left.grip=vr::PistolHand(grasp,PistolAt(gun,-.02f));
     auto held=tick();
     Require(held.magazine_guided && held.left_shape==vr::HandShape::Magazine &&
         (vr::PistolMagazine(grasp,held.left_hand).position-held.magazine.position).Length()<1e-5f,
-        "guidance moves hand and magazine together");
+        "capture moves hand and magazine together");
     left.squeeze=0;
     Require(tick().phase==vr::ReloadPhase::Seating && ammo.loaded==0,"seating delays ammunition transfer");
     tracking.focused=false;for(int i=0;i<10;i++) tick();tracking.focused=true;
@@ -242,7 +399,7 @@ static void CheckPistolGrasp() {
     Require(tick().can_fire && ammo.loaded==15 && ammo.reserve==15,"full slide pull completes the reload without another transfer");
     left.squeeze=0;tick();tracking.hands[1].primary=true;for(int i=0;i<9;i++) tick();
     tracking.hands[1].primary=false;tick();retrieve();
-    left.grip=vr::PistolHand(grasp,vr::PistolSeat(grasp,gun,profile.magazine,.02f));left.squeeze=0;
+    left.grip=vr::PistolHand(grasp,PistolAt(gun,-.02f));left.squeeze=0;
     Require(tick().phase==vr::ReloadPhase::Seating,"start another seating motion for interruption check");
     auto switched=vr::UpdateWeapon(20,"BG1_AK1",tracking,ammo);
     Require(switched.phase==vr::ReloadPhase::Ready && ammo.loaded==0 && ammo.reserve==30,
@@ -284,13 +441,13 @@ int main(int argc,char** argv) {
     step();tracking.hands[1].primary=false;step();
     hand.grip.position={-.24f,1.12f,.10f};hand.squeeze=1;
     Require(step().phase==vr::ReloadPhase::FreshMagazine,"retrieve magazine from pouch");
-    hand.grip=vr::PistolHand(profile.pistol_grasp,vr::PistolSeat(profile.pistol_grasp,step().aim,profile.magazine,.02f));hand.squeeze=0;
+    hand.grip=vr::PistolHand(profile.pistol_grasp,PistolAt(step().aim,-.02f));hand.squeeze=0;
     Require(step().phase==vr::ReloadPhase::Seating && ammo.loaded==0,"pistol insertion waits for seating before transferring rounds");
     step();
     Require(step().can_fire && ammo.loaded==15 && ammo.reserve==27,"tactical insertion commits once");
     ammo={0,42,15};tracking.hands[1].primary=true;step();step();tracking.hands[1].primary=false;step();
     hand.grip.position={-.24f,1.12f,.10f};hand.squeeze=1;step();
-    hand.grip=vr::PistolHand(profile.pistol_grasp,vr::PistolSeat(profile.pistol_grasp,step().aim,profile.magazine,.02f));hand.squeeze=0;
+    hand.grip=vr::PistolHand(profile.pistol_grasp,PistolAt(step().aim,-.02f));hand.squeeze=0;
     step();step();
     Require(step().phase==vr::ReloadPhase::NeedsRack,"empty reload requires chamber operation");
     hand.grip.position=tracking.hands[1].grip.position+profile.mechanism;hand.squeeze=1;step();
@@ -375,6 +532,11 @@ int main(int argc,char** argv) {
     marker.position.x=2;ml=vr::ObjectClip(marker,left);mr=vr::ObjectClip(marker,right);
     Require(ml.m[12]/ml.m[15]>.1f && mr.m[12]/mr.m[15]>.1f,"weapon reticle moves off the center of both eyes");
     CheckPistolGrasp();
+    // The first level's arsenal: pistol, SPAS, AK, Uzi and RPG.
+    for(auto name:{"BG1_PST","BG1_SHG","BG1_AK1","BG1_SMG","BG1_RPG"}) CheckSocketForgiveness(name);
+    CheckLiveReload("BG1_PST",70,{0,30,15});CheckLiveReload("BG1_SHG",71,{0,12,6});
+    CheckLiveReload("BG1_AK1",72,{0,90,30});CheckLiveReload("BG1_SMG",73,{0,64,32});
+    CheckLiveReload("BG1_RPG",74,{0,3,1});
     CheckSpasGrasp();CheckSpasPalmRegistration();
     std::puts("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles and rig restoration passed");
 }

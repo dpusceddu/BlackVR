@@ -5,11 +5,7 @@
 #include <vector>
 
 namespace vr {
-inline float Dot(Vec3 a,Vec3 b) {return a.x*b.x+a.y*b.y+a.z*b.z;}
 inline Vec3 Cross(Vec3 a,Vec3 b) {return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
-inline Vec3 Normalized(Vec3 value,Vec3 fallback={0,0,1}) {
-    float n=value.Length();return n>1e-5f ? value*(1/n):fallback;
-}
 inline Matrix RotateFromTo(Vec3 from,Vec3 to) {
     from=Normalized(from);to=Normalized(to);
     float d=std::clamp(Dot(from,to),-1.f,1.f);

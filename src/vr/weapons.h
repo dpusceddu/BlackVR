@@ -13,10 +13,34 @@ struct WeaponProfile {
     Vec3 muzzle{0,.04f,-.30f}, magazine{0,-.09f,-.10f}, mechanism{.04f,.04f,-.08f};
     float support_distance=.20f;
     bool pistol=false;
+    // Physical loading. A socketed weapon draws ammunition along `feed`, then needs its
+    // `action` rail operated after an empty load (a pump also needs the return stroke).
+    // Rig-seated sockets take their seat and rail from the native rig while it is drawn.
+    // Unsocketed profiles keep the older release-near-the-well check until verified.
+    bool socketed=false,action=false,pump=false,rig_seat=false;
+    Socket feed;
+    Rail rail;
+    Vec3 feed_axis{0,1,0};float feed_travel=.05f;
+    Pose item_from_hand{{},{0,-.015f,-.075f},true};
+    // Palm registration: the rear palm sits on the right controller's grip, and the left hand
+    // braces at the support palm. Rig-seated weapons register once the native rig reports both.
+    bool registered=false;
+    Vec3 rear_palm,support_palm;
+    float support_capture=.08f,support_retention=.14f;
+    float seating_seconds=.14f; // remaining travel after the grip opens on a captured item
     PistolGrasp pistol_grasp;
     SpasGrasp spas_grasp;
 };
 WeaponProfile Profile(const std::string& name);
+// Rendering reports where the native rig draws the inserted ammunition, the action and both
+// palms, in the tracked gun frame, for the weapon generation it drew.
+struct RigReport {
+    uint64_t generation=0;
+    bool seat=false,action=false,palms=false;
+    Vec3 seat_at,action_at,rear_palm,support_palm;
+};
+void PublishRig(const RigReport& report);
+RigReport ReadRig();
 struct Ammunition { int loaded=0,reserve=0,capacity=0; };
 struct WeaponFrame {
     uint32_t id=0;
@@ -37,8 +61,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking&,Amm
 WeaponFrame ReadWeapon();
 inline AmmoPresentation PresentAmmo(const WeaponFrame& weapon) {
     if(weapon.magazine_in_hand) return AmmoPresentation::Held;
-    if(weapon.profile.loader==Loader::Magazine && (weapon.phase==ReloadPhase::Ready || weapon.phase==ReloadPhase::NeedsRack))
-        return AmmoPresentation::Inserted;
+    bool loaded=weapon.phase==ReloadPhase::Ready || weapon.phase==ReloadPhase::NeedsRack;
+    if(weapon.profile.loader==Loader::Magazine && loaded) return AmmoPresentation::Inserted;
+    // A launcher shows its loaded rocket; tube shells stay inside the gun.
+    if(weapon.profile.loader==Loader::Single && loaded && weapon.ammo.loaded>0) return AmmoPresentation::Inserted;
     return AmmoPresentation::Hidden;
 }
 inline Vec3 AimPoint(const WeaponFrame& weapon,float distance=12.f) {

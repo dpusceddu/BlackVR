@@ -133,15 +133,21 @@ void DrawOverlay(X86Context& ctx, uint8_t*) {
     auto weapon=vr::ReadWeapon();
     bool in_vr=vr::ReadTracking().active && vr::ReadScene().gameplay;
     const char* hint=nullptr;
-    if(in_vr && weapon.manual) switch(weapon.phase) {
+    if(in_vr && weapon.manual) {
+        const auto& profile=weapon.profile;
+        bool tube=profile.loader==vr::Loader::Tube,rocket=profile.loader==vr::Loader::Single;
+        switch(weapon.phase) {
         case vr::ReloadPhase::Removed:hint="GRIP AMMUNITION AT LEFT HIP";break;
-        case vr::ReloadPhase::FreshMagazine:hint=weapon.profile.pistol_grasp.enabled ?
-            (weapon.magazine_guided ? "RELEASE GRIP TO SEAT MAGAZINE":"ALIGN MAGAZINE WITH GRIP BASE"):
-            weapon.profile.spas_grasp.enabled ? (weapon.magazine_guided ? "RELEASE GRIP TO LOAD SHELL":"ALIGN SHELL WITH LOADING PORT"):
-            weapon.profile.loader==vr::Loader::Tube ? "INSERT SHELL AND RELEASE GRIP":"RELEASE GRIP AT MAGAZINE WELL";break;
-        case vr::ReloadPhase::Seating:hint=weapon.profile.spas_grasp.enabled ? "LOADING SHELL":"SEATING MAGAZINE";break;
-        case vr::ReloadPhase::NeedsRack:hint=weapon.profile.loader==vr::Loader::Tube ? "RACK PUMP BACK AND FORWARD":"GRIP SLIDE / BOLT AND PULL BACK";break;
-        case vr::ReloadPhase::Ready:if(!weapon.ammo.loaded) hint=weapon.profile.loader==vr::Loader::Magazine ? "RELOAD: HOLD A":"GRIP AMMUNITION AT LEFT HIP";break;
+        case vr::ReloadPhase::FreshMagazine:
+            if(!profile.socketed) hint=tube ? "INSERT SHELL AND RELEASE GRIP":"RELEASE GRIP AT MAGAZINE WELL";
+            else if(weapon.magazine_guided) hint=tube ? "PUSH SHELL INTO LOADING GATE":rocket ? "PUSH ROCKET INTO TUBE":"PUSH MAGAZINE IN";
+            else hint=tube ? "ALIGN SHELL WITH LOADING PORT":rocket ? "ALIGN ROCKET WITH TUBE FRONT":
+                profile.pistol_grasp.enabled ? "ALIGN MAGAZINE WITH GRIP BASE":"ALIGN MAGAZINE WITH WELL";
+            break;
+        case vr::ReloadPhase::Seating:hint=tube ? "LOADING SHELL":rocket ? "LOADING ROCKET":"SEATING MAGAZINE";break;
+        case vr::ReloadPhase::NeedsRack:hint=tube ? "RACK PUMP BACK AND FORWARD":"GRIP SLIDE / BOLT AND PULL BACK";break;
+        case vr::ReloadPhase::Ready:if(!weapon.ammo.loaded) hint=profile.loader==vr::Loader::Magazine ? "RELOAD: HOLD A":"GRIP AMMUNITION AT LEFT HIP";break;
+        }
     }
     uint32_t font = R32(kFont);
     uint32_t viewport = SYM(D3D_Device) + XDK_CDevice_Viewport;

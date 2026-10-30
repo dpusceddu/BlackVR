@@ -7,6 +7,7 @@ namespace vr {
 namespace {
 std::mutex weapon_lock;
 WeaponFrame published;
+RigReport rig_report;
 Vec3 Unit(Vec3 v) {float length=v.Length();return length>.00001f ? v*(1/length) : Vec3{0,0,-1};}
 Quat FromTo(Vec3 a,Vec3 b) {
     a=Unit(a);b=Unit(b);float dot=a.x*b.x+a.y*b.y+a.z*b.z;
@@ -29,18 +30,26 @@ WeaponProfile Profile(const std::string& name) {
         p.muzzle={0,.04f,-.20f};p.magazine={0,-.07f,.015f};p.mechanism={0,.055f,-.035f};p.support_distance=.02f;p.pistol=true;
     }
     p.pistol_grasp.enabled=code=="PST";
-    if(p.pistol_grasp.enabled) p.magazine={0,-.078f,.0135f};
     if(code.rfind("SH",0)==0 || code.rfind("RM",0)==0) {
         p.loader=Loader::Tube;p.muzzle={0,.04f,-.65f};p.magazine={0,-.035f,-.20f};p.mechanism={0,0,-.35f};p.support_distance=.35f;
     }
     p.spas_grasp.enabled=code=="SHG";
-    if(p.spas_grasp.enabled) {
-        p.magazine=p.spas_grasp.port.position;
-        p.mechanism=SpasGripFromWrist(p.spas_grasp,p.spas_grasp.support_hand).position;
-    }
     if(code=="RPG" || code=="GRL") {
         p.loader=Loader::Single;p.muzzle={0,.04f,-.65f};p.magazine={0,.04f,-.50f};p.mechanism={0,.04f,-.30f};
     }
+    // First-level arsenal: socketed loading and rail actions.
+    if(p.pistol_grasp.enabled) {p.socketed=p.action=true;p.feed=PistolWell();p.rail=PistolSlide();}
+    if(p.spas_grasp.enabled) {
+        const auto& spas=p.spas_grasp;
+        p.socketed=p.action=p.pump=true;p.feed=SpasGate(spas);p.rail=SpasPump(spas);p.seating_seconds=.18f;
+        p.registered=true;p.rear_palm=spas.rear_palm;p.support_palm=p.rail.rest;
+        p.support_capture=spas.support_capture;p.support_retention=spas.support_retention;
+    }
+    if(code=="AK1" || code=="SMG") {p.socketed=p.action=p.rig_seat=true;p.feed.key={0,0,-1};}
+    // A rocket enters the front of the tube tail first, with any roll.
+    if(code=="RPG") {p.socketed=p.rig_seat=true;p.feed_axis={0,0,1};p.feed_travel=.12f;}
+    if(p.rig_seat) {SeatSocket(p.feed,p.magazine,p.feed_axis,p.feed_travel);p.rail={p.mechanism,{0,0,1}};}
+    else if(p.socketed) {p.magazine=SocketEntry(p.feed);p.mechanism=p.rail.rest;}
     return p;
 }
 const char* PhaseName(ReloadPhase phase) {
@@ -54,6 +63,8 @@ const char* PhaseName(ReloadPhase phase) {
     return "";
 }
 WeaponFrame ReadWeapon() {std::lock_guard guard(weapon_lock);return published;}
+void PublishRig(const RigReport& report) {std::lock_guard guard(weapon_lock);rig_report=report;}
+RigReport ReadRig() {std::lock_guard guard(weapon_lock);return rig_report;}
 WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tracking,Ammunition& ammo) {
     static WeaponFrame frame;
     static std::string equipped_name;static uint64_t generation=0;
@@ -62,14 +73,26 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     static Vec3 support_axis;
     static double eject_start=0;static bool eject_sent=false,left_tracked=false;
     static double previous_time=0;
+    // Interaction primitives own their state; it never outlives the weapon generation.
+    struct Mechanics {SocketState socket;RailState rail;};
+    static Mechanics mechanics;
     float dt=float(std::clamp(tracking.display_seconds-previous_time,0.,.05));previous_time=tracking.display_seconds;
     bool fired=id==frame.id && name==equipped_name && ammo.loaded<frame.ammo.loaded;
     // Native pickups can replace the weapon in the same object. Address alone is not identity.
     if(id!=frame.id || name!=equipped_name) {
-        equipped_name=name;frame={};frame.id=id;frame.generation=++generation;frame.profile=Profile(name);
+        equipped_name=name;frame={};frame.id=id;frame.generation=++generation;frame.profile=Profile(name);mechanics={};
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
         empty_reload=racking=pump_back=false;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=tracking.hands[0].grip.valid;
+    }
+    if(frame.profile.rig_seat) {
+        RigReport seen;{std::lock_guard guard(weapon_lock);seen=rig_report;}
+        auto& profile=frame.profile;
+        if(seen.generation==frame.generation) {
+            if(seen.seat) {SeatSocket(profile.feed,seen.seat_at,profile.feed_axis,profile.feed_travel);profile.magazine=seen.seat_at;}
+            if(seen.action) profile.rail.rest=profile.mechanism=seen.action_at;
+            if(seen.palms) {profile.registered=true;profile.rear_palm=seen.rear_palm;profile.support_palm=seen.support_palm;}
+        }
     }
     auto finish=[&] {
         frame.magazine_in_hand=frame.phase==ReloadPhase::FreshMagazine || frame.phase==ReloadPhase::Seating;
@@ -87,11 +110,11 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     frame.manual=id && frame.profile.loader!=Loader::Unsupported && ManualReloadEnabled();
     frame.can_fire=frame.phase==ReloadPhase::Ready;
     if(!id || !tracking.active || !tracking.focused || !tracking.hands[1].aim.valid ||
-       (frame.profile.spas_grasp.enabled && !tracking.hands[1].grip.valid)) {
-        if(frame.profile.spas_grasp.enabled) {frame.aim.valid=false;frame.two_handed=false;}
+       (frame.profile.registered && !tracking.hands[1].grip.valid)) {
+        if(frame.profile.registered) {frame.aim.valid=false;frame.two_handed=false;}
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=false;
-        racking=pump_back=false;frame.mechanism_pull=0;return finish();
+        racking=pump_back=false;mechanics.rail={};frame.mechanism_pull=0;return finish();
     }
     const auto& right=tracking.hands[1];const auto& left=tracking.hands[0];
     frame.aim=right.aim;
@@ -100,13 +123,17 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     bool articulated=pistol.enabled && frame.manual;
     const auto& spas=frame.profile.spas_grasp;
     bool spas_hand=spas.enabled && frame.manual;
-    if(spas.enabled) frame.aim=SpasGunFromGrip(spas,right.grip,right.aim);
+    if(frame.profile.registered) frame.aim=GunFromGrip(frame.profile.rear_palm,right.grip,right.aim);
     frame.magazine_guided=false;
+    // Interaction reads the controller itself; the arm's reach limit only shapes what is drawn.
+    Pose held=articulated ? PistolMagazine(pistol,left.grip):spas_hand ? SpasShell(spas,SpasWristFromGrip(spas,left.grip)):
+        Attach(left.grip,frame.profile.item_from_hand);
     if(left.grip.valid) {
         frame.left_hand=articulated ? PistolReach(pistol,tracking.head,left.grip):
             spas.enabled ? TrackedHandReach(tracking.head,SpasWristFromGrip(spas,left.grip)):left.grip;
         frame.magazine=articulated ? PistolMagazine(pistol,frame.left_hand):
-            spas_hand ? SpasShell(spas,frame.left_hand):left.grip;
+            spas_hand ? SpasShell(spas,frame.left_hand):
+            frame.profile.socketed ? Attach(frame.left_hand,frame.profile.item_from_hand):left.grip;
     }
     // Reacquiring a held controller is not a new grip/release gesture.
     bool suppress_edges=!left_tracked || !left.grip.valid;left_tracked=left.grip.valid;
@@ -119,29 +146,31 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     pressed=right.primary;gripped=grip;
     static bool manual_pump=[] {auto* value=std::getenv("BLACK_VR_MANUAL_PUMP");return value && std::string(value)=="1";}();
     frame.manual_pump=manual_pump;
-    bool pump=frame.profile.loader==Loader::Tube && (manual_pump || spas_hand);
+    bool pump=frame.profile.loader==Loader::Tube && manual_pump; // unsocketed tubes
     if(manual_pump && frame.profile.loader==Loader::Tube && frame.manual && fired && ammo.loaded>0 && frame.phase==ReloadPhase::Ready) {
         frame.phase=ReloadPhase::NeedsRack;racking=pump_back=false;
     }
     bool supported=frame.two_handed;
     Vec3 relative=Rotate(Conjugate(right.aim.rotation),left.grip.position-frame.aim.position);
-    if(spas.enabled) {
+    if(frame.profile.registered) {
         // Steer around the rear palm, then measure retention against the posed
-        // fore-end palm. Turning cannot move the rear hand off its controller.
+        // support palm. Turning cannot move the rear hand off its controller.
+        const auto& profile=frame.profile;
         auto candidate=frame.aim;
         auto span=left.grip.position-right.grip.position;
         if(supported && left.grip.valid && span.Length()>.10f) {
             candidate.rotation=Multiply(FromTo(Rotate(right.aim.rotation,support_axis),span),right.aim.rotation);
-            candidate=SpasGunFromGrip(spas,right.grip,candidate);
+            candidate=GunFromGrip(profile.rear_palm,right.grip,candidate);
         }
-        float distance=(left.grip.position-SpasPumpGrip(spas,candidate).position).Length();
+        float distance=(left.grip.position-Attach(candidate,{{},profile.support_palm,true}).position).Length();
         frame.two_handed=left.grip.valid && grip && frame.phase==ReloadPhase::Ready &&
-            distance<(supported ? spas.support_retention:spas.support_capture);
+            distance<(supported ? profile.support_retention:profile.support_capture);
         if(frame.two_handed) {
             if(!supported) {
                 support_axis=Rotate(Conjugate(right.aim.rotation),Unit(span));RequestHaptic(0,.2f,.025f);
             }
-            frame.aim=candidate;frame.left_hand=SpasPumpHand(spas,frame.aim);
+            frame.aim=candidate;
+            if(spas.enabled) frame.left_hand=SpasPumpHand(spas,frame.aim);
         }
     } else {
         Vec3 support{frame.profile.pistol ? -.04f:0.f,-.025f,-frame.profile.support_distance};
@@ -155,12 +184,13 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             frame.aim.rotation=Multiply(FromTo(from,left.grip.position-frame.aim.position),right.aim.rotation);
         }
     }
-    if(!left.grip.valid) {racking=pump_back=false;frame.mechanism_pull=0;return finish();}
+    if(!left.grip.valid) {racking=pump_back=false;mechanics.rail={};frame.mechanism_pull=0;return finish();}
     if(!frame.manual || ammo.capacity<1 || ammo.capacity>500) return finish();
-    if(spas.enabled) relative=Rotate(Conjugate(frame.aim.rotation),left.grip.position-frame.aim.position);
-    float well=(relative-frame.profile.magazine).Length();
-    float slide=(relative-frame.profile.mechanism).Length();
-    if(frame.phase==ReloadPhase::Ready && frame.profile.loader==Loader::Magazine && eject) {
+    if(frame.profile.registered) relative=Rotate(Conjugate(frame.aim.rotation),left.grip.position-frame.aim.position);
+    const auto& profile=frame.profile;
+    float well=(relative-profile.magazine).Length();
+    float slide=(relative-profile.mechanism).Length();
+    if(frame.phase==ReloadPhase::Ready && profile.loader==Loader::Magazine && eject) {
         if(ammo.reserve+ammo.loaded<=65535) {
             empty_reload=ammo.loaded==0;
             ammo.reserve+=ammo.loaded;ammo.loaded=0; // retained rounds return to the pouch, once
@@ -171,77 +201,89 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     Vec3 pouch=tracking.head.position+Rotate({0,std::sin(Yaw(tracking.head.rotation)*.5f),0,std::cos(Yaw(tracking.head.rotation)*.5f)},{-.24f,-.53f,.10f});
     bool at_pouch=(left.grip.position-pouch).Length()<.28f;
     bool can_take=frame.phase==ReloadPhase::Removed ||
-        ((frame.phase==ReloadPhase::Ready || (spas_hand && frame.phase==ReloadPhase::NeedsRack && !racking)) &&
-         frame.profile.loader!=Loader::Magazine && ammo.loaded<ammo.capacity);
+        ((frame.phase==ReloadPhase::Ready || (profile.socketed && frame.phase==ReloadPhase::NeedsRack && !racking)) &&
+         profile.loader!=Loader::Magazine && ammo.loaded<ammo.capacity);
     if(can_take && grab && at_pouch && ammo.reserve>0) {
-        if(frame.profile.loader!=Loader::Magazine) empty_reload=ammo.loaded==0 || (spas_hand && frame.phase==ReloadPhase::NeedsRack);
-        frame.phase=ReloadPhase::FreshMagazine;
+        if(profile.loader!=Loader::Magazine) empty_reload=ammo.loaded==0 || frame.phase==ReloadPhase::NeedsRack;
+        frame.phase=ReloadPhase::FreshMagazine;mechanics.socket={};
         RequestHaptic(0,.25f,.035f);
     }
-    auto approach=articulated ? PistolApproach(pistol,frame.aim,frame.profile.magazine,frame.magazine):MagazineApproach{};
-    auto shell_approach=spas_hand ? SpasApproach(spas,frame.aim,frame.magazine):ShellApproach{};
-    if(articulated && frame.phase==ReloadPhase::FreshMagazine && approach.aligned) {
-        frame.magazine_guided=true;
-        frame.magazine=BlendPose(frame.magazine,PistolSeat(pistol,frame.aim,frame.profile.magazine,.025f),approach.guidance);
-        frame.left_hand=PistolHand(pistol,frame.magazine);
-    }
-    if(spas_hand && frame.phase==ReloadPhase::FreshMagazine && shell_approach.aligned) {
-        frame.magazine_guided=true;
-        frame.magazine=BlendPose(frame.magazine,SpasLoadPose(spas,frame.aim,-.015f),shell_approach.guidance);
-        frame.left_hand=SpasHand(spas,frame.magazine);
+    // Held ammunition and the hand carrying it stay one rigid grasp.
+    auto hand_for=[&](const Pose& item) {
+        return articulated ? PistolHand(pistol,item):spas_hand ? SpasHand(spas,item):Detach(item,profile.item_from_hand);
+    };
+    bool action=profile.socketed && profile.action;
+    auto loaded_phase=[&] {return empty_reload && (action || !profile.socketed) ? ReloadPhase::NeedsRack:ReloadPhase::Ready;};
+    if(profile.socketed && frame.phase==ReloadPhase::FreshMagazine) {
+        if(TrackSocket(profile.feed,mechanics.socket,frame.aim,held,dt)) RequestHaptic(0,.15f,.02f);
+        if(mechanics.socket.captured) {
+            frame.magazine_guided=true;
+            frame.magazine=SocketHeld(profile.feed,mechanics.socket,frame.aim,frame.magazine);
+            frame.left_hand=hand_for(frame.magazine);
+            // Pushing the ammunition home loads it; the grip may stay closed.
+            if(mechanics.socket.depth>=profile.feed.commit) {frame.phase=ReloadPhase::Seating;frame.seating=1;}
+        }
     }
     if(frame.phase==ReloadPhase::FreshMagazine && (release || (suppress_edges && !grip))) {
-        if((articulated ? !approach.aligned:spas_hand ? !shell_approach.aligned:well>=.13f) || suppress_edges) {
+        // Opening the grip on captured ammunition seats it from wherever it is on the path.
+        if((profile.socketed ? !mechanics.socket.captured:well>=.13f) || suppress_edges) {
             // Dropped ammunition was never deducted from reserve.
-            frame.phase=frame.profile.loader==Loader::Magazine ? ReloadPhase::Removed:
-                spas_hand && empty_reload ? ReloadPhase::NeedsRack:ReloadPhase::Ready;
-        } else if(articulated || spas_hand) {
+            frame.phase=profile.loader==Loader::Magazine ? ReloadPhase::Removed:
+                action && empty_reload ? ReloadPhase::NeedsRack:ReloadPhase::Ready;
+            mechanics.socket={};RequestHaptic(0,.1f,.03f);
+        } else if(profile.socketed) {
             frame.phase=ReloadPhase::Seating;frame.seating=0;
         } else {
-            int count=std::min(ammo.reserve,frame.profile.loader==Loader::Magazine ? ammo.capacity-ammo.loaded : 1);
+            int count=std::min(ammo.reserve,profile.loader==Loader::Magazine ? ammo.capacity-ammo.loaded : 1);
             ammo.loaded+=count;ammo.reserve-=count;
-            frame.phase=empty_reload ? ReloadPhase::NeedsRack : ReloadPhase::Ready;
+            frame.phase=loaded_phase();
             RequestHaptic(0,.45f,.045f);RequestHaptic(1,.3f,.045f);
         }
     }
     if(frame.phase==ReloadPhase::Seating) {
         // Follow the moving gun during seating. Commit ammunition only at the end,
         // and advance with active frame time so pause/tracking loss cannot skip it.
-        frame.seating=std::min(1.f,frame.seating+dt/(spas_hand ? spas.seating_seconds:pistol.seating_seconds));
-        frame.magazine=spas_hand ? SpasLoadPose(spas,frame.aim,-.015f+.065f*frame.seating):
-            BlendPose(PistolSeat(pistol,frame.aim,frame.profile.magazine,.025f),PistolInserted(pistol,frame.aim),frame.seating);
-        frame.left_hand=spas_hand ? SpasHand(spas,frame.magazine):PistolHand(pistol,frame.magazine);
+        frame.seating=std::min(1.f,frame.seating+dt/profile.seating_seconds);
+        float depth=mechanics.socket.depth+(1-mechanics.socket.depth)*frame.seating;
+        frame.magazine=SocketPose(profile.feed,frame.aim,depth);
+        frame.left_hand=hand_for(frame.magazine);
         frame.magazine_guided=true;
         if(frame.seating>=1) {
-            int count=std::min(ammo.reserve,spas_hand ? std::min(1,ammo.capacity-ammo.loaded):ammo.capacity-ammo.loaded);
+            int room=ammo.capacity-ammo.loaded;
+            int count=std::min(ammo.reserve,profile.loader==Loader::Magazine ? room:std::min(1,room));
             ammo.loaded+=count;ammo.reserve-=count;
-            frame.phase=empty_reload ? ReloadPhase::NeedsRack:ReloadPhase::Ready;
+            frame.phase=loaded_phase();mechanics.socket={};
             RequestHaptic(0,.45f,.045f);RequestHaptic(1,.3f,.045f);
         }
     }
-    if(frame.phase==ReloadPhase::NeedsRack) {
-        if(!racking && (grab || (pump && grip)) && slide<(spas_hand ? spas.support_capture:.16f)) {racking=true;rack_start=relative;}
-        if(racking && grip) frame.mechanism_pull=std::clamp((relative.z-(pump && !spas_hand ? frame.profile.mechanism.z:rack_start.z))/.08f,0.f,1.f);
-        if(spas_hand && racking &&
-           (left.grip.position-SpasPumpGrip(spas,frame.aim,frame.mechanism_pull).position).Length()>spas.support_retention) {
-            racking=pump_back=false;frame.mechanism_pull=0;
+    if(frame.phase==ReloadPhase::NeedsRack && action) {
+        // A pump already held at the fore-end takes the stroke without a fresh grip.
+        auto& rail=mechanics.rail;
+        if(!rail.held && (grab || (profile.pump && grip))) GrabRail(profile.rail,rail,frame.aim,left.grip.position);
+        if(rail.held && (!grip || !TrackRail(profile.rail,rail,frame.aim,left.grip.position))) rail={};
+        racking=rail.held;frame.mechanism_pull=rail.pull;
+        if(racking && articulated) {
+            // Palm down over the slide, with fingers and thumb on opposite sides.
+            Pose slide_pose=Attach(frame.aim,{{0,0,-.70710678f,.70710678f},
+                profile.rail.rest+profile.rail.axis*(profile.rail.travel*rail.pull),true});
+            frame.left_hand=Detach(slide_pose,pistol.magazine_from_hand);
         }
+        if(racking && spas_hand) frame.left_hand=SpasPumpHand(spas,frame.aim,rail.pull);
+        if(profile.pump ? rail.reached && rail.pull<.2f : rail.pull>=1) {
+            frame.phase=ReloadPhase::Ready;rail={};racking=false;frame.mechanism_pull=0;empty_reload=false;
+            RequestHaptic(0,.4f,.04f);RequestHaptic(1,.3f,.04f);
+        }
+    } else if(frame.phase==ReloadPhase::NeedsRack) {
+        if(!racking && (grab || (pump && grip)) && slide<.16f) {racking=true;rack_start=relative;}
+        if(racking && grip) frame.mechanism_pull=std::clamp((relative.z-(pump ? profile.mechanism.z:rack_start.z))/.08f,0.f,1.f);
         if(pump && frame.mechanism_pull>=1) pump_back=true;
         bool complete=pump ? pump_back && frame.mechanism_pull<.2f : frame.mechanism_pull>=1;
         if(racking && complete) {
             frame.phase=ReloadPhase::Ready;racking=false;frame.mechanism_pull=0;
             pump_back=false;
-            if(spas_hand) empty_reload=false;
             RequestHaptic(0,.4f,.04f);RequestHaptic(1,.3f,.04f);
         }
         if(release) {racking=pump_back=false;frame.mechanism_pull=0;}
-        if(articulated && racking) {
-            // Palm down over the slide, with fingers and thumb on opposite sides.
-            Pose slide_pose=Attach(frame.aim,{{0,0,-.70710678f,.70710678f},
-                frame.profile.mechanism+Vec3{0,0,.08f*frame.mechanism_pull},true});
-            frame.left_hand=Detach(slide_pose,pistol.magazine_from_hand);
-        }
-        if(spas_hand && racking) frame.left_hand=SpasPumpHand(spas,frame.aim,frame.mechanism_pull);
     }
     return finish();
 }
