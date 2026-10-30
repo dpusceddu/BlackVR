@@ -20,7 +20,7 @@ tools/install-vr-launcher.sh --wivrn
 
 This installs the `X-WiVRn-VR` application entry, configures WiVRn's [launch-on-connection setting](https://github.com/WiVRn/WiVRn/blob/master/docs/configuration.md#application), and enables its user service. Existing WiVRn settings are preserved, with a backup when changing the application. Without `--wivrn`, the installer only adds the application entry. Button-reload and virtual-screen alternatives remain in the desktop shortcut's actions. GameMode is used when installed; set `BLACK_VR_GAMEMODE=0` to disable it.
 
-VR audio selects the **WiVRn / Quest** playback device when available, independently of the Legion's default speakers. The server speakers can stay muted.
+VR audio selects the **WiVRn / Quest** playback device when available, independently of the Legion's default speakers. The server speakers can stay muted. If WiVRn publishes its audio device after the game starts, Black switches to it automatically within about a second. It also detects a recreated device after reconnection, even when the device name stays the same. Only the host audio output is reopened; the game and its mixer keep their state.
 
 Menus and films appear on a floating screen; gameplay switches to immersive stereo. The desktop mirrors the left eye. Close Black before launching another copy.
 
