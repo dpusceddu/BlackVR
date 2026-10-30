@@ -14,10 +14,12 @@ import argparse, math, random, sys
 from pathlib import Path
 from preview import Hand, Pose, Preview, POUCH, add, cross, dot, frame, length, qangle, qaxis, qeuler, qmul, qrot, scale, sub, unit
 
-WEAPONS = ['BG1_PST', 'BG1_SHG', 'BG1_AK1', 'BG1_SMG', 'BG1_RPG']
+# Every weapon whose first-person assets the first level can stream; the others stop the game
+# on its disc error screen there.
+WEAPONS = ['BG1_PST', 'BG1_SHG', 'BG1_AK1', 'BG1_SMG', 'BG1_RPG', 'BG1_SNR', 'BG1_ASR', 'BG1_HVY', 'BG1_BNS']
 GRIP_TOLERANCE = .015     # drawn rear palm to the right controller
-AIM_TOLERANCE = 8.0       # degrees between the drawn gun and the hands' line while supported
-SUPPORT_TOLERANCE = .04   # drawn support palm across the barrel from the left controller
+HAND_JITTER = .015        # left-hand miss while braced; at the closest the window allows it turns the aim
+SUPPORT_TOLERANCE = .04   # drawn support palm from the left controller, across and along the barrel
 BASE = (.18, 1.32, -.32)  # right controller for a relaxed aim straight ahead
 REST = (-.30, 1.15, -.15) # left controller out of the way
 
@@ -85,9 +87,16 @@ class Run:
             error = s.vec('drawn_support_error')
             worst_across = max(worst_across, math.hypot(error[0], error[1])); worst_along = max(worst_along, abs(error[2]))
         self.check(weapon, 'support holds while aiming', held, f'12 frames of aiming, shouldering and sliding {back*100:.0f} cm back to {front*100:.0f} cm forward')
-        self.check(weapon, 'aim follows the hands', worst_aim < AIM_TOLERANCE, f'up to {worst_aim:.1f} degrees off')
-        self.check(weapon, 'drawn support hand', worst_across < SUPPORT_TOLERANCE, f'up to {worst_across*100:.1f} cm across the barrel from the left controller')
-        self.info('drawn support hand along the barrel', f'up to {worst_along*100:.1f} cm from the left controller')
+        # The aim follows the line between the hands, so the left hand's miss turns it by up to
+        # atan(miss / spacing) at the closest spacing reached, plus the right hand's 1 cm.
+        rear = s.vec('rear_palm'); spacing = abs(support[2] - rear[2]) - back
+        tolerance = math.degrees(math.atan((HAND_JITTER + .01) / spacing)) + 1
+        self.check(weapon, 'aim follows the hands', worst_aim < tolerance, f'up to {worst_aim:.1f} degrees off, allowed {tolerance:.1f} at {spacing*100:.0f} cm spacing')
+        # A pump gun draws the hand on the pump wherever the controller holds the fore-end.
+        pump = s.flag('pump')
+        self.check(weapon, 'drawn support hand', worst_across < SUPPORT_TOLERANCE and (pump or worst_along < SUPPORT_TOLERANCE),
+                   f'up to {worst_across*100:.1f} cm across and {worst_along*100:.1f} cm along the barrel from the left controller'
+                   + (' (on the pump)' if pump else ''))
         self.p.left = Hand(REST); self.p.step()
 
     def take(self, weapon):
@@ -124,10 +133,12 @@ class Run:
             hand = gun * target * item.inverse()
             self.p.left = Hand(hand.position, hand.rotation, grip=1.0); s = self.p.step()
             if captured_at is None and s.flag('captured'): captured_at = depth
+            if depth == -.2: reading = s.get('socket_reading', '')
             if s.get('reload_phase') not in ('insert ammunition', 'seating ammunition'): break
         self.check(weapon, f'insert {trial}', s.get('reload_phase') in ('ready', 'operate slide / bolt'),
                    f'aimed at the {source}, {qangle(miss, (0, 0, 0, 1)):.0f} degrees and {length(offset)*100:.1f} cm off; '
-                   f'captured at depth {captured_at}; ended {s.get("reload_phase")}')
+                   f'captured at depth {captured_at}; ended {s.get("reload_phase")}'
+                   + ('' if captured_at is not None else f'; socket read alignment,key,depth,lateral {reading} just outside'))
         self.p.left = Hand(REST); return self.p.step()
 
     def rack(self, weapon):

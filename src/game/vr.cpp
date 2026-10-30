@@ -233,8 +233,16 @@ void VrRig(bool begin) {
         vr::Matrix desired_w=hand ? old_w:hand_model;
         bool native_support=!hand && locked_support && gun.profile.registered;
         if(native_support) {
-            // A registered gun keeps the native support wrist exactly where its animation braces it.
+            // A registered gun keeps the native support hand, slid along its palm line on the gun to
+            // where the left controller holds it, whatever the animation does with the arm.
             desired_w=old_w;
+            if(drawn_bone(knuckle[0])) {
+                auto held=vr::Rotate(vr::Conjugate(gun.aim.rotation),tracking.hands[0].grip.position-gun.aim.position);
+                auto palm=gun.profile.support_palm;palm.z=held.z;
+                vr::Matrix target;
+                if(model_pose(vr::Attach(gun.aim,{{},palm,true}),target))
+                    vr::Position(desired_w,vr::Position(target)+(vr::Position(old_w)-vr::Position(bone(knuckle[0])))*.5f);
+            }
         } else if(!hand && tracked_hand) {
             desired_w=vr::Product(vr::TrackedWristBasis(),vr::RotationOnly(hand_model));
             vr::Position(desired_w,vr::Position(hand_model));
@@ -456,7 +464,9 @@ void VrTick(X86Context&) {
     if(!debug) return;
     static auto next=std::chrono::steady_clock::time_point{};
     auto now=std::chrono::steady_clock::now();if(now<next) return;next=now+std::chrono::milliseconds(250);
-    if(FILE* output=std::fopen(debug,"w")) {
+    // Written beside the file and renamed over it, so a reader never sees half a state.
+    static const std::string partial=std::string(debug)+".partial";
+    if(FILE* output=std::fopen(partial.c_str(),"w")) {
         std::fprintf(output,"page=%s\nplaying=%d\nworld=%08X\nworld_state=%X\nplayer=%08X\nweapon=%08X\nweapon_name=%s\nweapon_state=%u\nmagazine=%08X\nclip=%u\nreserve=%u\ncapacity=%u\nburst_remaining=%u\n",
             page.c_str(),immersive,world,state,player,weapon,name.c_str(),weapon ? R32(weapon+0xD8) : 0,
             magazine,clip,reserve,data ? R32(data+0x60) : 0,magazine ? R32(magazine+0x14) : 0);
@@ -469,14 +479,20 @@ void VrTick(X86Context&) {
                      interaction.profile.registered,rear.x,rear.y,rear.z);
         const auto& open=interaction.profile.feed.open.position;const auto& rail=interaction.profile.rail;
         const auto& support=interaction.profile.support_palm;
-        std::fprintf(output,"feed_open=%.4f,%.4f,%.4f\nrail_axis=%.4f,%.4f,%.4f\nrail_travel=%.4f\nmanual_pump=%d\n",
-                     open.x,open.y,open.z,rail.axis.x,rail.axis.y,rail.axis.z,rail.travel,interaction.manual_pump);
+        std::fprintf(output,"feed_open=%.4f,%.4f,%.4f\nrail_axis=%.4f,%.4f,%.4f\nrail_travel=%.4f\npump=%d\nmanual_pump=%d\n",
+                     open.x,open.y,open.z,rail.axis.x,rail.axis.y,rail.axis.z,rail.travel,interaction.profile.pump,interaction.manual_pump);
         std::fprintf(output,"support=%d\nsupport_palm=%.4f,%.4f,%.4f\nsupport_back=%.4f\nsupport_front=%.4f\n",interaction.profile.support,
                      support.x,support.y,support.z,interaction.profile.support_back,interaction.profile.support_front);
         const auto& held=interaction.held;const auto& seated=interaction.profile.feed.seated.rotation;
         if(held.valid) std::fprintf(output,"logic_held=%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",held.position.x,held.position.y,held.position.z,
                                     held.rotation.x,held.rotation.y,held.rotation.z,held.rotation.w);
         std::fprintf(output,"seat_rotation=%.4f,%.4f,%.4f,%.4f\n",seated.x,seated.y,seated.z,seated.w);
+        if(interaction.profile.socketed && held.valid) {
+            // How the socket reads the held ammunition: capture needs alignment and key over their
+            // cosines, depth just outside the opening and a small lateral distance.
+            auto reading=vr::ReadSocket(interaction.profile.feed,interaction.aim,held);
+            std::fprintf(output,"socket_reading=%.3f,%.3f,%.3f,%.4f\n",reading.alignment,reading.key,reading.depth,reading.lateral);
+        }
         std::fprintf(output,"rig_steady=%d\nrig_live_rear=%.4f,%.4f,%.4f\nrig_live_seat=%.4f,%.4f,%.4f\n",rig_steady,
                      rig_live.rear_palm.x,rig_live.rear_palm.y,rig_live.rear_palm.z,rig_live.seat_at.x,rig_live.seat_at.y,rig_live.seat_at.z);
         if(rig.generation==interaction.generation && rig.palms)
@@ -504,7 +520,7 @@ void VrTick(X86Context&) {
                 std::fprintf(output,"drawn_seat_error=%.4f\n",(drawn.seat_at-feed).Length());
             }
         }
-        std::fclose(output);
+        std::fclose(output);std::rename(partial.c_str(),debug);
     }
 }
 

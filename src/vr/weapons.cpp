@@ -37,7 +37,7 @@ WeaponProfile Profile(const std::string& name) {
     if(code=="RPG" || code=="GRL") {
         p.loader=Loader::Single;p.muzzle={0,.04f,-.65f};p.magazine={0,.04f,-.50f};p.mechanism={0,.04f,-.30f};
     }
-    // First-level arsenal: socketed loading and rail actions.
+    // Socketed loading and rail actions.
     if(p.pistol_grasp.enabled) {p.socketed=p.action=true;p.feed=PistolWell();p.rail=PistolSlide();}
     if(p.spas_grasp.enabled) {
         const auto& spas=p.spas_grasp;
@@ -45,7 +45,9 @@ WeaponProfile Profile(const std::string& name) {
         p.support_capture=spas.support_capture;p.support_back=.12f;p.support_front=.25f;
         RegisterPalms(p,spas.rear_palm,p.rail.rest);
     }
-    if(code=="AK1" || code=="SMG") {p.socketed=p.action=p.rig_seat=true;p.feed.key={0,0,-1};}
+    // Other magazine weapons take their seat, bolt and palms from the native rig. The revolver's
+    // cylinder is not a magazine well.
+    if(p.loader==Loader::Magazine && !p.pistol_grasp.enabled && code!="MGN") {p.socketed=p.action=p.rig_seat=true;p.feed.key={0,0,-1};}
     if(code=="AK1") {
         // Measured from BG1_AK1's native rig in the preview; the live rig report refines them.
         p.magazine={0,-.0507f,.2690f};p.mechanism={0,.0521f,.2859f};

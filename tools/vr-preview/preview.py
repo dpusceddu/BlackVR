@@ -102,10 +102,13 @@ class Preview:
         if (self.dir / 'pid').exists():
             proc = Path(f'/proc/{self.pid}/exe')
             if proc.exists() and str(proc.resolve()).removesuffix(' (deleted)') == str(exe):
-                os.kill(self.pid, signal.SIGTERM)
-                for _ in range(50):
+                # A preview stuck on the disc error screen ignores SIGTERM.
+                for sig in (signal.SIGTERM, signal.SIGKILL):
+                    os.kill(self.pid, sig)
+                    for _ in range(50):
+                        if not proc.exists(): break
+                        time.sleep(.1)
                     if not proc.exists(): break
-                    time.sleep(.1)
         for name in ('state.txt', 'pad.txt', 'give.txt', 'poses.toml'): (self.dir / name).unlink(missing_ok=True)
         shutil.copyfile(binary, exe); exe.chmod(0o755)
         self.send(wait=0)
