@@ -135,7 +135,11 @@ void DrawOverlay(X86Context& ctx, uint8_t*) {
     const char* hint=nullptr;
     if(in_vr && weapon.manual) switch(weapon.phase) {
         case vr::ReloadPhase::Removed:hint="GRIP AMMUNITION AT LEFT HIP";break;
-        case vr::ReloadPhase::FreshMagazine:hint=weapon.profile.loader==vr::Loader::Tube ? "INSERT SHELL AND RELEASE GRIP":"RELEASE GRIP AT MAGAZINE WELL";break;
+        case vr::ReloadPhase::FreshMagazine:hint=weapon.profile.pistol_grasp.enabled ?
+            (weapon.magazine_guided ? "RELEASE GRIP TO SEAT MAGAZINE":"ALIGN MAGAZINE WITH GRIP BASE"):
+            weapon.profile.spas_grasp.enabled ? (weapon.magazine_guided ? "RELEASE GRIP TO LOAD SHELL":"ALIGN SHELL WITH LOADING PORT"):
+            weapon.profile.loader==vr::Loader::Tube ? "INSERT SHELL AND RELEASE GRIP":"RELEASE GRIP AT MAGAZINE WELL";break;
+        case vr::ReloadPhase::Seating:hint=weapon.profile.spas_grasp.enabled ? "LOADING SHELL":"SEATING MAGAZINE";break;
         case vr::ReloadPhase::NeedsRack:hint=weapon.profile.loader==vr::Loader::Tube ? "RACK PUMP BACK AND FORWARD":"GRIP SLIDE / BOLT AND PULL BACK";break;
         case vr::ReloadPhase::Ready:if(!weapon.ammo.loaded) hint=weapon.profile.loader==vr::Loader::Magazine ? "RELOAD: HOLD A":"GRIP AMMUNITION AT LEFT HIP";break;
     }

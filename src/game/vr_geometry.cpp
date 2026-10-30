@@ -44,6 +44,7 @@ void Draw(const Mesh& mesh,const vr::Pose& pose,bool depth) {
 
 void VrDrawAmmo() {
     auto weapon=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
+    if(weapon.profile.pistol_grasp.enabled || weapon.profile.spas_grasp.enabled) return; // Native textured ammunition.
     if(!vr::ReadScene().gameplay || !tracking.active || !tracking.focused || !weapon.manual ||
        vr::PresentAmmo(weapon)!=vr::AmmoPresentation::Held || !weapon.magazine.valid) return;
     if(!weapon.profile.pistol && weapon.profile.loader!=vr::Loader::Tube) return;

@@ -1,5 +1,7 @@
 #pragma once
 #include "vr/stereo.h"
+#include "vr/grasp.h"
+#include <string_view>
 #include <vector>
 
 namespace vr {
@@ -40,8 +42,69 @@ inline ArmJoints SolveArm(Vec3 shoulder,Vec3 target,Vec3 pole,float upper,float 
     float out=std::sqrt(std::max(0.f,upper*upper-along*along));
     return {shoulder,shoulder+axis*along+bend*out,shoulder+axis*distance};
 }
+// Keep a held object's wrist attachment exact. At extreme reach let the shoulder
+// yield, rather than stretching the bones or detaching the hand from its object.
+inline ArmJoints SolveAttachedArm(Vec3 shoulder,Vec3 target,Vec3 pole,float upper,float lower) {
+    auto joints=SolveArm(shoulder,target,pole,upper,lower);
+    auto correction=target-joints.wrist;
+    return {joints.shoulder+correction,joints.elbow+correction,target};
+}
 inline Matrix RotationOnly(Matrix m) {
     Position(m,{});m.m[3]=m.m[7]=m.m[11]=0;m.m[15]=1;return m;
+}
+
+// Native first-person wrist axes: -X runs down the fingers, -Y towards the thumb,
+// +Z into the palm. Map those to a tracked left palm facing right, fingers forward.
+// X/Z signs here include VrPose's conversion from OpenXR to player coordinates.
+inline Matrix TrackedWristBasis() {
+    Matrix m;m.m={0,0,-1,0, 0,-1,0,0, -1,0,0,0, 0,0,0,1};return m;
+}
+// Original magazine joint axes relative to the muzzle, including VrPose's X/Z conversion.
+inline Matrix PistolMagazineBasis() {
+    Matrix m=Matrix::Identity();m.m[0]=m.m[10]=-1;return m;
+}
+inline int HandFingerSlot(std::string_view name) {
+    constexpr std::string_view digits[]={"Finger1","Finger2","Finger3","Finger4","Thumb"};
+    constexpr std::string_view joints[]={"_Top_lft","_Mid_lft","_Tip_lft"};
+    for(int digit=0;digit<5;digit++) for(int joint=0;joint<3;joint++)
+        if(name.starts_with(digits[digit]) && name.substr(digits[digit].size())==joints[joint]) return digit*3+joint;
+    return -1;
+}
+// Reference matrices are captured in wrist space, so native animation no longer
+// opens the fingers while carrying a magazine. Preserve each phalanx's length.
+inline std::array<Matrix,15> PoseHandFingers(const std::array<Matrix,15>& reference,HandShape shape,float closure) {
+    // The SPAS artist-authored fore-end grasp is also its pump grasp.
+    if(shape==HandShape::Pump && closure>.999f) return reference;
+    std::array<Matrix,15> result;
+    const float relaxed[]={.18f,.45f,.70f};
+    const float magazine[]={.95f,2.40f,3.15f},slide[]={.75f,1.90f,2.70f},support[]={.80f,2.10f,2.80f};
+    const float shell[]={.95f,2.4f,3.15f};
+    const float* curled=shape==HandShape::Shell ? shell:shape==HandShape::Magazine ? magazine:shape==HandShape::Slide ? slide:support;
+    closure=shape==HandShape::Relaxed ? 0.f:std::clamp(closure,0.f,1.f);
+    for(int digit=0;digit<5;digit++) {
+        Vec3 position=Position(reference[digit*3]);
+        for(int joint=0;joint<3;joint++) {
+            int slot=digit*3+joint;
+            Vec3 direction;
+            if(digit<4) {
+                float angle=relaxed[joint]+(curled[joint]-relaxed[joint])*(shape==HandShape::Pump ? 0.f:closure);
+                if(shape==HandShape::Shell && digit>0) angle+=(joint==0 ? .35f:.15f)*closure;
+                direction={-std::cos(angle),0,std::sin(angle)};
+            } else {
+                constexpr Vec3 open[]={{-.8f,-.4f,.25f},{-.9f,-.2f,.1f},{-1,0,0}};
+                constexpr Vec3 closed[]={{-.75f,-.20f,.63f},{-.95f,.25f,-.20f},{-.95f,.2f,-.1f}};
+                constexpr Vec3 pinch[]={{-.95f,-.1f,.3f},{-.95f,.15f,-.1f},{-.95f,.15f,.15f}};
+                float blend=shape==HandShape::Pump ? 0.f:closure;
+                direction=Normalized(open[joint]*(1-blend)+(shape==HandShape::Shell ? pinch[joint]:closed[joint])*blend);
+            }
+            Vec3 old_direction{-reference[slot].m[0],-reference[slot].m[1],-reference[slot].m[2]};
+            if(shape==HandShape::Pump) direction=Normalized(direction*(1-closure)+Normalized(old_direction)*closure);
+            result[slot]=Product(RotationOnly(reference[slot]),RotateFromTo(old_direction,direction));
+            Position(result[slot],position);
+            if(joint<2) position=position+direction*(Position(reference[slot+1])-Position(reference[slot])).Length();
+        }
+    }
+    return result;
 }
 } // namespace vr
 
