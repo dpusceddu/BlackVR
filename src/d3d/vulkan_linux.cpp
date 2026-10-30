@@ -3114,7 +3114,9 @@ void FillTransformConstants(const State& s, GuestExtent size, DrawConstants& c) 
     float oy = 1 - (2.0f * v.y + v.h) / gh;
     float vpm[16] = {sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, v.max_z - v.min_z, 0, ox, oy, v.min_z, 1};
     float full[16];
-    MatMul(wvp, vpm, full);
+    // Tracked geometry already uses the full eye projection, independent of the title's current HUD viewport.
+    if(s.vr_space==3) std::memcpy(full,wvp,sizeof(full));
+    else MatMul(wvp, vpm, full);
     Transpose(full, c.wvp);
     Transpose(wv, c.wv);
     // normals take the inverse transpose of the upper 3x3
@@ -3206,11 +3208,12 @@ void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const
     // Their depth-tested perspective passes must share the models' eye transform.
     bool world_pass=s.vr_space==1 || (s.vr_space==0 && s.rs[kRsZEnable] &&
         Cmp(SimpleState(s,kMZFunc))!=8 && (sh.prog || sh.fixed_transform));
-    if (stereo_frame_ && (world_pass || s.vr_space==2) && size.w == guest_w_ && size.h == guest_h_) {
+    if (stereo_frame_ && (s.vr_space==3 || ((world_pass || s.vr_space==2) && size.w == guest_w_ && size.h == guest_h_))) {
         vr::Pose head{{s.vr_game_head[0],s.vr_game_head[1],s.vr_game_head[2],s.vr_game_head[3]},
                       {s.vr_game_head[4],s.vr_game_head[5],s.vr_game_head[6]},s.vr_game_head[7] != 0};
         const auto& eye = vr_eyes_[g_vr_eye == 2 ? 1 : 0];
         if (s.vr_space == 2) correction = vr::HudClip(vr::ReadTracking().head,eye);
+        else if (s.vr_space == 3) correction = vr::ObjectClip(head,eye);
         else {
             if (head.valid) correction=vr::EyeClip(s.transforms[kTsProjection],head,eye);
         }
@@ -3240,6 +3243,13 @@ constexpr int kVsConstants = 192;
 constexpr int kVsConstantBias = 96;
 
 void VulkanBackend::CaptureInputs(const State& s, const Assembled& a, const DrawConstants& c) {
+    if(s.vr_space==3 && a.buffer_count) {
+        const auto& buffer=a.buffers[0];
+        fprintf(cap_,"\n     raw %u vertices %u bytes stride %u",a.draw_count,buffer.bytes,buffer.stride);
+        for(uint32_t offset=0;offset<std::min(buffer.bytes,64u);offset+=4) {
+            uint32_t word;std::memcpy(&word,buffer.src+offset,4);fprintf(cap_," %08X",word);
+        }
+    }
     fprintf(cap_, "\n     verts");
     uint32_t n = 0;
     for (int r = 0; r < 16; r++) n += (a.regs >> r) & 1;
@@ -3271,11 +3281,15 @@ void VulkanBackend::CaptureDraw(const State& s, uint32_t prim, uint32_t count, c
             k.src, k.dst, k.zen, k.zfunc, k.zwrite, k.zbias, k.zslope, k.cull, k.wmask, c.pc[0][0], c.pc[0][1],
             c.pc[0][2], c.pc[0][3]);
     CaptureTextures(s, stages);
+    if(s.vr_space==3) {
+        fprintf(cap_,"\n     anchor");for(float x:s.vr_game_head) fprintf(cap_," %g",x);
+        fprintf(cap_,"\n     clip");for(float x:c.vr_clip) fprintf(cap_," %g",x);
+    }
 }
 
 // small draws: their inputs and constants; then ends the draw's line
 void VulkanBackend::EndDrawCapture(const State& s, const Assembled& a, uint32_t count, const DrawConstants& c) {
-    if (count <= kQuadVertices) CaptureInputs(s, a, c);
+    if (count <= kQuadVertices || s.vr_space==3) CaptureInputs(s, a, c);
     fputc('\n', cap_);
 }
 
@@ -3313,6 +3327,7 @@ void VulkanBackend::SetTextureViewsAndSamplers(const State& s, const Assembled& 
 void VulkanBackend::SetViewportScissor(const State& s, uint32_t gw) {
     float W = float(bound_rt_ ? bound_rt_->w : bound_ds_->w);
     float H = float(bound_rt_ ? bound_rt_->h : bound_ds_->h);
+    if(s.vr_space==3) {SetFullViewport(uint32_t(W),uint32_t(H));return;}
     SetViewport(0, 0, W, H);
     float sc = W / gw;
     int32_t x0 = int32_t(s.viewport.x * sc);
@@ -3420,6 +3435,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
 }
 
 void VulkanBackend::DrawOne(const State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) {
+    if(s.vr_space==3 && !stereo_frame_) return;
     PerfScope perf_draw{g_perf.draw};
     g_perf.draws++;
     if (cap_) CapStep(s.rt);

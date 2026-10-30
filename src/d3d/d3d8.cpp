@@ -1162,6 +1162,25 @@ uint32_t VertexBytes() {
 uint32_t g_push_begin = 0;
 }  // namespace
 
+void d3d::DrawVrTriangles(const VrVertex* vertices,uint32_t count,const std::array<float,8>& pose,bool depth) {
+    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    if(!g_backend || !count) return;
+    SyncDeferred();
+    // Keep the title's API state untouched. The existing UP ring protects vertex lifetime across render threads.
+    gpu::State geometry;
+    geometry.rt=g_state.rt;geometry.zs=g_state.zs;geometry.viewport=g_state.viewport;
+    geometry.viewport.min_z=0;geometry.viewport.max_z=1;
+    geometry.vs_handle=0x42; // XYZ + packed diffuse colour
+    geometry.streams[0]={UpVertices(vertices,count*sizeof(VrVertex)),sizeof(VrVertex)};
+    geometry.simple[gpu::kMColorWriteEnable>>2]=0x01010101;
+    geometry.simple[gpu::kMZFunc>>2]=0x203;
+    geometry.simple[gpu::kMZWriteEnable>>2]=depth;
+    geometry.rs[gpu::kRsZEnable]=depth;
+    for(int transform:{2,3,256}) for(int i=0;i<16;i++) geometry.transforms[size_t(transform)][size_t(i)]=i%5==0 ? 1.f:0.f;
+    geometry.vr_space=3;geometry.vr_game_head=pose;
+    g_backend->Draw(geometry,5,0,count,nullptr);
+}
+
 // Begin/End immediate mode. Titles inline Begin and the vertex data calls, so their commands are read from the
 // scratch buffer.
 namespace d3d {

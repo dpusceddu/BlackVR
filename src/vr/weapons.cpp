@@ -26,10 +26,10 @@ WeaponProfile Profile(const std::string& name) {
     p.loader=Loader::Magazine;
     auto code=name.substr(4);
     if(code=="PST" || code=="PS5" || code.rfind("GK",0)==0 || code.rfind("MC",0)==0) {
-        p.muzzle={0,.04f,-.20f};p.magazine={0,-.07f,.015f};p.mechanism={0,.055f,-.035f};p.support_distance=.11f;
+        p.muzzle={0,.04f,-.20f};p.magazine={0,-.07f,.015f};p.mechanism={0,.055f,-.035f};p.support_distance=.02f;p.pistol=true;
     }
     if(code.rfind("SH",0)==0 || code.rfind("RM",0)==0) {
-        p.loader=Loader::Tube;p.muzzle={0,.04f,-.65f};p.magazine={0,-.035f,-.20f};p.mechanism={0,0,-.35f};
+        p.loader=Loader::Tube;p.muzzle={0,.04f,-.65f};p.magazine={0,-.035f,-.20f};p.mechanism={0,0,-.35f};p.support_distance=.35f;
     }
     if(code=="RPG" || code=="GRL") {
         p.loader=Loader::Single;p.muzzle={0,.04f,-.65f};p.magazine={0,.04f,-.50f};p.mechanism={0,.04f,-.30f};
@@ -49,15 +49,16 @@ WeaponFrame ReadWeapon() {std::lock_guard guard(weapon_lock);return published;}
 WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tracking,Ammunition& ammo) {
     static WeaponFrame frame;
     static std::string equipped_name;static uint64_t generation=0;
-    static bool gripped=false,pressed=false,holding_old=false,empty_reload=false,racking=false,pump_back=false;
+    static bool gripped=false,pressed=false,empty_reload=false,racking=false,pump_back=false;
     static Vec3 rack_start;
+    static Vec3 support_axis;
     static double eject_start=0;static bool eject_sent=false,left_tracked=false;
     bool fired=id==frame.id && name==equipped_name && ammo.loaded<frame.ammo.loaded;
     // Native pickups can replace the weapon in the same object. Address alone is not identity.
     if(id!=frame.id || name!=equipped_name) {
         equipped_name=name;frame={};frame.id=id;frame.generation=++generation;frame.profile=Profile(name);
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
-        holding_old=empty_reload=racking=pump_back=false;
+        empty_reload=racking=pump_back=false;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=tracking.hands[0].grip.valid;
     }
     auto finish=[&] {frame.ammo=ammo;std::lock_guard guard(weapon_lock);published=frame;return frame;};
@@ -70,6 +71,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     }
     const auto& right=tracking.hands[1];const auto& left=tracking.hands[0];
     frame.aim=right.aim;
+    if(right.grip.valid) frame.aim.position=right.grip.position;
     // Reacquiring a held controller is not a new grip/release gesture.
     bool suppress_edges=!left_tracked || !left.grip.valid;left_tracked=left.grip.valid;
     bool grip=left.squeeze>(gripped ? .35f:.65f),grab=grip && !gripped && !suppress_edges,
@@ -79,7 +81,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     bool eject=right.primary && !eject_sent && tracking.display_seconds-eject_start>=.35;
     if(eject) eject_sent=true;
     pressed=right.primary;gripped=grip;
-    Vec3 relative=Rotate(Conjugate(right.aim.rotation),left.grip.position-right.grip.position);
+    Vec3 relative=Rotate(Conjugate(right.aim.rotation),left.grip.position-frame.aim.position);
     float well=(relative-frame.profile.magazine).Length();
     float slide=(relative-frame.profile.mechanism).Length();
     static bool manual_pump=[] {auto* value=std::getenv("BLACK_VR_MANUAL_PUMP");return value && std::string(value)=="1";}();
@@ -87,41 +89,45 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     if(pump && frame.manual && fired && ammo.loaded>0 && frame.phase==ReloadPhase::Ready) {
         frame.phase=ReloadPhase::NeedsRack;racking=pump_back=false;
     }
+    bool supported=frame.two_handed;
+    Vec3 support{frame.profile.pistol ? -.04f:0.f,-.025f,-frame.profile.support_distance};
+    float support_range=(relative-support).Length();
     frame.two_handed=left.grip.valid && grip && frame.phase==ReloadPhase::Ready &&
-        relative.z<(frame.two_handed ? -.05f:-.08f) && well>(frame.two_handed ? .10f:.12f) &&
-        relative.Length()<(frame.two_handed ? .72f:.65f);
-    if(frame.two_handed) {
-        Vec3 direction=left.grip.position-right.grip.position;
-        if(direction.Length()>.10f) {
-            auto forward=Rotate(frame.aim.rotation,{0,0,-1});
-            frame.aim.rotation=Multiply(FromTo(forward,direction),frame.aim.rotation);
-        }
+        support_range<(supported ? .48f:.25f);
+    if(frame.two_handed && !frame.profile.pistol && relative.Length()>.10f) {
+        // Keep the existing aim when the support hand attaches; subsequent hand movement steers the gun.
+        if(!supported) {support_axis=Unit(relative);RequestHaptic(0,.2f,.025f);}
+        auto from=Rotate(right.aim.rotation,support_axis);
+        frame.aim.rotation=Multiply(FromTo(from,left.grip.position-frame.aim.position),right.aim.rotation);
     }
     if(!left.grip.valid) {racking=pump_back=false;frame.mechanism_pull=0;return finish();}
-    if(suppress_edges && !grip) holding_old=false;
     if(!frame.manual || ammo.capacity<1 || ammo.capacity>500) return finish();
-    if(frame.phase==ReloadPhase::Ready && frame.profile.loader==Loader::Magazine && (eject || (grab && well<.10f))) {
+    if(frame.phase==ReloadPhase::Ready && frame.profile.loader==Loader::Magazine && eject) {
         if(ammo.reserve+ammo.loaded<=65535) {
             empty_reload=ammo.loaded==0;
             ammo.reserve+=ammo.loaded;ammo.loaded=0; // retained rounds return to the pouch, once
-            frame.phase=ReloadPhase::Removed;holding_old=grab;
+            frame.phase=ReloadPhase::Removed;
             RequestHaptic(0,.35f,.04f);RequestHaptic(1,.25f,.04f);
         }
     }
-    if(release) holding_old=false;
     Vec3 pouch=tracking.head.position+Rotate({0,std::sin(Yaw(tracking.head.rotation)*.5f),0,std::cos(Yaw(tracking.head.rotation)*.5f)},{-.24f,-.53f,.10f});
     bool at_pouch=(left.grip.position-pouch).Length()<.28f;
     bool can_take=frame.phase==ReloadPhase::Removed || (frame.phase==ReloadPhase::Ready && frame.profile.loader!=Loader::Magazine && ammo.loaded<ammo.capacity);
-    if(can_take && grab && at_pouch && ammo.reserve>0 && !holding_old) {
+    if(can_take && grab && at_pouch && ammo.reserve>0) {
         if(frame.profile.loader!=Loader::Magazine) empty_reload=ammo.loaded==0;
         frame.phase=ReloadPhase::FreshMagazine;
         RequestHaptic(0,.25f,.035f);
     }
-    if(frame.phase==ReloadPhase::FreshMagazine && well<.13f && release) {
-        int count=std::min(ammo.reserve,frame.profile.loader==Loader::Magazine ? ammo.capacity-ammo.loaded : 1);
-        ammo.loaded+=count;ammo.reserve-=count;
-        frame.phase=empty_reload ? ReloadPhase::NeedsRack : ReloadPhase::Ready;
-        RequestHaptic(0,.45f,.045f);RequestHaptic(1,.3f,.045f);
+    if(frame.phase==ReloadPhase::FreshMagazine && (release || (suppress_edges && !grip))) {
+        if(well>=.13f || suppress_edges) {
+            // Dropped ammunition was never deducted from reserve.
+            frame.phase=frame.profile.loader==Loader::Magazine ? ReloadPhase::Removed:ReloadPhase::Ready;
+        } else {
+            int count=std::min(ammo.reserve,frame.profile.loader==Loader::Magazine ? ammo.capacity-ammo.loaded : 1);
+            ammo.loaded+=count;ammo.reserve-=count;
+            frame.phase=empty_reload ? ReloadPhase::NeedsRack : ReloadPhase::Ready;
+            RequestHaptic(0,.45f,.045f);RequestHaptic(1,.3f,.045f);
+        }
     }
     if(frame.phase==ReloadPhase::NeedsRack) {
         if(!racking && (grab || (pump && grip)) && slide<.16f) {racking=true;rack_start=relative;}
@@ -135,7 +141,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         }
         if(release) {racking=pump_back=false;frame.mechanism_pull=0;}
     }
-    frame.magazine_in_hand=holding_old || frame.phase==ReloadPhase::FreshMagazine;
+    frame.magazine_in_hand=frame.phase==ReloadPhase::FreshMagazine;
+    frame.two_handed=frame.two_handed && frame.phase==ReloadPhase::Ready;
     frame.magazine=left.grip;
     frame.can_fire=frame.phase==ReloadPhase::Ready;
     return finish();

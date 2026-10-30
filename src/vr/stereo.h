@@ -61,4 +61,9 @@ inline Matrix HudClip(const Pose& head,const Eye& eye) {
     Matrix plane;plane.m[0]=2.f;plane.m[5]=1.125f;plane.m[14]=2.5f;plane.m[15]=1;
     return Product(Product(plane,projection),EyeClip(projection.m,head,eye));
 }
+// Local left-handed geometry anchored by an OpenXR pose, projected directly into one eye.
+inline Matrix ObjectClip(const Pose& anchor,const Eye& eye) {
+    Matrix projection;projection.m={1,0,0,0,0,1,0,0,0,0,1.00016f,1,0,0,-.08001f,0};
+    return Product(projection,EyeClip(projection.m,anchor,eye));
+}
 } // namespace vr

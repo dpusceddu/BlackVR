@@ -45,6 +45,12 @@ bool VrMuzzle(uint32_t player,vr::Matrix& world) {
     auto pose=gun.aim;pose.position=pose.position+vr::Rotate(pose.rotation,gun.profile.muzzle);
     return VrPose(player,pose,world);
 }
+bool VrAimMarker(vr::Pose& marker) {
+    auto gun=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
+    if(!gun.id || !gun.aim.valid || !tracking.active || !tracking.focused ||
+       !tracking.head.valid || !tracking.hands[1].aim.valid) return false;
+    marker={tracking.head.rotation,vr::AimPoint(gun),true};return true;
+}
 
 void VrRig(bool begin) {
     static thread_local vr::RigPatch patch;
@@ -102,8 +108,15 @@ void VrRig(bool begin) {
         pole_pose.position=body.position+vr::Rotate(body.rotation,{hand ? .42f:-.42f,-.50f,.12f});
         vr::Matrix shoulder_model,pole_model;
         if(!model_pose(shoulder_pose,shoulder_model) || !model_pose(pole_pose,pole_model)) continue;
-        // The right palm stays on the original gun grip; the left follows its controller in all six axes.
-        vr::Matrix desired_w=hand ? old_w:left_model;
+        // The right palm stays on the gun grip. A supported long gun owns the left wrist's attachment point.
+        bool locked_support=gun.two_handed && !gun.profile.pistol;
+        vr::Matrix hand_model=left_model;
+        if(!hand && locked_support) {
+            auto support=gun.aim;
+            support.position=support.position+vr::Rotate(support.rotation,{0,-.025f,-gun.profile.support_distance});
+            if(!model_pose(support,hand_model)) continue;
+        }
+        vr::Matrix desired_w=hand ? old_w:hand_model;
         if(!hand) {
             if(!calibrated_mesh) {
                 vr::Matrix reference_hand,inverse_hand;
@@ -113,8 +126,8 @@ void VrRig(bool begin) {
                 left_alignment=vr::Product(vr::RotationOnly(old_w),inverse_hand);
                 calibrated_mesh=mesh;calibrated_instance=instance;calibrated_weapon=gun.generation;
             }
-            desired_w=vr::Product(left_alignment,vr::RotationOnly(left_model));
-            vr::Position(desired_w,vr::Position(left_model));
+            desired_w=vr::Product(left_alignment,vr::RotationOnly(hand_model));
+            vr::Position(desired_w,vr::Position(hand_model));
         }
         auto joints=vr::SolveArm(vr::Position(shoulder_model),vr::Position(desired_w),vr::Position(pole_model),
             (vr::Position(old_e)-vr::Position(old_s)).Length(),(vr::Position(old_w)-vr::Position(old_e)).Length());
@@ -129,6 +142,12 @@ void VrRig(bool begin) {
             arm_delta[hand][part]=vr::Product(inverse,next[part]);
         }
     }
+    auto ammo_pose=tracking.hands[0].grip;
+    ammo_pose.position=ammo_pose.position+vr::Rotate(ammo_pose.rotation,{0,-.015f,-.075f});
+    vr::Matrix ammo_model,reference_model,inverse_reference;
+    bool held_pose=model_pose(ammo_pose,ammo_model) && model_pose(gun.aim,reference_model) &&
+        vr::Inverse(vr::RotationOnly(reference_model),inverse_reference);
+    auto ammo_presentation=vr::PresentAmmo(gun);
     for(uint32_t i=0;i<count;i++) {
         if(indices[i]>=count) continue;
         const auto& name=bone_names[i];
@@ -143,11 +162,16 @@ void VrRig(bool begin) {
             uint32_t address=palettes[p]+indices[i]*64;
             auto matrix=ReadMatrix(address);
             if(hand>=0 && arm_valid[hand]) matrix=vr::Product(matrix,arm_delta[hand][part]);
-            if(magazine && gun.phase!=vr::ReloadPhase::Ready && gun.phase!=vr::ReloadPhase::NeedsRack) {
-                if(gun.magazine_in_hand) {
-                    if(shell) matrix=left_model;
-                    vr::Position(matrix,vr::Position(left_model));
-                } else for(int j=0;j<12;j++) matrix.m[j]=0;
+            if(magazine && gun.manual) {
+                bool separate_model=gun.profile.pistol || gun.profile.loader==vr::Loader::Tube;
+                if(ammo_presentation==vr::AmmoPresentation::Held && separate_model) {
+                    for(int j=0;j<12;j++) matrix.m[j]=0;
+                } else if(ammo_presentation==vr::AmmoPresentation::Held && held_pose) {
+                    matrix=vr::Product(vr::Product(vr::RotationOnly(matrix),inverse_reference),vr::RotationOnly(ammo_model));
+                    vr::Position(matrix,vr::Position(ammo_model));
+                } else if(ammo_presentation==vr::AmmoPresentation::Hidden) {
+                    for(int j=0;j<12;j++) matrix.m[j]=0;
+                }
             }
             if(slide) matrix.m[14]-=.08f*gun.mechanism_pull;
             patch.Apply(&G<float>(address),matrix);

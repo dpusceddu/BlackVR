@@ -58,29 +58,31 @@ Default turning is 30-degree snap turn. Set `BLACK_VR_SNAP_DEGREES=45` to change
 | Left grip + Y | Recenter |
 | Left grip + X | Toggle suppressor |
 | Left grip + menu | Objectives |
-| Left grip near weapon fore-end | Two-hand support / aim alignment |
+| Left grip near weapon fore-end (or pistol grip) | Two-hand support; release grip to detach |
 
-Motion aiming is currently right handed. The original arms use a bounded two-bone solve with shoulder anchors and tracked hands. Temporary pose changes preserve the original animation buffers, including when the engine aliases them. A brief loss of left-controller tracking retains the last valid hand pose. Aim assist is disabled during VR tracking. Reload blur is disabled and headset projection retains its own FOV while aiming. Quest button labels replace keyboard/Xbox prompts, and reload steps appear in the HUD. The HUD sits on a head-relative plane at 2.5 m rather than at infinite stereo depth.
+Motion aiming is currently right handed. The aim dot follows the tracked muzzle direction, including two-hand aim correction. It is a guide at 12 m, not a collision-tested impact prediction; native weapon spread still applies. The original arms use a bounded two-bone solve with shoulder anchors and tracked hands. Temporary pose changes preserve the original animation buffers, including when the engine aliases them. A brief loss of left-controller tracking retains the last valid hand pose. Aim assist is disabled during VR tracking. Reload blur is disabled and headset projection retains its own FOV while aiming. Quest button labels replace keyboard/Xbox prompts, and reload steps appear in the HUD. The HUD sits on a head-relative plane at 2.5 m rather than at infinite stereo depth.
+
+Two-hand support has a generous attachment region and a wider retention region. A long gun keeps its existing aim when the left hand attaches; subsequent hand movement steers it, while the rendered support wrist stays at the weapon's fore-end attachment point. Pistol support keeps the right controller's aim and follows the left controller with the support hand. Gripping either weapon never ejects its magazine.
 
 ## Physical reload
 
 For the pistol and magazine-fed weapons:
 
-1. Hold right A for 0.35 seconds to eject, or grip the magazine well with the left hand. Retained rounds return to the ammunition pouch once.
-2. Release the old magazine. Grip near the **left hip**, about 24 cm left, 53 cm below, and 10 cm behind the recentered head position, to take fresh ammunition.
+1. Hold right A for 0.35 seconds to eject. Retained rounds return to the ammunition pouch once.
+2. Grip near the **left hip**, about 24 cm left, 53 cm below, and 10 cm behind the recentered head position, to take fresh ammunition.
 3. Bring the left hand to the magazine well and release grip to insert.
 4. After an empty reload, grip near the slide/bolt and pull backward about 8 cm.
 
 A tactical reload does not require the last step. No ammunition is reserved invisibly: rounds transfer only on ejection and insertion, so weapon switches cannot duplicate them. Original timed automatic reloads and animation-driven ammo transfers are suppressed for the active physical weapon.
 
-Tube-fed weapons take individual shells from the hip: grip at the pouch, move to the loading port under the gun and release. An empty reload needs the pump operated afterward. With `--manual-pump`, every subsequent shotgun shot also needs a full backward-and-forward stroke while holding left grip. Single-round loading also exists; its geometry remains provisional. Use `--button-reload` if a weapon's interaction does not align well.
+Tube-fed weapons take individual shells from the hip: grip at the pouch, move to the loading port under the gun and release. Shells appear only while held, and follow the left hand's position and rotation. Dropping fresh ammunition outside the loading port hides it without spending reserve rounds. The pistol magazine and shotgun shell use simple separate 3D reload props, avoiding the original animation's visibility changes. An empty reload needs the pump operated afterward. With `--manual-pump`, every subsequent shotgun shot also needs a full backward-and-forward stroke while holding left grip. Single-round loading also exists; its geometry remains provisional. Use `--button-reload` if a weapon's interaction does not align well.
 
 | Weapon path | Evidence / current limitation |
 | --- | --- |
-| BG1_PST pistol | Live first-level preview: controller-directed shots, tactical reload, empty reload and slide operation checked against guest ammo |
+| BG1_PST pistol | Live first-level preview: controller-directed shots, tactical/empty reload and slide operation checked. Grip at the magazine well preserves ammunition; A-hold ejects; the retrieved 3D magazine remains visible and rotates with the left hand |
 | BG1_AK1 rifle | Picked up after dismissing the health-pack tutorial. Live two-hand support, firing and tactical magazine reload checked (`57 + 120 → 0 + 177 → 60 + 117`). Detailed hand/magazine alignment still needs a headset check |
 | Other magazine-fed guns | Generic profiles implemented; individual offsets/rigs need gameplay and headset checks |
-| BG1_SHG shotgun | Picked up through normal first-level gameplay; tracked pellet shots and shell insertion checked live (`5 + 24 → 6 + 23`). Optional manual pump also checked live: firing stayed blocked through the back stroke and unlocked on the forward stroke. Shell/pump animation timing remains provisional |
+| BG1_SHG shotgun | Picked up through normal first-level gameplay. Two-hand attachment/retention, hidden idle shell, hip retrieval, dropping without spending reserve, and insertion checked (`5 + 24 → 6 + 23`). Optional manual pump was checked in the earlier pass: firing stayed blocked through the back stroke and unlocked on the forward stroke. Detailed hand alignment still needs a headset check |
 | RPG / grenade launcher | Single-round loading path exists; projectile aiming and detailed loading mechanism remain unfinished |
 | Scopes / suppressors / grenades | Original button actions retained; proper VR optics and hand gestures remain unfinished |
 
@@ -92,6 +94,7 @@ Tube-fed weapons take individual shells from the hip: grip at the pouch, move to
 - The arm fix deduplicates aliased animation buffers, restores them exactly and preserves their auxiliary W values. The arm solve bounds reach and keeps bone lengths. Weapon, hand and game-camera calculations share one latched tracking sample. Neutral, raised/reaching left hand, tracking loss/recovery and head-lean captures were checked in the first room.
 - Direct level geometry and lighting passes now receive the same eye correction as model draw lists. Previously those paths could use different projections in the same depth buffer.
 - Weapon pickups can reuse the same guest object address. Reload profiles and hand calibration now also reset when the weapon type changes, preventing a picked-up rifle from retaining shotgun interactions.
+- The weapon-following dot replaces the native centered crosshair during immersive play. It draws after the scene's post-processing with an independent eye projection and viewport. Separate pistol-magazine and shotgun-shell props draw with scene depth; the native reload mesh is hidden while the separate prop is held.
 - The first level renders separately for both eyes with head pose correction. Simulation and ammunition run once.
 - Live pistol test: `11 loaded + 30 reserve → 0 + 41 → 15 + 26`; empty test: `0 + 26 → 15 + 11`, with firing blocked until slide operation. Controller yaw changed recorded shot direction while head yaw stayed fixed.
 - The focused check covers stereo disparity, head pitch, tutorial A forwarding, tap/hold separation, ammunition conservation, tactical/empty reload, chamber operation, interruption, a full pump cycle, aliased palette restoration and arm reach. It runs with `tools/check-vr.sh` on Mac or Linux.

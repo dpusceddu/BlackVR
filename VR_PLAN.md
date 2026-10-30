@@ -72,3 +72,14 @@ Installed on the Legion without restarting the active game. The WiVRn D-Bus conf
 ## Quest audio routing (2026-10-30)
 
 The live Black stream was linked to the Legion's muted analog speakers. Moved that stream to `wivrn.sink`; the user confirmed sound in the Quest. Native VR audio now selects the WiVRn playback device through SDL instead of opening the system-default device. The Linux build passed, and a silent probe using the production audio source opened `WiVRn` through the native PipeWire backend with two channels. The default server sink and speaker mute setting remain unchanged, and the user's running game was left active.
+
+## Weapon interaction polish (2026-10-30)
+
+Address the user's four follow-up reports together:
+
+1. Replace the head-centered crosshair with a stereo dot on the tracked muzzle ray. Draw it over the finished scene, independent of the title's current viewport. Use a readable size before upscaling. This is a 12 m aim guide; collision-tested impact placement remains future work.
+2. Hide the native SPAS reload shell outside the held-ammunition state. Retrieve a separate red/brass 3D shell from the left hip, follow the hand's position and rotation, and hide it on insertion or drop. Widen two-hand attachment/retention, avoid an aim snap on attachment, and anchor the long-gun support wrist to its fore-end profile instead of retaining the original animation's wrist position.
+3. Remove grip-triggered magazine ejection. Pistol bracing preserves the shooting hand's aim; only right A held for 0.35 s ejects. A tap remains tutorial confirmation.
+4. Render a separate visible pistol reload magazine because moving the native magazine bone alone does not override the original animation's visibility. Preserve native inserted magazines and button-reload animations.
+
+The implementation uses a small tracked-geometry draw path with protected vertex storage and isolated render state. The native preview runs from a separate binary directory with cloned saves and dummy audio, leaving the user's game untouched during checks. Focused Mac/Linux checks pass for aim projection, safe pistol bracing, support hysteresis, shell visibility states, reload/drop ammunition conservation, existing pump/chamber behavior and palette restoration. Native gameplay checks passed pistol support and `15 + 30 → 0 + 45 → 15 + 30`; SPAS support survived hand drift, and shell retrieval/drop/insertion preserved `5 + 24` until insertion committed `6 + 23`. Captures cover held ammunition and both eye images. Final controller alignment and comfort still require the user's next Quest session.

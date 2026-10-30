@@ -10,6 +10,7 @@
 #include "common/options.h"
 #include "game/flash.h"
 #include "game/layout.h"
+#include "game/vr.h"
 #include "xdk/hle.h"
 #include "xdk/layout.h"
 #include "xdk/d3d8.h"
@@ -136,7 +137,7 @@ void DrawOverlay(X86Context& ctx, uint8_t*) {
         case vr::ReloadPhase::Removed:hint="GRIP AMMUNITION AT LEFT HIP";break;
         case vr::ReloadPhase::FreshMagazine:hint=weapon.profile.loader==vr::Loader::Tube ? "INSERT SHELL AND RELEASE GRIP":"RELEASE GRIP AT MAGAZINE WELL";break;
         case vr::ReloadPhase::NeedsRack:hint=weapon.profile.loader==vr::Loader::Tube ? "RACK PUMP BACK AND FORWARD":"GRIP SLIDE / BOLT AND PULL BACK";break;
-        case vr::ReloadPhase::Ready:if(!weapon.ammo.loaded) hint="RELOAD: HOLD A OR LEFT GRIP";break;
+        case vr::ReloadPhase::Ready:if(!weapon.ammo.loaded) hint=weapon.profile.loader==vr::Loader::Magazine ? "RELOAD: HOLD A":"GRIP AMMUNITION AT LEFT HIP";break;
     }
     uint32_t font = R32(kFont);
     uint32_t viewport = SYM(D3D_Device) + XDK_CDevice_Viewport;
@@ -146,7 +147,10 @@ void DrawOverlay(X86Context& ctx, uint8_t*) {
     const TitlePage* title = CurrentTitlePage();
     std::optional<float> slide = title ? LegendSlide(*title) : std::nullopt;
     bool watermark = slide.has_value();
-    if (!(fps || watermark || hint) || !font || !(h > 0)) return;
+    if (!(fps || watermark || hint) || !font || !(h > 0)) {
+        if(in_vr) game::VrDrawReticle();
+        return;
+    }
     View view{h / 480, w / h / game::Aspect()};
     float& width = G<float>(font + kFontScale);
     float game_width = width;
@@ -170,4 +174,5 @@ void DrawOverlay(X86Context& ctx, uint8_t*) {
     d3d::State().vr_space=previous_space;
     W32(kTexture, 0);
     CallGuest(ctx, kApplyStates, {});
+    if(in_vr) game::VrDrawReticle();
 }

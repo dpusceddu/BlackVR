@@ -88,5 +88,38 @@ int main() {
         Require(std::fabs((arm.elbow-arm.shoulder).Length()-.27f)<.0001f &&
             std::fabs((arm.wrist-arm.elbow).Length()-.25f)<.0001f,"arm reach sweep preserves bone lengths");
     }
-    std::puts("VR: stereo, input, head tracking, reloads, tracking recovery, palette restoration and arm reach passed");
+    tracking.hands[1].primary=false;tracking.head.rotation={};hand.grip.valid=true;hand.squeeze=0;
+    vr::Ammunition braced{12,30,15};auto brace=[&] {tracking.display_seconds+=.4;return vr::UpdateWeapon(5,"BG1_PST",tracking,braced);};
+    brace();hand.grip.position=tracking.hands[1].grip.position+profile.magazine;hand.squeeze=1;
+    auto supported=brace();
+    Require(supported.two_handed && supported.can_fire && braced.loaded==12 &&
+        vr::PresentAmmo(supported)==vr::AmmoPresentation::Inserted,"pistol support at the magazine well never ejects ammunition");
+    Require(std::fabs(supported.aim.rotation.w-1)<.0001f,"pistol support preserves the shooting hand's aim");
+    hand.squeeze=0;brace();hand.squeeze=1;Require(brace().ammo.loaded==12,"regripping a pistol is safe");
+    tracking.hands[1].primary=true;brace();supported=brace();
+    Require(braced.loaded==0 && vr::PresentAmmo(supported)==vr::AmmoPresentation::Hidden,"only the eject button removes the pistol magazine");
+    tracking.hands[1].primary=false;hand.squeeze=0;brace();hand.grip.position={-.24f,1.12f,.10f};hand.squeeze=1;
+    Require(vr::PresentAmmo(brace())==vr::AmmoPresentation::Held,"retrieved pistol magazine is visible in the hand");
+    hand.grip.position={-.5f,1.4f,-.6f};hand.squeeze=0;
+    Require(vr::PresentAmmo(brace())==vr::AmmoPresentation::Hidden && braced.reserve==42,"dropping a fresh magazine hides it without spending rounds");
+    vr::Ammunition tube{5,24,6};hand.squeeze=0;auto load=[&] {return vr::UpdateWeapon(6,"BG1_SHG",tracking,tube);};
+    Require(vr::PresentAmmo(load())==vr::AmmoPresentation::Hidden,"a ready shotgun has no floating reload shell");
+    hand.grip.position={-.24f,1.12f,.10f};hand.squeeze=1;
+    Require(vr::PresentAmmo(load())==vr::AmmoPresentation::Held,"a shell appears only after retrieval from the pouch");
+    hand.grip.position=tracking.hands[1].grip.position+shotgun.magazine;hand.squeeze=0;
+    Require(vr::PresentAmmo(load())==vr::AmmoPresentation::Hidden && tube.loaded==6 && tube.reserve==23,"inserted shell disappears and transfers exactly one round");
+    hand.grip.position=tracking.hands[1].grip.position+vr::Vec3{.04f,-.025f,-.35f};hand.squeeze=1;
+    auto foregrip=load();
+    Require(foregrip.two_handed && std::fabs(foregrip.aim.rotation.w-1)<.0001f,"shotgun support attaches without snapping the aim");
+    hand.grip.position.x+=.2f;Require(load().two_handed,"support stays latched across ordinary hand drift");
+    hand.squeeze=0;Require(!load().two_handed,"releasing grip detaches the support hand");
+    vr::WeaponFrame aimed;aimed.aim=tracking.hands[1].aim;aimed.profile=profile;
+    auto straight=vr::AimPoint(aimed);aimed.aim.rotation={0,std::sin(.2f),0,std::cos(.2f)};
+    Require(vr::AimPoint(aimed).x<straight.x-4.f,"reticle ray follows controller aim independently of the head");
+    vr::Pose marker{{},{0,1.65f,-12},true};left.pose={{},{-.032f,1.65f,0},true};right.pose={{},{.032f,1.65f,0},true};
+    auto ml=vr::ObjectClip(marker,left),mr=vr::ObjectClip(marker,right);
+    Require(ml.m[15]>0 && ml.m[12]/ml.m[15]>0 && mr.m[12]/mr.m[15]<0,"weapon reticle has correct stereo depth");
+    marker.position.x=2;ml=vr::ObjectClip(marker,left);mr=vr::ObjectClip(marker,right);
+    Require(ml.m[12]/ml.m[15]>.1f && mr.m[12]/mr.m[15]>.1f,"weapon reticle moves off the center of both eyes");
+    std::puts("VR: stereo, weapon reticle, support grips, ammunition visibility, reloads and rig restoration passed");
 }

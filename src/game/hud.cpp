@@ -3,6 +3,7 @@
 // the middle.
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <mutex>
 #include <vector>
 
@@ -219,6 +220,7 @@ constexpr uint32_t kComponentAnchor = 0x10;
 constexpr uint32_t kItemFrame = 0x40;
 constexpr uint32_t kItemCallback = 0x44;
 constexpr uint32_t kFrameHeight = 0xC;
+constexpr uint32_t kReticleComponent = 0x290F64; // USA HUD crosshair component's vtable
 
 // List draw, ecx the list
 X86_EXTERN_FUNC(__imp__sub_000DA4B0);
@@ -234,15 +236,19 @@ X86_FUNC(sub_000DA4B0) {
 
 // A list's item before it draws, ebx. Hidden, the HUD draws only the title card's fade: false skips the callback
 bool HudItem(X86Context& ctx, uint8_t*) {
-    if(g_hud) d3d::State().vr_space=vr::ReadScene().gameplay && R32(ctx.ebx+kItemCallback)!=kTitleFade ? 2:0;
     if (g_hud && game::g_hide_hud && R32(ctx.ebx + kItemCallback) != kTitleFade) return false;
     uint32_t frame = R32(ctx.ebx + kItemFrame);
     float anchor = kCentre;
+    bool reticle=false;
     for (uint32_t c = g_hud ? R32(g_hud + kHudComponents) : 0; c; c = R32(c + kComponentNext)) {
         if (R32(c + kComponentFrame) != frame) continue;
+        reticle=R32(c)==kReticleComponent;
         anchor = G<float>(kAnchors + R32(c + kComponentAnchor) * kAnchorSize);
         if (float& height = G<float>(frame + kFrameHeight); height == G<float>(kTaller)) height = 1;
     }
+    if(g_hud) d3d::State().vr_space=vr::ReadScene().gameplay && R32(ctx.ebx+kItemCallback)!=kTitleFade ? 2:0;
+    static bool screen_only=[] {auto* v=std::getenv("BLACK_VR_IMMERSIVE");return v && v[0]=='0' && !v[1];}();
+    if(reticle && !screen_only && vr::ReadScene().gameplay && vr::ReadGameTracking().active) return false;
     if (g_anchor != kOff) g_anchor = anchor;
     return true;
 }
