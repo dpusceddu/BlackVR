@@ -1,5 +1,6 @@
-// The title's Direct3D 8 calls drawn with Vulkan: d3d12.cpp's renderer on Linux, the same passes, targets and
-// read-backs, its HLSL compiled to SPIR-V at run time by shaderc
+// The title's Direct3D 8 calls drawn with Vulkan: d3d12.cpp's renderer on Linux, and on Windows for VR (OpenXR
+// takes Vulkan on every runtime), the same passes, targets and read-backs, its HLSL compiled to SPIR-V at run time by
+// shaderc
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -18,8 +19,15 @@
 #include <unordered_set>
 #include <vector>
 
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#define VK_USE_PLATFORM_WIN32_KHR
+#else
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
+#endif
 #include <shaderc/shaderc.h>
 #include <vulkan/vulkan.h>
 #define VMA_IMPLEMENTATION
@@ -29,6 +37,9 @@
 
 #include <imgui.h>
 #include <backends/imgui_impl_vulkan.h>
+#ifdef _WIN32
+#include <backends/imgui_impl_win32.h>
+#endif
 
 #include "app/app.h"
 #include "common/aspect.h"
@@ -45,12 +56,43 @@
 #include "gpu/texture.h"
 #include "gpu/vertex.h"
 #include "kernel/kernel.h"
-#include "vr/openxr_linux.h"
+#include "vr/openxr.h"
 #include "vr/stereo.h"
 
 namespace gpu {
 
 namespace {
+
+#ifdef _WIN32
+// The Windows game window is the SDK's own (app/main.cpp) rather than SDL's: its drawable size, ImGui's platform
+// frame and the title in UTF-8 come from Win32 here
+app::Mode WindowPixels() {
+    RECT r{};
+    GetClientRect(static_cast<HWND>(app::Window()), &r);
+    return {uint32_t(std::max<LONG>(r.right - r.left, 1)), uint32_t(std::max<LONG>(r.bottom - r.top, 1))};
+}
+void UiFrame() { ImGui_ImplWin32_NewFrame(); }
+std::string Utf8(const std::wstring& text) {
+    int n = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), int(text.size()), nullptr, 0, nullptr, nullptr);
+    std::string out(size_t(std::max(n, 0)), '\0');
+    if (n > 0) WideCharToMultiByte(CP_UTF8, 0, text.c_str(), int(text.size()), out.data(), n, nullptr, nullptr);
+    return out;
+}
+#else
+using app::UiFrame;
+using app::Utf8;
+using app::WindowPixels;
+#endif
+
+// a capture or snapshot file at its native path: wide on Windows, so non-ASCII folders open too
+FILE* OpenFile(const std::filesystem::path& path, const char* mode) {
+#ifdef _WIN32
+    std::wstring wide(mode, mode + std::strlen(mode));
+    return _wfopen(path.c_str(), wide.c_str());
+#else
+    return std::fopen(path.c_str(), mode);
+#endif
+}
 
 constexpr int kFrames = 3;
 thread_local uint32_t g_vr_eye = 0; // 0 desktop, 1 left, 2 right; guest readbacks always use the desktop
@@ -1221,7 +1263,12 @@ bool VulkanBackend::Init(uint32_t width, uint32_t height) {
     guest_h_ = height;
     vr_preview_ = std::getenv("BLACK_VR_PREVIEW") != nullptr;
     if (vr_preview_) vr::SimulateTracking();
-    if (const char* enable = std::getenv("BLACK_VR"); !vr_preview_ && enable && std::strcmp(enable, "0")) {
+    const char* enable = std::getenv("BLACK_VR");
+#ifdef _WIN32
+    // Windows players start the executable itself: VR whenever the OpenXR runtime has a headset, BLACK_VR=0 for none
+    if (!enable) enable = "1";
+#endif
+    if (!vr_preview_ && enable && std::strcmp(enable, "0")) {
         xr_ = std::make_unique<vr::OpenXR>();
         if (!xr_->Initialize()) {
             LOGR("VR: headset/runtime unavailable; continuing on the desktop");
@@ -1233,10 +1280,20 @@ bool VulkanBackend::Init(uint32_t width, uint32_t height) {
         }
     }
     if (!CreateInstance()) return false;
+#ifdef _WIN32
+    VkWin32SurfaceCreateInfoKHR si{VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR};
+    si.hinstance = GetModuleHandleW(nullptr);
+    si.hwnd = static_cast<HWND>(app::Window());
+    if (VkResult r = vkCreateWin32SurfaceKHR(instance_, &si, nullptr, &surface_); r != VK_SUCCESS) {
+        LOGE("vulkan: no surface for the window (%d)", int(r));
+        return false;
+    }
+#else
     if (!SDL_Vulkan_CreateSurface(static_cast<SDL_Window*>(app::Window()), instance_, nullptr, &surface_)) {
         LOGE("vulkan: no surface for the window: %s", SDL_GetError());
         return false;
     }
+#endif
     if (!PickDevice() || !CreateDevice() || !CreateLayouts()) return false;
     if (xr_ && !xr_->Bind(instance_, phys_, dev_, queue_, family_)) {
         LOGR("VR: session initialization failed; continuing on the desktop");
@@ -1250,7 +1307,7 @@ bool VulkanBackend::Init(uint32_t width, uint32_t height) {
     Begin();
     CreateDefaults();
     UpdateHdrDisplay();
-    app::Mode px = app::WindowPixels();
+    app::Mode px = WindowPixels();
     vsync_ = !xr_ && app::Get().vsync;
     if (!CreateSwapchain(px.width, px.height, false)) return false;
     if (!InitUi()) return false;
@@ -1260,9 +1317,13 @@ bool VulkanBackend::Init(uint32_t width, uint32_t height) {
 }
 
 bool VulkanBackend::CreateInstance() {
+#ifdef _WIN32
+    std::vector<const char*> ext{VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
+#else
     uint32_t count = 0;
     const char* const* sdl_ext = SDL_Vulkan_GetInstanceExtensions(&count);
     std::vector<const char*> ext(sdl_ext, sdl_ext + count);
+#endif
     uint32_t n = 0;
     vkEnumerateInstanceExtensionProperties(nullptr, &n, nullptr);
     std::vector<VkExtensionProperties> have(n);
@@ -1273,7 +1334,7 @@ bool VulkanBackend::CreateInstance() {
     // XBE_VK_DEBUG: the validation layer, as XBE_D3D12_DEBUG has D3D12's
     if (std::getenv("XBE_VK_DEBUG")) layers.push_back("VK_LAYER_KHRONOS_validation");
     VkApplicationInfo ai{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-    std::string name = app::Utf8(app::kGame.title);
+    std::string name = Utf8(app::kGame.title);
     ai.pApplicationName = name.c_str();
     ai.pEngineName = "XboxXBE-Recomp";
     ai.apiVersion = VK_API_VERSION_1_3;
@@ -3317,7 +3378,7 @@ void VulkanBackend::CaptureShader(const char* kind, uint64_t key, const std::str
     if (!cap_sh_.insert(key).second) return;
     char name[48];
     snprintf(name, sizeof(name), "%s_%016llX.hlsl", kind, (unsigned long long)key);
-    if (FILE* f = std::fopen((cap_dir_ / name).c_str(), "w")) {
+    if (FILE* f = OpenFile(cap_dir_ / name, "w")) {
         fwrite(src.data(), 1, src.size(), f);
         fclose(f);
     }
@@ -3801,9 +3862,15 @@ void VulkanBackend::UpdateHdrDisplay() {
     bool pq = std::any_of(formats.begin(), formats.end(), [](const VkSurfaceFormatKHR& f) {
         return f.format == kHdr10Format && f.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT;
     });
+#ifdef _WIN32
+    // HDR output on Windows stays with the D3D12 build (BLACK_D3D12), which reads the monitor through DXGI
+    bool headroom_on = false;
+    float headroom = 1.0f;
+#else
     SDL_PropertiesID props = SDL_GetWindowProperties(static_cast<SDL_Window*>(app::Window()));
     bool headroom_on = SDL_GetBooleanProperty(props, SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, false);
     float headroom = SDL_GetFloatProperty(props, SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT, 1.0f);
+#endif
     auto nits = [](const char* var, float fallback) {
         const char* v = std::getenv(var);
         float f = v ? float(std::atof(v)) : 0.0f;
@@ -3935,7 +4002,7 @@ bool VulkanBackend::CreateSwapchain(uint32_t w, uint32_t h, bool hdr) {
 
 // the window's size, HDR or vsync changed: the swap chain made again, once the GPU is done with the old one
 void VulkanBackend::ResizeSwap() {
-    app::Mode px = app::WindowPixels();
+    app::Mode px = WindowPixels();
     bool hdr = !xr_ && hdr_display_ && game::Opt().hdr_output;
     bool vsync = !xr_ && app::Get().vsync;
     bool same = px.width == bb_w_ && px.height == bb_h_ && hdr == hdr_want_ && vsync == vsync_;
@@ -4142,7 +4209,7 @@ void VulkanBackend::BlitFrame(Target& t, Image* r, VkFormat rtv) {
 void VulkanBackend::RenderUi() {
     std::lock_guard lock(app::UiLock());
     ImGui_ImplVulkan_NewFrame();
-    app::UiFrame();
+    UiFrame();
     ImGui::NewFrame();
     if (app::kGame.ui) app::kGame.ui(fps_);
     ImGui::Render();
@@ -4160,7 +4227,7 @@ void VulkanBackend::StartCapture() {
     std::error_code ec;
     cap_dir_ = std::filesystem::weakly_canonical(app::ExeDir() / diag::CaptureDir() / stamp, ec);
     std::filesystem::create_directories(cap_dir_, ec);
-    cap_ = std::fopen((cap_dir_ / "frame.txt").c_str(), "w");
+    cap_ = OpenFile(cap_dir_ / "frame.txt", "w");
     cap_i_ = cap_rt_ = 0;
     cap_seen_.clear();
     cap_sh_.clear();
@@ -4585,7 +4652,7 @@ void VulkanBackend::CapSave(const CapImage& img, const std::filesystem::path& fi
     ImageRef down = Shrink(img.res, img.w, img.h, {.mul = img.mul});
     std::vector<uint8_t> px;
     if (!down || !ReadBack(down.get(), img.w, img.h, px)) return;
-    FILE* f = std::fopen(file.c_str(), "wb");
+    FILE* f = OpenFile(file, "wb");
     if (!f) return;
     uint8_t hd[kBmpHeaderBytes] = {'B', 'M'};  // BITMAPFILEHEADER and BITMAPINFOHEADER, top down 32 bit
     auto put = [&](int o, uint32_t v) { std::memcpy(hd + o, &v, 4); };
@@ -4629,7 +4696,7 @@ void VulkanBackend::SaveSnapshot(const Buffer& b) {
     char name[32];
     snprintf(name, sizeof(name), "%04u.bmp", n++);
     vmaInvalidateAllocation(vma_, b.alloc, 0, VK_WHOLE_SIZE);
-    FILE* f = std::fopen((dir / name).c_str(), "wb");
+    FILE* f = OpenFile(dir / name, "wb");
     if (!f) return;
     uint32_t bytes = bb_w_ * bb_h_ * 4;
     uint8_t hd[kBmpHeaderBytes] = {'B', 'M'};

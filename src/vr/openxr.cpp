@@ -1,4 +1,4 @@
-#include "vr/openxr_linux.h"
+#include "vr/openxr.h"
 #include "app/app.h"
 #include "core/log.h"
 #include <algorithm>

@@ -26,17 +26,25 @@ list(FILTER XBE_RUNTIME_SOURCES EXCLUDE REGEX "/(xdk/dsound|xdk/d3d8|gpu/d3d12|g
 
 # these game sources are Windows': Linux has src/*/*_linux.cpp in their place
 string(APPEND XBE_WINDOWS_ONLY "|/src/app/game_code\\.cpp$|/src/(d3d/d3d12|audio/xaudio2|common/(cursor|monitor))\\.cpp$")
+# Windows draws with Vulkan as Linux does, so OpenXR has its renderer there too; BLACK_D3D12 keeps the D3D12 renderer
+# (HDR output, no VR) in its place
+option(BLACK_D3D12 "Draw with Direct3D 12 on Windows, without VR" OFF)
 if(NOT WIN32)
     list(FILTER XBE_RUNTIME_SOURCES EXCLUDE REGEX "/gpu/texturedumper\\.cpp$")
 endif()
 file(GLOB XBE_HOST_SOURCES CONFIGURE_DEPENDS src/*/*.cpp)
 list(FILTER XBE_HOST_SOURCES EXCLUDE REGEX "/src/game/")
+if(WIN32 AND BLACK_D3D12)
+    list(FILTER XBE_HOST_SOURCES EXCLUDE REGEX "/src/(d3d/vulkan|vr/openxr)\\.cpp$")
+elseif(WIN32)
+    list(FILTER XBE_HOST_SOURCES EXCLUDE REGEX "/src/d3d/d3d12\\.cpp$")
+endif()
 xbe_platform_sources(XBE_HOST_SOURCES)
 set_source_files_properties(src/common/gyro.cpp src/app/game_code.cpp
     PROPERTIES INCLUDE_DIRECTORIES "${sdl3_SOURCE_DIR}/include")
 if(NOT WIN32)
     file(GLOB GAME_SDL_SOURCES CONFIGURE_DEPENDS src/*/*_linux.cpp)
-    set_source_files_properties(${GAME_SDL_SOURCES} src/common/mouse_keyboard.cpp src/common/menu.cpp
+    set_source_files_properties(${GAME_SDL_SOURCES} src/d3d/vulkan.cpp src/common/mouse_keyboard.cpp src/common/menu.cpp
         src/common/game_info.cpp src/common/focus_pause.cpp src/common/game_files.cpp
         PROPERTIES INCLUDE_DIRECTORIES "${sdl3_SOURCE_DIR}/include")
 endif()
@@ -57,9 +65,34 @@ if(NOT WIN32)
     find_library(OPENXR_LOADER openxr_loader REQUIRED)
     target_include_directories(Black PRIVATE ${OPENXR_INCLUDE_DIR})
     target_link_libraries(Black PRIVATE ${OPENXR_LOADER})
+elseif(NOT BLACK_D3D12)
+    # Vulkan and shaderc from the Vulkan SDK (VULKAN_SDK), VMA as the SDK takes it on Linux, and the Khronos OpenXR
+    # loader built here: openxr_loader.dll goes beside the executable, and finds the runtime the player has active
+    find_package(Vulkan REQUIRED)
+    find_library(BLACK_SHADERC NAMES shaderc_combined shaderc_shared HINTS ${Vulkan_INCLUDE_DIRS}/../Lib REQUIRED)
+    include(FetchContent)
+    FetchContent_Declare(vma GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git
+                         GIT_TAG v3.1.0 GIT_SHALLOW TRUE SOURCE_SUBDIR none)
+    set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(BUILD_API_LAYERS OFF CACHE BOOL "" FORCE)
+    set(BUILD_CONFORMANCE_TESTS OFF CACHE BOOL "" FORCE)
+    set(DYNAMIC_LOADER ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(openxr GIT_REPOSITORY https://github.com/KhronosGroup/OpenXR-SDK.git
+                         GIT_TAG release-1.1.65 GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(vma openxr)
+    target_sources(Black PRIVATE ${imgui_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp)
+    target_include_directories(Black SYSTEM PRIVATE ${vma_SOURCE_DIR}/include ${Vulkan_INCLUDE_DIRS})
+    target_link_libraries(Black PRIVATE Vulkan::Vulkan ${BLACK_SHADERC} openxr_loader)
+    set_target_properties(openxr_loader PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    # clang's GNU-style driver is not MSVC to the loader's CMake, which then leaves out its export list
+    if(NOT MSVC)
+        target_sources(openxr_loader PRIVATE ${openxr_SOURCE_DIR}/src/loader/openxr-loader.def)
+    endif()
 endif()
 
 if(WIN32)
+    # src/vr/launch_options.cpp splits the command line
+    target_link_libraries(Black PRIVATE shell32)
     # build_info.h for the version resource, rewritten only when the commit changes
     find_package(Git QUIET)
     set(BUILD_INFO ${CMAKE_CURRENT_BINARY_DIR}/build_info.h)

@@ -38,6 +38,17 @@ Useful alternatives:
 
 Default turning is 30-degree snap turn. Set `BLACK_VR_SNAP_DEGREES=45` to change it (15–90). Default locomotion follows the head. Left grip + Y recenters the tracking origin, useful for standing/seated calibration. Recentring also matches your height: the game's camera stands 1.45 m above its floor, so the view (with your hands) is raised by the difference from your own eye height, measured from the headset's floor, and the game's floor lands on your real floor. Recentre standing up; seated, or below 1.45 m, the game's own height is kept. The original crouch control remains available.
 
+## Windows (unverified)
+
+The Windows build draws with the same Vulkan renderer and OpenXR code as Linux, so it should run through any OpenXR runtime that takes Vulkan: Quest Link or Air Link (the Meta Horizon Link app), Virtual Desktop, Steam Link or SteamVR. Make that runtime the active OpenXR runtime, connect the headset, then start `BLACK.exe`. **No one has run it on Windows yet**: it is built on Linux, and under Wine on the Legion the release's first start compiled the game code (65 files in about 40 seconds) and played the opening films at 60 fps through Vulkan. VR on Windows is untried.
+
+- VR starts whenever the active runtime has a headset; without one, or with `--no-vr`, the game runs on the desktop. The headset's audio device is used when the runtime makes it the Windows default, as Link and Virtual Desktop do.
+- `run-vr.sh`'s options go on `BLACK.exe`'s own command line, for example in a shortcut's target: `--screen`, `--button-reload`, `--smooth-turn`, `--hand-movement`, `--manual-pump`, `--auto-pump`. The `BLACK_VR_*` environment variables work as on Linux.
+- The first start compiles the game's code from the player's own game files, as the original Windows port does; nothing needs building.
+- HDR output is not available in the Vulkan build; `-DBLACK_D3D12=ON` builds the original Direct3D 12 renderer instead, without VR.
+
+The release zip is built on Linux: `tools/build-windows.sh --accept-microsoft-license` cross-compiles `BLACK.exe` with clang for `x86_64-pc-windows-msvc` and packages `BLACK-VR-Windows.zip`. It fetches the MSVC runtime and Windows SDK through [xwin](https://github.com/Jake-Shadle/xwin) (the flag accepts Microsoft's license for them), LLVM's Windows `clang.exe` and `lld-link.exe` for the first start's compile, the Vulkan import library and shaderc, all under `.local/windows`. Wine runs the Windows recompiler during the build. Put `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` in `.local/windows/vcredist` to ship the Visual C++ runtime in the zip; otherwise players install the [Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). On a Windows PC, `build.bat` also works once the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows) is installed.
+
 ## Controls
 
 | Quest control | Action |

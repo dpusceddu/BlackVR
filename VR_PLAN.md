@@ -275,3 +275,14 @@ Headset feedback: take the AK's magazine out by hand and be able to put it back;
 Checks: `tools/check-vr.sh` takes an AK magazine out by hand, requires it not to go straight back, pushes it back (its 20 rounds return, the reserve unchanged), then drops it clear (it falls, its rounds return to the reserve); and requires a hand still closed after pushing a SPAS shell home not to take hold at the fore-end until it grips again. With all 17 types the preview weapon checks pass 471 of 471 on seeds 3 and 8.
 
 Hand removal was first given to every gun with a modelled well; it now follows how each gun's magazine comes out. The AK, sniper rifle, heavy machine gun, P90 and MP5, whose magazines are rocked, stripped or lifted out, take theirs out by hand (`WeaponProfile::magazine_by_hand`); the pistols, Uzis, M16, M16 with grenade launcher and assault rifle, whose magazines drop free on a button, keep the eject button only, and a grip at their magazine braces the gun instead. `tools/check-vr.sh` takes the AK's and MP5's magazines out by hand and requires the M16's and Glock's to stay in when gripped.
+
+## Windows build (2026-10-31)
+
+- Windows draws with the Vulkan renderer too: `src/d3d/vulkan_linux.cpp` and `src/vr/openxr_linux.*` are now `vulkan.cpp` and `openxr.*`. On Windows the renderer makes a Win32 surface on the SDK's own window, takes its size from the client rectangle, runs ImGui's Win32 platform frame and leaves HDR to the D3D12 build (`-DBLACK_D3D12=ON`, no VR). The SDK is unchanged.
+- CMake takes Vulkan and shaderc from the Vulkan SDK (or `tools/build-windows.sh`'s copies), VMA as on Linux, and builds the Khronos OpenXR loader 1.1.65, whose DLL goes beside `BLACK.exe`.
+- VR starts by default on Windows (`--no-vr` or `BLACK_VR=0` for none). `src/vr/launch_options.cpp` turns `run-vr.sh`'s flags on the executable's command line into the same environment switches.
+- `tools/build-windows.sh` cross-compiles the release on Linux with clang, xwin's MSVC runtime and Windows SDK, LLVM's Windows `clang.exe`/`lld-link.exe` for the first start's compile, and Wine for the build's Windows tools; `tools/windows/toolchain.cmake` is its CMake toolchain.
+- Wine 11.20 on the Legion (desktop, `BLACK_VR=0`): the packaged executable built `Black.dll` with its bundled `clang.exe` and `lld-link.exe` (65 files, about 40 s), loaded it, found the RTX 3060 through Vulkan 1.4 and played the Criterion logo and the opening film at 60 fps with XAudio2 loaded (`XBE_SNAPSHOT` frames). Gameplay was not reached in that run.
+- The zip carries `licenses/` for the SDK and everything linked in (SDL3, ImGui, toml++, Zydis, VMA, the OpenXR loader, shaderc, glslang, SPIRV-Tools and SPIRV-Headers), and no Visual C++ runtime unless `.local/windows/vcredist` holds it.
+- Unverified: no Windows PC run, no Link/Virtual Desktop/SteamVR session, and no Windows audio device switching.
+
