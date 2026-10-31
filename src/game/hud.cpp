@@ -13,6 +13,7 @@
 #include "game/layout.h"
 #include "xdk/d3d8.h"
 #include "xdk/hle.h"
+#include "vr/body_hud.h"
 #include "vr/types.h"
 
 using namespace kernel;
@@ -78,8 +79,11 @@ void Emit(X86Context& ctx, uint8_t* base, uint32_t count, F emit) {
         if (g_anchor >= 0 && !(g_anchor == kCentre && side)) {
             x = at * game::Narrow() + g_anchor * g_width * (1 - game::Narrow()) - offset;
         }
-        if (g_pull.on && !side) x += g_pull.x;
-        if (g_pull.on && y > 0 && y < g_height) y += g_pull.y;
+        // a moved part moves whole, a plate reaching the screen's side with it
+        if (g_pull.on) {
+            x += g_pull.x;
+            y += g_pull.y;
+        }
     }
     emit(ctx, base);
     for (uint32_t i = 0; i < count; i++) {
@@ -245,6 +249,19 @@ constexpr uint32_t kReticleComponent = 0x290F64; // USA HUD crosshair component'
 // opens on
 constexpr uint32_t kTitleComponent = 0x290EEC;
 constexpr uint32_t kBlackComponent = 0x290F1C;
+// USA components worn on the left wrist with BLACK_VR_HUD=body: the health bar, its frame and the health packs
+constexpr uint32_t kHealthComponents[] = {0x290F90, 0x290FC4, 0x290FB8};
+// the game's 2D batch: its vertex count, and the call that draws and empties it
+constexpr uint32_t kQuads = 0x2F3710;
+constexpr uint32_t kFlush = 0xD4C50;
+
+// Where the HUD part being drawn goes in VR. The game batches 2D quads across parts, so the batch is drawn whenever
+// the place changes, each draw then taking its own part's place
+namespace {
+enum class Place { Screen, Plane, Wrist };
+Place g_place = Place::Screen;
+bool g_wrist_shown = false;
+}  // namespace
 
 // List draw, ecx the list
 X86_EXTERN_FUNC(__imp__sub_000DA4B0);
@@ -254,9 +271,11 @@ X86_FUNC(sub_000DA4B0) {
     bool hud = R32(ctx.esp) == kFromHud;
     g_hud = hud ? ctx.ecx - kHudList : 0;
     __imp__sub_000DA4B0(ctx, base);
+    if (g_place != Place::Screen && R32(kQuads)) CallGuest(ctx, kFlush, {});
     d3d::State().vr_space=previous_space;
     g_hud = 0;
     g_pull = {};
+    g_place = Place::Screen;
 }
 
 // A list's item before it draws, ebx. Hidden, the HUD draws only the title card's fade: false skips the callback
@@ -264,23 +283,38 @@ bool HudItem(X86Context& ctx, uint8_t*) {
     if (g_hud && game::g_hide_hud && R32(ctx.ebx + kItemCallback) != kTitleFade) return false;
     uint32_t frame = R32(ctx.ebx + kItemFrame);
     float anchor = kCentre;
-    bool reticle=false,screen=false;
+    bool reticle=false,screen=false,health=false;
     for (uint32_t c = g_hud ? R32(g_hud + kHudComponents) : 0; c; c = R32(c + kComponentNext)) {
         if (R32(c + kComponentFrame) != frame) continue;
         reticle=R32(c)==kReticleComponent;
         screen=R32(c)==kTitleComponent || R32(c)==kBlackComponent;
+        health=std::find(std::begin(kHealthComponents),std::end(kHealthComponents),R32(c))!=std::end(kHealthComponents);
         anchor = G<float>(kAnchors + R32(c + kComponentAnchor) * kAnchorSize);
         if (float& height = G<float>(frame + kFrameHeight); height == G<float>(kTaller)) height = 1;
     }
+    static bool screen_only=[] {auto* v=std::getenv("BLACK_VR_IMMERSIVE");return v && v[0]=='0' && !v[1];}();
     if(g_hud) {
-        bool plane=vr::ReadScene().gameplay && !screen;
-        d3d::State().vr_space=plane ? 2:0;
-        // the frame's middle where Emit puts it, as a share of the screen
+        auto tracking=vr::ReadGameTracking();
+        bool worn=vr::BodyHud() && !screen_only && tracking.active;
+        Place place=!vr::ReadScene().gameplay || screen ? Place::Screen : worn && health ? Place::Wrist : Place::Plane;
+        if (place != g_place && R32(kQuads)) CallGuest(ctx, kFlush, {});
+        g_place=place;
+        auto& state=d3d::State();
+        state.vr_space=place==Place::Screen ? 0 : place==Place::Plane ? 2 : 4;
+        // the frame's middle where Emit puts it, as a share of the screen: on the plane pulled in, worn centred
         float narrow=game::Wide() ? game::Narrow() : 1;
         float x=(G<float>(frame)*narrow+anchor*640*(1-narrow))/640,y=G<float>(frame+4)/480;
-        g_pull=plane ? Pull{(kHudPull-1)*(x-.5f)*g_width,(kHudPull-1)*(y-.5f)*g_height,true} : Pull{};
+        float pull=place==Place::Plane ? kHudPull : 0;
+        g_pull=place==Place::Screen ? Pull{} : Pull{(pull-1)*(x-.5f)*g_width,(pull-1)*(y-.5f)*g_height,true};
+        if (place == Place::Wrist) {
+            vr::Pose face=vr::WristFace(tracking.hands[0].grip);
+            g_wrist_shown=vr::Glanced(face,tracking.head,g_wrist_shown);
+            if (!g_wrist_shown) return false;
+            vr::Pose camera=vr::FaceCamera(face);
+            state.vr_game_head={camera.rotation.x,camera.rotation.y,camera.rotation.z,camera.rotation.w,
+                                camera.position.x,camera.position.y,camera.position.z,1};
+        }
     }
-    static bool screen_only=[] {auto* v=std::getenv("BLACK_VR_IMMERSIVE");return v && v[0]=='0' && !v[1];}();
     if(reticle && !screen_only && vr::ReadScene().gameplay && vr::ReadGameTracking().active) return false;
     if (g_anchor != kOff) g_anchor = anchor;
     return true;

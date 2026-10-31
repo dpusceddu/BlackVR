@@ -1,4 +1,5 @@
 #include "vr/stereo.h"
+#include "vr/body_hud.h"
 #include "vr/rig.h"
 #include "vr/game_input.h"
 #include "core/input.h"
@@ -647,6 +648,33 @@ static void CheckPistolGrasp() {
     Require(returned.phase==vr::ReloadPhase::Ready && ammo.loaded==0 && ammo.reserve==30,
         "returning to the pistol cannot commit an abandoned seating motion");
 }
+// The worn health display: shown for a glance at the back of the left wrist, hidden while the hand holds forward
+static void CheckWristFace() {
+    vr::Pose head{{},{0,1.65f,0},true};
+    vr::Pose looking_down=head;looking_down.rotation=Turn({1,0,0},-.70f);
+    // Palm down, fingers to the right, thumb towards the body, rolled 35 degrees back towards the eyes
+    // grip axes X down, Y towards the body, Z to the left: a 120 degree turn about (1,-1,-1)
+    vr::Quat watch_check=vr::Multiply(Turn({1,0,0},.61f),Turn({1,-1,-1},2.0943951f));
+    vr::Pose wrist{watch_check,{-.05f,1.35f,-.30f},true};
+    auto face=vr::WristFace(wrist);
+    Require(vr::Rotate(face.rotation,{0,0,1}).y>.5f,"the watch faces up out of the back of a palm-down hand");
+    Require(vr::Rotate(face.rotation,{1,0,0}).x>.9f,"the watch's text runs towards the fingers");
+    Require(vr::Glanced(face,looking_down,false),"looking down at the raised wrist shows the watch");
+    Require(!vr::Glanced(face,head,false),"the watch stays hidden while looking ahead");
+    vr::Pose holding{{},{-.25f,1.3f,-.4f},true};
+    Require(!vr::Glanced(vr::WristFace(holding),looking_down,false),"a hand held forward keeps the watch hidden");
+    // 47 degrees between the face and the eyes: not shown at first, kept once shown
+    vr::Pose tilted=wrist;
+    for(float roll=0;roll<1.5f;roll+=.005f) {
+        tilted.rotation=vr::Multiply(Turn({1,0,0},-roll),watch_check);
+        auto f=vr::WristFace(tilted);auto to_eye=vr::Normalized(looking_down.position-f.position);
+        auto n=vr::Rotate(f.rotation,{0,0,1});
+        if(n.x*to_eye.x+n.y*to_eye.y+n.z*to_eye.z<std::cos(47*3.14159265f/180)) break;
+    }
+    Require(!vr::Glanced(vr::WristFace(tilted),looking_down,false) && vr::Glanced(vr::WristFace(tilted),looking_down,true),
+            "the watch turns on and off at different angles");
+}
+
 int main(int argc,char** argv) {
     if(argc>1 && std::string(argv[1])=="--button-reload") {
         setenv("BLACK_VR_MANUAL_RELOAD","0",1);CheckSpasPalmRegistration();
@@ -657,6 +685,7 @@ int main(int argc,char** argv) {
         std::puts("VR: default SPAS automatic/empty-reload pump behavior passed");return 0;
     }
     setenv("BLACK_VR_MANUAL_PUMP","1",1);
+    CheckWristFace();
     vr::Matrix p;p.m={1.3f,0,0,0,0,1.7f,0,0,0,0,1.001f,1,0,0,-.08008f,0};
     vr::Matrix inverse;Require(vr::Inverse(p,inverse),"projection is invertible");
     auto identity=vr::Product(p,inverse);

@@ -185,8 +185,8 @@ struct State {
     uint32_t light_enable = 0;                         // bit per light
     float ss_offset_x = 0, ss_offset_y = 0;
     float zscale = 16777215.0f;  // depth buffer units per 1.0
-    uint32_t vr_space = 0; // 0 untouched, 1 world, 2 head-relative HUD, 3 tracked solid geometry
-    std::array<float,8> vr_game_head{}; // game camera, or a tracked object's anchor in space 3
+    uint32_t vr_space = 0; // 0 untouched, 1 world, 2 head-relative HUD, 3 tracked solid geometry, 4 HUD on the body
+    std::array<float,8> vr_game_head{}; // game camera, or a tracked object's anchor in space 3, a face's camera in 4
 };
 
 }  // namespace gpu

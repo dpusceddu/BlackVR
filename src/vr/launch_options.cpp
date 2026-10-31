@@ -24,6 +24,7 @@ constexpr LaunchOption kOptions[] = {
     {L"--hand-movement", "BLACK_VR_MOVE", "hand"},
     {L"--manual-pump", "BLACK_VR_MANUAL_PUMP", "1"},
     {L"--auto-pump", "BLACK_VR_MANUAL_PUMP", "0"},
+    {L"--body-hud", "BLACK_VR_HUD", "body"},
 };
 
 // before main: the renderer and the VR code read the switches once they start

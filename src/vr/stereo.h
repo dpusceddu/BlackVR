@@ -63,6 +63,13 @@ inline Matrix HudClip(const Pose& head,const Eye& eye) {
     plane.m[13]=-.15f;
     return Product(Product(plane,projection),EyeClip(projection.m,head,eye));
 }
+// A HUD part worn on the body, space 4: the screen's middle on a face distance ahead of the camera, at 0.6 mm
+// per 480p pixel (16:9, as HudClip's)
+inline Matrix FaceHudClip(const Pose& camera,const Eye& eye,float distance) {
+    Matrix projection;projection.m={1,0,0,0,0,1,0,0,0,0,1.00016f,1,0,0,-.08001f,0};
+    Matrix plane;plane.m[0]=.256f;plane.m[5]=.144f;plane.m[14]=distance;plane.m[15]=1;
+    return Product(Product(plane,projection),EyeClip(projection.m,camera,eye));
+}
 // Local left-handed geometry anchored by an OpenXR pose, projected directly into one eye.
 inline Matrix ObjectClip(const Pose& anchor,const Eye& eye) {
     Matrix projection;projection.m={1,0,0,0,0,1,0,0,0,0,1.00016f,1,0,0,-.08001f,0};

@@ -56,6 +56,7 @@
 #include "gpu/texture.h"
 #include "gpu/vertex.h"
 #include "kernel/kernel.h"
+#include "vr/body_hud.h"
 #include "vr/openxr.h"
 #include "vr/stereo.h"
 
@@ -3288,12 +3289,13 @@ void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const
     bool view_copy = world_pass && size.w * guest_h_ == size.h * guest_w_ && size.w < guest_w_ &&
         same(projection[0], view_projection_[0]) && same(projection[5], view_projection_[5]) &&
         same(projection[10], view_projection_[10]) && same(projection[14], view_projection_[14]);
-    if (stereo_frame_ && (s.vr_space==3 || ((world_pass || s.vr_space==2) && full) || view_copy)) {
+    if (stereo_frame_ && (s.vr_space==3 || ((world_pass || s.vr_space==2 || s.vr_space==4) && full) || view_copy)) {
         vr::Pose head{{s.vr_game_head[0],s.vr_game_head[1],s.vr_game_head[2],s.vr_game_head[3]},
                       {s.vr_game_head[4],s.vr_game_head[5],s.vr_game_head[6]},s.vr_game_head[7] != 0};
         const auto& eye = vr_eyes_[g_vr_eye == 2 ? 1 : 0];
         if (s.vr_space == 2) correction = vr::HudClip(vr::ReadTracking().head,eye);
         else if (s.vr_space == 3) correction = vr::ObjectClip(head,eye);
+        else if (s.vr_space == 4) correction = vr::FaceHudClip(head,eye,vr::kFaceDistance);
         else {
             if (head.valid) correction=vr::EyeClip(s.transforms[kTsProjection],head,eye);
         }
@@ -3515,7 +3517,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
 }
 
 void VulkanBackend::DrawOne(const State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) {
-    if(s.vr_space==3 && !stereo_frame_) return;
+    if((s.vr_space==3 || s.vr_space==4) && !stereo_frame_) return;
     PerfScope perf_draw{g_perf.draw};
     g_perf.draws++;
     if (cap_) CapStep(s.rt);
