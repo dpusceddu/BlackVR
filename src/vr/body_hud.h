@@ -22,6 +22,15 @@ inline Pose WristFace(const Pose& grip) {
     return face;
 }
 
+// A counter on the left side of the gun in the right hand, over the hand, tipped 15 degrees up: its text runs
+// back along the gun, read from the left. Aimed ahead or down the sights its edge faces the eyes; turning the gun
+// across the body and rolling it to the right shows it
+inline Pose GunFace(const Pose& grip) {
+    constexpr float h=.70710678f,s=.13052619f,c=.99144486f;
+    Quat side=Multiply({0,0,-s,c},{0,-h,0,h});
+    return {Multiply(grip.rotation,side),grip.position+Rotate(grip.rotation,{-.035f,.06f,0}),grip.valid};
+}
+
 // Looked at: the face turned within 40 degrees of the eyes and within 30 degrees of where the head points; once
 // shown, kept until 55 and 40, so it does not flicker at the edge
 inline bool Glanced(const Pose& face,const Pose& head,bool shown) {
