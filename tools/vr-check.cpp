@@ -165,14 +165,26 @@ static void CheckSpasGrasp() {
         "grasping the pump starts at zero travel with the fore-end hand pose");
     left.grip.position.z+=.09f;
     Require(!tick().can_fire,"SPAS back stroke alone cannot chamber a round");
-    left.squeeze=0;Require(!tick().can_fire,"releasing a partly cycled pump keeps firing blocked");
-    left.grip=vr::SpasPumpGrip(grasp,gun);left.squeeze=1;tick();left.grip.position.z-=.25f;
-    auto detached=tick();
-    Require(!detached.slide_grabbed && !detached.can_fire,
-        "sliding off the front of the fore-end lets go of the pump without clearing the pending cycle");
-    left.grip=vr::SpasPumpGrip(grasp,gun);left.squeeze=1;tick();
-    left.grip.position.z+=.09f;tick();left.grip.position.z-=.09f;
-    Require(tick().can_fire && ammo.loaded==2 && ammo.reserve==10,"SPAS full back/forward pump unlocks firing exactly once");
+    auto released=[&] {left.squeeze=0;return tick();};
+    auto let_go=released();
+    Require(!let_go.can_fire && let_go.mechanism_pull==1,"letting go at the back leaves the pump back and firing blocked");
+    left.squeeze=1;tick();left.grip.position.z-=.09f;
+    Require(tick().can_fire && ammo.loaded==2 && ammo.reserve==10,"holding again at the back and pushing forward finishes the cycle");
+    ammo.loaded--;remaining--;auto fired=tick();
+    Require(fired.phase==vr::ReloadPhase::NeedsRack,"the next shot needs the pump again");
+    left.grip=vr::SpasPumpGrip(grasp,gun);released();left.squeeze=1;tick();left.grip.position.z-=.25f;
+    Require(!tick().can_fire,"sliding forward without a back stroke never finishes a cycle");
+    // A sloppy stroke: 85% back with the hand drifting 4 cm across the fore-end, past the end, then
+    // most of the way forward, sounds the pull and the return once each.
+    left.grip=vr::SpasPumpGrip(grasp,gun);released();left.squeeze=1;tick();
+    uint8_t heard=0;int cocks=0;
+    for(float z:{.03f,.06f,.07f,.12f,.16f,.10f,.05f,.02f}) {
+        left.grip.position=vr::SpasPumpGrip(grasp,gun).position+vr::Vec3{.04f,-.02f,z};
+        auto f=tick();heard|=f.sounds;cocks+=bool(f.sounds&vr::SoundCock);
+    }
+    Require(cocks==1 && heard==(vr::SoundCock|vr::SoundCockReturn) && vr::ReadWeapon().can_fire,
+        "a sloppy, overshooting stroke finishes the cycle, sounding the pull and the return once each");
+    ammo.reserve--;ammo.loaded++;tick(); // a round for the next shot
     ammo.loaded--;remaining--;
     Require(!tick().can_fire,"optional manual pumping still applies after a SPAS shot");
 }

@@ -356,15 +356,27 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         }
     }
     if(frame.phase==ReloadPhase::NeedsRack && action) {
-        // A pump already held at the fore-end takes the stroke without a fresh grip.
         auto& rail=mechanics.rail;
-        // The supporting hand already holds the pump wherever it sits on the fore-end.
-        if(!rail.held && profile.pump && frame.two_handed) rail={true,false,ReadRail(profile.rail,frame.aim,left.grip.position).along,0};
-        if(!rail.held && (grab || (profile.pump && grip))) GrabRail(profile.rail,rail,frame.aim,left.grip.position);
-        bool reached=rail.reached;
-        if(rail.held && (!grip || !TrackRail(profile.rail,rail,frame.aim,left.grip.position))) rail={};
-        if(profile.pump && rail.reached && !reached) frame.sounds|=SoundCock;
-        racking=rail.held;frame.mechanism_pull=rail.pull;
+        if(profile.pump) {
+            // The supporting hand works the pump for as long as it holds the gun, wherever across the
+            // fore-end it holds: the stroke is its travel along the barrel from where it took hold, and
+            // pulling past either end only stops the pump there. The back stroke latches once a cycle at
+            // 85% of the travel, and holding again after letting go at the back finds the pump there.
+            auto along=ReadRail(profile.rail,frame.aim,left.grip.position).along;
+            bool holding=grip && (frame.two_handed || ReadRail(profile.rail,frame.aim,left.grip.position).distance<profile.rail.retention_radius);
+            if(!rail.held && holding && (frame.two_handed || grab || pump_back)) {
+                if(frame.two_handed || ReadRail(profile.rail,frame.aim,left.grip.position).distance<profile.rail.grab_radius)
+                    rail={true,pump_back,along-(pump_back ? profile.rail.travel:0.f),pump_back ? 1.f:0.f};
+            }
+            if(rail.held && !holding) rail={};
+            if(rail.held) rail.pull=std::clamp((along-rail.grab)/profile.rail.travel,0.f,1.f);
+            if(rail.held && rail.pull>=.85f && !pump_back) {pump_back=true;frame.sounds|=SoundCock;}
+            racking=rail.held;frame.mechanism_pull=rail.held ? rail.pull:pump_back ? 1.f:0.f;
+        } else {
+            if(!rail.held && grab) GrabRail(profile.rail,rail,frame.aim,left.grip.position);
+            if(rail.held && (!grip || !TrackRail(profile.rail,rail,frame.aim,left.grip.position))) rail={};
+            racking=rail.held;frame.mechanism_pull=rail.pull;
+        }
         if(racking && articulated) {
             // Palm down over the slide, with fingers and thumb on opposite sides.
             Pose slide_pose=Attach(frame.aim,{{0,0,-.70710678f,.70710678f},
@@ -372,8 +384,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             frame.left_hand=Detach(slide_pose,pistol.magazine_from_hand);
         }
         if(racking && spas_hand) frame.left_hand=SpasPumpHand(spas,frame.aim,rail.pull);
-        if(profile.pump ? rail.reached && rail.pull<.2f : rail.pull>=1) {
-            frame.phase=ReloadPhase::Ready;rail={};racking=false;frame.mechanism_pull=0;empty_reload=false;
+        if(profile.pump ? pump_back && rail.held && rail.pull<.3f : rail.pull>=1) {
+            frame.phase=ReloadPhase::Ready;rail={};racking=pump_back=false;frame.mechanism_pull=0;empty_reload=false;
             frame.sounds|=profile.pump ? SoundCockReturn:SoundCock|SoundCockReturn; // a released slide or bolt springs back
             RequestHaptic(0,.4f,.04f);RequestHaptic(1,.3f,.04f);
         }
