@@ -1,4 +1,5 @@
 #include "vr/openxr_linux.h"
+#include "app/app.h"
 #include "core/log.h"
 #include <algorithm>
 #include <cstring>
@@ -8,7 +9,20 @@
 namespace vr {
 std::array<float,2> TakeHaptic(int hand);
 
+void OpenXR::RequestQuit(const char* reason) {
+    if(quit_requested_) return;
+    quit_requested_=true;
+    running_=focused_=immersive_=false;
+    ClearTracking();
+    LOGR("VR: %s; closing Black and releasing its audio and launch lock",reason);
+    app::Quit();
+}
+
 bool OpenXR::Check(XrResult result, const char* operation) {
+    if(result==XR_SESSION_LOSS_PENDING || result==XR_ERROR_SESSION_LOST || result==XR_ERROR_INSTANCE_LOST) {
+        RequestQuit("OpenXR session or runtime lost");
+        return false;
+    }
     if(XR_SUCCEEDED(result)) return true;
     char text[XR_MAX_RESULT_STRING_SIZE]{};
     if(instance_) xrResultToString(instance_, result, text);
@@ -199,26 +213,36 @@ void OpenXR::PollInput() {
 }
 
 bool OpenXR::BeginFrame() {
-    if(!session_) return false;
+    if(!session_ || quit_requested_) return false;
     XrEventDataBuffer event{XR_TYPE_EVENT_DATA_BUFFER};
-    while(xrPollEvent(instance_,&event)==XR_SUCCESS) {
+    XrResult polled;
+    while((polled=xrPollEvent(instance_,&event))==XR_SUCCESS) {
         if(event.type==XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
             auto state=reinterpret_cast<XrEventDataSessionStateChanged*>(&event)->state;
+            LOGR("VR: session state %d",int(state));
             focused_=state==XR_SESSION_STATE_FOCUSED;
             if(state==XR_SESSION_STATE_READY && !running_) {
                 XrSessionBeginInfo begin{XR_TYPE_SESSION_BEGIN_INFO}; begin.primaryViewConfigurationType=XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
                 running_=Check(xrBeginSession(session_,&begin),"begin session");
+                if(!running_) {RequestQuit("could not begin VR session");return false;}
             }
-            if(state==XR_SESSION_STATE_STOPPING && running_) { xrEndSession(session_); running_=false; ClearTracking(); }
-            if(state==XR_SESSION_STATE_EXITING || state==XR_SESSION_STATE_LOSS_PENDING) {running_=false;ClearTracking();}
-        } else if(event.type==XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) {running_=false;ClearTracking();}
+            if(state==XR_SESSION_STATE_STOPPING && running_) {
+                Check(xrEndSession(session_),"end session");running_=false;ClearTracking();
+            }
+            if(state==XR_SESSION_STATE_EXITING) RequestQuit("quit requested from VR");
+            if(state==XR_SESSION_STATE_LOSS_PENDING) RequestQuit("VR session lost");
+        } else if(event.type==XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) RequestQuit("VR runtime lost");
+        if(quit_requested_) return false;
         event={XR_TYPE_EVENT_DATA_BUFFER};
+    }
+    if(polled!=XR_EVENT_UNAVAILABLE && !Check(polled,"poll events")) {
+        RequestQuit("could not poll VR events");return false;
     }
     if(!running_) return false;
     XrFrameWaitInfo wait{XR_TYPE_FRAME_WAIT_INFO};
-    if(!Check(xrWaitFrame(session_,&wait,&frame_),"wait frame")) {ClearTracking();return false;}
+    if(!Check(xrWaitFrame(session_,&wait,&frame_),"wait frame")) {RequestQuit("could not wait for VR frame");return false;}
     XrFrameBeginInfo begin{XR_TYPE_FRAME_BEGIN_INFO};
-    if(!Check(xrBeginFrame(session_,&begin),"begin frame")) return false;
+    if(!Check(xrBeginFrame(session_,&begin),"begin frame")) {RequestQuit("could not begin VR frame");return false;}
     frame_open_=true; copied_=false;
     XrViewLocateInfo locate{XR_TYPE_VIEW_LOCATE_INFO}; locate.viewConfigurationType=XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
     locate.displayTime=frame_.predictedDisplayTime; locate.space=local_;
@@ -267,7 +291,7 @@ void OpenXR::CopyEye(int eye,VkCommandBuffer command,VkImage source,uint32_t wid
     Blit(command,source,width,height,target.images[target.index].image,target.width,target.height);target.copied=true;
 }
 void OpenXR::EndFrame() {
-    if(!frame_open_) return;
+    if(!frame_open_ || quit_requested_) return;
     if(image_acquired_) {
         XrSwapchainImageReleaseInfo release{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
         Check(xrReleaseSwapchainImage(screen_,&release),"release image"); image_acquired_=false;

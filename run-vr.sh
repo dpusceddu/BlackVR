@@ -38,8 +38,9 @@ fi
 if command -v flock >/dev/null 2>&1; then
     mkdir -p .local
     exec 9>.local/black-vr.lock
-    if ! flock -n 9; then
-        echo 'Black VR is already running.' >&2
+    # A headset quit and immediate relaunch can overlap while the previous process finishes exiting.
+    if ! flock -w 3 9; then
+        echo 'Black VR is still running. Quit it in WiVRn before launching again.' >&2
         exit 1
     fi
 fi

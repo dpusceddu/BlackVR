@@ -12,6 +12,8 @@ The implementation plan and unfinished work are in [VR_PLAN.md](VR_PLAN.md).
 
 The installed checkout is `/home/valvey/src/black-vr`. WiVRn is enabled as a user service, so no laptop terminal command is needed for normal play. Its built-in application launcher manages the game as a separate user service. The launch wrapper supplies the display environment and writes `.local/vr-run.log`; the existing process lock prevents duplicate games.
 
+Quitting Black from WiVRn closes the game process, its audio stream and its launch lock. A relaunch waits up to three seconds for the previous process to finish exiting. Headset launches also close if OpenXR cannot initialize, so a failed VR start does not leave a hidden desktop copy blocking the next attempt.
+
 One-time installation on another Linux checkout:
 
 ```sh

@@ -1224,6 +1224,10 @@ bool VulkanBackend::Init(uint32_t width, uint32_t height) {
         xr_ = std::make_unique<vr::OpenXR>();
         if (!xr_->Initialize()) {
             LOGR("VR: headset/runtime unavailable; continuing on the desktop");
+            if (const char* required=std::getenv("BLACK_VR_REQUIRED"); required && std::strcmp(required,"0")) {
+                LOGR("VR: headset launch requires OpenXR; closing instead of leaving a desktop game running");
+                app::Quit();
+            }
             xr_.reset();
         }
     }
@@ -1235,6 +1239,10 @@ bool VulkanBackend::Init(uint32_t width, uint32_t height) {
     if (!PickDevice() || !CreateDevice() || !CreateLayouts()) return false;
     if (xr_ && !xr_->Bind(instance_, phys_, dev_, queue_, family_)) {
         LOGR("VR: session initialization failed; continuing on the desktop");
+        if (const char* required=std::getenv("BLACK_VR_REQUIRED"); required && std::strcmp(required,"0")) {
+            LOGR("VR: headset launch requires a VR session; closing instead of leaving a desktop game running");
+            app::Quit();
+        }
         xr_.reset();
     }
     CreateFrames();

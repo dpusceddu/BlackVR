@@ -27,6 +27,7 @@ public:
     const std::array<XrView,2>& Views() const { return views_; }
     XrTime DisplayTime() const { return frame_.predictedDisplayTime; }
 private:
+    void RequestQuit(const char* reason);
     bool Check(XrResult, const char* operation);
     bool CreateInput();
     void PollInput();
@@ -45,6 +46,7 @@ private:
     uint32_t width_=0, height_=0, acquired_=0;
     bool running_=false, focused_=false, frame_open_=false, image_acquired_=false, copied_=false;
     bool immersive_=false;
+    bool quit_requested_=false;
     struct EyeSwapchain {
         XrSwapchain handle=XR_NULL_HANDLE;
         std::vector<XrSwapchainImageVulkanKHR> images;
