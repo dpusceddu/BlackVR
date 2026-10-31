@@ -49,6 +49,25 @@ bool VrMuzzle(uint32_t player,vr::Matrix& world) {
     auto pose=gun.aim;pose.position=pose.position+vr::Rotate(pose.rotation,gun.profile.muzzle);
     return VrPose(player,pose,world);
 }
+// The gun mesh is drawn with its muzzle locator moved onto the tracked muzzle (sub_001D25D0), so the
+// locator's native world matrix (locator+0x40: the locator, the first-person root at player+0x420,
+// then the player) and the tracked muzzle give the one rigid move that carries anything the game
+// places on the native first-person gun (the muzzle flash, smoke, tracers) onto the drawn gun.
+bool VrOntoGun(uint32_t player,uint32_t at,bool matrix) {
+    uint32_t anim=R32(player+0x328),locator=anim ? R32(anim+0x44):0;
+    vr::Matrix muzzle,native_inverse;
+    if(!locator || !VrMuzzle(player,muzzle) || !vr::Inverse(ReadMatrix(locator+0x40),native_inverse)) return false;
+    auto move=vr::Product(native_inverse,muzzle);
+    float* v=&G<float>(at);
+    if(!matrix) {
+        vr::Matrix point;point.m[12]=v[0];point.m[13]=v[1];point.m[14]=v[2];point.m[15]=1;
+        auto moved=vr::Product(point,move);for(int i=0;i<3;i++) v[i]=moved.m[12+i];
+        return true;
+    }
+    auto moved=vr::Product(ReadMatrix(at),move);
+    for(int row=0;row<4;row++) for(int column=0;column<3;column++) v[row*4+column]=moved.m[row*4+column]; // W lanes kept
+    return true;
+}
 bool VrAimMarker(vr::Pose& marker) {
     auto gun=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
     if(!gun.id || !gun.aim.valid || !tracking.active || !tracking.focused ||

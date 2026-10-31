@@ -263,11 +263,14 @@ static void OnGun(uint32_t at, bool point) {
 
 constexpr uint32_t kMatrixPosition = 48;  // the last of a matrix's four rows
 
-// A locator's matrix moved onto the gun's picture, as a copy: the game's own stays where bullets start
+// A locator's matrix moved onto the gun's picture, as a copy: the game's own stays where bullets start.
+// In VR it moves onto the gun drawn on the controller, axes and all.
 static uint32_t Follow(uint32_t matrix, uint32_t owner, bool axes) {
-    if (g_gun == 1 || matrix == 0x5655C0 || owner != Player()) return matrix;
+    if (matrix == 0x5655C0 || owner != Player()) return matrix;
     static uint32_t copy = mem::AllocSystem(64, 16);
     std::memcpy(HostPtr(copy), HostPtr(matrix), 64);
+    if (game::VrOntoGun(owner, copy, true)) return copy;
+    if (g_gun == 1) return matrix;
     for (uint32_t row = axes ? 0 : kMatrixPosition; row < 64; row += 16) OnGun(copy + row, row == kMatrixPosition);
     return copy;
 }
@@ -289,9 +292,11 @@ constexpr uint32_t kShotWeapon = 4;
 void TracerStart(X86Context& ctx, uint8_t*) {
     uint32_t shot = R32(ctx.esi + kBulletShot);
     uint32_t weapon = shot ? R32(shot + kShotWeapon) : 0;
-    if (g_gun == 1 || !weapon || R32(weapon + kWeaponOwner) != Player()) return;
+    if (!weapon || R32(weapon + kWeaponOwner) != Player()) return;
     static uint32_t copy = mem::AllocSystem(16, 16);
     std::memcpy(HostPtr(copy), HostPtr(ctx.eax), 16);
+    if (game::VrOntoGun(Player(), copy, false)) {ctx.eax = copy;return;}
+    if (g_gun == 1) return;
     ctx.eax = copy;
     OnGun(copy, true);
 }
