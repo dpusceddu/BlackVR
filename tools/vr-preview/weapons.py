@@ -14,9 +14,9 @@ import argparse, math, random, sys
 from pathlib import Path
 from preview import Hand, Pose, Preview, POUCH, add, cross, dot, frame, length, qangle, qaxis, qeuler, qmul, qrot, scale, sub, unit
 
-# Every weapon whose first-person assets the first level can stream; the others stop the game
-# on its disc error screen there.
-WEAPONS = ['BG1_PST', 'BG1_SHG', 'BG1_AK1', 'BG1_SMG', 'BG1_RPG', 'BG1_SNR', 'BG1_ASR', 'BG1_HVY', 'BG1_BNS']
+# Every weapon type. Guns another level carries are streamed from it (see BLACK_VR_GIVE).
+WEAPONS = ['BG1_PST', 'BG1_SHG', 'BG1_AK1', 'BG1_SMG', 'BG1_RPG', 'BG1_SNR', 'BG1_ASR', 'BG1_HVY', 'BG1_BNS',
+           'BG1_SM3', 'BG1_P90', 'BG1_M16', 'BG1_GK1', 'BG1_MP1', 'BG1_GRL', 'BG1_MGN', 'BG1_RM1']
 GRIP_TOLERANCE = .015     # drawn rear palm to the right controller
 HAND_JITTER = .015        # left-hand miss while braced; at the closest the window allows it turns the aim
 SUPPORT_TOLERANCE = .04   # drawn support palm from the left controller, across and along the barrel
@@ -69,7 +69,7 @@ class Run:
         self.p.step(); self.p.left.grip = 1.0; s = self.p.step()
         if not self.check(weapon, 'support attaches', s.flag('two_handed'), f'left hand within 2 cm of the drawn support palm'):
             return
-        held = True; worst_aim = worst_across = worst_along = 0.0
+        held = True; worst_aim = worst_across = worst_along = worst_grip = 0.0
         for k in range(12):
             t = k / 11
             rotation = qeuler(25 * math.sin(2 * math.pi * t), 12 * math.sin(4 * math.pi * t), 6 * math.sin(6 * math.pi * t))
@@ -84,6 +84,7 @@ class Run:
                 self.check(weapon, 'support holds while aiming', False, f'let go at frame {k}'); return
             drawn = s.pose('drawn_aim')
             worst_aim = max(worst_aim, math.degrees(math.acos(max(-1, min(1, dot(qrot(drawn.rotation, (0, 0, -1)), qrot(rotation, (0, 0, -1))))))))
+            worst_grip = max(worst_grip, float(s['drawn_rear_distance']))
             error = s.vec('drawn_support_error')
             worst_across = max(worst_across, math.hypot(error[0], error[1])); worst_along = max(worst_along, abs(error[2]))
         self.check(weapon, 'support holds while aiming', held, f'12 frames of aiming, shouldering and sliding {back*100:.0f} cm back to {front*100:.0f} cm forward')
@@ -91,6 +92,7 @@ class Run:
         # atan(miss / spacing) at the closest spacing reached, plus the right hand's 1 cm.
         rear = s.vec('rear_palm'); spacing = abs(support[2] - rear[2]) - back
         tolerance = math.degrees(math.atan((HAND_JITTER + .01) / spacing)) + 1
+        self.check(weapon, 'grip stays on the controller while braced', worst_grip < GRIP_TOLERANCE, f'drawn rear palm up to {worst_grip*100:.1f} cm from the right grip')
         self.check(weapon, 'aim follows the hands', worst_aim < tolerance, f'up to {worst_aim:.1f} degrees off, allowed {tolerance:.1f} at {spacing*100:.0f} cm spacing')
         # A pump gun draws the hand on the pump wherever the controller holds the fore-end.
         pump = s.flag('pump')
@@ -112,6 +114,9 @@ class Run:
     def insert(self, weapon, trial):
         """Carry the drawn ammunition onto the drawn seat along the well and push it home."""
         s = self.p.state(); gun = s.pose('drawn_aim'); hand_now = self.p.left.pose
+        if 'drawn_seat_error' in s:
+            error = float(s['drawn_seat_error'])
+            self.check(weapon, 'drawn seat matches the logic', error < .01, f'{error*100:.1f} cm apart')
         if 'drawn_seat' in s and 'drawn_hand' in s:
             item = Pose(s.vec('drawn_hand'), frame(s.vec('drawn_hand_y'), s.vec('drawn_hand_z')))
             seat = Pose(s.vec('drawn_seat'), frame(s.vec('drawn_seat_y'), s.vec('drawn_seat_z')))
@@ -186,6 +191,8 @@ class Run:
         self.grip(weapon)
         if self.p.state().flag('support'): self.support(weapon)
         else: self.info('support', 'skipped: no registered support palm on the gun')
+        if not self.p.state().flag('socketed'):
+            self.info('loading', 'skipped: this weapon still loads by releasing the grip near the well'); return
         {'BG1_SHG': self.shotgun, 'BG1_RPG': self.launcher}.get(weapon, self.magazine)(weapon)
 
 def main():
@@ -200,7 +207,7 @@ def main():
     run = Run(p, random.Random(args.seed), out); run.trials = args.trials
     for weapon in args.weapons:
         try: run.weapon(weapon)
-        except (TimeoutError, KeyError) as error: run.check(weapon, 'completed', False, f'{type(error).__name__}: {error}')
+        except Exception as error: run.check(weapon, 'completed', False, f'{type(error).__name__}: {error}')
     failed = [r for r in run.results if not r[2]]
     print(f'\n{len(run.results) - len(failed)}/{len(run.results)} checks passed' + (f'; failure snapshots in {out}' if failed else ''))
     for weapon, name, _, detail in failed: print(f'  FAIL {weapon} {name}: {detail}')

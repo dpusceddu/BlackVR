@@ -5,8 +5,10 @@
 #include "game/layout.h"
 #include "xdk/d3d8.h"
 #include "core/log.h"
+#include "kernel/disc.h"
 #include "xdk/hle.h"
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -166,9 +168,12 @@ void VrRig(bool begin) {
             still(report.palms,previous.palms,report.rear_palm,previous.rear_palm) &&
             still(report.palms,previous.palms,report.support_palm,previous.support_palm);
         steady=same ? steady+1:0;previous=report;
-        // Keep correcting a settled report, e.g. if a reused weapon object still drew its old mesh.
+        // Keep correcting a settled report, e.g. if a reused weapon object still drew its old mesh,
+        // but not while the gun is braced: a native pose such as the gun pulled back from a wall
+        // also holds still, and must not move the support palm out from under the hand.
         auto published=vr::ReadRig();
-        if(steady>=10 && !(published.generation==report.generation && still(report.seat,published.seat,report.seat_at,published.seat_at) &&
+        bool settling=published.generation!=report.generation || !gun.two_handed;
+        if(steady>=10 && settling && !(published.generation==report.generation && still(report.seat,published.seat,report.seat_at,published.seat_at) &&
            still(report.action,published.action,report.action_at,published.action_at) &&
            still(report.palms,published.palms,report.rear_palm,published.rear_palm) &&
            still(report.palms,published.palms,report.support_palm,published.support_palm))) vr::PublishRig(report);
@@ -279,15 +284,21 @@ void VrRig(bool begin) {
     vr::Matrix ammo_model,reference_model,inverse_reference;
     bool held_pose=model_pose(ammo_pose,ammo_model) && model_pose(gun.aim,reference_model) &&
         vr::Inverse(vr::RotationOnly(reference_model),inverse_reference);
-    // A socketed weapon's held ammunition keeps its native orientation relative to the muzzle
+    // A socketed weapon's held ammunition keeps its seated orientation relative to the muzzle
     // locator, the frame its seat was measured in, with the primary bone's origin at the held
-    // pose. Other ammunition bones keep their native offset from the primary one.
+    // pose. The seated orientation is recorded while the gun is loaded, because reload animations
+    // turn the native ammunition bone. Other ammunition bones keep their native offset from it.
+    static vr::Matrix seated_ammo;static uint64_t seated_weapon=0;
     vr::Matrix held_primary,primary_inverse,muzzle_rotation_inverse;
-    bool held_native=gun.profile.socketed && !tracked_hand && held_pose && primary>=0 && R32(anim+0x44) &&
-        vr::Inverse(vr::RotationOnly(ReadMatrix(R32(anim+0x44))),muzzle_rotation_inverse) &&
+    bool muzzle_rotation=R32(anim+0x44) && vr::Inverse(vr::RotationOnly(ReadMatrix(R32(anim+0x44))),muzzle_rotation_inverse);
+    if(muzzle_rotation && drawn_bone(primary) && gun.phase==vr::ReloadPhase::Ready && gun.ammo.loaded>0) {
+        seated_ammo=vr::Product(vr::RotationOnly(bone(primary)),muzzle_rotation_inverse);seated_weapon=gun.generation;
+    }
+    bool held_native=gun.profile.socketed && !tracked_hand && held_pose && drawn_bone(primary) && muzzle_rotation &&
         vr::Inverse(bone(primary),primary_inverse);
     if(held_native) {
-        held_primary=vr::Product(vr::Product(vr::RotationOnly(bone(primary)),muzzle_rotation_inverse),vr::RotationOnly(ammo_model));
+        auto seated=seated_weapon==gun.generation ? seated_ammo:vr::Product(vr::RotationOnly(bone(primary)),muzzle_rotation_inverse);
+        held_primary=vr::Product(seated,vr::RotationOnly(ammo_model));
         vr::Position(held_primary,vr::Position(ammo_model));
     }
     auto ammo_presentation=vr::PresentAmmo(gun);
@@ -315,7 +326,8 @@ void VrRig(bool begin) {
             int finger=vr::HandFingerSlot(name);
             if(fingers_ready && arm_valid[0] && finger>=0) matrix=vr::Product(finger_pose[size_t(finger)],posed_left_wrist);
             if(magazine && gun.manual) {
-                bool separate_model=(!pistol_hand && gun.profile.pistol) || (!spas_hand && gun.profile.loader==vr::Loader::Tube);
+                // Socketed weapons draw their own held ammunition; others hide it behind VrDrawAmmo's prop.
+                bool separate_model=!gun.profile.socketed && ((!pistol_hand && gun.profile.pistol) || (!spas_hand && gun.profile.loader==vr::Loader::Tube));
                 if(ammo_presentation==vr::AmmoPresentation::Held && separate_model) {
                     for(int j=0;j<12;j++) matrix.m[j]=0;
                 } else if(ammo_presentation==vr::AmmoPresentation::Held && tracked_hand && held_pose) {
@@ -368,7 +380,8 @@ void VrRig(bool begin) {
             for(auto& [i,at]:native_ammo) if(i==primary) native_primary=at;
             for(auto& [i,at]:native_ammo) drawn.rigid_error=std::max(drawn.rigid_error,std::fabs(
                 (vr::Position(bone(i))-vr::Position(bone(primary))).Length()-(at-native_primary).Length()));
-        } else if(ammo_presentation==vr::AmmoPresentation::Inserted && gun.phase==vr::ReloadPhase::Ready) {
+        } else if(ammo_presentation==vr::AmmoPresentation::Inserted && gun.phase==vr::ReloadPhase::Ready && rig_steady>=10) {
+            // Once the native rig holds still, as the seat the interaction uses is measured.
             drawn.seat=true;drawn.seat_at=local(primary);local_axes(primary,drawn.seat_y,drawn.seat_z);
         }
     }
@@ -394,10 +407,26 @@ static std::string WeaponTypeName(uint32_t type) {
 }
 static std::string DecodeWeapon(uint32_t weapon) {return WeaponTypeName(G<uint8_t>(weapon));}
 
+// Each level folder keeps identical copies of the first-person guns it uses. With BLACK_VR_GIVE
+// set, a gun missing from the current level's folder comes from any level that carries it, so any
+// weapon can be given anywhere.
+static std::vector<std::string> GunFromAnyLevel(const kernel::Disc& disc,const std::vector<std::string>& parts) {
+    auto lower=[](std::string text) {for(auto& c:text) c=char(std::tolower(static_cast<unsigned char>(c)));return text;};
+    if(parts.size()!=4 || lower(parts[0])!="levels" || lower(parts[2])!="fpguns") return {};
+    for(int level=0;level<10;level++) {
+        char folder[16];std::snprintf(folder,sizeof folder,"level_%02d",level);
+        std::vector<std::string> other{parts[0],folder,parts[2],parts[3]};
+        if(disc.Find(other)) {LOGR("VR give: %s from %s",parts[3].c_str(),folder);return other;}
+    }
+    return {};
+}
+static const bool gun_fallback=[] {if(std::getenv("BLACK_VR_GIVE")) kernel::SetDiscFallback(GunFromAnyLevel);return true;}();
+
 // BLACK_VR_GIVE hands the player a weapon without walking to its pickup: either a weapon name
 // (BG1_AK1), given once, or a file naming one, given whenever its contents change. It queues
 // the inventory's own pickup (player+0x278): the player's tick streams the weapon's first-person
 // assets, then builds it in a free slot (or drops the current gun) and equips it.
+static bool give_pending=false;
 static void GiveWeapon(uint32_t player) {
     static const char* setting=std::getenv("BLACK_VR_GIVE");
     if(!setting) return;
@@ -410,6 +439,7 @@ static void GiveWeapon(uint32_t player) {
         wanted.erase(wanted.find_last_not_of(" \r\n")+1);
     }
     uint32_t inventory=player+0x278;
+    if(!R32(inventory+0x38)) give_pending=false;
     if(wanted.empty() || wanted==given || R32(inventory+0x38)) return; // +0x38: a pickup or switch in progress
     given=wanted;
     uint32_t count,entries=WeaponTypes(count),type=0;
@@ -420,9 +450,21 @@ static void GiveWeapon(uint32_t player) {
     // The pickup reads the type's name key (+0x30), type (+0x44) and rounds (+0x40) once its timer (+0x3C) is spent.
     W32(inventory+0x30,R32(entries+type*0x20));W32(inventory+0x34,R32(entries+type*0x20+4));
     G<uint8_t>(inventory+0x44)=uint8_t(type);G<uint16_t>(inventory+0x40)=uint16_t(capacity);
-    G<float>(inventory+0x3C)=0;W32(inventory+0x38,1);
+    G<float>(inventory+0x3C)=0;W32(inventory+0x38,1);give_pending=true;
     if(ammo<10) G<uint16_t>(inventory+ammo*2)=uint16_t(std::max<uint32_t>(G<uint16_t>(inventory+ammo*2),std::min(capacity*3,999u)));
     LOGR("VR give: %s",wanted.c_str());
+}
+
+// With both slots full the pickup drops the gun it replaces into the world, which needs that gun's
+// world model; a given gun may come from another level that has none here. A given weapon's pickup
+// releases the replaced gun without the drop.
+X86_EXTERN_FUNC(__imp__sub_001E0EB0);
+X86_FUNC(sub_001E0EB0) {
+    // Only the drop the inventory pickup (sub_001E2920) makes, identified by its return address.
+    if(give_pending && R32(ctx.esp)==0x1E2A4A) {
+        give_pending=false;LOGR("VR give: replaced gun released without a world drop");Return(ctx,0,5);return;
+    }
+    __imp__sub_001E0EB0(ctx,base);
 }
 
 void VrTick(X86Context&) {

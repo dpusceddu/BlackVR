@@ -264,6 +264,8 @@ static void CheckPalmRegistration() {
     Require(uzi.registered && !uzi.support,"a native support hand hanging beside the gun offers no support");
     auto rpg=vr::Profile("BG1_RPG");vr::RegisterPalms(rpg,{.026f,-.0544f,-.3881f},{-.0368f,-.0624f,-.5515f});
     Require(rpg.support && std::fabs(rpg.support_back-.0634f)<1e-3f,"a short launcher grip keeps the hands 10 cm apart");
+    vr::RegisterPalms(rpg,{.026f,-.0544f,-.3881f},{-.0368f,-.0624f,-.4881f});vr::RegisterPalms(rpg,{.026f,-.0544f,-.3881f},{-.0368f,-.0624f,-.5515f});
+    Require(std::fabs(rpg.support_back-.0634f)<1e-3f,"a refined measurement restores the window an early one narrowed");
     auto ak=vr::Profile("BG1_AK1");
     Require(ak.support && ak.support_back==.12f,"the rifle fore-end keeps its full window");
     checking="";

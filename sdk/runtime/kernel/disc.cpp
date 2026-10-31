@@ -184,4 +184,15 @@ void MountDisc(std::unique_ptr<Disc> disc) { g_mounted = std::move(disc); }
 
 const Disc* MountedDisc() { return g_mounted.get(); }
 
+static DiscFallback g_fallback = nullptr;
+void SetDiscFallback(DiscFallback fallback) { g_fallback = fallback; }
+const Disc::Entry* FindOnDisc(const Disc& disc, const std::vector<std::string>& parts) {
+    const Disc::Entry* e = disc.Find(parts);
+    if (!e && g_fallback) {
+        auto other = g_fallback(disc, parts);
+        if (!other.empty()) e = disc.Find(other);
+    }
+    return e;
+}
+
 }  // namespace kernel

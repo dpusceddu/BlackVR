@@ -272,7 +272,7 @@ Target Resolve(const std::string& xbox_path, uint32_t root_handle) {
     for (auto& part : parts)
         if (part.find(':') != std::string::npos) return {};
     if (best->first == kCdRom)
-        if (const Disc* disc = MountedDisc()) return {{}, true, disc->Find(parts)};
+        if (const Disc* disc = MountedDisc()) return {{}, true, FindOnDisc(*disc, parts)};
     return {MatchCase(best->second, parts).string()};
 }
 

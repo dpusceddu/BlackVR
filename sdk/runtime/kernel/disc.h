@@ -49,4 +49,10 @@ private:
 void MountDisc(std::unique_ptr<Disc> disc);
 const Disc* MountedDisc();
 
+// A game may supply another path on the disc for one that is missing, before the open fails.
+using DiscFallback = std::vector<std::string> (*)(const Disc& disc, const std::vector<std::string>& parts);
+void SetDiscFallback(DiscFallback fallback);
+// Find, then the fallback's path when the first is missing
+const Disc::Entry* FindOnDisc(const Disc& disc, const std::vector<std::string>& parts);
+
 }  // namespace kernel

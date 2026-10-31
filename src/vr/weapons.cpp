@@ -42,7 +42,7 @@ WeaponProfile Profile(const std::string& name) {
     if(p.spas_grasp.enabled) {
         const auto& spas=p.spas_grasp;
         p.socketed=p.action=p.pump=true;p.feed=SpasGate(spas);p.rail=SpasPump(spas);p.seating_seconds=.18f;
-        p.support_capture=spas.support_capture;p.support_back=.12f;p.support_front=.25f;
+        p.support_capture=spas.support_capture;p.support_reach_back=.12f;p.support_front=.25f;
         RegisterPalms(p,spas.rear_palm,p.rail.rest);
     }
     // Other magazine weapons take their seat, bolt and palms from the native rig. The revolver's
@@ -63,7 +63,7 @@ void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm) {
     p.registered=true;p.rear_palm=rear_palm;p.support_palm=support_palm;
     Vec3 line=support_palm-rear_palm;float ahead=-line.z;
     p.support=std::sqrt(line.x*line.x+line.y*line.y)<.15f && ahead>.12f;
-    p.support_back=std::min(p.support_back,std::max(0.f,ahead-.10f));
+    p.support_back=std::min(p.support_reach_back,std::max(0.f,ahead-.10f));
 }
 const char* PhaseName(ReloadPhase phase) {
     switch(phase) {
@@ -99,12 +99,14 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         empty_reload=racking=pump_back=false;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=tracking.hands[0].grip.valid;
     }
-    if(frame.profile.rig_seat) {
+    // Every weapon without a hand-authored grasp registers its palms from the native rig, whatever
+    // its loading; rig-seated sockets and rails also take their seat and action from it.
+    if(!frame.profile.pistol_grasp.enabled && !frame.profile.spas_grasp.enabled) {
         RigReport seen;{std::lock_guard guard(weapon_lock);seen=rig_report;}
         auto& profile=frame.profile;
         if(seen.generation==frame.generation) {
-            if(seen.seat) {SeatSocket(profile.feed,seen.seat_at,profile.feed_axis,profile.feed_travel);profile.magazine=seen.seat_at;}
-            if(seen.action) profile.rail.rest=profile.mechanism=seen.action_at;
+            if(profile.rig_seat && seen.seat) {SeatSocket(profile.feed,seen.seat_at,profile.feed_axis,profile.feed_travel);profile.magazine=seen.seat_at;}
+            if(profile.rig_seat && seen.action) profile.rail.rest=profile.mechanism=seen.action_at;
             if(seen.palms) RegisterPalms(profile,seen.rear_palm,seen.support_palm);
         }
     }
@@ -216,7 +218,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     }
     if(!left.grip.valid) {racking=pump_back=false;mechanics.rail={};frame.mechanism_pull=0;return finish();}
     if(!frame.manual || ammo.capacity<1 || ammo.capacity>500) return finish();
-    if(frame.profile.registered) relative=Rotate(Conjugate(frame.aim.rotation),left.grip.position-frame.aim.position);
+    // The release-near-the-well path keeps its offsets relative to the right grip.
+    if(frame.profile.registered) relative=Rotate(Conjugate(frame.aim.rotation),
+        left.grip.position-(frame.profile.socketed ? frame.aim.position:right.grip.position));
     const auto& profile=frame.profile;
     float well=(relative-profile.magazine).Length();
     float slide=(relative-profile.mechanism).Length();

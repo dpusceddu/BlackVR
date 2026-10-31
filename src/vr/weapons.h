@@ -29,7 +29,8 @@ struct WeaponProfile {
     // `support` is false when the native support hand is not on the gun (a one-handed weapon).
     bool registered=false,support=false;
     Vec3 rear_palm,support_palm;
-    float support_capture=.08f,support_back=.12f,support_front=.30f;
+    // `support_back` is `support_reach_back`, shortened so the hands stay 10 cm apart.
+    float support_capture=.08f,support_reach_back=.12f,support_back=.12f,support_front=.30f;
     float seating_seconds=.14f; // remaining travel after the grip opens on a captured item
     PistolGrasp pistol_grasp;
     SpasGrasp spas_grasp;
