@@ -13,8 +13,10 @@ struct SpasGrasp {
     // Pinch near the brass rim, leaving the cartridge body ahead of the fingers.
     Pose shell_from_hand{{},{.027f,.028f,-.121f},true};
     Vec3 tip{0,0,-.020756f};
-    // Crimp contact at the loading gate in the original reload animation.
-    Pose port{{.280402f,-.423159f,.533715f,.676358f},{.005559f,-.032805f,-.235938f},true};
+    // Crimp contact at the loading gate in the original reload animation, moved 8 cm back: the
+    // animation pushes shells in at the magazine tube's mouth, at the front of the port, and a
+    // hand loads through the middle of the port, in front of the trigger guard.
+    Pose port{{.280402f,-.423159f,.533715f,.676358f},{.005559f,-.032805f,-.155938f},true};
     Pose support_hand{{-.321688f,-.341051f,.496224f,.730705f},{-.035981f,-.016371f,-.228701f},true};
     Vec3 pump_joint{0,.01493f,-.37785f};
     float load_depth=.05f,pump_stroke=.08f;

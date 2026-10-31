@@ -296,15 +296,18 @@ static void CheckChamberedRack(const char* name,uint32_t id) {
         left.grip={{},vr::Attach(gun,{{},profile.support_palm,true}).position,true};left.squeeze=1;
         Require(tick().two_handed,"bracing a ready pump");
         auto back=vr::Rotate(gun.rotation,profile.rail.axis);
-        // Pushing the gun out 9 cm in 0.15 s moves the gun, not the bracing hand: no stroke.
-        for(int i=0;i<3;i++) {right.grip.position=right.grip.position-back*.03f;right.aim.position=right.grip.position;tick();}
-        Require(vr::ReadWeapon().phase==vr::ReloadPhase::Ready && ammo.loaded==6,"pushing a braced pump gun out quickly does not cycle it");
-        for(int i=0;i<3;i++) {right.grip.position=right.grip.position+back*.03f;right.aim.position=right.grip.position;tick();}
+        // The pump of a cocked gun is locked: a full stroke without the release does nothing.
         heard=0;
         for(int i=0;i<3;i++) {left.grip.position=left.grip.position+back*.03f;tick();}
+        for(int i=0;i<3;i++) {left.grip.position=left.grip.position-back*.03f;tick();}
+        Require(vr::ReadWeapon().phase==vr::ReloadPhase::Ready && ammo.loaded==6 && !heard,"a cocked pump is locked without its release");
+        // Holding the release (A), a back stroke throws out the chambered shell.
+        right.primary=true;tick();heard=0;bool thrown=false;
+        for(int i=0;i<3;i++) {left.grip.position=left.grip.position+back*.03f;thrown|=tick().shell_out;}
+        right.primary=false;
         auto opened=tick();
-        Require(opened.phase==vr::ReloadPhase::NeedsRack && ammo.loaded==5 && heard==vr::SoundCock,
-            "a deliberate back stroke on a ready pump throws out the chambered shell");
+        Require(opened.phase==vr::ReloadPhase::NeedsRack && ammo.loaded==5 && heard==vr::SoundCock && thrown,
+            "holding the release, a back stroke on a ready pump throws out the chambered shell");
         for(int i=0;i<3;i++) {left.grip.position=left.grip.position-back*.03f;tick();}
         Require(vr::ReadWeapon().can_fire && ammo.loaded==5 && heard==(vr::SoundCock|vr::SoundCockReturn),"the forward stroke feeds the next shell");
     }

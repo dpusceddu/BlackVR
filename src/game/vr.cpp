@@ -584,12 +584,14 @@ static uint64_t NameKey(const char* name) {
 // The animation event dispatcher (sub_00179830) hands sound events to sub_0014D600(key low, key
 // high, animation), which plays the named sound on the player. Steps taken on one update follow
 // each other 0.25 s apart, as the native animations space them.
+static const ReloadSounds* held_sounds=nullptr; // the held weapon's
 static void PlayReloadSounds(X86Context& ctx,const std::string& name,uint8_t steps,uint32_t anim) {
     struct Pending {std::chrono::steady_clock::time_point at;uint64_t key;};
     static std::vector<Pending> pending;
     auto now=std::chrono::steady_clock::now();
     const ReloadSounds* sounds=nullptr;
     for(const auto& entry:kReloadSounds) if(name.size()>4 && name.compare(4,std::string::npos,entry.code)==0) sounds=&entry;
+    held_sounds=sounds;
     int queued=0;
     for(int step=0;step<6 && sounds;step++)
         if(steps&(1<<step) && sounds->steps[step]) pending.push_back({now+std::chrono::milliseconds(250*queued++),NameKey(sounds->steps[step])});
@@ -597,6 +599,39 @@ static void PlayReloadSounds(X86Context& ctx,const std::string& name,uint8_t ste
         if(it->at>now) {++it;continue;}
         CallGuest(ctx,0x14D600,{uint32_t(it->key),uint32_t(it->key>>32),anim});it=pending.erase(it);
     }
+}
+
+// A pump worked by hand (BG1_SHG and BG1_RM1, unless --auto-pump) is cycled by the player, not by
+// the shot animation, which still fires its pump sounds and SHELL EJECT after each shot: those
+// play on the hand's strokes instead.
+static bool HandPumped() {
+    auto gun=vr::ReadWeapon();
+    return gun.id && gun.manual && gun.manual_pump && gun.profile.pump && vr::ReadGameTracking().active && vr::ReadScene().gameplay;
+}
+X86_EXTERN_FUNC(__imp__sub_001E8830);
+X86_FUNC(sub_001E8830) {
+    // First-person animation events (key words at esp+4 and esp+8, the player's at esp+12).
+    if(R32(ctx.esp+4)==0xB22EDCC0u && R32(ctx.esp+8)==0xB76B1021u && HandPumped()) {Return(ctx,ctx.eax,0);return;} // SHELL EJECT
+    __imp__sub_001E8830(ctx,base);
+}
+X86_EXTERN_FUNC(__imp__sub_0014D600);
+X86_FUNC(sub_0014D600) {
+    // Sound events from the animation dispatcher (return address 0x179884), key low and high words.
+    if(R32(ctx.esp)==0x179884 && HandPumped() && held_sounds) {
+        uint64_t key=uint64_t(R32(ctx.esp+8))<<32|R32(ctx.esp+4);
+        for(int step=3;step<5;step++)
+            if(held_sounds->steps[step] && key==NameKey(held_sounds->steps[step])) {Return(ctx,0,0);return;}
+    }
+    __imp__sub_0014D600(ctx,base);
+}
+// Throws a round or spent shell out of the held weapon's action, as SHELL EJECT does: the world's
+// effects (0x2D1990, +0x506D0) take the player, the weapon type's data and 0, for weapons whose
+// data marks them as ejecting (+0x6C).
+static void ThrowOut(X86Context& ctx,uint32_t player,uint32_t weapon) {
+    uint32_t entry=R32(weapon+0xE8),data=entry ? R32(entry+0x10):0,effects=R32(0x2D1990);
+    if(!data || !effects || !G<uint8_t>(data+0x6C)) return;
+    uint32_t ecx=ctx.ecx;ctx.ecx=effects+0x506D0;
+    CallGuest(ctx,0x162FE0,{player,data,0});ctx.ecx=ecx;
 }
 
 void VrTick(X86Context& ctx) {
@@ -620,6 +655,7 @@ void VrTick(X86Context& ctx) {
     auto interaction_tracking=tracking;interaction_tracking.focused=tracking.focused && immersive;
     auto interaction=vr::UpdateWeapon(weapon,name,interaction_tracking,ammo);
     if(immersive && weapon) PlayReloadSounds(ctx,name,interaction.sounds,R32(player+0x328));
+    if(immersive && weapon && interaction.shell_out) ThrowOut(ctx,player,weapon);
     if(tracking.active && magazine && data && type<10) {
         if(ammo.loaded!=int(clip) || ammo.reserve!=int(reserve)) {
             G<uint16_t>(magazine+0x18)=uint16_t(ammo.loaded);

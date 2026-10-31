@@ -75,6 +75,7 @@ struct WeaponFrame {
     bool magazine_dropping=false; // an ejected magazine falls from the well; `magazine` is its pose
     bool manual_pump=false;
     uint8_t sounds=0; // WeaponSound steps taken on this update
+    bool shell_out=false; // a round or spent shell was thrown out of the action on this update
 };
 // Called only by the game thread. Ammunition changes are committed to the guest in the same tick.
 WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking&,Ammunition& ammo);
