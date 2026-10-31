@@ -231,7 +231,9 @@ X86_FUNC(sub_00176F60) {
     bool list = ctx.esi == R32(kDisplay) + kDisplayDrawLists + kGunDrawList * kDrawListSize;
     if (list) game::VrRig(true);
     bool scale = list && g_gun != 1;
-    bool keep_near = list && game::Opt().viewmodel_fov > kGameFov;
+    // In VR the eye comes nearer the gun than the near plane whenever it aims down the sights,
+    // and clipping there would cut the gun open.
+    bool keep_near = list && (game::Opt().viewmodel_fov > kGameFov || vr::ReadTracking().active);
     if (scale) d3d::ViewScale(g_gun);
     if (keep_near) d3d::NearDepth(kNearPlane);
     __imp__sub_00176F60(ctx, base);
