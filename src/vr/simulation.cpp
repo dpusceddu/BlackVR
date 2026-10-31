@@ -53,6 +53,7 @@ void SimulateTracking() {
         }
     }
     tracking.serial++;tracking.display_seconds=std::chrono::duration<double>(now.time_since_epoch()).count();
+    tracking.eye_height=tracking.head.valid ? tracking.head.position.y:-1.f; // preview positions stand on the floor
     PublishTracking(tracking);
 }
 }

@@ -37,6 +37,7 @@ struct Tracking {
     uint64_t serial=0;
     bool active=false, focused=false, external_pacing=false;
     bool preview_stereo=true;
+    float eye_height=-1; // the head's height above the floor, below zero when the runtime has no floor
 };
 // A complete snapshot is handed between XR/render and game threads.
 Tracking ReadTracking();

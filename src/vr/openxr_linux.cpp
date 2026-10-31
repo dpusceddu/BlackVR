@@ -136,6 +136,14 @@ bool OpenXR::Bind(VkInstance instance,VkPhysicalDevice physical,VkDevice device,
     if(!Check(xrCreateReferenceSpace(session_,&space,&local_),"create local space")) return false;
     space.referenceSpaceType=XR_REFERENCE_SPACE_TYPE_VIEW;
     if(!Check(xrCreateReferenceSpace(session_,&space,&view_),"create head space")) return false;
+    // The stage's origin is on the floor: it tells how high the head is, for matching the game's eye height.
+    uint32_t spaces=0;xrEnumerateReferenceSpaces(session_,0,&spaces,nullptr);
+    std::vector<XrReferenceSpaceType> types(spaces);xrEnumerateReferenceSpaces(session_,spaces,&spaces,types.data());
+    if(std::find(types.begin(),types.end(),XR_REFERENCE_SPACE_TYPE_STAGE)!=types.end()) {
+        space.referenceSpaceType=XR_REFERENCE_SPACE_TYPE_STAGE;
+        if(XR_FAILED(xrCreateReferenceSpace(session_,&space,&stage_))) stage_=XR_NULL_HANDLE;
+    }
+    LOGR("VR: %s",stage_ ? "floor height from the stage space":"no stage space, the game's eye height is kept");
     if(!CreateInput()) return false;
     uint32_t count=0; if(!Check(xrEnumerateSwapchainFormats(session_,0,&count,nullptr),"query image formats")) return false;
     std::vector<int64_t> formats(count); xrEnumerateSwapchainFormats(session_,count,&count,formats.data());
@@ -184,6 +192,11 @@ void OpenXR::PollInput() {
     tracking.serial=++serial; tracking.active=running_; tracking.focused=focused_;
     tracking.external_pacing=running_;
     tracking.display_seconds=double(frame_.predictedDisplayTime)*1e-9; tracking.head=Locate(view_);
+    if(stage_) {
+        XrSpaceLocation location{XR_TYPE_SPACE_LOCATION};
+        if(XR_SUCCEEDED(xrLocateSpace(view_,stage_,frame_.predictedDisplayTime,&location)) &&
+           (location.locationFlags&XR_SPACE_LOCATION_POSITION_VALID_BIT)) tracking.eye_height=location.pose.position.y;
+    }
     XrActiveActionSet active{actions_,XR_NULL_PATH}; XrActionsSyncInfo sync{XR_TYPE_ACTIONS_SYNC_INFO};
     sync.countActiveActionSets=1; sync.activeActionSets=&active;
     if(XR_FAILED(xrSyncActions(session_,&sync))) { PublishTracking(tracking); return; }
@@ -329,7 +342,7 @@ OpenXR::~OpenXR() {
     for(auto& eye:eyes_) if(eye.handle) xrDestroySwapchain(eye.handle);
     for(auto space:grip_spaces_) if(space) xrDestroySpace(space);
     for(auto space:aim_spaces_) if(space) xrDestroySpace(space);
-    if(local_) xrDestroySpace(local_); if(view_) xrDestroySpace(view_);
+    if(local_) xrDestroySpace(local_); if(view_) xrDestroySpace(view_); if(stage_) xrDestroySpace(stage_);
     if(session_) xrDestroySession(session_);
     if(actions_) xrDestroyActionSet(actions_);
     if(instance_) xrDestroyInstance(instance_);

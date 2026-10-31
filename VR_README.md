@@ -36,7 +36,7 @@ Useful alternatives:
 ./run-vr.sh --auto-pump       # keep the SPAS's native automatic pump after ordinary shots
 ```
 
-Default turning is 30-degree snap turn. Set `BLACK_VR_SNAP_DEGREES=45` to change it (15–90). Default locomotion follows the head. Left grip + Y recenters the tracking origin, useful for standing/seated calibration. The original crouch control remains available.
+Default turning is 30-degree snap turn. Set `BLACK_VR_SNAP_DEGREES=45` to change it (15–90). Default locomotion follows the head. Left grip + Y recenters the tracking origin, useful for standing/seated calibration. Recentring also matches your height: the game's camera stands 1.45 m above its floor, so the view (with your hands) is raised by the difference from your own eye height, measured from the headset's floor, and the game's floor lands on your real floor. Recentre standing up; seated, or below 1.45 m, the game's own height is kept. The original crouch control remains available.
 
 ## Controls
 

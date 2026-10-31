@@ -29,7 +29,7 @@ void SetGameplay(bool playing,uint32_t weapon) {
 }
 bool HeadLook(float& yaw_degrees,float& pitch_degrees,float current_pitch_degrees) {
     auto tracking=ReadGameTracking();
-    static bool initialized=false,turned=false,recentered=false;
+    static bool initialized=false,turned=false,recentered=false,lifted=false;
     static Vec3 origin;
     static float last_yaw=0;
     static auto last_time=std::chrono::steady_clock::now();
@@ -41,7 +41,16 @@ bool HeadLook(float& yaw_degrees,float& pitch_degrees,float current_pitch_degree
     float yaw=std::atan2(-forward.x,-forward.z),pitch=std::asin(std::clamp(forward.y,-1.f,1.f));
     bool recenter=tracking.hands[0].secondary && tracking.hands[0].squeeze>0.8f;
     if(!initialized || (recenter && !recentered)) {
-        origin=head.position;last_yaw=yaw;initialized=true;
+        origin=head.position;last_yaw=yaw;initialized=true;lifted=false;
+    }
+    // The game's camera stands 1.45 m above its floor (measured in the preview; the game works in metres).
+    // Lowering the origin by the difference from the player's own eye height at recentring puts the
+    // game's floor on the real floor: head and hands rise together. A head below the game's (seated) keeps
+    // the game's height. The stage may only report the floor some frames after the origin is taken.
+    constexpr float game_eye_height=1.45f;
+    if(!lifted && tracking.eye_height>0) {
+        float origin_height=tracking.eye_height-(head.position.y-origin.y);
+        origin.y-=std::clamp(origin_height-game_eye_height,0.f,.6f);lifted=true;
     }
     recentered=recenter;
     constexpr float degrees=57.295779513f;

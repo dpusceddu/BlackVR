@@ -40,7 +40,7 @@ private:
     XrInstance instance_=XR_NULL_HANDLE;
     XrSystemId system_=XR_NULL_SYSTEM_ID;
     XrSession session_=XR_NULL_HANDLE;
-    XrSpace local_=XR_NULL_HANDLE, view_=XR_NULL_HANDLE;
+    XrSpace local_=XR_NULL_HANDLE, view_=XR_NULL_HANDLE, stage_=XR_NULL_HANDLE;
     XrSwapchain screen_=XR_NULL_HANDLE;
     std::vector<XrSwapchainImageVulkanKHR> images_;
     uint32_t width_=0, height_=0, acquired_=0;
