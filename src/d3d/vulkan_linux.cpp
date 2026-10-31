@@ -1161,6 +1161,7 @@ private:
     Target* bound_ds_ = nullptr;
     uint32_t guest_w_ = 640;
     uint32_t guest_h_ = 480;
+    std::array<float, 16> view_projection_{};  // the last projection a full-size world pass drew with
     uint32_t bb_w_ = 0;
     uint32_t bb_h_ = 0;
     float scale_ = 1.0f;
@@ -3216,7 +3217,17 @@ void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const
     // Their depth-tested perspective passes must share the models' eye transform.
     bool world_pass=s.vr_space==1 || (s.vr_space==0 && s.rs[kRsZEnable] &&
         Cmp(SimpleState(s,kMZFunc))!=8 && (sh.prog || sh.fixed_transform));
-    if (stereo_frame_ && (s.vr_space==3 || ((world_pass || s.vr_space==2) && size.w == guest_w_ && size.h == guest_h_))) {
+    const auto& projection = s.transforms[kTsProjection];
+    bool full = size.w == guest_w_ && size.h == guest_h_;
+    if (world_pass && full) view_projection_ = projection;
+    // Scaled-down copies of the view, such as the glow buffers bright objects are drawn into at a quarter and an
+    // eighth of the screen before they are blurred and laid back over it, come from the view's own camera: they
+    // take each eye's transform as the view does. Shadow and light views have their own projections.
+    auto same = [](float a, float b) { return std::fabs(a - b) <= 1e-4f * std::max(1.0f, std::fabs(b)); };
+    bool view_copy = world_pass && size.w * guest_h_ == size.h * guest_w_ && size.w < guest_w_ &&
+        same(projection[0], view_projection_[0]) && same(projection[5], view_projection_[5]) &&
+        same(projection[10], view_projection_[10]) && same(projection[14], view_projection_[14]);
+    if (stereo_frame_ && (s.vr_space==3 || ((world_pass || s.vr_space==2) && full) || view_copy)) {
         vr::Pose head{{s.vr_game_head[0],s.vr_game_head[1],s.vr_game_head[2],s.vr_game_head[3]},
                       {s.vr_game_head[4],s.vr_game_head[5],s.vr_game_head[6]},s.vr_game_head[7] != 0};
         const auto& eye = vr_eyes_[g_vr_eye == 2 ? 1 : 0];
