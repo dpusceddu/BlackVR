@@ -57,6 +57,8 @@ WeaponProfile Profile(const std::string& name) {
     if(p.loader==Loader::Magazine && !p.pistol_grasp.enabled && code!="MGN") {
         p.socketed=p.action=p.rig_seat=true;p.feed.key={0,0,-1};p.item_from_hand=PistolGrasp{}.magazine_from_hand;
     }
+    // The AK, sniper rifle, heavy machine gun, P90 and MP5 have their magazines taken out by hand.
+    p.magazine_by_hand=code=="AK1" || code=="SNR" || code=="HVY" || code=="P90" || code=="MP1";
     if(code=="AK1") {
         // Measured from BG1_AK1's native rig in the preview; the live rig report refines them.
         p.magazine={0,-.0507f,.2690f};p.mechanism={0,.0521f,.2859f};
@@ -239,10 +241,11 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         spent=true;
     }
     bool supported=frame.two_handed;
-    // How far the held ammunition is from a ready gun's seated magazine, which a hand there can take out.
+    // How far the held ammunition is from a ready gun's seated magazine, which a hand there can take out
+    // where the gun's magazine comes out by hand.
     auto magazine_reach=[&] {
         const auto& profile=frame.profile;
-        if(!profile.socketed || profile.loader!=Loader::Magazine || profile.breech || frame.phase!=ReloadPhase::Ready) return 1e9f;
+        if(!profile.magazine_by_hand || !profile.socketed || frame.phase!=ReloadPhase::Ready) return 1e9f;
         return (held.position-SocketPose(profile.feed,frame.aim,1).position).Length();
     };
     // A hand taking hold nearer a slide or bolt, or the magazine, than the support palm works that instead.

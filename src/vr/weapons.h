@@ -27,6 +27,9 @@ struct WeaponProfile {
     // revolver cylinder).
     bool breech=false;
     Vec3 breech_shift;float breech_swing=0;
+    // The seated magazine can be taken out by hand, where its release is a paddle or catch and the
+    // magazine is rocked, stripped or lifted out; a magazine that drops free on a button is ejected.
+    bool magazine_by_hand=false;
     // Palm registration: the rear palm sits on the right controller's grip, and the left hand
     // braces at one fixed support palm. Rig-seated weapons register once the native rig reports
     // both. The left hand takes hold within `support_capture` of the support palm and keeps hold

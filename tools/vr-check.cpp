@@ -344,6 +344,21 @@ static void CheckMagazineByHand(const char* name,uint32_t id) {
         "dropped clear of the gun, it falls and its rounds go back to the pouch");
     checking="";
 }
+// A magazine that drops free on its button stays in the gun when gripped.
+static void CheckMagazineByButton(const char* name,uint32_t id) {
+    checking=name;auto profile=vr::Profile(name);
+    Require(!profile.magazine_by_hand,"this gun's magazine is ejected with its button");
+    vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
+    auto& right=tracking.hands[1];auto& left=tracking.hands[0];
+    right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1.0f,-.1f},true};
+    vr::Ammunition ammo{10,20,20};
+    auto tick=[&] {tracking.display_seconds+=.05;return vr::UpdateWeapon(id,name,tracking,ammo);};
+    auto gun=tick().aim;
+    left.grip=vr::Detach(vr::SocketPose(profile.feed,gun,1),profile.item_from_hand);left.grip.valid=true;left.squeeze=0;tick();left.squeeze=1;
+    auto gripped=tick();
+    Require(gripped.phase==vr::ReloadPhase::Ready && ammo.loaded==10,"gripping its seated magazine leaves it in the gun");
+    checking="";
+}
 // A hand still closed from pushing ammunition home does not take a two-handed hold until it grips again.
 static void CheckFreshGripHold() {
     checking="BG1_SHG fresh grip";
@@ -770,7 +785,8 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
-    CheckMagazineByHand("BG1_AK1",88);CheckFreshGripHold();
+    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckFreshGripHold();
+    CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();
     std::puts("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles and rig restoration passed");
