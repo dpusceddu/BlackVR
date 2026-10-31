@@ -32,9 +32,19 @@ constexpr float kOff = -1;
 constexpr float kCentre = 0.5f;
 
 float g_anchor = kOff;
+// In VR each HUD part keeps its size and comes this share of the way in from the screen's edges to its middle: the
+// corners from 36 degrees off the middle to 20
+constexpr float kHudPull = 0.5f;
 float g_width = 640;
 uint32_t g_hud = 0;  // the player's HUD while its list draws
 float g_inset = 0;   // 640x480 pixels a sprite's uv is pulled in by at each edge
+float g_height = 480;
+// In VR, the HUD part being drawn moved toward the screen's middle, in pixels
+struct Pull {
+    float x = 0, y = 0;
+    bool on = false;
+};
+Pull g_pull;
 
 // The game takes the screen's shape once at boot: its flag, the view and the Flash stage follow the output.
 // View width: the game's 1 on 4:3 and 1.2 on 16:9, past that the 16:9 height of view is kept
@@ -54,19 +64,28 @@ void FollowOutput() {
 // in the vertex buffer: strips are joined there with copies of vertices. Centred, a point on a screen side stays
 template <typename F>
 void Emit(X86Context& ctx, uint8_t* base, uint32_t count, F emit) {
-    if (g_anchor < 0) return emit(ctx, base);
+    if (g_anchor < 0 && !g_pull.on) return emit(ctx, base);
     static std::vector<float> saved;
     uint32_t points = ctx.eax;
     float offset = G<float>(R32(ctx.esp + 4));
-    saved.resize(count);
+    saved.resize(count * 2);
     for (uint32_t i = 0; i < count; i++) {
         float& x = G<float>(points + i * 8);
-        float at = (saved[i] = x) + offset;
-        if (g_anchor == kCentre && (at <= 0 || at >= g_width)) continue;
-        x = at * game::Narrow() + g_anchor * g_width * (1 - game::Narrow()) - offset;
+        float& y = G<float>(points + i * 8 + 4);
+        float at = (saved[i * 2] = x) + offset;
+        saved[i * 2 + 1] = y;
+        bool side = at <= 0 || at >= g_width;
+        if (g_anchor >= 0 && !(g_anchor == kCentre && side)) {
+            x = at * game::Narrow() + g_anchor * g_width * (1 - game::Narrow()) - offset;
+        }
+        if (g_pull.on && !side) x += g_pull.x;
+        if (g_pull.on && y > 0 && y < g_height) y += g_pull.y;
     }
     emit(ctx, base);
-    for (uint32_t i = 0; i < count; i++) G<float>(points + i * 8) = saved[i];
+    for (uint32_t i = 0; i < count; i++) {
+        G<float>(points + i * 8) = saved[i * 2];
+        G<float>(points + i * 8 + 4) = saved[i * 2 + 1];
+    }
 }
 
 // Upscaled, a sprite's outer pixels sample up to half a texel past its edge texels and the filter blends in what lies
@@ -198,6 +217,7 @@ X86_FUNC(sub_000D99A0) {
     bool screen = display && width == R32(display) && from != kFromFlash && from != kFromHost;
     g_anchor = screen && game::Wide() ? kCentre : kOff;
     g_width = float(width);
+    g_height = float(d3d::State().viewport.h);
     bool native = from != kFromFlash && from != kFromHost;
     g_inset = native ? std::max(0.0f, 0.5f - 0.5f / app::RenderScale(480)) : 0;
 }
@@ -236,6 +256,7 @@ X86_FUNC(sub_000DA4B0) {
     __imp__sub_000DA4B0(ctx, base);
     d3d::State().vr_space=previous_space;
     g_hud = 0;
+    g_pull = {};
 }
 
 // A list's item before it draws, ebx. Hidden, the HUD draws only the title card's fade: false skips the callback
@@ -251,7 +272,14 @@ bool HudItem(X86Context& ctx, uint8_t*) {
         anchor = G<float>(kAnchors + R32(c + kComponentAnchor) * kAnchorSize);
         if (float& height = G<float>(frame + kFrameHeight); height == G<float>(kTaller)) height = 1;
     }
-    if(g_hud) d3d::State().vr_space=vr::ReadScene().gameplay && !screen ? 2:0;
+    if(g_hud) {
+        bool plane=vr::ReadScene().gameplay && !screen;
+        d3d::State().vr_space=plane ? 2:0;
+        // the frame's middle where Emit puts it, as a share of the screen
+        float narrow=game::Wide() ? game::Narrow() : 1;
+        float x=(G<float>(frame)*narrow+anchor*640*(1-narrow))/640,y=G<float>(frame+4)/480;
+        g_pull=plane ? Pull{(kHudPull-1)*(x-.5f)*g_width,(kHudPull-1)*(y-.5f)*g_height,true} : Pull{};
+    }
     static bool screen_only=[] {auto* v=std::getenv("BLACK_VR_IMMERSIVE");return v && v[0]=='0' && !v[1];}();
     if(reticle && !screen_only && vr::ReadScene().gameplay && vr::ReadGameTracking().active) return false;
     if (g_anchor != kOff) g_anchor = anchor;

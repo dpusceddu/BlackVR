@@ -56,9 +56,11 @@ inline Matrix EyeClip(const std::array<float,16>& projection,const Pose& game_he
     headset.m[8]=-(r+l)/(r-l);headset.m[9]=-(u+d)/(u-d);
     return Product(Product(inverse,view),headset);
 }
+// The HUD on a plane 2.5 m ahead of the head, the screen 4 m by 2.25 m on it and 15 cm low
 inline Matrix HudClip(const Pose& head,const Eye& eye) {
     Matrix projection;projection.m={1,0,0,0,0,1,0,0,0,0,1.00016f,1,0,0,-.08001f,0};
     Matrix plane;plane.m[0]=2.f;plane.m[5]=1.125f;plane.m[14]=2.5f;plane.m[15]=1;
+    plane.m[13]=-.15f;
     return Product(Product(plane,projection),EyeClip(projection.m,head,eye));
 }
 // Local left-handed geometry anchored by an OpenXR pose, projected directly into one eye.

@@ -282,6 +282,14 @@ Headset feedback: restarting the mission, or dying, put the player back in the f
 
 Bisecting the HUD items' spaces in the preview and a frame capture found two components: the title card (vtable `0x290EEC`, its fade and the typewriter text) and the black screen it opens on (vtable `0x290F1C`, drawn through the game's text item with an empty string). Their items now draw over the whole view, as the fade alone did before; everything else stays on the HUD plane. Snapshots of a restart now show the loading screen, a black view with the card typed on it, and the room fading in with the HUD on its plane. The world-state log (`VR scene: ...`) now records each change of presentation. Dying was not reached in the preview; the fix follows the card's components, whatever brings the card up.
 
+## HUD brought in from the edges (2026-10-31)
+
+Headset feedback: the HUD was hard to read, too close to the edges of the view; and the health indicator seemed not to change after taking hits.
+
+- **Health.** In the preview, rockets fired into the floor at the player's feet took the game to "heartbeat indicates health is low", and the health bar showed it the same way in stereo and with stereo off: the part still left is bright green, the part lost turns dim green. The gauge works; the lost part is hard to tell from the rest, all the more at the edge of the view. Nothing was changed for it.
+- **Where the HUD was.** The HUD plane is 4 m wide and 2.25 m tall at 2.5 m, so the corners, where the game puts health and ammunition, were 36 degrees off the middle across and 24 up or down: near the edge of the Quest 3's lenses, well past where the eyes turn comfortably.
+- **Brought in.** Shrinking the plane would have shrunk the text with it. Instead each HUD part keeps its size and is moved halfway from its place to the screen's middle, as its vertices are emitted, the same place the widescreen anchoring already moves them: by its component's frame, wherever the anchoring put it. The corners are now about 20 degrees off the middle across and 11 up or down, and the plane is 15 cm lower. A first try moved each part in the renderer instead and drew some text twice in two places: the game batches 2D quads across HUD parts and draws a batch when its texture changes, so a draw can carry the next part's state. Moving vertices as they are emitted does not depend on when the batch is drawn.
+
 ## Windows build (2026-10-31)
 
 - Windows draws with the Vulkan renderer too: `src/d3d/vulkan_linux.cpp` and `src/vr/openxr_linux.*` are now `vulkan.cpp` and `openxr.*`. On Windows the renderer makes a Win32 surface on the SDK's own window, takes its size from the client rectangle, runs ImGui's Win32 platform frame and leaves HDR to the D3D12 build (`-DBLACK_D3D12=ON`, no VR). The SDK is unchanged.
