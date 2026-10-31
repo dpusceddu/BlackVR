@@ -221,6 +221,10 @@ constexpr uint32_t kItemFrame = 0x40;
 constexpr uint32_t kItemCallback = 0x44;
 constexpr uint32_t kFrameHeight = 0xC;
 constexpr uint32_t kReticleComponent = 0x290F64; // USA HUD crosshair component's vtable
+// USA components drawn over the whole view: a level's title card (its fade and typed text) and the black screen it
+// opens on
+constexpr uint32_t kTitleComponent = 0x290EEC;
+constexpr uint32_t kBlackComponent = 0x290F1C;
 
 // List draw, ecx the list
 X86_EXTERN_FUNC(__imp__sub_000DA4B0);
@@ -239,14 +243,15 @@ bool HudItem(X86Context& ctx, uint8_t*) {
     if (g_hud && game::g_hide_hud && R32(ctx.ebx + kItemCallback) != kTitleFade) return false;
     uint32_t frame = R32(ctx.ebx + kItemFrame);
     float anchor = kCentre;
-    bool reticle=false;
+    bool reticle=false,screen=false;
     for (uint32_t c = g_hud ? R32(g_hud + kHudComponents) : 0; c; c = R32(c + kComponentNext)) {
         if (R32(c + kComponentFrame) != frame) continue;
         reticle=R32(c)==kReticleComponent;
+        screen=R32(c)==kTitleComponent || R32(c)==kBlackComponent;
         anchor = G<float>(kAnchors + R32(c + kComponentAnchor) * kAnchorSize);
         if (float& height = G<float>(frame + kFrameHeight); height == G<float>(kTaller)) height = 1;
     }
-    if(g_hud) d3d::State().vr_space=vr::ReadScene().gameplay && R32(ctx.ebx+kItemCallback)!=kTitleFade ? 2:0;
+    if(g_hud) d3d::State().vr_space=vr::ReadScene().gameplay && !screen ? 2:0;
     static bool screen_only=[] {auto* v=std::getenv("BLACK_VR_IMMERSIVE");return v && v[0]=='0' && !v[1];}();
     if(reticle && !screen_only && vr::ReadScene().gameplay && vr::ReadGameTracking().active) return false;
     if (g_anchor != kOff) g_anchor = anchor;

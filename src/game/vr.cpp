@@ -642,6 +642,15 @@ void VrTick(X86Context& ctx) {
     if(weapon && R32(weapon+0xF0)!=player) weapon=0;
     uint32_t ui=R32(kUi);std::string page=ui ? ReadCString(ui+kPageName,64) : "";
     bool immersive=playing && page.empty();
+    // each change of presentation, with the world and player states and the menu page behind it
+    static std::string last_scene;
+    uint32_t player_state=world ? R32(player+0xC4) : 0;
+    std::string scene=std::to_string(immersive)+" "+std::to_string(state)+" "+std::to_string(player_state)+" "+page;
+    if(scene!=last_scene) {
+        last_scene=scene;
+        LOGR("VR scene: %s (world state %X, player state %u, page '%s')",immersive ? "immersive" : "screen",state,
+             player_state,page.c_str());
+    }
     vr::SetGameplay(immersive,weapon);
     if(immersive && weapon) GiveWeapon(player);
     uint32_t magazine=weapon ? R32(weapon+0xF4) : 0;

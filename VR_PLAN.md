@@ -276,6 +276,12 @@ Checks: `tools/check-vr.sh` takes an AK magazine out by hand, requires it not to
 
 Hand removal was first given to every gun with a modelled well; it now follows how each gun's magazine comes out. The AK, sniper rifle, heavy machine gun, P90 and MP5, whose magazines are rocked, stripped or lifted out, take theirs out by hand (`WeaponProfile::magazine_by_hand`); the pistols, Uzis, M16, M16 with grenade launcher and assault rifle, whose magazines drop free on a button, keep the eject button only, and a grip at their magazine braces the gun instead. `tools/check-vr.sh` takes the AK's and MP5's magazines out by hand and requires the M16's and Glock's to stay in when gripped.
 
+## Title card after a restart (2026-10-31)
+
+Headset feedback: restarting the mission, or dying, put the player back in the first room with a flat screen of the game briefly in front of them. Preview snapshots every 0.1 s found it: after the loading screen the game is back in play (world state `1C`, so immersive) while it shows the level's title card, a black screen on which "4 DAYS EARLIER" and then the street and time are typed before the room fades in. The card is drawn by HUD items, and every HUD item but the card's fade went onto the head-relative HUD plane, so in VR the black screen was a 2 m panel at 2.5 m with the room around it. The first start shows the same card, but the head pose is not yet valid there and the frame went to the floating screen whole.
+
+Bisecting the HUD items' spaces in the preview and a frame capture found two components: the title card (vtable `0x290EEC`, its fade and the typewriter text) and the black screen it opens on (vtable `0x290F1C`, drawn through the game's text item with an empty string). Their items now draw over the whole view, as the fade alone did before; everything else stays on the HUD plane. Snapshots of a restart now show the loading screen, a black view with the card typed on it, and the room fading in with the HUD on its plane. The world-state log (`VR scene: ...`) now records each change of presentation. Dying was not reached in the preview; the fix follows the card's components, whatever brings the card up.
+
 ## Windows build (2026-10-31)
 
 - Windows draws with the Vulkan renderer too: `src/d3d/vulkan_linux.cpp` and `src/vr/openxr_linux.*` are now `vulkan.cpp` and `openxr.*`. On Windows the renderer makes a Win32 surface on the SDK's own window, takes its size from the client rectangle, runs ImGui's Win32 platform frame and leaves HDR to the D3D12 build (`-DBLACK_D3D12=ON`, no VR). The SDK is unchanged.
