@@ -309,8 +309,8 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
     vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
     tracking.hands[1].aim=tracking.hands[1].grip={{},{.18f,1.3f,-.2f},true};
     auto& left=tracking.hands[0];left.grip={{},{-.25f,1.3f,-.4f},true};
-    int total=ammo.loaded+ammo.reserve;
-    auto tick=[&] {tracking.display_seconds+=.05;auto f=vr::UpdateWeapon(id,name,tracking,ammo);
+    int total=ammo.loaded+ammo.reserve;uint8_t heard=0; // reload steps reported since last cleared
+    auto tick=[&] {tracking.display_seconds+=.05;auto f=vr::UpdateWeapon(id,name,tracking,ammo);heard|=f.sounds;
         Require(ammo.loaded+ammo.reserve==total,"live reloads conserve ammunition");return f;};
     auto first=tick();auto gun=first.aim;
     if(profile.rig_seat) {
@@ -352,7 +352,7 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
         tick();tick();auto opened=tick();
         Require(!profile.breech || opened.breech_open>.999f,"ejecting opens the breech");
     };
-    if(ejects) {eject();Require(ammo.loaded==0,"the magazine ejects");}
+    if(ejects) {heard=0;eject();Require(ammo.loaded==0 && heard==vr::SoundUnload,"the magazine ejects, sounding only its removal");}
     int before=ammo.loaded;
     retrieve();
     auto tilted=Turn({1,0,1},.52f);
@@ -363,12 +363,14 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
     Require(half.phase==vr::ReloadPhase::FreshMagazine && ammo.loaded==before &&
         (half.magazine.position-FeedAt(feed,gun,.5f*travel).position).Length()<1e-4f,"the ammunition follows the push along its path");
     left.grip=grip_for(Approach(feed,gun,travel+.03f,tilted,.02f,1));
-    auto home=tick();
+    heard=0;auto home=tick();
     int expected=profile.loader==vr::Loader::Magazine ? ammo.capacity:before+1;
     Require(ammo.loaded==expected,"pushing home loads once without releasing the grip");
     tick();Require(ammo.loaded==expected,"a held grip after loading cannot transfer again");
     Require(home.phase==(profile.action ? vr::ReloadPhase::NeedsRack:vr::ReloadPhase::Ready),
         "an empty load needs the action exactly when the weapon has one");
+    Require((heard&(vr::SoundLoad|vr::SoundSeat))==(vr::SoundLoad|vr::SoundSeat) && !(heard&(vr::SoundCock|vr::SoundUnload)) &&
+        bool(heard&vr::SoundClose)==(profile.breech && !profile.action),"pushing ammunition home sounds its entry and seating, and a breech without an action closing");
     if(profile.loader==vr::Loader::Single)
         Require(vr::PresentAmmo(home)==vr::AmmoPresentation::Inserted,"a loaded launcher shows its rocket");
     // A breech without an action closes once loaded.
@@ -382,7 +384,7 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
         return gun.position+vr::Rotate(gun.rotation,rail.rest+rail.axis*(rail.travel*pull)+vr::Vec3{0,off+drift,0});
     };
     auto operate=[&] {
-        left.squeeze=0;tick();left.grip={{},at(0,0),true};left.squeeze=1;
+        heard=0;left.squeeze=0;tick();left.grip={{},at(0,0),true};left.squeeze=1;
         Require(tick().slide_grabbed,"the action can be grabbed off-centre");
         left.grip.position=at(.6f,.02f);auto partway=tick();
         Require(!profile.breech || std::fabs(partway.breech_open-(1-partway.mechanism_pull))<1e-6f,"a closing breech follows the hand");
@@ -393,6 +395,7 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
         }
         auto ready=tick();
         Require(ready.can_fire && ammo.loaded==expected && ready.breech_open==0,"operating the action readies the weapon without another transfer");
+        Require(heard==(vr::SoundCock|vr::SoundCockReturn),"operating the action sounds its pull and return");
     };
     if(profile.action) operate();
     // Opening the hand partway in seats from that depth.

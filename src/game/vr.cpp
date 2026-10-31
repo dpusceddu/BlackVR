@@ -523,7 +523,57 @@ X86_FUNC(sub_001E0EB0) {
     __imp__sub_001E0EB0(ctx,base);
 }
 
-void VrTick(X86Context&) {
+// Each weapon's native reload sound events, as its reload animation fires them (recorded in the
+// preview with BLACK_VR_MANUAL_RELOAD=0): magazine out, ammunition entering and seated, the action
+// pulled and returned, and a breech closing. Physical reloading plays them as the hand does each step.
+struct ReloadSounds {const char* code;const char* steps[6];};
+static constexpr ReloadSounds kReloadSounds[]={
+    {"PST",{"PSTUNLD0","PSTLD0","PSTLD0B","PSTCOCKP1"}},
+    {"SHG",{nullptr,nullptr,"SHTG01-LD1","SHTG01-COCK0"}},
+    {"AK1",{"AKUNLD0","AKLD0","AKLD1","AKCOCK0","AKCOCK1"}},
+    {"SMG",{"SBMGN-UNLD0",nullptr,"SBMGN-LD0","SBMGN-COCK"}},
+    {"SM3",{"SBMGN-UNLD0",nullptr,"SBMGN-LD0","SBMGN-COCK"}},
+    {"RPG",{nullptr,nullptr,"RPG-LD0"}},
+    {"SNR",{"SNPRFL-UNLD0",nullptr,"SNPRFL-LD0","SNPRFL-COCK0"}},
+    {"ASR",{"ASSRFL-UNLD0",nullptr,"ASSRFL-LD0","ASSRFL-COCK"}},
+    {"HVY",{"HVMGNULD0",nullptr,"HVMGNLD0","HVMGNULD1"}},
+    {"BNS",{"M16UNLD0","M16LD0","M16LD1","M16COCK0"}},
+    {"M16",{"M16UNLD0","M16LD0","M16LD1","M16COCK0"}},
+    {"P90",{"P90UNLD0","P90LD0","P90LD1","P90COCK0"}},
+    {"GK1",{"GKUNLD0",nullptr,"GKLD0","GKCOCK0"}},
+    {"MP1",{"MP1UNLD0","MP1TAP0","MP1LD0","MP1COCK0"}},
+    {"GRL",{nullptr,nullptr,"GRDLCH-LD0","GRDLCH-COCK"}},
+    {"MGN",{"MGNUNLD0","MGNLD0","MGNLD1",nullptr,nullptr,"MGNLD3"}},
+    {"RM1",{nullptr,"SHTGRM-LD0","SHTGRM-LD1","SHTGRM-COCK0","SHTGRM-COCK1"}},
+};
+// A name's key: base-40 digits, most significant first, padded with spaces to 12.
+static uint64_t NameKey(const char* name) {
+    uint64_t key=0;
+    for(int i=0;i<12;i++) {
+        char c=*name ? *name++:' ';
+        key=key*40+(c==' ' ? 0:c=='-' ? 1:c=='/' ? 2:c>='0' && c<='9' ? 3+(c-'0'):c>='A' && c<='Z' ? 13+(c-'A'):39);
+    }
+    return key;
+}
+// The animation event dispatcher (sub_00179830) hands sound events to sub_0014D600(key low, key
+// high, animation), which plays the named sound on the player. Steps taken on one update follow
+// each other 0.25 s apart, as the native animations space them.
+static void PlayReloadSounds(X86Context& ctx,const std::string& name,uint8_t steps,uint32_t anim) {
+    struct Pending {std::chrono::steady_clock::time_point at;uint64_t key;};
+    static std::vector<Pending> pending;
+    auto now=std::chrono::steady_clock::now();
+    const ReloadSounds* sounds=nullptr;
+    for(const auto& entry:kReloadSounds) if(name.size()>4 && name.compare(4,std::string::npos,entry.code)==0) sounds=&entry;
+    int queued=0;
+    for(int step=0;step<6 && sounds;step++)
+        if(steps&(1<<step) && sounds->steps[step]) pending.push_back({now+std::chrono::milliseconds(250*queued++),NameKey(sounds->steps[step])});
+    for(auto it=pending.begin();it!=pending.end();) {
+        if(it->at>now) {++it;continue;}
+        CallGuest(ctx,0x14D600,{uint32_t(it->key),uint32_t(it->key>>32),anim});it=pending.erase(it);
+    }
+}
+
+void VrTick(X86Context& ctx) {
     uint32_t world=R32(kWorld),player=world ? world+kWorldPlayer : 0;
     uint32_t state=world ? R32(world+0x5AE0) : 0;
     bool playing=world && state==0x1C && R32(player+0xC4)==2;
@@ -543,6 +593,7 @@ void VrTick(X86Context&) {
     auto tracking=vr::LatchGameTracking();
     auto interaction_tracking=tracking;interaction_tracking.focused=tracking.focused && immersive;
     auto interaction=vr::UpdateWeapon(weapon,name,interaction_tracking,ammo);
+    if(immersive && weapon) PlayReloadSounds(ctx,name,interaction.sounds,R32(player+0x328));
     if(tracking.active && magazine && data && type<10) {
         if(ammo.loaded!=int(clip) || ammo.reserve!=int(reserve)) {
             G<uint16_t>(magazine+0x18)=uint16_t(ammo.loaded);

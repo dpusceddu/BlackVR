@@ -55,6 +55,9 @@ struct RigReport {
 void PublishRig(const RigReport& report);
 RigReport ReadRig();
 struct Ammunition { int loaded=0,reserve=0,capacity=0; };
+// Steps of a physical reload that stand in for the native reload animation's sound events: the
+// magazine out, ammunition entering and seated, an action pulled and returned, a breech closing.
+enum WeaponSound : uint8_t {SoundUnload=1,SoundLoad=2,SoundSeat=4,SoundCock=8,SoundCockReturn=16,SoundClose=32};
 struct WeaponFrame {
     uint32_t id=0;
     uint64_t generation=0;
@@ -71,6 +74,7 @@ struct WeaponFrame {
     bool magazine_guided=false,slide_grabbed=false;
     bool magazine_dropping=false; // an ejected magazine falls from the well; `magazine` is its pose
     bool manual_pump=false;
+    uint8_t sounds=0; // WeaponSound steps taken on this update
 };
 // Called only by the game thread. Ammunition changes are committed to the guest in the same tick.
 WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking&,Ammunition& ammo);

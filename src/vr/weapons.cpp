@@ -130,6 +130,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     struct Mechanics {SocketState socket;RailState rail;};
     static Mechanics mechanics;
     float dt=float(std::clamp(tracking.display_seconds-previous_time,0.,.05));previous_time=tracking.display_seconds;
+    frame.sounds=0;
     bool fired=id==frame.id && name==equipped_name && ammo.loaded<frame.ammo.loaded;
     // Native pickups can replace the weapon in the same object. Address alone is not identity.
     if(id!=frame.id || name!=equipped_name) {
@@ -285,7 +286,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(ammo.reserve+ammo.loaded<=65535) {
             empty_reload=ammo.loaded==0 || profile.breech; // an opened breech always needs closing
             ammo.reserve+=ammo.loaded;ammo.loaded=0; // retained rounds return to the pouch, once
-            frame.phase=ReloadPhase::Removed;
+            frame.phase=ReloadPhase::Removed;frame.sounds|=SoundUnload;
             if(profile.loader==Loader::Magazine && !profile.breech && profile.socketed) {
                 // Out of the well along its path, with a slight tumble.
                 drop={0,SocketPose(profile.feed,frame.aim,1),Rotate(frame.aim.rotation,SocketAxis(profile.feed)*-.6f),
@@ -318,7 +319,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             frame.magazine=SocketHeld(profile.feed,mechanics.socket,frame.aim,frame.magazine);
             frame.left_hand=hand_for(frame.magazine);
             // Pushing the ammunition home loads it; the grip may stay closed.
-            if(mechanics.socket.depth>=profile.feed.commit) {frame.phase=ReloadPhase::Seating;frame.seating=1;}
+            if(mechanics.socket.depth>=profile.feed.commit) {frame.phase=ReloadPhase::Seating;frame.seating=1;frame.sounds|=SoundLoad;}
         }
     }
     if(frame.phase==ReloadPhase::FreshMagazine && (release || (suppress_edges && !grip))) {
@@ -329,11 +330,11 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
                 action && empty_reload ? ReloadPhase::NeedsRack:ReloadPhase::Ready;
             mechanics.socket={};RequestHaptic(0,.1f,.03f);
         } else if(profile.socketed) {
-            frame.phase=ReloadPhase::Seating;frame.seating=0;
+            frame.phase=ReloadPhase::Seating;frame.seating=0;frame.sounds|=SoundLoad;
         } else {
             int count=std::min(ammo.reserve,profile.loader==Loader::Magazine ? ammo.capacity-ammo.loaded : 1);
             ammo.loaded+=count;ammo.reserve-=count;
-            frame.phase=loaded_phase();
+            frame.phase=loaded_phase();frame.sounds|=SoundSeat;
             RequestHaptic(0,.45f,.045f);RequestHaptic(1,.3f,.045f);
         }
     }
@@ -350,6 +351,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             int count=std::min(ammo.reserve,profile.loader==Loader::Magazine ? room:std::min(1,room));
             ammo.loaded+=count;ammo.reserve-=count;
             frame.phase=loaded_phase();mechanics.socket={};
+            frame.sounds|=SoundSeat|(profile.breech && !action ? SoundClose:0);
             RequestHaptic(0,.45f,.045f);RequestHaptic(1,.3f,.045f);
         }
     }
@@ -359,7 +361,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         // The supporting hand already holds the pump wherever it sits on the fore-end.
         if(!rail.held && profile.pump && frame.two_handed) rail={true,false,ReadRail(profile.rail,frame.aim,left.grip.position).along,0};
         if(!rail.held && (grab || (profile.pump && grip))) GrabRail(profile.rail,rail,frame.aim,left.grip.position);
+        bool reached=rail.reached;
         if(rail.held && (!grip || !TrackRail(profile.rail,rail,frame.aim,left.grip.position))) rail={};
+        if(profile.pump && rail.reached && !reached) frame.sounds|=SoundCock;
         racking=rail.held;frame.mechanism_pull=rail.pull;
         if(racking && articulated) {
             // Palm down over the slide, with fingers and thumb on opposite sides.
@@ -370,6 +374,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(racking && spas_hand) frame.left_hand=SpasPumpHand(spas,frame.aim,rail.pull);
         if(profile.pump ? rail.reached && rail.pull<.2f : rail.pull>=1) {
             frame.phase=ReloadPhase::Ready;rail={};racking=false;frame.mechanism_pull=0;empty_reload=false;
+            frame.sounds|=profile.pump ? SoundCockReturn:SoundCock|SoundCockReturn; // a released slide or bolt springs back
             RequestHaptic(0,.4f,.04f);RequestHaptic(1,.3f,.04f);
         }
     } else if(frame.phase==ReloadPhase::NeedsRack) {
@@ -379,7 +384,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         bool complete=pump ? pump_back && frame.mechanism_pull<.2f : frame.mechanism_pull>=1;
         if(racking && complete) {
             frame.phase=ReloadPhase::Ready;racking=false;frame.mechanism_pull=0;
-            pump_back=false;
+            pump_back=false;frame.sounds|=SoundCock;
             RequestHaptic(0,.4f,.04f);RequestHaptic(1,.3f,.04f);
         }
         if(release) {racking=pump_back=false;frame.mechanism_pull=0;}
