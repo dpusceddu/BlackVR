@@ -11,7 +11,6 @@ enum class AmmoPresentation { Hidden, Inserted, Held };
 struct WeaponProfile {
     Loader loader=Loader::Unsupported;
     Vec3 muzzle{0,.04f,-.30f}, magazine{0,-.09f,-.10f}, mechanism{.04f,.04f,-.08f};
-    float support_distance=.20f;
     bool pistol=false;
     // Physical loading. A socketed weapon draws ammunition along `feed`, then needs its
     // `action` rail operated after an empty load (a pump also needs the return stroke).
@@ -29,21 +28,22 @@ struct WeaponProfile {
     bool breech=false;
     Vec3 breech_shift;float breech_swing=0;
     // Palm registration: the rear palm sits on the right controller's grip, and the left hand
-    // braces at the support palm. Rig-seated weapons register once the native rig reports both.
-    // The support hand may hold anywhere from `support_back` behind to `support_front` ahead of
-    // the support palm, within `support_capture` of the line through it parallel to the barrel.
-    // `support` is false when the native support hand is not on the gun (a one-handed weapon).
-    bool registered=false,support=false;
+    // braces at one fixed support palm. Rig-seated weapons register once the native rig reports
+    // both. The left hand takes hold within `support_capture` of the support palm and keeps hold
+    // while its grip stays closed. `native_support`: the native support hand is on the gun and is
+    // drawn there; otherwise the controller's posed hand is. `steer`: the hands are far enough
+    // apart for the support hand to steer the aim (not on a pistol).
+    bool registered=false,support=true,native_support=false,steer=false;
     Vec3 rear_palm,support_palm;
-    // `support_back` is `support_reach_back`, shortened so the hands stay 10 cm apart.
-    float support_capture=.08f,support_reach_back=.12f,support_back=.12f,support_front=.30f;
+    float support_capture=.12f;
     float seating_seconds=.14f; // remaining travel after the grip opens on a captured item
     PistolGrasp pistol_grasp;
     SpasGrasp spas_grasp;
 };
 WeaponProfile Profile(const std::string& name);
-// Take registered palms: support only where the native support palm lies on the gun, ahead of
-// the rear palm, and never closer to it than 10 cm, where tracking jitter would swing the aim.
+// Take registered palms. A native support palm counts only where it lies on the gun, more than
+// 12 cm ahead of the rear palm; otherwise the gun is braced beside a pistol's grip, where the left
+// hand wraps the right, or under the barrel 14 cm ahead of the shooting hand.
 void RegisterPalms(WeaponProfile& profile,Vec3 rear_palm,Vec3 support_palm);
 // Rendering reports where the native rig draws the inserted ammunition, the action and both
 // palms, in the tracked gun frame, for the weapon generation it drew.
@@ -69,13 +69,14 @@ struct WeaponFrame {
     HandShape left_shape=HandShape::Relaxed;
     float hand_closure=0,seating=0;
     bool magazine_guided=false,slide_grabbed=false;
+    bool magazine_dropping=false; // an ejected magazine falls from the well; `magazine` is its pose
     bool manual_pump=false;
 };
 // Called only by the game thread. Ammunition changes are committed to the guest in the same tick.
 WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking&,Ammunition& ammo);
 WeaponFrame ReadWeapon();
 inline AmmoPresentation PresentAmmo(const WeaponFrame& weapon) {
-    if(weapon.magazine_in_hand) return AmmoPresentation::Held;
+    if(weapon.magazine_in_hand || weapon.magazine_dropping) return AmmoPresentation::Held;
     bool loaded=weapon.phase==ReloadPhase::Ready || weapon.phase==ReloadPhase::NeedsRack;
     if(weapon.profile.loader==Loader::Magazine && loaded) return AmmoPresentation::Inserted;
     // A launcher shows its loaded rocket; tube shells stay inside the gun.

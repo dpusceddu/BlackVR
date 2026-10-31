@@ -71,11 +71,11 @@ static void CheckSpasPalmRegistration() {
         (vr::SpasGripFromWrist(grasp,steered.left_hand).position-left.grip.position).Length()<1e-4f,
         "two-hand steering rotates about the rear palm and retains both palm attachments");
     left.grip.position=right.grip.position+(left.grip.position-right.grip.position)*1.95f;
-    Require(!tick().two_handed,"30 cm of support stretch, past the fore-end, detaches");
+    Require(tick().two_handed,"a closed grip keeps hold through 30 cm of stretch");
     left.squeeze=0;tick();left.grip=support;left.grip.position.x-=.20f;left.squeeze=1;
     Require(!tick().two_handed,"a grip 20 cm beside the fore-end does not capture");
     left.squeeze=0;tick();left.grip=support;left.grip.position.z-=.20f;left.squeeze=1;
-    Require(tick().two_handed,"a grip anywhere along the fore-end captures");
+    Require(!tick().two_handed,"a grip 20 cm along the fore-end from the support palm does not capture");
     left.squeeze=0;tick();left.grip=support;left.grip.position.z-=.05f;left.squeeze=1;
     Require(tick().two_handed,"a 5 cm approach remains usable inside the new capture tolerance");
     left.grip.valid=false;
@@ -168,8 +168,8 @@ static void CheckSpasGrasp() {
     left.squeeze=0;Require(!tick().can_fire,"releasing a partly cycled pump keeps firing blocked");
     left.grip=vr::SpasPumpGrip(grasp,gun);left.squeeze=1;tick();left.grip.position.z-=.25f;
     auto detached=tick();
-    Require(!detached.slide_grabbed && !detached.two_handed && !detached.can_fire,
-        "sliding off the front of the fore-end detaches the palm without clearing the pending cycle");
+    Require(!detached.slide_grabbed && !detached.can_fire,
+        "sliding off the front of the fore-end lets go of the pump without clearing the pending cycle");
     left.grip=vr::SpasPumpGrip(grasp,gun);left.squeeze=1;tick();
     left.grip.position.z+=.09f;tick();left.grip.position.z-=.09f;
     Require(tick().can_fire && ammo.loaded==2 && ammo.reserve==10,"SPAS full back/forward pump unlocks firing exactly once");
@@ -216,7 +216,38 @@ static void CheckSupportSliding(const char* name,uint32_t id,vr::Ammunition ammo
         Require(home.can_fire && home.two_handed && vr::Dot(forward(home.aim),forward(steady))>.9999f,
             "the forward stroke readies the gun without dropping the support or moving the aim");
     }
+    // A closed grip keeps hold wherever the hand goes, until it opens.
+    left.grip.position=left.grip.position+vr::Vec3{.25f,-.2f,.15f};
+    Require(tick().two_handed,"a closed grip keeps hold however far the hand drifts");
     left.squeeze=0;Require(!tick().two_handed,"releasing grip detaches the support");
+}
+// Guns whose native support hand is off them are braced too: the hand is drawn on the support
+// point, the Uzi steers and a pistol keeps the shooting hand's aim.
+static void CheckBracedOffNative(const char* name,uint32_t id) {
+    checking=name;
+    vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
+    auto& right=tracking.hands[1];auto& left=tracking.hands[0];
+    right.aim=right.grip={Turn({0,1,0},.3f),{.18f,1.3f,-.2f},true};left.grip={{},{-.25f,1.1f,-.1f},true};
+    vr::Ammunition ammo{20,40,20};
+    auto tick=[&] {tracking.display_seconds+=.05;return vr::UpdateWeapon(id,name,tracking,ammo);};
+    auto first=tick();
+    vr::RigReport rig{first.generation,false,false,true};rig.rear_palm={.0279f,-.0398f,.0212f};rig.support_palm={-.2324f,-.4645f,.2983f};
+    vr::PublishRig(rig);
+    auto registered=tick();const auto profile=registered.profile;
+    Require(profile.registered && profile.support && !profile.native_support,"the gun is braced away from its native support hand");
+    auto on_point=[&](const vr::WeaponFrame& f) {return (f.left_hand.position-vr::Attach(f.aim,{{},profile.support_palm,true}).position).Length()<1e-5f;};
+    left.grip={{},vr::Attach(registered.aim,{{},profile.support_palm+vr::Vec3{.03f,-.02f,0},true}).position,true};left.squeeze=1;
+    auto braced=tick();
+    Require(braced.two_handed && vr::Dot(vr::Rotate(braced.aim.rotation,{0,0,-1}),vr::Rotate(registered.aim.rotation,{0,0,-1}))>.99999f,
+        "bracing attaches without an aim jump");
+    Require(on_point(braced),"the drawn support hand sits on the support point, not at the controller");
+    left.grip.position=left.grip.position+vr::Rotate(right.aim.rotation,{.06f,.04f,0});
+    auto moved=tick();
+    float turn=vr::Dot(vr::Rotate(moved.aim.rotation,{0,0,-1}),vr::Rotate(right.aim.rotation,{0,0,-1}));
+    Require(moved.two_handed && on_point(moved) && (profile.steer ? turn<.999f:turn>.99999f),
+        profile.steer ? "the support hand steers the gun":"a pistol keeps the shooting hand's aim");
+    left.squeeze=0;Require(!tick().two_handed,"releasing grip lets go");
+    checking="";
 }
 // Reloads must tolerate imprecise hands: sweep approach errors instead of checking one ideal pose.
 static void CheckSocketForgiveness(const char* name) {
@@ -256,18 +287,20 @@ static void CheckSocketForgiveness(const char* name) {
     Require(!state.captured,"moving clearly off the path releases the capture");
     Require(!Captures(feed,gun,Approach(feed,gun,-.07f,{},0,0)),"ammunition far outside the opening is not captured");
 }
-// Palms measured from the first level's native rigs: a support palm counts only on the gun,
-// and the window keeps the hands at least 10 cm apart.
+// Palms measured from the first level's native rigs: a native support palm counts only on the
+// gun; every other gun is braced beside its grip (a pistol) or under its barrel.
 static void CheckPalmRegistration() {
     checking="palm registration";
-    auto uzi=vr::Profile("BG1_SMG");vr::RegisterPalms(uzi,{.0279f,-.0398f,.0212f},{-.2324f,-.4645f,.2983f});
-    Require(uzi.registered && !uzi.support,"a native support hand hanging beside the gun offers no support");
+    vr::Vec3 rear{.0279f,-.0398f,.0212f};
+    auto uzi=vr::Profile("BG1_SMG");vr::RegisterPalms(uzi,rear,{-.2324f,-.4645f,.2983f});
+    Require(uzi.registered && uzi.support && !uzi.native_support && uzi.steer &&
+        (uzi.support_palm-vr::Vec3{0,rear.y+.04f,rear.z-.14f}).Length()<1e-6f,"a gun whose native support hand hangs beside it is braced under its barrel");
+    auto glock=vr::Profile("BG1_GK1");vr::RegisterPalms(glock,rear,{-.2324f,-.4645f,.2983f});
+    Require(glock.support && !glock.native_support && !glock.steer,"a pistol is braced beside its grip and aimed with the shooting hand");
     auto rpg=vr::Profile("BG1_RPG");vr::RegisterPalms(rpg,{.026f,-.0544f,-.3881f},{-.0368f,-.0624f,-.5515f});
-    Require(rpg.support && std::fabs(rpg.support_back-.0634f)<1e-3f,"a short launcher grip keeps the hands 10 cm apart");
-    vr::RegisterPalms(rpg,{.026f,-.0544f,-.3881f},{-.0368f,-.0624f,-.4881f});vr::RegisterPalms(rpg,{.026f,-.0544f,-.3881f},{-.0368f,-.0624f,-.5515f});
-    Require(std::fabs(rpg.support_back-.0634f)<1e-3f,"a refined measurement restores the window an early one narrowed");
+    Require(rpg.native_support && rpg.steer,"a launcher's native support palm steers");
     auto ak=vr::Profile("BG1_AK1");
-    Require(ak.support && ak.support_back==.12f,"the rifle fore-end keeps its full window");
+    Require(ak.native_support && ak.steer,"the rifle fore-end steers");
     checking="";
 }
 // The full live sequence through UpdateWeapon, with a tilted, offset hand and no exact poses.
@@ -574,7 +607,13 @@ int main(int argc,char** argv) {
     Require(std::fabs(supported.aim.rotation.w-1)<.0001f,"pistol support preserves the shooting hand's aim");
     hand.squeeze=0;brace();hand.squeeze=1;Require(brace().ammo.loaded==12,"regripping a pistol is safe");
     tracking.hands[1].primary=true;brace();supported=brace();
-    Require(braced.loaded==0 && vr::PresentAmmo(supported)==vr::AmmoPresentation::Hidden,"only the eject button removes the pistol magazine");
+    Require(braced.loaded==0 && supported.magazine_dropping && !supported.magazine_in_hand,"only the eject button removes the pistol magazine");
+    // The ejected magazine falls out of the well, then goes.
+    auto falling=brace();
+    for(int i=0;i<4;i++) falling=brace(); // ticks advance at most 50 ms
+    Require(falling.magazine.position.y<supported.magazine.position.y-.1f,"an ejected magazine falls");
+    for(int i=0;i<20;i++) falling=brace();
+    Require(!falling.magazine_dropping && vr::PresentAmmo(falling)==vr::AmmoPresentation::Hidden,"a dropped magazine goes after falling");
     tracking.hands[1].primary=false;hand.squeeze=0;brace();hand.grip.position={-.24f,1.12f,.10f};hand.squeeze=1;
     Require(vr::PresentAmmo(brace())==vr::AmmoPresentation::Held,"retrieved pistol magazine is visible in the hand");
     hand.grip.position={-.5f,1.4f,-.6f};hand.squeeze=0;
@@ -611,6 +650,7 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_RPG",74,{0,3,1});
     CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
+    CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();
     std::puts("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles and rig restoration passed");
 }

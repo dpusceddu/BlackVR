@@ -18,8 +18,7 @@ from preview import Hand, Pose, Preview, POUCH, add, cross, dot, frame, length, 
 WEAPONS = ['BG1_PST', 'BG1_SHG', 'BG1_AK1', 'BG1_SMG', 'BG1_RPG', 'BG1_SNR', 'BG1_ASR', 'BG1_HVY', 'BG1_BNS',
            'BG1_SM3', 'BG1_P90', 'BG1_M16', 'BG1_GK1', 'BG1_MP1', 'BG1_GRL', 'BG1_MGN', 'BG1_RM1']
 GRIP_TOLERANCE = .015     # drawn rear palm to the right controller
-HAND_JITTER = .015        # left-hand miss while braced; at the closest the window allows it turns the aim
-SUPPORT_TOLERANCE = .04   # drawn support palm from the left controller, across and along the barrel
+SUPPORT_TOLERANCE = .04   # drawn support palm from the gun's support palm
 BASE = (.18, 1.32, -.32)  # right controller for a relaxed aim straight ahead
 REST = (-.30, 1.15, -.15) # left controller out of the way
 
@@ -57,48 +56,57 @@ class Run:
             self.p.left = Hand(REST)
             self.p.right = Hand(add(BASE, self.jitter(.03)), qeuler(yaw, pitch, self.rng.uniform(-10, 10)))
             s = self.p.step()
-            worst = max(worst, float(s.get('drawn_rear_distance', 'nan')))
-        self.check(weapon, 'grip on controller', worst < GRIP_TOLERANCE, f'drawn rear palm up to {worst*100:.1f} cm from the right grip')
+            worst = max(worst, float(s.get('drawn_rear_distance', 'inf')))  # missing counts as a miss
+        if s.flag('registered'):
+            self.check(weapon, 'grip on controller', worst < GRIP_TOLERANCE, f'drawn rear palm up to {worst*100:.1f} cm from the right grip')
+        else:
+            self.info('grip', f'authored grasp, not registered: drawn rear palm up to {worst*100:.1f} cm from the right grip')
 
     def support(self, weapon):
-        """Brace, then aim around, shoulder the gun and slide the hand along the fore-end."""
-        s = self.relax(); support = s.vec('support_palm'); right = Pose(BASE)
-        back, front = min(.10, float(s['support_back']) - .015), min(.08, float(s['support_front']) - .02)
+        """Brace near the support palm, then aim around, shoulder the gun and let the closed left hand
+        wander well off the support palm: the hold lasts until the grip opens."""
+        s = self.relax(); support = s.vec('support_palm'); rear = s.vec('rear_palm'); steer = s.flag('steer'); right = Pose(BASE)
         gun = self.gun_for(s, right)
-        self.p.left = Hand(gun.apply(add(support, self.jitter(.02))), qmul(right.rotation, self.twist(20)), grip=0)
+        self.p.left = Hand(gun.apply(add(support, self.jitter(.03))), qmul(right.rotation, self.twist(20)), grip=0)
         self.p.step(); self.p.left.grip = 1.0; s = self.p.step()
-        if not self.check(weapon, 'support attaches', s.flag('two_handed'), f'left hand within 2 cm of the drawn support palm'):
+        if not self.check(weapon, 'support attaches', s.flag('two_handed'), 'left hand within 3 cm of the support palm'):
             return
-        held = True; worst_aim = worst_across = worst_along = worst_grip = 0.0
+        # A steering hand keeps its place across the barrel; otherwise the shooting hand aims alone.
+        def across(s):
+            local = sub(s.pose('drawn_aim').local(s.pose('drawn_left').position), rear); return local[0], local[1]
+        held_across = across(s)
+        worst_aim = worst_grip = worst_drawn = 0.0
         for k in range(12):
             t = k / 11
             rotation = qeuler(25 * math.sin(2 * math.pi * t), 12 * math.sin(4 * math.pi * t), 6 * math.sin(6 * math.pi * t))
             right = Pose(add(BASE, (0, .05 * t, .15 * t), self.jitter(.01)), rotation)
             gun = self.gun_for(s, right)
-            slide = (0, 0, back - (back + front) * math.sin(math.pi * t))  # along the fore-end, inside its window
+            wander = (.08 * math.sin(2 * math.pi * t), .05 * math.sin(4 * math.pi * t), -.15 * math.sin(math.pi * t))
             self.p.right = Hand(right.position, right.rotation)
-            self.p.left = Hand(gun.apply(add(support, slide, self.jitter(.015))), qmul(rotation, self.twist(20)), grip=1.0)
+            self.p.left = Hand(gun.apply(add(support, wander, self.jitter(.015))), qmul(rotation, self.twist(20)), grip=1.0)
             s = self.p.step()
-            held = held and s.flag('two_handed')
             if not s.flag('two_handed'):
-                self.check(weapon, 'support holds while aiming', False, f'let go at frame {k}'); return
+                self.check(weapon, 'support holds while gripped', False, f'let go at frame {k}'); return
             drawn = s.pose('drawn_aim')
-            worst_aim = max(worst_aim, math.degrees(math.acos(max(-1, min(1, dot(qrot(drawn.rotation, (0, 0, -1)), qrot(rotation, (0, 0, -1))))))))
+            if steer:
+                now = across(s); worst_aim = max(worst_aim, math.hypot(now[0] - held_across[0], now[1] - held_across[1]) * 100)
+            else:
+                worst_aim = max(worst_aim, math.degrees(math.acos(max(-1, min(1, dot(qrot(drawn.rotation, (0, 0, -1)), qrot(rotation, (0, 0, -1))))))))
             worst_grip = max(worst_grip, float(s['drawn_rear_distance']))
-            error = s.vec('drawn_support_error')
-            worst_across = max(worst_across, math.hypot(error[0], error[1])); worst_along = max(worst_along, abs(error[2]))
-        self.check(weapon, 'support holds while aiming', held, f'12 frames of aiming, shouldering and sliding {back*100:.0f} cm back to {front*100:.0f} cm forward')
-        # The aim follows the line between the hands, so the left hand's miss turns it by up to
-        # atan(miss / spacing) at the closest spacing reached, plus the right hand's 1 cm.
-        rear = s.vec('rear_palm'); spacing = abs(support[2] - rear[2]) - back
-        tolerance = math.degrees(math.atan((HAND_JITTER + .01) / spacing)) + 1
-        self.check(weapon, 'grip stays on the controller while braced', worst_grip < GRIP_TOLERANCE, f'drawn rear palm up to {worst_grip*100:.1f} cm from the right grip')
-        self.check(weapon, 'aim follows the hands', worst_aim < tolerance, f'up to {worst_aim:.1f} degrees off, allowed {tolerance:.1f} at {spacing*100:.0f} cm spacing')
-        # A pump gun draws the hand on the pump wherever the controller holds the fore-end.
-        pump = s.flag('pump')
-        self.check(weapon, 'drawn support hand', worst_across < SUPPORT_TOLERANCE and (pump or worst_along < SUPPORT_TOLERANCE),
-                   f'up to {worst_across*100:.1f} cm across and {worst_along*100:.1f} cm along the barrel from the left controller'
-                   + (' (on the pump)' if pump else ''))
+            # The drawn palm stays on the support palm, wherever the controller is.
+            palm = add(s.vec('drawn_support_error'), drawn.local(s.pose('drawn_left').position))
+            pump = s.flag('pump') and s.get('reload_phase') != 'ready'
+            if not pump: worst_drawn = max(worst_drawn, length(sub(palm, support)))
+        self.check(weapon, 'support holds while gripped', True, '12 frames of aiming and shouldering with the left hand up to 15 cm off the support palm')
+        if s.flag('registered'):
+            self.check(weapon, 'grip stays on the controller while braced', worst_grip < GRIP_TOLERANCE, f'drawn rear palm up to {worst_grip*100:.1f} cm from the right grip')
+        if steer:
+            self.check(weapon, 'aim follows the hands', worst_aim < .2, f'support hand up to {worst_aim:.2f} cm off its line across the barrel')
+        else:
+            self.check(weapon, 'shooting hand aims alone', worst_aim < 1, f'up to {worst_aim:.1f} degrees from the right controller')
+        self.check(weapon, 'drawn support hand stays on the gun', worst_drawn < SUPPORT_TOLERANCE, f'drawn palm up to {worst_drawn*100:.1f} cm from the support palm')
+        self.p.left.grip = 0.0; s = self.p.step()
+        self.check(weapon, 'opening the grip lets go', not s.flag('two_handed'), s.get('two_handed', ''))
         self.p.left = Hand(REST); self.p.step()
 
     def take(self, weapon):
@@ -200,9 +208,11 @@ class Run:
     def weapon(self, weapon):
         print(weapon, flush=True)
         if weapon != 'BG1_PST': self.p.give(weapon)
+        # The first-person gun is not drawn for the first seconds of the level.
+        for _ in range(60):
+            if 'drawn_rear_distance' in self.relax(): break
         self.grip(weapon)
-        if self.p.state().flag('support'): self.support(weapon)
-        else: self.info('support', 'skipped: no registered support palm on the gun')
+        self.support(weapon)
         s = self.p.state()
         if not s.flag('socketed'):
             self.info('loading', 'skipped: this weapon still loads by releasing the grip near the well'); return

@@ -16,6 +16,12 @@ Quat FromTo(Vec3 a,Vec3 b) {
     float n=std::sqrt(q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w);
     return {q.x/n,q.y/n,q.z/n,q.w/n};
 }
+// A rotation turned further about a unit axis.
+Quat Turned(Quat q,Vec3 axis,float angle) {
+    float s=std::sin(angle*.5f);q=Multiply({axis.x*s,axis.y*s,axis.z*s,std::cos(angle*.5f)},q);
+    float n=std::sqrt(q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w);
+    return {q.x/n,q.y/n,q.z/n,q.w/n};
+}
 }
 bool ManualReloadEnabled() {
     static bool enabled=[] {auto* v=std::getenv("BLACK_VR_MANUAL_RELOAD");return !v || std::string(v)!="0";}();
@@ -27,27 +33,30 @@ WeaponProfile Profile(const std::string& name) {
     p.loader=Loader::Magazine;
     auto code=name.substr(4);
     if(code=="PST" || code=="PS5" || code.rfind("GK",0)==0 || code.rfind("MC",0)==0) {
-        p.muzzle={0,.04f,-.20f};p.magazine={0,-.07f,.015f};p.mechanism={0,.055f,-.035f};p.support_distance=.02f;p.pistol=true;
+        p.muzzle={0,.04f,-.20f};p.magazine={0,-.07f,.015f};p.mechanism={0,.055f,-.035f};p.pistol=true;
     }
     p.pistol_grasp.enabled=code=="PST";
     if(code.rfind("SH",0)==0 || code.rfind("RM",0)==0) {
-        p.loader=Loader::Tube;p.muzzle={0,.04f,-.65f};p.magazine={0,-.035f,-.20f};p.mechanism={0,0,-.35f};p.support_distance=.35f;
+        p.loader=Loader::Tube;p.muzzle={0,.04f,-.65f};p.magazine={0,-.035f,-.20f};p.mechanism={0,0,-.35f};
     }
     p.spas_grasp.enabled=code=="SHG";
     if(code=="RPG" || code=="GRL") {
         p.loader=Loader::Single;p.muzzle={0,.04f,-.65f};p.magazine={0,.04f,-.50f};p.mechanism={0,.04f,-.30f};
     }
     // Socketed loading and rail actions.
-    if(p.pistol_grasp.enabled) {p.socketed=p.action=true;p.feed=PistolWell();p.rail=PistolSlide();}
+    // The authored pistol is braced beside its grip, where the left hand wraps the right.
+    if(p.pistol_grasp.enabled) {p.socketed=p.action=true;p.feed=PistolWell();p.rail=PistolSlide();p.support_palm={-.04f,-.025f,-.02f};}
     if(p.spas_grasp.enabled) {
         const auto& spas=p.spas_grasp;
         p.socketed=p.action=p.pump=true;p.feed=SpasGate(spas);p.rail=SpasPump(spas);p.seating_seconds=.18f;
-        p.support_capture=spas.support_capture;p.support_reach_back=.12f;p.support_front=.25f;
         RegisterPalms(p,spas.rear_palm,p.rail.rest);
     }
     // Other magazine weapons take their seat, bolt and palms from the native rig. The revolver's
     // cylinder is not a magazine well.
-    if(p.loader==Loader::Magazine && !p.pistol_grasp.enabled && code!="MGN") {p.socketed=p.action=p.rig_seat=true;p.feed.key={0,0,-1};}
+    // They are held in the pistol's measured grasp, the magazine's rig pivot where the pistol's is.
+    if(p.loader==Loader::Magazine && !p.pistol_grasp.enabled && code!="MGN") {
+        p.socketed=p.action=p.rig_seat=true;p.feed.key={0,0,-1};p.item_from_hand=PistolGrasp{}.magazine_from_hand;
+    }
     if(code=="AK1") {
         // Measured from BG1_AK1's native rig in the preview; the live rig report refines them.
         p.magazine={0,-.0507f,.2690f};p.mechanism={0,.0521f,.2859f};
@@ -65,7 +74,7 @@ WeaponProfile Profile(const std::string& name) {
     if(code=="MGN") {
         // The cylinder swings out a quarter turn on its crane, and a speedloader pushes six rounds
         // in from behind, turned to the chambers but taken at any roll.
-        p.socketed=p.breech=true;p.breech_swing=1.5707963f;
+        p.socketed=p.breech=p.pistol=true;p.breech_swing=1.5707963f; // braced like a pistol
         p.feed.seated={{0,0,.2300f,.9732f},{-.0305f,.0118f,-.0617f},true};
         p.feed.open=p.feed.seated;p.feed.open.position.z+=.04f;
     }
@@ -85,10 +94,12 @@ WeaponProfile Profile(const std::string& name) {
     return p;
 }
 void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm) {
-    p.registered=true;p.rear_palm=rear_palm;p.support_palm=support_palm;
-    Vec3 line=support_palm-rear_palm;float ahead=-line.z;
-    p.support=std::sqrt(line.x*line.x+line.y*line.y)<.15f && ahead>.12f;
-    p.support_back=std::min(p.support_reach_back,std::max(0.f,ahead-.10f));
+    p.registered=true;p.rear_palm=rear_palm;
+    Vec3 line=support_palm-rear_palm;
+    p.native_support=std::sqrt(line.x*line.x+line.y*line.y)<.15f && -line.z>.12f;
+    p.support_palm=p.native_support ? support_palm:p.pistol ? rear_palm+Vec3{-.04f,-.025f,-.02f}:
+        Vec3{0,rear_palm.y+.04f,rear_palm.z-.14f};
+    p.steer=!p.pistol && -(p.support_palm-rear_palm).z>.12f;
 }
 const char* PhaseName(ReloadPhase phase) {
     switch(phase) {
@@ -108,9 +119,12 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     static std::string equipped_name;static uint64_t generation=0;
     static bool gripped=false,pressed=false,empty_reload=false,racking=false,pump_back=false;
     static Vec3 rack_start;
-    static Vec3 support_axis;
     static float support_x=0,support_y=0; // support hand's offset across the barrel from the rear palm
     static double eject_start=0;static bool eject_sent=false,left_tracked=false;
+    // An ejected magazine falls from the well under gravity for a second, then goes. The game's floor
+    // is not at the tracked floor's height, so it is not laid on either.
+    struct Drop {float age=-1;Pose pose;Vec3 velocity,spin;};
+    static Drop drop;
     static double previous_time=0;
     // Interaction primitives own their state; it never outlives the weapon generation.
     struct Mechanics {SocketState socket;RailState rail;};
@@ -119,7 +133,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     bool fired=id==frame.id && name==equipped_name && ammo.loaded<frame.ammo.loaded;
     // Native pickups can replace the weapon in the same object. Address alone is not identity.
     if(id!=frame.id || name!=equipped_name) {
-        equipped_name=name;frame={};frame.id=id;frame.generation=++generation;frame.profile=Profile(name);mechanics={};
+        equipped_name=name;frame={};frame.id=id;frame.generation=++generation;frame.profile=Profile(name);mechanics={};drop={};
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
         empty_reload=racking=pump_back=false;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=tracking.hands[0].grip.valid;
@@ -139,6 +153,16 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     }
     auto finish=[&] {
         frame.magazine_in_hand=frame.phase==ReloadPhase::FreshMagazine || frame.phase==ReloadPhase::Seating;
+        if(drop.age>=0) {
+            drop.age+=dt;drop.velocity.y-=9.8f*dt;
+            auto& at=drop.pose.position;at=at+drop.velocity*dt;
+            if(float rate=drop.spin.Length();rate>0) drop.pose.rotation=Turned(drop.pose.rotation,drop.spin*(1/rate),rate*dt);
+            if(drop.age>1) drop.age=-1;
+        }
+        // Fresh ammunition replaces the falling magazine, which is drawn from the same bones.
+        if(frame.phase!=ReloadPhase::Removed) drop.age=-1;
+        frame.magazine_dropping=drop.age>=0;
+        if(frame.magazine_dropping) frame.magazine=drop.pose;
         frame.can_fire=frame.phase==ReloadPhase::Ready;
         // A pump is worked by the supporting hand, which keeps holding through the stroke.
         frame.two_handed=frame.two_handed && (frame.can_fire || (frame.profile.pump && frame.phase==ReloadPhase::NeedsRack));
@@ -209,46 +233,44 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     bool supported=frame.two_handed;
     Vec3 relative=Rotate(Conjugate(right.aim.rotation),left.grip.position-frame.aim.position);
     if(frame.profile.registered) {
-        // The support hand slides along a line parallel to the barrel. Its offset across the
-        // barrel is fixed when it takes hold, and the gun turns about the rear palm so that
-        // line passes through the hand wherever along it the hand is. Shouldering the gun
-        // changes the hands' spacing, never the aim, and cannot detach the support.
+        // The hand takes hold near the gun's support palm and keeps hold for as long as its grip
+        // stays closed, wherever it drifts; the drawn hand stays on the support palm. Where the
+        // hands are far enough apart, the gun turns about the rear palm so that the line from it,
+        // at the offset across the barrel the hand had when it took hold, points at the left
+        // controller: shouldering the gun or sliding the hand along it never moves the aim.
         const auto& profile=frame.profile;
-        auto candidate=frame.aim;
         auto span=left.grip.position-right.grip.position; // the rear palm sits on the right grip
-        Vec3 line=profile.support_palm-profile.rear_palm;
         bool phase=frame.phase==ReloadPhase::Ready || (profile.pump && frame.phase==ReloadPhase::NeedsRack);
-        float along=-1;
-        if(supported && left.grip.valid) {
-            float length=span.Length(),forward=length*length-support_x*support_x-support_y*support_y;
-            if(forward>.0025f) {
-                along=std::sqrt(forward);
-                Vec3 local{support_x/length,support_y/length,-along/length};
-                candidate.rotation=Multiply(FromTo(Rotate(right.aim.rotation,local),span),right.aim.rotation);
-                candidate=GunFromGrip(profile.rear_palm,right.grip,candidate);
-            }
-        } else if(left.grip.valid) {
-            auto local=Rotate(Conjugate(candidate.rotation),span);
-            float x=local.x-line.x,y=local.y-line.y;
-            if(std::sqrt(x*x+y*y)<profile.support_capture) {along=-local.z;support_x=local.x;support_y=local.y;}
+        bool hold=profile.support && left.grip.valid && grip && phase;
+        if(hold && !supported) {
+            auto local=Rotate(Conjugate(frame.aim.rotation),span);
+            hold=(local-(profile.support_palm-profile.rear_palm)).Length()<profile.support_capture;
+            support_x=local.x;support_y=local.y;
         }
-        frame.two_handed=profile.support && left.grip.valid && grip && phase &&
-            along>-line.z-profile.support_back && along<-line.z+profile.support_front;
+        frame.two_handed=hold;
         if(frame.two_handed) {
             if(!supported) RequestHaptic(0,.2f,.025f);
-            frame.aim=candidate;
+            float length=span.Length(),forward=length*length-support_x*support_x-support_y*support_y;
+            if(profile.steer && forward>.0025f) {
+                auto from=Rotate(right.aim.rotation,Vec3{support_x,support_y,-std::sqrt(forward)}*(1/length));
+                // Hands crossed or folded back would turn the gun around; the right hand aims alone then.
+                if(Dot(from,span*(1/length))>.5f) {
+                    auto steered=frame.aim;steered.rotation=Multiply(FromTo(from,span),right.aim.rotation);
+                    frame.aim=GunFromGrip(profile.rear_palm,right.grip,steered);
+                }
+            }
             if(spas.enabled) frame.left_hand=SpasPumpHand(spas,frame.aim);
+            else if(!profile.native_support) frame.left_hand={left.grip.rotation,Attach(frame.aim,{{},profile.support_palm,true}).position,true};
         }
     } else {
-        Vec3 support{frame.profile.pistol ? -.04f:0.f,-.025f,-frame.profile.support_distance};
-        float support_range=(relative-support).Length();
-        frame.two_handed=left.grip.valid && grip && frame.phase==ReloadPhase::Ready &&
-            support_range<(supported ? .48f:.25f);
-        if(frame.two_handed && !frame.profile.pistol && relative.Length()>.10f) {
-            // Keep the existing aim when the support hand attaches; subsequent hand movement steers the gun.
-            if(!supported) {support_axis=Unit(relative);RequestHaptic(0,.2f,.025f);}
-            auto from=Rotate(right.aim.rotation,support_axis);
-            frame.aim.rotation=Multiply(FromTo(from,left.grip.position-frame.aim.position),right.aim.rotation);
+        // An unregistered gun (the authored pistol) aims with the right hand alone.
+        const auto& support=frame.profile.support_palm;
+        bool hold=frame.profile.support && left.grip.valid && grip && frame.phase==ReloadPhase::Ready;
+        if(hold && !supported) hold=(relative-support).Length()<frame.profile.support_capture;
+        frame.two_handed=hold;
+        if(hold) {
+            if(!supported) RequestHaptic(0,.2f,.025f);
+            frame.left_hand.position=Attach(frame.aim,{{},support,true}).position;
         }
     }
     if(!left.grip.valid) {racking=pump_back=false;mechanics.rail={};frame.mechanism_pull=0;return finish();}
@@ -264,6 +286,12 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             empty_reload=ammo.loaded==0 || profile.breech; // an opened breech always needs closing
             ammo.reserve+=ammo.loaded;ammo.loaded=0; // retained rounds return to the pouch, once
             frame.phase=ReloadPhase::Removed;
+            if(profile.loader==Loader::Magazine && !profile.breech && profile.socketed) {
+                // Out of the well along its path, with a slight tumble.
+                drop={0,SocketPose(profile.feed,frame.aim,1),Rotate(frame.aim.rotation,SocketAxis(profile.feed)*-.6f),
+                    Rotate(frame.aim.rotation,{2.5f,0,1.f})};
+                drop.pose.valid=true; // a rig-measured seat carries positions only
+            }
             RequestHaptic(0,.35f,.04f);RequestHaptic(1,.25f,.04f);
         }
     }
