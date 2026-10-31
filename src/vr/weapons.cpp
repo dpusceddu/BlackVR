@@ -119,6 +119,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     static std::string equipped_name;static uint64_t generation=0;
     static bool gripped=false,pressed=false,empty_reload=false,racking=false,pump_back=false;
     static Vec3 rack_start;
+    static double stroke_start=0;static Vec3 stroke_from; // when and where a ready pump's stroke left the front
     static float support_x=0,support_y=0; // support hand's offset across the barrel from the rear palm
     static double eject_start=0;static bool eject_sent=false,left_tracked=false;
     // An ejected magazine falls from the well under gravity for a second, then goes. The game's floor
@@ -145,10 +146,12 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         RigReport seen;{std::lock_guard guard(weapon_lock);seen=rig_report;}
         auto& profile=frame.profile;
         if(seen.generation==frame.generation) {
-            if(profile.rig_seat && seen.seat) {
+            // Nothing moves under the hand: a seat holding captured ammunition, or an action being worked,
+            // keeps its place until let go.
+            if(profile.rig_seat && seen.seat && !mechanics.socket.captured) {
                 SeatSocket(profile.feed,seen.seat_at+profile.breech_shift,profile.feed_axis,profile.feed_travel);profile.magazine=seen.seat_at;
             }
-            if(profile.rig_seat && seen.action) {profile.mechanism=seen.action_at;profile.rail.rest=seen.action_at+profile.breech_shift;}
+            if(profile.rig_seat && seen.action && !mechanics.rail.held) {profile.mechanism=seen.action_at;profile.rail.rest=seen.action_at+profile.breech_shift;}
             if(seen.palms) RegisterPalms(profile,seen.rear_palm,seen.support_palm);
         }
     }
@@ -164,7 +167,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(frame.phase!=ReloadPhase::Removed) drop.age=-1;
         frame.magazine_dropping=drop.age>=0;
         if(frame.magazine_dropping) frame.magazine=drop.pose;
-        frame.can_fire=frame.phase==ReloadPhase::Ready;
+        frame.can_fire=frame.phase==ReloadPhase::Ready && !(racking && frame.mechanism_pull>.1f); // out of battery
         // A pump is worked by the supporting hand, which keeps holding through the stroke.
         frame.two_handed=frame.two_handed && (frame.can_fire || (frame.profile.pump && frame.phase==ReloadPhase::NeedsRack));
         frame.slide_grabbed=racking;
@@ -229,9 +232,15 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     frame.manual_pump=manual_pump;
     bool pump=frame.profile.loader==Loader::Tube && manual_pump && !frame.profile.socketed; // unsocketed tubes
     if(manual_pump && frame.profile.loader==Loader::Tube && frame.manual && fired && ammo.loaded>0 && frame.phase==ReloadPhase::Ready) {
-        frame.phase=ReloadPhase::NeedsRack;racking=pump_back=false;
+        frame.phase=ReloadPhase::NeedsRack;racking=pump_back=false;mechanics.rail={}; // the stroke starts where the hand is
     }
     bool supported=frame.two_handed;
+    // A hand taking hold nearer a slide or bolt than the support palm works the action instead.
+    auto nearer_action=[&](float to_support) {
+        const auto& profile=frame.profile;
+        return profile.socketed && profile.action && !profile.pump && !profile.breech &&
+            ReadRail(profile.rail,frame.aim,left.grip.position).distance<to_support;
+    };
     Vec3 relative=Rotate(Conjugate(right.aim.rotation),left.grip.position-frame.aim.position);
     if(frame.profile.registered) {
         // The hand takes hold near the gun's support palm and keeps hold for as long as its grip
@@ -245,7 +254,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         bool hold=profile.support && left.grip.valid && grip && phase;
         if(hold && !supported) {
             auto local=Rotate(Conjugate(frame.aim.rotation),span);
-            hold=(local-(profile.support_palm-profile.rear_palm)).Length()<profile.support_capture;
+            float to_support=(local-(profile.support_palm-profile.rear_palm)).Length();
+            hold=to_support<profile.support_capture && !nearer_action(to_support);
             support_x=local.x;support_y=local.y;
         }
         frame.two_handed=hold;
@@ -267,7 +277,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         // An unregistered gun (the authored pistol) aims with the right hand alone.
         const auto& support=frame.profile.support_palm;
         bool hold=frame.profile.support && left.grip.valid && grip && frame.phase==ReloadPhase::Ready;
-        if(hold && !supported) hold=(relative-support).Length()<frame.profile.support_capture;
+        if(hold && !supported) hold=(relative-support).Length()<frame.profile.support_capture && !nearer_action((relative-support).Length());
         frame.two_handed=hold;
         if(hold) {
             if(!supported) RequestHaptic(0,.2f,.025f);
@@ -286,7 +296,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(ammo.reserve+ammo.loaded<=65535) {
             empty_reload=ammo.loaded==0 || profile.breech; // an opened breech always needs closing
             ammo.reserve+=ammo.loaded;ammo.loaded=0; // retained rounds return to the pouch, once
-            frame.phase=ReloadPhase::Removed;frame.sounds|=SoundUnload;
+            frame.phase=ReloadPhase::Removed;frame.sounds|=SoundUnload;mechanics.rail={};racking=false;frame.mechanism_pull=0;
             if(profile.loader==Loader::Magazine && !profile.breech && profile.socketed) {
                 // Out of the well along its path, with a slight tumble.
                 drop={0,SocketPose(profile.feed,frame.aim,1),Rotate(frame.aim.rotation,SocketAxis(profile.feed)*-.6f),
@@ -355,9 +365,38 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             RequestHaptic(0,.45f,.045f);RequestHaptic(1,.3f,.045f);
         }
     }
-    if(frame.phase==ReloadPhase::NeedsRack && action) {
+    // A ready gun's action can be worked too: it throws out the chambered round, and the next feeds.
+    bool chambered=frame.phase==ReloadPhase::Ready && action && !profile.breech;
+    if((frame.phase==ReloadPhase::NeedsRack || chambered) && action) {
         auto& rail=mechanics.rail;
-        if(profile.pump) {
+        if(profile.pump && chambered) {
+            // A braced hand pumps a ready gun only with a deliberate back stroke: the hand itself pulls
+            // 85% of the travel back along the barrel within 0.35 s of leaving the front. Shouldering the
+            // gun moves the gun, not the hand, and slower travel along the fore-end only moves where a
+            // stroke starts. The back stroke throws out the chambered shell, and the pump then needs its
+            // forward stroke, as after a shot.
+            auto along=ReadRail(profile.rail,frame.aim,left.grip.position).along;
+            double now=tracking.display_seconds;
+            if(!frame.two_handed) rail={};
+            else {
+                if(!rail.held) rail={true,false,along,0};
+                if(along<rail.grab) rail.grab=along;
+                rail.pull=std::clamp((along-rail.grab)/profile.rail.travel,0.f,1.f);
+                float moved=Dot(left.grip.position-stroke_from,Rotate(frame.aim.rotation,profile.rail.axis))/profile.rail.travel;
+                if(rail.pull<.1f || now-stroke_start>.35) {
+                    if(rail.pull>=.1f) {rail.grab=along;rail.pull=0;} // too slow for a stroke: it starts again here
+                    stroke_start=now;stroke_from=left.grip.position;moved=0;
+                }
+                if(rail.pull>=.85f && moved>=.85f) {
+                    if(ammo.loaded>0) ammo.loaded--;
+                    frame.phase=ReloadPhase::NeedsRack;pump_back=true;frame.sounds|=SoundCock;
+                    RequestHaptic(0,.3f,.03f);
+                }
+                frame.mechanism_pull=moved>=.5f*rail.pull ? rail.pull:0.f; // drawn moving only during a stroke
+            }
+            racking=false;
+            if(!rail.held) frame.mechanism_pull=0;
+        } else if(profile.pump) {
             // The supporting hand works the pump for as long as it holds the gun, wherever across the
             // fore-end it holds: the stroke is its travel along the barrel from where it took hold, and
             // pulling past either end only stops the pump there. The back stroke latches once a cycle at
@@ -373,7 +412,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             if(rail.held && rail.pull>=.85f && !pump_back) {pump_back=true;frame.sounds|=SoundCock;}
             racking=rail.held;frame.mechanism_pull=rail.held ? rail.pull:pump_back ? 1.f:0.f;
         } else {
-            if(!rail.held && grab) GrabRail(profile.rail,rail,frame.aim,left.grip.position);
+            if(!rail.held && grab && !frame.two_handed) GrabRail(profile.rail,rail,frame.aim,left.grip.position);
             if(rail.held && (!grip || !TrackRail(profile.rail,rail,frame.aim,left.grip.position))) rail={};
             racking=rail.held;frame.mechanism_pull=rail.pull;
         }
@@ -385,6 +424,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         }
         if(racking && spas_hand) frame.left_hand=SpasPumpHand(spas,frame.aim,rail.pull);
         if(profile.pump ? pump_back && rail.held && rail.pull<.3f : rail.pull>=1) {
+            if(chambered && !profile.pump && ammo.loaded>0) ammo.loaded--; // the chambered round is thrown out
             frame.phase=ReloadPhase::Ready;rail={};racking=pump_back=false;frame.mechanism_pull=0;empty_reload=false;
             frame.sounds|=profile.pump ? SoundCockReturn:SoundCock|SoundCockReturn; // a released slide or bolt springs back
             RequestHaptic(0,.4f,.04f);RequestHaptic(1,.3f,.04f);

@@ -42,6 +42,22 @@ class Run:
         v = (self.rng.gauss(0, 1), self.rng.gauss(0, 1), self.rng.gauss(0, 1))
         return scale(unit(sub(v, scale(axis, dot(v, axis)))), self.rng.uniform(0, metres))
 
+    def glide(self, left, right, steps=6):
+        """Move both hands to their next poses through intermediate ones, as hands move, not in one jump."""
+        def blend(a, b, t):
+            qa, qb = a.pose.rotation, b.pose.rotation
+            if dot(qa, qb) < 0: qb = scale(qb, -1)
+            q = add(scale(qa, 1 - t), scale(qb, t)); q = scale(q, 1 / length(q))
+            return add(scale(a.pose.position, 1 - t), scale(b.pose.position, t)), q
+        start_left, start_right = self.p.left, self.p.right
+        for k in range(1, steps):
+            t = k / steps
+            self.p.left = Hand(*blend(start_left, left, t), grip=left.grip)
+            self.p.right = Hand(*blend(start_right, right, t))
+            self.p.send(.06)
+        self.p.left, self.p.right = left, right
+        return self.p.step()
+
     def relax(self):
         self.p.left = Hand(REST); self.p.right = Hand(BASE); return self.p.step()
 
@@ -82,11 +98,12 @@ class Run:
             right = Pose(add(BASE, (0, .05 * t, .15 * t), self.jitter(.01)), rotation)
             gun = self.gun_for(s, right)
             wander = (.08 * math.sin(2 * math.pi * t), .05 * math.sin(4 * math.pi * t), -.15 * math.sin(math.pi * t))
-            self.p.right = Hand(right.position, right.rotation)
-            self.p.left = Hand(gun.apply(add(support, wander, self.jitter(.015))), qmul(rotation, self.twist(20)), grip=1.0)
-            s = self.p.step()
+            s = self.glide(Hand(gun.apply(add(support, wander, self.jitter(.015))), qmul(rotation, self.twist(20)), grip=1.0),
+                           Hand(right.position, right.rotation))
             if not s.flag('two_handed'):
-                self.check(weapon, 'support holds while gripped', False, f'let go at frame {k}'); return
+                self.check(weapon, 'support holds while gripped', False,
+                           f'let go at frame {k}: {s.get("reload_phase")}, can fire {s.get("can_fire")}, slide grabbed {s.get("slide_grabbed")}, clip {s.get("clip")}')
+                return
             drawn = s.pose('drawn_aim')
             if steer:
                 now = across(s); worst_aim = max(worst_aim, math.hypot(now[0] - held_across[0], now[1] - held_across[1]) * 100)
@@ -160,13 +177,16 @@ class Run:
                    + ('' if captured_at is not None else f'; socket read alignment,key,depth,lateral {reading} just outside'))
         self.p.left = Hand(REST); return self.p.step()
 
-    def rack(self, weapon):
+    def rack(self, weapon, name='rack'):
         s = self.p.state(); gun = s.pose('drawn_aim'); rest = s.vec('action'); axis = s.vec('rail_axis'); travel = float(s['rail_travel'])
         start = add(rest, self.jitter(.03))
         self.p.left = Hand(gun.apply(start), gun.rotation, grip=0); self.p.step()
+        trace = []
         for f in (0, .4, .8, 1.25):
             self.p.left = Hand(gun.apply(add(start, scale(axis, f * travel), self.jitter(.008))), gun.rotation, grip=1.0); s = self.p.step()
-        self.check(weapon, 'rack', s.flag('can_fire'), f'pulled from 3 cm off the drawn rest; ended {s.get("reload_phase")}')
+            trace.append(f"{s.get('reload_phase')}/{s.get('two_handed')}/{s.get('slide_grabbed')}/{s.get('mechanism_pull')}/{s.get('clip')}")
+        self.racked = trace
+        self.check(weapon, name, s.flag('can_fire'), f'pulled from 3 cm off the drawn rest; ended {s.get("reload_phase")}')
         self.p.left = Hand(REST); return self.p.step()
 
     def load(self, weapon, trial):
@@ -181,7 +201,12 @@ class Run:
             s = self.relax(); total = int(s['clip']) + int(s['reserve'])
             self.eject(weapon); self.take(weapon); s = self.load(weapon, f'tactical {trial + 1}')
             self.check(weapon, f'rounds {trial + 1}', int(s['clip']) + int(s['reserve']) == total, f"{s['clip']}+{s['reserve']} of {total}")
-        self.p.set_clip(0); self.relax(); self.eject(weapon); self.take(weapon); self.load(weapon, 'empty')
+        self.p.set_clip(0); self.relax(); self.eject(weapon); self.take(weapon); s = self.load(weapon, 'empty')
+        if s.flag('can_fire') and not s.flag('breech') and float(s['rail_travel']) > 0 and s.get('reload_phase') == 'ready':
+            # Racking a loaded gun throws out the chambered round.
+            before = int(s['clip']); s = self.rack(weapon, 'rack a loaded gun')
+            self.check(weapon, 'racking throws out a round', int(s['clip']) == before - 1,
+                       f"{before} -> {s['clip']}; phase/two-handed/grabbed/pull/clip per step {self.racked}")
 
     def shotgun(self, weapon):
         """Fire, pump while braced, then push shells into the loading gate."""
@@ -191,8 +216,9 @@ class Run:
         self.p.left = brace; self.p.step(); self.p.right.trigger = .9; self.p.step(.3); self.p.right.trigger = 0; s = self.p.step()
         self.check(weapon, 'shot needs pumping', s.get('reload_phase') == 'operate slide / bolt' and s.flag('two_handed'), s.get('reload_phase', ''))
         axis = s.vec('rail_axis'); travel = float(s['rail_travel'])
-        # Short of the end, then 40% past it, then most of the way forward.
-        for f in (.5, .9, 1.4, .6, .25):
+        # Short of the end, then 40% past it, then most of the way forward (within a hand's 1 cm miss of
+        # the 30% that counts as home).
+        for f in (.5, .9, 1.4, .6, .15):
             self.p.left = Hand(gun.apply(add(support, offset, scale(axis, f * travel), self.jitter(.01))), right.rotation, grip=1.0); s = self.p.step()
         self.check(weapon, 'pump', s.flag('can_fire') and s.flag('two_handed'),
                    f'braced {length(offset)*100:.1f} cm off the pump, overshot by 40%; ended {s.get("reload_phase")}, two-handed {s.get("two_handed")}')

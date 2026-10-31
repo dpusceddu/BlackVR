@@ -147,9 +147,11 @@ class Preview:
 
     def send(self, wait=.45):
         q = qeuler(self.head_yaw, self.head_pitch)
-        (self.dir / 'poses.toml').write_text(
+        # Written beside the file and renamed over it, so the game never reads half a pose file.
+        (self.dir / 'poses.partial').write_text(
             f'[head]\nposition=[{HEAD[0]},{HEAD[1]},{HEAD[2]}]\nrotation=[{q[0]:.6f},{q[1]:.6f},{q[2]:.6f},{q[3]:.6f}]\n'
             + self.left.toml('left') + self.right.toml('right'))
+        os.replace(self.dir / 'poses.partial', self.dir / 'poses.toml')
         self.sent = time.time()
         if wait: time.sleep(wait)
 

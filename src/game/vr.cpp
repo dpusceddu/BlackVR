@@ -270,6 +270,13 @@ void VrRig(bool begin) {
         if(!model_pose(shoulder_pose,shoulder_model) || !model_pose(pole_pose,pole_model)) continue;
         // The right palm stays on the gun grip.
         vr::Matrix desired_w=hand ? old_w:left_model;
+        // A registered gun's shooting palm stays on its rear palm, where the right controller holds the
+        // gun, whatever the native animation's sway does with the hand.
+        if(hand && gun.profile.registered && drawn_bone(knuckle[1])) {
+            vr::Matrix target;
+            if(model_pose(vr::Attach(gun.aim,{{},gun.profile.rear_palm,true}),target))
+                vr::Position(desired_w,vr::Position(target)+(vr::Position(old_w)-vr::Position(bone(knuckle[1])))*.5f);
+        }
         bool native_support=!hand && gun.two_handed && gun.profile.registered && gun.profile.native_support && !spas_hand;
         if(native_support) {
             // The native support hand stays on its palm on the gun, carried along by a pump, whatever
@@ -641,7 +648,8 @@ void VrTick(X86Context& ctx) {
         std::fprintf(output,"manual=%d\nreload_phase=%s\ncan_fire=%d\ntwo_handed=%d\nbreech=%d\nbreech_open=%.3f\n",interaction.manual,
                      vr::PhaseName(interaction.phase),interaction.can_fire,interaction.two_handed,interaction.profile.breech,interaction.breech_open);
         const auto& ammunition=interaction.magazine.position;
-        std::fprintf(output,"magazine_dropping=%d\nmagazine_at=%.4f,%.4f,%.4f\n",interaction.magazine_dropping,ammunition.x,ammunition.y,ammunition.z);
+        std::fprintf(output,"magazine_dropping=%d\nmagazine_at=%.4f,%.4f,%.4f\nmechanism_pull=%.3f\nslide_grabbed=%d\n",interaction.magazine_dropping,
+                     ammunition.x,ammunition.y,ammunition.z,interaction.mechanism_pull,interaction.slide_grabbed);
         const auto& feed=interaction.profile.feed.seated.position;const auto& rest=interaction.profile.rail.rest;
         const auto& rear=interaction.profile.rear_palm;auto rig=vr::ReadRig();
         std::fprintf(output,"socketed=%d\ncaptured=%d\nseat=%.4f,%.4f,%.4f\naction=%.4f,%.4f,%.4f\nregistered=%d\nrear_palm=%.4f,%.4f,%.4f\n",

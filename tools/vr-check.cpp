@@ -211,9 +211,11 @@ static void CheckSupportSliding(const char* name,uint32_t id,vr::Ammunition ammo
             vr::Rotate(f.aim.rotation,{0,0,0})))>.95f,"the barrel still points through the support hand");
     }
     auto shouldered=tick();
-    // Slide the support hand 8 cm back along the barrel: the aim must not change.
-    left.grip.position=left.grip.position-forward(shouldered.aim)*.08f;
-    auto slid=tick();
+    // Slide the support hand 8 cm back along the barrel over 1.6 s: the aim must not change, and a
+    // ready pump must not take it for a stroke.
+    int loaded=ammo.loaded;vr::WeaponFrame slid;
+    for(int i=0;i<32;i++) {left.grip.position=left.grip.position-forward(shouldered.aim)*.0025f;slid=tick();}
+    Require(slid.phase==vr::ReloadPhase::Ready && ammo.loaded==loaded,"sliding the hand along a ready pump does not cycle it");
     Require(slid.two_handed && vr::Dot(forward(slid.aim),forward(shouldered.aim))>.9999f,
         "sliding along the handguard keeps the aim");
     if(profile.pump) {
@@ -259,6 +261,53 @@ static void CheckBracedOffNative(const char* name,uint32_t id) {
     Require(moved.two_handed && on_point(moved) && (profile.steer ? turn<.999f:turn>.99999f),
         profile.steer ? "the support hand steers the gun":"a pistol keeps the shooting hand's aim");
     left.squeeze=0;Require(!tick().two_handed,"releasing grip lets go");
+    checking="";
+}
+// A ready gun's action can be worked: it throws out the chambered round and feeds the next.
+static void CheckChamberedRack(const char* name,uint32_t id) {
+    checking=name;auto profile=vr::Profile(name);
+    vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
+    auto& right=tracking.hands[1];auto& left=tracking.hands[0];
+    right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1.0f,-.1f},true};
+    vr::Ammunition ammo{10,20,profile.pistol ? 15:30};
+    if(profile.pump) ammo={6,20,6};
+    uint8_t heard=0;
+    auto tick=[&] {tracking.display_seconds+=.05;auto f=vr::UpdateWeapon(id,name,tracking,ammo);heard|=f.sounds;return f;};
+    auto first=tick();
+    if(profile.rig_seat || (!profile.registered && !profile.pistol_grasp.enabled)) {
+        // The rig reports the palms (BG1_RM1's, measured in the preview).
+        vr::RigReport rig{first.generation,false,false,true};rig.rear_palm={.0251f,.0033f,.2425f};rig.support_palm={-.0185f,-.0411f,-.1536f};
+        vr::PublishRig(rig);profile=tick().profile;
+    }
+    auto gun=tick().aim;
+    if(!profile.pump) {
+        const auto& rail=profile.rail;
+        auto at=[&](float pull) {return gun.position+vr::Rotate(gun.rotation,rail.rest+rail.axis*(rail.travel*pull)+vr::Vec3{0,.02f,0});};
+        left.grip={{},at(0),true};left.squeeze=1;
+        auto grabbed=tick();
+        Require(grabbed.slide_grabbed && !grabbed.two_handed,"gripping a ready gun's slide or bolt takes the action, not a two-handed hold");
+        left.grip.position=at(.5f);Require(!tick().can_fire,"a slide pulled back is out of battery");
+        heard=0;left.grip.position=at(1.1f);auto racked=tick();
+        Require(racked.can_fire && ammo.loaded==9 && ammo.reserve==20 && heard==(vr::SoundCock|vr::SoundCockReturn),
+            "racking a ready gun throws out the chambered round and sounds the action");
+        ammo.loaded=0;left.squeeze=0;tick();left.grip.position=at(0);left.squeeze=1;tick();left.grip.position=at(1.1f);tick();
+        Require(ammo.loaded==0,"racking an empty gun spends nothing");
+    } else {
+        left.grip={{},vr::Attach(gun,{{},profile.support_palm,true}).position,true};left.squeeze=1;
+        Require(tick().two_handed,"bracing a ready pump");
+        auto back=vr::Rotate(gun.rotation,profile.rail.axis);
+        // Pushing the gun out 9 cm in 0.15 s moves the gun, not the bracing hand: no stroke.
+        for(int i=0;i<3;i++) {right.grip.position=right.grip.position-back*.03f;right.aim.position=right.grip.position;tick();}
+        Require(vr::ReadWeapon().phase==vr::ReloadPhase::Ready && ammo.loaded==6,"pushing a braced pump gun out quickly does not cycle it");
+        for(int i=0;i<3;i++) {right.grip.position=right.grip.position+back*.03f;right.aim.position=right.grip.position;tick();}
+        heard=0;
+        for(int i=0;i<3;i++) {left.grip.position=left.grip.position+back*.03f;tick();}
+        auto opened=tick();
+        Require(opened.phase==vr::ReloadPhase::NeedsRack && ammo.loaded==5 && heard==vr::SoundCock,
+            "a deliberate back stroke on a ready pump throws out the chambered shell");
+        for(int i=0;i<3;i++) {left.grip.position=left.grip.position-back*.03f;tick();}
+        Require(vr::ReadWeapon().can_fire && ammo.loaded==5 && heard==(vr::SoundCock|vr::SoundCockReturn),"the forward stroke feeds the next shell");
+    }
     checking="";
 }
 // Reloads must tolerate imprecise hands: sweep approach errors instead of checking one ideal pose.
@@ -665,6 +714,7 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_RPG",74,{0,3,1});
     CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
+    CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();
     std::puts("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles and rig restoration passed");
