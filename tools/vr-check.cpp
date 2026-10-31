@@ -313,6 +313,58 @@ static void CheckChamberedRack(const char* name,uint32_t id) {
     }
     checking="";
 }
+// A seated magazine can be taken out by hand with its rounds, pushed back in, or dropped.
+static void CheckMagazineByHand(const char* name,uint32_t id) {
+    checking=name;
+    vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
+    auto& right=tracking.hands[1];auto& left=tracking.hands[0];
+    right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1.0f,-.1f},true};
+    vr::Ammunition ammo{20,40,30};
+    auto tick=[&] {tracking.display_seconds+=.05;return vr::UpdateWeapon(id,name,tracking,ammo);};
+    auto first=tick();
+    vr::RigReport rig{first.generation,false,false,true};rig.rear_palm={.0217f,-.0507f,.4689f};rig.support_palm={.0030f,-.0072f,.2035f};
+    vr::PublishRig(rig);
+    auto ready=tick();const auto profile=ready.profile;auto gun=ready.aim;
+    auto hand_at=[&](float depth) {
+        auto hand=vr::Detach(vr::SocketPose(profile.feed,gun,depth),profile.item_from_hand);hand.valid=true;return hand; // rig seats carry positions only
+    };
+    left.grip=hand_at(1);left.squeeze=0;tick();left.squeeze=1;
+    auto taken=tick();
+    Require(taken.phase==vr::ReloadPhase::FreshMagazine && taken.magazine_in_hand && !taken.two_handed && ammo.loaded==0 && ammo.reserve==40,
+        "gripping the seated magazine takes it out with its rounds, not a two-handed hold");
+    Require(tick().phase==vr::ReloadPhase::FreshMagazine,"a magazine just taken out is not pushed straight back");
+    for(float depth:{.6f,.2f,.4f,.8f}) {left.grip=hand_at(depth);tick();}
+    left.grip=hand_at(1.1f);tick();for(int i=0;i<4;i++) tick();
+    Require(ammo.loaded==20 && ammo.reserve==40 && vr::ReadWeapon().phase==vr::ReloadPhase::Ready,"pushed back in, it brings back its own rounds");
+    left.squeeze=0;tick();left.grip=hand_at(1);left.squeeze=1;tick();
+    for(float depth:{.6f,0.f,-1.f}) {left.grip=hand_at(depth);tick();}
+    left.grip.position=left.grip.position+vr::Vec3{-.2f,-.2f,0};tick();
+    left.squeeze=0;auto dropped=tick();
+    Require(dropped.phase==vr::ReloadPhase::Removed && dropped.magazine_dropping && ammo.loaded==0 && ammo.reserve==60,
+        "dropped clear of the gun, it falls and its rounds go back to the pouch");
+    checking="";
+}
+// A hand still closed from pushing ammunition home does not take a two-handed hold until it grips again.
+static void CheckFreshGripHold() {
+    checking="BG1_SHG fresh grip";
+    auto profile=vr::Profile("BG1_SHG");const auto& grasp=profile.spas_grasp;
+    vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
+    auto& right=tracking.hands[1];auto& left=tracking.hands[0];
+    right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1.0f,-.1f},true};
+    vr::Ammunition ammo{4,20,6};
+    auto tick=[&] {tracking.display_seconds+=.05;return vr::UpdateWeapon(87,"BG1_SHG",tracking,ammo);};
+    auto gun=tick().aim;
+    left.grip={{},{-.24f,1.12f,.1f},true};left.squeeze=1;tick();
+    left.grip=vr::SpasGripFromWrist(grasp,vr::SpasHand(grasp,vr::SpasLoadPose(grasp,gun,-.015f)));tick();
+    left.grip=vr::SpasGripFromWrist(grasp,vr::SpasHand(grasp,vr::SpasLoadPose(grasp,gun,grasp.load_depth+.01f)));
+    for(int i=0;i<6;i++) tick();
+    Require(ammo.loaded==5,"the shell is pushed home");
+    left.grip=vr::SpasPumpGrip(grasp,gun);
+    Require(!tick().two_handed,"a hand still closed from loading does not take hold at the fore-end");
+    left.squeeze=0;tick();left.squeeze=1;
+    Require(tick().two_handed,"gripping again there takes hold");
+    checking="";
+}
 // Reloads must tolerate imprecise hands: sweep approach errors instead of checking one ideal pose.
 static void CheckSocketForgiveness(const char* name) {
     checking=name;auto profile=vr::Profile(name);const auto& feed=profile.feed;
@@ -718,6 +770,7 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
+    CheckMagazineByHand("BG1_AK1",88);CheckFreshGripHold();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();
     std::puts("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles and rig restoration passed");

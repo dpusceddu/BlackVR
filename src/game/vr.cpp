@@ -779,6 +779,20 @@ X86_FUNC(sub_001CEF40) {
     std::memcpy(HostPtr(weapon+0x10),saved.data(),32);
 }
 
+// A rocket (sub_001E8540, ebx the shot) leaves the muzzle towards the weapon's target point, which the game
+// aims from its camera; in VR the target is set along the tracked launcher while the rocket is launched.
+X86_EXTERN_FUNC(__imp__sub_001E8540);
+X86_FUNC(sub_001E8540) {
+    uint32_t weapon=R32(ctx.ebx+4);
+    vr::Matrix muzzle;
+    if(!weapon || !VrMuzzle(R32(weapon+0xF0),muzzle)) {__imp__sub_001E8540(ctx,base);return;}
+    std::array<float,8> saved;
+    std::memcpy(saved.data(),HostPtr(weapon+0x10),32);
+    for(int i=0;i<3;i++) G<float>(weapon+0x10+i*4)=G<float>(weapon+0x20+i*4)=muzzle.m[12+i]+muzzle.m[8+i]*1000;
+    __imp__sub_001E8540(ctx,base);
+    std::memcpy(HostPtr(weapon+0x10),saved.data(),32);
+}
+
 // In VR physical mode, the guest must not start a timed automatic reload or transfer rounds on an animation event.
 static bool PhysicalWeapon(uint32_t weapon) {
     auto tracking=vr::ReadGameTracking();auto current=vr::ReadWeapon();

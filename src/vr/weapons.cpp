@@ -120,6 +120,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     static bool gripped=false,pressed=false,empty_reload=false,racking=false,pump_back=false;
     static Vec3 rack_start;
     static bool spent=false; // a fired shell waits in a hand-worked pump's chamber
+    // A magazine taken out by hand keeps its rounds (-1: the held magazine is a fresh one from the pouch),
+    // and is not pushed home again until it has left the well.
+    static int held_rounds=-1;static bool leaving=false;
     static float support_x=0,support_y=0; // support hand's offset across the barrel from the rear palm
     static double eject_start=0;static bool eject_sent=false,left_tracked=false;
     // An ejected magazine falls from the well under gravity for a second, then goes. The game's floor
@@ -137,7 +140,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     if(id!=frame.id || name!=equipped_name) {
         equipped_name=name;frame={};frame.id=id;frame.generation=++generation;frame.profile=Profile(name);mechanics={};drop={};
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
-        empty_reload=racking=pump_back=spent=false;
+        empty_reload=racking=pump_back=spent=leaving=false;held_rounds=-1;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=tracking.hands[0].grip.valid;
     }
     // Every weapon without a hand-authored grasp registers its palms from the native rig, whatever
@@ -236,11 +239,19 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         spent=true;
     }
     bool supported=frame.two_handed;
-    // A hand taking hold nearer a slide or bolt than the support palm works the action instead.
+    // How far the held ammunition is from a ready gun's seated magazine, which a hand there can take out.
+    auto magazine_reach=[&] {
+        const auto& profile=frame.profile;
+        if(!profile.socketed || profile.loader!=Loader::Magazine || profile.breech || frame.phase!=ReloadPhase::Ready) return 1e9f;
+        return (held.position-SocketPose(profile.feed,frame.aim,1).position).Length();
+    };
+    // A hand taking hold nearer a slide or bolt, or the magazine, than the support palm works that instead.
     auto nearer_action=[&](float to_support) {
         const auto& profile=frame.profile;
-        return profile.socketed && profile.action && !profile.pump && !profile.breech &&
-            ReadRail(profile.rail,frame.aim,left.grip.position).distance<to_support;
+        float magazine=magazine_reach();
+        return (profile.socketed && profile.action && !profile.pump && !profile.breech &&
+                ReadRail(profile.rail,frame.aim,left.grip.position).distance<to_support) ||
+            (magazine<.07f && magazine<to_support);
     };
     Vec3 relative=Rotate(Conjugate(right.aim.rotation),left.grip.position-frame.aim.position);
     if(frame.profile.registered) {
@@ -253,10 +264,11 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         auto span=left.grip.position-right.grip.position; // the rear palm sits on the right grip
         bool phase=frame.phase==ReloadPhase::Ready || (profile.pump && frame.phase==ReloadPhase::NeedsRack);
         bool hold=profile.support && left.grip.valid && grip && phase;
+        // Only a fresh grip takes hold: a hand still closed from pushing ammunition home must open first.
         if(hold && !supported) {
             auto local=Rotate(Conjugate(frame.aim.rotation),span);
             float to_support=(local-(profile.support_palm-profile.rear_palm)).Length();
-            hold=to_support<profile.support_capture && !nearer_action(to_support);
+            hold=grab && to_support<profile.support_capture && !nearer_action(to_support);
             support_x=local.x;support_y=local.y;
         }
         frame.two_handed=hold;
@@ -278,7 +290,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         // An unregistered gun (the authored pistol) aims with the right hand alone.
         const auto& support=frame.profile.support_palm;
         bool hold=frame.profile.support && left.grip.valid && grip && frame.phase==ReloadPhase::Ready;
-        if(hold && !supported) hold=(relative-support).Length()<frame.profile.support_capture && !nearer_action((relative-support).Length());
+        if(hold && !supported) hold=grab && (relative-support).Length()<frame.profile.support_capture && !nearer_action((relative-support).Length());
         frame.two_handed=hold;
         if(hold) {
             if(!supported) RequestHaptic(0,.2f,.025f);
@@ -307,6 +319,14 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             RequestHaptic(0,.35f,.04f);RequestHaptic(1,.25f,.04f);
         }
     }
+    // A fresh grip on the seated magazine, nearer it than the slide or bolt, takes it out along its well
+    // with its rounds: the gun is empty until a magazine is pushed home.
+    if(frame.phase==ReloadPhase::Ready && grab && !frame.two_handed && magazine_reach()<.07f &&
+       (!(profile.socketed && profile.action) || magazine_reach()<ReadRail(profile.rail,frame.aim,left.grip.position).distance)) {
+        held_rounds=ammo.loaded;empty_reload=ammo.loaded==0;ammo.loaded=0;
+        frame.phase=ReloadPhase::FreshMagazine;mechanics.socket={true,1,1};leaving=true;
+        frame.sounds|=SoundUnload;RequestHaptic(0,.25f,.035f);
+    }
     Vec3 pouch=tracking.head.position+Rotate({0,std::sin(Yaw(tracking.head.rotation)*.5f),0,std::cos(Yaw(tracking.head.rotation)*.5f)},{-.24f,-.53f,.10f});
     bool at_pouch=(left.grip.position-pouch).Length()<.28f;
     bool can_take=frame.phase==ReloadPhase::Removed ||
@@ -325,20 +345,25 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     auto loaded_phase=[&] {return empty_reload && (action || !profile.socketed) ? ReloadPhase::NeedsRack:ReloadPhase::Ready;};
     if(profile.socketed && frame.phase==ReloadPhase::FreshMagazine) {
         if(TrackSocket(profile.feed,mechanics.socket,frame.aim,held,dt)) RequestHaptic(0,.15f,.02f);
+        if(!mechanics.socket.captured || mechanics.socket.depth<.5f) leaving=false;
         if(mechanics.socket.captured) {
             frame.magazine_guided=true;
             frame.magazine=SocketHeld(profile.feed,mechanics.socket,frame.aim,frame.magazine);
             frame.left_hand=hand_for(frame.magazine);
             // Pushing the ammunition home loads it; the grip may stay closed.
-            if(mechanics.socket.depth>=profile.feed.commit) {frame.phase=ReloadPhase::Seating;frame.seating=1;frame.sounds|=SoundLoad;}
+            if(mechanics.socket.depth>=profile.feed.commit && !leaving) {frame.phase=ReloadPhase::Seating;frame.seating=1;frame.sounds|=SoundLoad;}
         }
     }
     if(frame.phase==ReloadPhase::FreshMagazine && (release || (suppress_edges && !grip))) {
         // Opening the grip on captured ammunition seats it from wherever it is on the path.
         if((profile.socketed ? !mechanics.socket.captured:well>=.13f) || suppress_edges) {
-            // Dropped ammunition was never deducted from reserve.
+            // Dropped ammunition was never deducted from reserve; a magazine taken out of the gun puts its
+            // rounds back in the pouch, as the eject control does, and falls from the hand.
             frame.phase=profile.loader==Loader::Magazine || profile.breech ? ReloadPhase::Removed:
                 action && empty_reload ? ReloadPhase::NeedsRack:ReloadPhase::Ready;
+            if(held_rounds>=0) ammo.reserve+=held_rounds;
+            if(held_rounds>=0 && !suppress_edges) {drop={0,frame.magazine,{},Rotate(frame.aim.rotation,{2.f,0,1.f})};drop.pose.valid=true;}
+            held_rounds=-1;leaving=false;
             mechanics.socket={};RequestHaptic(0,.1f,.03f);
         } else if(profile.socketed) {
             frame.phase=ReloadPhase::Seating;frame.seating=0;frame.sounds|=SoundLoad;
@@ -360,7 +385,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(frame.seating>=1) {
             int room=ammo.capacity-ammo.loaded;
             int count=std::min(ammo.reserve,profile.loader==Loader::Magazine ? room:std::min(1,room));
-            ammo.loaded+=count;ammo.reserve-=count;
+            if(held_rounds>=0) {ammo.loaded=held_rounds;held_rounds=-1;} // the magazine taken out goes back with its rounds
+            else {ammo.loaded+=count;ammo.reserve-=count;}
             frame.phase=loaded_phase();mechanics.socket={};
             frame.sounds|=SoundSeat|(profile.breech && !action ? SoundClose:0);
             RequestHaptic(0,.45f,.045f);RequestHaptic(1,.3f,.045f);
