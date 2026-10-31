@@ -115,7 +115,7 @@ class Preview:
         env = os.environ | dict(DISPLAY=os.environ.get('DISPLAY', ':0'), SDL_VIDEODRIVER='x11', SDL_AUDIO_DRIVER='dummy',
                                 BLACK_VR_PREVIEW='1', BLACK_VR_POSES=str(self.dir / 'poses.toml'),
                                 BLACK_VR_STATE=str(self.dir / 'state.txt'), BLACK_PAD_COMMAND=str(self.dir / 'pad.txt'),
-                                BLACK_VR_GIVE=str(self.dir / 'give.txt'), XBE_CAPTURE_DIR='captures', XBE_SNAPSHOT='2')
+                                BLACK_VR_GIVE=str(self.dir / 'give.txt'), XBE_CAPTURE_DIR='captures', XBE_SNAPSHOT=os.environ.get('XBE_SNAPSHOT', '2'))
         env.setdefault('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')
         p = subprocess.Popen(['nice', '-n', '15', str(exe)], env=env, cwd=self.dir, stdin=subprocess.DEVNULL,
                              stdout=(self.dir / 'run.log').open('w'), stderr=subprocess.STDOUT, start_new_session=True)

@@ -135,18 +135,24 @@ void DrawOverlay(X86Context& ctx, uint8_t*) {
     const char* hint=nullptr;
     if(in_vr && weapon.manual) {
         const auto& profile=weapon.profile;
-        bool tube=profile.loader==vr::Loader::Tube,rocket=profile.loader==vr::Loader::Single;
+        bool tube=profile.loader==vr::Loader::Tube,cylinder=profile.breech_swing!=0,barrel=profile.breech && !cylinder,
+            rocket=profile.loader==vr::Loader::Single && !barrel;
         switch(weapon.phase) {
         case vr::ReloadPhase::Removed:hint="GRIP AMMUNITION AT LEFT HIP";break;
         case vr::ReloadPhase::FreshMagazine:
             if(!profile.socketed) hint=tube ? "INSERT SHELL AND RELEASE GRIP":"RELEASE GRIP AT MAGAZINE WELL";
-            else if(weapon.magazine_guided) hint=tube ? "PUSH SHELL INTO LOADING GATE":rocket ? "PUSH ROCKET INTO TUBE":"PUSH MAGAZINE IN";
+            else if(weapon.magazine_guided) hint=tube ? "PUSH SHELL INTO LOADING GATE":rocket ? "PUSH ROCKET INTO TUBE":
+                cylinder ? "PUSH SPEEDLOADER IN":barrel ? "PUSH GRENADE INTO BARREL":"PUSH MAGAZINE IN";
             else hint=tube ? "ALIGN SHELL WITH LOADING PORT":rocket ? "ALIGN ROCKET WITH TUBE FRONT":
+                cylinder ? "ALIGN SPEEDLOADER WITH CYLINDER":barrel ? "ALIGN GRENADE WITH BARREL":
                 profile.pistol_grasp.enabled ? "ALIGN MAGAZINE WITH GRIP BASE":"ALIGN MAGAZINE WITH WELL";
             break;
-        case vr::ReloadPhase::Seating:hint=tube ? "LOADING SHELL":rocket ? "LOADING ROCKET":"SEATING MAGAZINE";break;
-        case vr::ReloadPhase::NeedsRack:hint=tube ? "RACK PUMP BACK AND FORWARD":"GRIP SLIDE / BOLT AND PULL BACK";break;
-        case vr::ReloadPhase::Ready:if(!weapon.ammo.loaded) hint=profile.loader==vr::Loader::Magazine ? "RELOAD: HOLD A":"GRIP AMMUNITION AT LEFT HIP";break;
+        case vr::ReloadPhase::Seating:hint=tube ? "LOADING SHELL":rocket ? "LOADING ROCKET":cylinder ? "LOADING CYLINDER":
+            barrel ? "LOADING GRENADE":"SEATING MAGAZINE";break;
+        case vr::ReloadPhase::NeedsRack:hint=tube ? "RACK PUMP BACK AND FORWARD":barrel ? "GRIP BARREL AND PULL BACK":"GRIP SLIDE / BOLT AND PULL BACK";break;
+        case vr::ReloadPhase::Ready:
+            if(!weapon.ammo.loaded) hint=profile.loader==vr::Loader::Magazine || profile.breech ? "RELOAD: HOLD A":"GRIP AMMUNITION AT LEFT HIP";
+            break;
         }
     }
     uint32_t font = R32(kFont);

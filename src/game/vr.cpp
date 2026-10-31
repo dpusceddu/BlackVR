@@ -69,6 +69,7 @@ struct DrawnRig {
     vr::Vec3 hand_at,hand_y,hand_z;      // the same in the left controller's grip frame
     vr::Vec3 seat_at,seat_y,seat_z;      // the same while the native rig draws it inserted
     float held_error=-1,rigid_error=0;   // against the interaction's ammunition, and its parts' spread
+    float breech=-1;                     // how far the drawn breech stands open, as a fraction of the profile's
     std::string ammo;                    // bones drawn as ammunition
     vr::Pose aim,left;                   // the gun and left grip these were measured against
 };
@@ -121,18 +122,32 @@ void VrRig(bool begin) {
     auto bone=[&](int i) {return ReadMatrix(palettes[0]+indices[size_t(i)]*64);};
     auto drawn_bone=[&](int i) {return i>=0 && indices[size_t(i)]<count;};
     // The primary ammunition bone carries the magazine, shell or rocket; a magazine's top
-    // rounds (e.g. BG1_AK1's "Bullets") are separate bones that travel with it.
+    // rounds (e.g. BG1_AK1's "Bullets") are separate bones that travel with it. A single-round
+    // gun's "Clip" is part of the gun (BG1_GRL's "Shotgun_Clip").
     auto primary_ammo=[&](const std::string& name) {
-        bool shell=gun.profile.loader!=vr::Loader::Magazine && (name.find("Shell")!=std::string::npos || name.find("Rocket")!=std::string::npos);
-        return shell || name.find(has_magazine ? "Magazine":"Clip")!=std::string::npos;
+        if(gun.profile.loader!=vr::Loader::Magazine) return name.find("Shell")!=std::string::npos || name.find("Rocket")!=std::string::npos;
+        return name.find(has_magazine ? "Magazine":"Clip")!=std::string::npos;
+    };
+    // A swinging breech turns its crane ("Pistol_Magazine_Pin") and the part named after it, which
+    // the gun mesh draws from a palette slot past the arms mesh's bones (the revolver's cylinder,
+    // "Pistol_Magazine"). Neither is ammunition.
+    int crane_pivot=-1;
+    for(uint32_t i=0;i<count && gun.profile.breech_swing;i++)
+        if(indices[i]<count && bone_names[i].size()>4 && bone_names[i].compare(bone_names[i].size()-4,4,"_Pin")==0) crane_pivot=int(i);
+    auto crane_bone=[&](const std::string& name) {
+        if(crane_pivot<0) return false;
+        const auto& pivot=bone_names[size_t(crane_pivot)];
+        return name==pivot || name==pivot.substr(0,pivot.size()-4);
     };
     auto ammo_bone=[&](const std::string& name) {
-        return primary_ammo(name) || (gun.profile.loader==vr::Loader::Magazine && name.find("Bullet")!=std::string::npos);
+        return !crane_bone(name) && (primary_ammo(name) || (gun.profile.loader==vr::Loader::Magazine && name.find("Bullet")!=std::string::npos));
     };
     int primary=-1;
     for(uint32_t i=0;i<count && primary<0;i++) if(indices[i]<count && primary_ammo(bone_names[i])) primary=int(i);
+    // BG1_RM1's bolt ("Shotgun_Door") rides with its pump; the pump is the action the hand works.
     auto slide_bone=[&](const std::string& name) {
-        return name.find("Slide")!=std::string::npos || name.find("Bolt")!=std::string::npos || name.find("Pumpgrip")!=std::string::npos;
+        return name.find("Slide")!=std::string::npos || name.find("Bolt")!=std::string::npos || name.find("Pumpgrip")!=std::string::npos ||
+            name=="Shotgun_Door";
     };
     // Report where the native rig draws the inserted ammunition, the action and both palms
     // (wrist/middle-knuckle midpoints) in the tracked gun frame, so weapons need no
@@ -154,7 +169,9 @@ void VrRig(bool begin) {
             if(indices[i]>=count) continue;
             const auto& name=bone_names[i];
             if(int(i)==primary) {report.seat_at=local(int(i));report.seat=report.seat_at.Length()<.8f;}
-            if(!report.action && slide_bone(name)) {report.action_at=local(int(i));report.action=report.action_at.Length()<.8f;}
+            if(slide_bone(name) && (!report.action || name.find("Pumpgrip")!=std::string::npos)) {
+                report.action_at=local(int(i));report.action=report.action_at.Length()<.8f;
+            }
         }
         if(drawn_bone(wrist[0]) && drawn_bone(wrist[1]) && drawn_bone(knuckle[0]) && drawn_bone(knuckle[1])) {
             report.rear_palm=(local(wrist[1])+local(knuckle[1]))*.5f;
@@ -303,20 +320,40 @@ void VrRig(bool begin) {
     }
     auto ammo_presentation=vr::PresentAmmo(gun);
     std::vector<std::pair<int,vr::Vec3>> native_ammo; // model-space origins before this frame's patch
-    vr::Vec3 slide_delta;
-    if(pistol_hand) {
-        const auto& rail=gun.profile.rail;
-        auto pulled=gun.aim;pulled.position=pulled.position+vr::Rotate(pulled.rotation,rail.axis*(rail.travel*gun.mechanism_pull));
+    // Actions move along their rail as they are pulled. An open breech moves its action's parts,
+    // with any ammunition inserted in them, or turns its crane.
+    const auto& profile=gun.profile;
+    auto moved=[&](vr::Vec3 offset) {
+        auto shifted=gun.aim;shifted.position=shifted.position+vr::Rotate(shifted.rotation,offset);
         vr::Matrix start,end;
-        if(model_pose(gun.aim,start) && model_pose(pulled,end)) slide_delta=vr::Position(end)-vr::Position(start);
+        return model_pose(gun.aim,start) && model_pose(shifted,end) ? vr::Position(end)-vr::Position(start):vr::Vec3{};
+    };
+    vr::Vec3 slide_delta,breech_delta;
+    if(profile.breech) breech_delta=moved(profile.breech_shift*gun.breech_open);
+    else slide_delta=moved(profile.rail.axis*(profile.rail.travel*gun.mechanism_pull));
+    // The crane's parts turn about the crane's own axis, as the rig left it in each palette.
+    vr::Matrix crane_turn[2];
+    if(crane_pivot>=0) {
+        auto turn=vr::Matrix::Identity();float swing=profile.breech_swing*gun.breech_open;
+        turn.m[0]=turn.m[5]=std::cos(swing);turn.m[1]=-std::sin(swing);turn.m[4]=std::sin(swing);
+        for(int p=0;p<2;p++) {
+            auto pivot=ReadMatrix(palettes[p]+indices[size_t(crane_pivot)]*64);vr::Matrix inverse;
+            crane_turn[p]=vr::Inverse(pivot,inverse) ? vr::Product(vr::Product(inverse,turn),pivot):vr::Matrix::Identity();
+        }
     }
+    // The drawn breech is measured against the bone that shows it, as the rig left it.
+    int breech_bone=profile.breech_swing ? crane_pivot:-1;vr::Vec3 breech_at,breech_y,breech_z;
+    for(uint32_t i=0;i<count && profile.breech && !profile.breech_swing && breech_bone<0;i++)
+        if(indices[i]<count && slide_bone(bone_names[i])) breech_bone=int(i);
+    if(breech_bone>=0) {breech_at=local(breech_bone);local_axes(breech_bone,breech_y,breech_z);}
     for(uint32_t i=0;i<count;i++) {
-        if(indices[i]>=count) continue;
         const auto& name=bone_names[i];
+        bool crane=crane_bone(name);
+        if(indices[i]>=count && !(crane && mem::IsCommitted(palettes[0]+indices[i]*64+63) && mem::IsCommitted(palettes[1]+indices[i]*64+63))) continue;
         bool magazine=ammo_bone(name),slide=slide_bone(name);
         int hand=name.find("_lft")!=std::string::npos || name=="Joint_wrist_twist" ? 0:name.find("_rt")!=std::string::npos ? 1:-1;
         int part=name.find("Shoulder")!=std::string::npos ? 0:name.find("Elbow")!=std::string::npos || name=="Joint_wrist_twist" ? 1:2;
-        if(hand<0 && !magazine && !slide) continue;
+        if(hand<0 && !magazine && !slide && !crane) continue;
         for(int p=0;p<2;p++) {
             if(p && palettes[1]==palettes[0]) continue;
             uint32_t address=palettes[p]+indices[i]*64;
@@ -341,15 +378,17 @@ void VrRig(bool begin) {
                     vr::Position(matrix,vr::Position(ammo_model));
                 } else if(ammo_presentation==vr::AmmoPresentation::Hidden) {
                     for(int j=0;j<12;j++) matrix.m[j]=0;
+                } else if(ammo_presentation==vr::AmmoPresentation::Inserted) {
+                    vr::Position(matrix,vr::Position(matrix)+breech_delta);
                 }
             }
             if(slide) {
                 if(spas_hand && name=="Shotgun_Pumpgrip" && pump_pose) {
                     if(gun.manual_pump || gun.phase!=vr::ReloadPhase::Ready) matrix=pump_model;
                 }
-                else if(pistol_hand) vr::Position(matrix,vr::Position(matrix)+slide_delta);
-                else matrix.m[14]-=gun.profile.rail.travel*gun.mechanism_pull;
+                else vr::Position(matrix,vr::Position(matrix)+slide_delta+breech_delta);
             }
+            if(crane) matrix=vr::Product(matrix,crane_turn[p]);
             patch.Apply(&G<float>(address),matrix);
         }
     }
@@ -366,6 +405,11 @@ void VrRig(bool begin) {
         drawn.rear_error=(local(wrist[1])+local(knuckle[1]))*.5f-in_gun(tracking.hands[1].grip.position);
         drawn.support_error=(local(wrist[0])+local(knuckle[0]))*.5f-in_gun(tracking.hands[0].grip.position);
     }
+    if(breech_bone>=0) {
+        vr::Vec3 y,z;local_axes(breech_bone,y,z);
+        drawn.breech=profile.breech_swing ? std::acos(std::clamp(vr::Dot(y,breech_y),-1.f,1.f))/profile.breech_swing:
+            vr::Dot(local(breech_bone)-breech_at,profile.breech_shift)/vr::Dot(profile.breech_shift,profile.breech_shift);
+    }
     for(uint32_t i=0;i<count;i++) if(indices[i]<count && ammo_bone(bone_names[i])) drawn.ammo+=(drawn.ammo.empty() ? "":",")+bone_names[i];
     if(drawn_bone(primary)) {
         if(ammo_presentation==vr::AmmoPresentation::Held) {
@@ -380,8 +424,11 @@ void VrRig(bool begin) {
             for(auto& [i,at]:native_ammo) if(i==primary) native_primary=at;
             for(auto& [i,at]:native_ammo) drawn.rigid_error=std::max(drawn.rigid_error,std::fabs(
                 (vr::Position(bone(i))-vr::Position(bone(primary))).Length()-(at-native_primary).Length()));
-        } else if(ammo_presentation==vr::AmmoPresentation::Inserted && gun.phase==vr::ReloadPhase::Ready && rig_steady>=10) {
-            // Once the native rig holds still, as the seat the interaction uses is measured.
+        } else if(ammo_presentation==vr::AmmoPresentation::Inserted && gun.phase==vr::ReloadPhase::Ready && rig_steady>=10 &&
+                  (local(primary)-(profile.feed.seated.position-profile.breech_shift)).Length()<.10f) {
+            // Once the native rig holds still, as the seat the interaction uses is measured. A rig that puts
+            // its ammunition away once loaded (the revolver's speedloader) draws no seat. A breech's seat is
+            // drawn closed.
             drawn.seat=true;drawn.seat_at=local(primary);local_axes(primary,drawn.seat_y,drawn.seat_z);
         }
     }
@@ -512,8 +559,8 @@ void VrTick(X86Context&) {
         std::fprintf(output,"page=%s\nplaying=%d\nworld=%08X\nworld_state=%X\nplayer=%08X\nweapon=%08X\nweapon_name=%s\nweapon_state=%u\nmagazine=%08X\nclip=%u\nreserve=%u\ncapacity=%u\nburst_remaining=%u\n",
             page.c_str(),immersive,world,state,player,weapon,name.c_str(),weapon ? R32(weapon+0xD8) : 0,
             magazine,clip,reserve,data ? R32(data+0x60) : 0,magazine ? R32(magazine+0x14) : 0);
-        std::fprintf(output,"manual=%d\nreload_phase=%s\ncan_fire=%d\ntwo_handed=%d\n",interaction.manual,
-                     vr::PhaseName(interaction.phase),interaction.can_fire,interaction.two_handed);
+        std::fprintf(output,"manual=%d\nreload_phase=%s\ncan_fire=%d\ntwo_handed=%d\nbreech=%d\nbreech_open=%.3f\n",interaction.manual,
+                     vr::PhaseName(interaction.phase),interaction.can_fire,interaction.two_handed,interaction.profile.breech,interaction.breech_open);
         const auto& feed=interaction.profile.feed.seated.position;const auto& rest=interaction.profile.rail.rest;
         const auto& rear=interaction.profile.rear_palm;auto rig=vr::ReadRig();
         std::fprintf(output,"socketed=%d\ncaptured=%d\nseat=%.4f,%.4f,%.4f\naction=%.4f,%.4f,%.4f\nregistered=%d\nrear_palm=%.4f,%.4f,%.4f\n",
@@ -557,7 +604,10 @@ void VrTick(X86Context&) {
                 vec("drawn_hand",drawn.hand_at);vec("drawn_hand_y",drawn.hand_y);vec("drawn_hand_z",drawn.hand_z);
                 std::fprintf(output,"drawn_held_error=%.4f\ndrawn_rigid_error=%.4f\n",drawn.held_error,drawn.rigid_error);
             }
+            if(drawn.breech>=0) std::fprintf(output,"drawn_breech=%.3f\n",drawn.breech);
             if(drawn.seat) {
+                // An open breech carries its seat with the drawn action.
+                drawn.seat_at=drawn.seat_at+interaction.profile.breech_shift*std::max(0.f,drawn.breech);
                 vec("drawn_seat",drawn.seat_at);vec("drawn_seat_y",drawn.seat_y);vec("drawn_seat_z",drawn.seat_z);
                 std::fprintf(output,"drawn_seat_error=%.4f\n",(drawn.seat_at-feed).Length());
             }

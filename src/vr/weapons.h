@@ -16,12 +16,18 @@ struct WeaponProfile {
     // Physical loading. A socketed weapon draws ammunition along `feed`, then needs its
     // `action` rail operated after an empty load (a pump also needs the return stroke).
     // Rig-seated sockets take their seat and rail from the native rig while it is drawn.
-    // Unsocketed profiles keep the older release-near-the-well check until verified.
+    // Unsocketed profiles (none of the game's weapons now) keep the older release-near-the-well check.
     bool socketed=false,action=false,pump=false,rig_seat=false;
     Socket feed;
     Rail rail;
     Vec3 feed_axis{0,1,0};float feed_travel=.05f;
     Pose item_from_hand{{},{0,-.015f,-.075f},true};
+    // A breech opens to load: ejecting opens it, and loading closes it, or with an `action` the
+    // hand closes it along the rail. When open, the action's parts move by `breech_shift` (a
+    // sliding barrel), and the crane bone turns `breech_swing` radians about its own axis (a
+    // revolver cylinder).
+    bool breech=false;
+    Vec3 breech_shift;float breech_swing=0;
     // Palm registration: the rear palm sits on the right controller's grip, and the left hand
     // braces at the support palm. Rig-seated weapons register once the native rig reports both.
     // The support hand may hold anywhere from `support_back` behind to `support_front` ahead of
@@ -59,6 +65,7 @@ struct WeaponFrame {
     Pose held; // the ammunition pose interaction reads, from the tracked controller
     bool manual=false,can_fire=true,two_handed=false,magazine_in_hand=false;
     float mechanism_pull=0;
+    float breech_open=0; // 0 closed to 1 fully open
     HandShape left_shape=HandShape::Relaxed;
     float hand_closure=0,seating=0;
     bool magazine_guided=false,slide_grabbed=false;

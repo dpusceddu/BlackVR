@@ -110,6 +110,12 @@ class Run:
     def eject(self, weapon):
         self.p.right.primary = True; self.p.step(.6); self.p.right.primary = False; s = self.p.step()
         self.check(weapon, 'eject', s.get('reload_phase') == 'take ammunition from left hip', s.get('reload_phase', ''))
+        if s.flag('breech'): self.breech(weapon, s, 'open', 1)
+
+    def breech(self, weapon, s, state, fraction):
+        """The drawn barrel or cylinder stands where the logic has the breech."""
+        drawn = float(s.get('drawn_breech', 'nan'))
+        self.check(weapon, f'breech drawn {state}', abs(drawn - fraction) < .05, f'drawn {drawn:.2f} of fully open')
 
     def insert(self, weapon, trial):
         """Carry the drawn ammunition onto the drawn seat along the well and push it home."""
@@ -155,13 +161,19 @@ class Run:
         self.check(weapon, 'rack', s.flag('can_fire'), f'pulled from 3 cm off the drawn rest; ended {s.get("reload_phase")}')
         self.p.left = Hand(REST); return self.p.step()
 
+    def load(self, weapon, trial):
+        """Insert, then operate the action if the load needs it (a breech always closes)."""
+        s = self.insert(weapon, trial)
+        if s.get('reload_phase') == 'operate slide / bolt': s = self.rack(weapon)
+        if s.flag('breech'): self.breech(weapon, self.p.step(), 'closed', 0)
+        return s
+
     def magazine(self, weapon):
         for trial in range(self.trials):
             s = self.relax(); total = int(s['clip']) + int(s['reserve'])
-            self.eject(weapon); self.take(weapon); s = self.insert(weapon, f'tactical {trial + 1}')
+            self.eject(weapon); self.take(weapon); s = self.load(weapon, f'tactical {trial + 1}')
             self.check(weapon, f'rounds {trial + 1}', int(s['clip']) + int(s['reserve']) == total, f"{s['clip']}+{s['reserve']} of {total}")
-        self.p.set_clip(0); self.relax(); self.eject(weapon); self.take(weapon); s = self.insert(weapon, 'empty')
-        if s.get('reload_phase') == 'operate slide / bolt': self.rack(weapon)
+        self.p.set_clip(0); self.relax(); self.eject(weapon); self.take(weapon); self.load(weapon, 'empty')
 
     def shotgun(self, weapon):
         """Fire, pump while braced, then push shells into the loading gate."""
@@ -191,9 +203,11 @@ class Run:
         self.grip(weapon)
         if self.p.state().flag('support'): self.support(weapon)
         else: self.info('support', 'skipped: no registered support palm on the gun')
-        if not self.p.state().flag('socketed'):
+        s = self.p.state()
+        if not s.flag('socketed'):
             self.info('loading', 'skipped: this weapon still loads by releasing the grip near the well'); return
-        {'BG1_SHG': self.shotgun, 'BG1_RPG': self.launcher}.get(weapon, self.magazine)(weapon)
+        if s.flag('pump'): self.shotgun(weapon)
+        else: {'BG1_RPG': self.launcher}.get(weapon, self.magazine)(weapon)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

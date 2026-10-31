@@ -55,8 +55,33 @@ WeaponProfile Profile(const std::string& name) {
     }
     // A rocket enters the front of the tube tail first, with any roll.
     if(code=="RPG") {p.socketed=p.rig_seat=true;p.feed_axis={0,0,1};p.feed_travel=.12f;}
-    if(p.rig_seat) {SeatSocket(p.feed,p.magazine,p.feed_axis,p.feed_travel);p.rail={p.mechanism,{0,0,1}};}
+    // The rest are sampled from the native reload animations in the preview, relative to the gun.
+    if(code=="GRL") {
+        // The barrel slides 14 cm forward to open the breech, and a grenade goes in nose first.
+        // The rig refines the closed seat and the barrel's rest.
+        p.socketed=p.rig_seat=p.action=p.breech=true;p.breech_shift={0,0,-.14f};
+        p.magazine={0,.0248f,-.1727f};p.mechanism={0,.0149f,-.3778f};p.feed_axis={0,0,-1};p.feed_travel=.10f;
+    }
+    if(code=="MGN") {
+        // The cylinder swings out a quarter turn on its crane, and a speedloader pushes six rounds
+        // in from behind, turned to the chambers but taken at any roll.
+        p.socketed=p.breech=true;p.breech_swing=1.5707963f;
+        p.feed.seated={{0,0,.2300f,.9732f},{-.0305f,.0118f,-.0617f},true};
+        p.feed.open=p.feed.seated;p.feed.open.position.z+=.04f;
+    }
+    if(code=="RM1") {
+        // A shell rises into the gate under the receiver, tipping towards level as it goes in
+        // (as tolerant as SPAS shells), and the pump strokes 7 cm.
+        p.socketed=p.action=p.pump=true;
+        p.feed.open={{.4384f,0,0,.8988f},{.0123f,-.0393f,.0781f},true};
+        p.feed.seated={{.3007f,0,0,.9537f},{.0049f,-.0022f,.0294f},true};
+        p.feed.capture_cos=.42f;
+        p.rail={{0,-.0103f,-.1987f},{0,0,1},.07f};
+    }
+    if(p.rig_seat) {SeatSocket(p.feed,p.magazine+p.breech_shift,p.feed_axis,p.feed_travel);p.rail={p.mechanism,{0,0,1}};}
     else if(p.socketed) {p.magazine=SocketEntry(p.feed);p.mechanism=p.rail.rest;}
+    // A sliding breech closes the way it opened.
+    if(p.breech && p.action) {float length=p.breech_shift.Length();p.rail={p.mechanism+p.breech_shift,p.breech_shift*(-1/length),length};}
     return p;
 }
 void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm) {
@@ -105,8 +130,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         RigReport seen;{std::lock_guard guard(weapon_lock);seen=rig_report;}
         auto& profile=frame.profile;
         if(seen.generation==frame.generation) {
-            if(profile.rig_seat && seen.seat) {SeatSocket(profile.feed,seen.seat_at,profile.feed_axis,profile.feed_travel);profile.magazine=seen.seat_at;}
-            if(profile.rig_seat && seen.action) profile.rail.rest=profile.mechanism=seen.action_at;
+            if(profile.rig_seat && seen.seat) {
+                SeatSocket(profile.feed,seen.seat_at+profile.breech_shift,profile.feed_axis,profile.feed_travel);profile.magazine=seen.seat_at;
+            }
+            if(profile.rig_seat && seen.action) {profile.mechanism=seen.action_at;profile.rail.rest=seen.action_at+profile.breech_shift;}
             if(seen.palms) RegisterPalms(profile,seen.rear_palm,seen.support_palm);
         }
     }
@@ -122,6 +149,14 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             frame.two_handed ? (spas ? HandShape::Pump:HandShape::Support):HandShape::Relaxed;
         float target=frame.left_shape==HandShape::Relaxed ? 0.f:1.f;
         if(tracking.active && tracking.focused) frame.hand_closure+=(target-frame.hand_closure)*std::min(1.f,dt*20.f);
+        // A breech swings open from the eject until it is loaded. One with an action then follows the
+        // hand closing it, and one without swings shut by itself.
+        if(frame.profile.breech) {
+            bool open=frame.phase==ReloadPhase::Removed || frame.magazine_in_hand,action=frame.profile.action;
+            if(action && frame.phase==ReloadPhase::NeedsRack) frame.breech_open=1-frame.mechanism_pull;
+            else if(action && !open) frame.breech_open=0;
+            else frame.breech_open=std::clamp(frame.breech_open+(open ? dt:-dt)/.15f,0.f,1.f);
+        }
         frame.ammo=ammo;std::lock_guard guard(weapon_lock);published=frame;return frame;
     };
     frame.manual=id && frame.profile.loader!=Loader::Unsupported && ManualReloadEnabled();
@@ -224,9 +259,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     const auto& profile=frame.profile;
     float well=(relative-profile.magazine).Length();
     float slide=(relative-profile.mechanism).Length();
-    if(frame.phase==ReloadPhase::Ready && profile.loader==Loader::Magazine && eject) {
+    if(frame.phase==ReloadPhase::Ready && (profile.loader==Loader::Magazine || profile.breech) && eject) {
         if(ammo.reserve+ammo.loaded<=65535) {
-            empty_reload=ammo.loaded==0;
+            empty_reload=ammo.loaded==0 || profile.breech; // an opened breech always needs closing
             ammo.reserve+=ammo.loaded;ammo.loaded=0; // retained rounds return to the pouch, once
             frame.phase=ReloadPhase::Removed;
             RequestHaptic(0,.35f,.04f);RequestHaptic(1,.25f,.04f);
@@ -236,7 +271,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     bool at_pouch=(left.grip.position-pouch).Length()<.28f;
     bool can_take=frame.phase==ReloadPhase::Removed ||
         ((frame.phase==ReloadPhase::Ready || (profile.socketed && frame.phase==ReloadPhase::NeedsRack && !racking)) &&
-         profile.loader!=Loader::Magazine && ammo.loaded<ammo.capacity);
+         profile.loader!=Loader::Magazine && !profile.breech && ammo.loaded<ammo.capacity);
     if(can_take && grab && at_pouch && ammo.reserve>0) {
         if(profile.loader!=Loader::Magazine) empty_reload=ammo.loaded==0 || frame.phase==ReloadPhase::NeedsRack;
         frame.phase=ReloadPhase::FreshMagazine;mechanics.socket={};
@@ -262,7 +297,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         // Opening the grip on captured ammunition seats it from wherever it is on the path.
         if((profile.socketed ? !mechanics.socket.captured:well>=.13f) || suppress_edges) {
             // Dropped ammunition was never deducted from reserve.
-            frame.phase=profile.loader==Loader::Magazine ? ReloadPhase::Removed:
+            frame.phase=profile.loader==Loader::Magazine || profile.breech ? ReloadPhase::Removed:
                 action && empty_reload ? ReloadPhase::NeedsRack:ReloadPhase::Ready;
             mechanics.socket={};RequestHaptic(0,.1f,.03f);
         } else if(profile.socketed) {

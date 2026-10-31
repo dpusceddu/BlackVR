@@ -287,8 +287,8 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
         rig.rear_palm={.01f,-.05f,.33f};rig.support_palm={-.01f,-.03f,-.05f};
         vr::PublishRig(rig);
         auto registered=tick();profile=registered.profile;gun=registered.aim;
-        Require((profile.feed.seated.position-rig.seat_at).Length()<1e-6f && (profile.rail.rest-rig.action_at).Length()<1e-6f,
-            "rig-seated sockets and rails follow the native rig");
+        Require((profile.feed.seated.position-(rig.seat_at+profile.breech_shift)).Length()<1e-6f &&
+            (profile.rail.rest-(rig.action_at+profile.breech_shift)).Length()<1e-6f,"rig-seated sockets and rails follow the native rig");
         Require(profile.registered &&
             (gun.position+vr::Rotate(gun.rotation,rig.rear_palm)-tracking.hands[1].grip.position).Length()<1e-5f,
             "the native rear palm is registered to the right controller grip");
@@ -312,10 +312,14 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
         return vr::Detach(item,profile.item_from_hand);
     };
     auto retrieve=[&] {left.squeeze=0;tick();left.grip={{},{-.24f,1.12f,.1f},true};left.squeeze=1;tick();};
-    if(profile.loader==vr::Loader::Magazine) {
-        tracking.hands[1].primary=true;for(int i=0;i<9;i++) tick();tracking.hands[1].primary=false;tick();
-        Require(ammo.loaded==0,"the magazine ejects");
-    }
+    // Magazines eject, and a breech opens, returning any loaded rounds.
+    bool ejects=profile.loader==vr::Loader::Magazine || profile.breech;
+    auto eject=[&] {
+        tracking.hands[1].primary=true;for(int i=0;i<9;i++) tick();tracking.hands[1].primary=false;
+        tick();tick();auto opened=tick();
+        Require(!profile.breech || opened.breech_open>.999f,"ejecting opens the breech");
+    };
+    if(ejects) {eject();Require(ammo.loaded==0,"the magazine ejects");}
     int before=ammo.loaded;
     retrieve();
     auto tilted=Turn({1,0,1},.52f);
@@ -334,39 +338,48 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
         "an empty load needs the action exactly when the weapon has one");
     if(profile.loader==vr::Loader::Single)
         Require(vr::PresentAmmo(home)==vr::AmmoPresentation::Inserted,"a loaded launcher shows its rocket");
-    if(profile.action) {
-        // Grab off-centre and let the hand drift while pulling the action.
-        const auto& rail=profile.rail;float off=std::min(.05f,rail.grab_radius*.5f);
-        auto at=[&](float pull,float drift) {
-            return gun.position+vr::Rotate(gun.rotation,rail.rest+rail.axis*(rail.travel*pull)+vr::Vec3{0,off+drift,0});
-        };
+    // A breech without an action closes once loaded.
+    if(profile.breech && !profile.action) {
+        for(int i=0;i<4;i++) tick();
+        Require(tick().breech_open<.001f,"a loaded breech closes by itself");
+    }
+    // Grab off-centre and let the hand drift while pulling the action.
+    const auto& rail=profile.rail;float off=std::min(.05f,rail.grab_radius*.5f);
+    auto at=[&](float pull,float drift) {
+        return gun.position+vr::Rotate(gun.rotation,rail.rest+rail.axis*(rail.travel*pull)+vr::Vec3{0,off+drift,0});
+    };
+    auto operate=[&] {
         left.squeeze=0;tick();left.grip={{},at(0,0),true};left.squeeze=1;
         Require(tick().slide_grabbed,"the action can be grabbed off-centre");
-        left.grip.position=at(.6f,.02f);tick();
+        left.grip.position=at(.6f,.02f);auto partway=tick();
+        Require(!profile.breech || std::fabs(partway.breech_open-(1-partway.mechanism_pull))<1e-6f,"a closing breech follows the hand");
         left.grip.position=at(1.1f,.03f);auto pulled=tick();
         if(profile.pump) {
             Require(!pulled.can_fire,"a pump also needs its return stroke");
             left.grip.position=at(0,.02f);
         }
-        Require(tick().can_fire && ammo.loaded==expected,"operating the action readies the weapon without another transfer");
-    }
+        auto ready=tick();
+        Require(ready.can_fire && ammo.loaded==expected && ready.breech_open==0,"operating the action readies the weapon without another transfer");
+    };
+    if(profile.action) operate();
     // Opening the hand partway in seats from that depth.
     left.squeeze=0;tick();
-    if(profile.loader==vr::Loader::Magazine) {
-        tracking.hands[1].primary=true;for(int i=0;i<9;i++) tick();tracking.hands[1].primary=false;tick();
-    } else ammo.loaded=0,ammo.reserve=total;
+    if(ejects) eject();
+    else ammo.loaded=0,ammo.reserve=total;
     before=ammo.loaded;retrieve();
     left.grip=grip_for(Approach(feed,gun,0,tilted,.02f,1));tick();
     left.grip=grip_for(Approach(feed,gun,.4f*travel,tilted,.02f,1));tick();left.squeeze=0;
     Require(tick().phase==vr::ReloadPhase::Seating && ammo.loaded==before,"releasing captured ammunition seats it from its depth");
     for(int i=0;i<6;i++) tick();
     Require(ammo.loaded==(profile.loader==vr::Loader::Magazine ? ammo.capacity:before+1),"partial-depth seating commits exactly once");
-    // Releasing uncaptured ammunition drops it without spending rounds.
-    if(profile.loader==vr::Loader::Magazine) {
-        tracking.hands[1].primary=true;for(int i=0;i<9;i++) tick();tracking.hands[1].primary=false;tick();
-    } else ammo.loaded=0,ammo.reserve=total;
-    retrieve();left.grip=grip_for(Approach(feed,gun,-.02f,{},.12f,0));left.squeeze=0;tick();
+    // Releasing uncaptured ammunition drops it without spending rounds; an open breech stays open.
+    if(profile.breech && profile.action) operate();
+    for(int i=0;i<4;i++) tick();
+    if(ejects) eject();
+    else ammo.loaded=0,ammo.reserve=total;
+    retrieve();left.grip=grip_for(Approach(feed,gun,-.02f,{},.12f,0));left.squeeze=0;auto dropped=tick();
     Require(ammo.loaded==0 && ammo.reserve==total && !vr::ReadWeapon().magazine_in_hand,"an uncaptured release drops the ammunition");
+    Require(!profile.breech || (dropped.phase==vr::ReloadPhase::Removed && dropped.breech_open>.999f),"a dropped round leaves the breech open");
 }
 static void CheckPistolGrasp() {
     auto profile=vr::Profile("BG1_PST");const auto& grasp=profile.pistol_grasp;
@@ -592,10 +605,11 @@ int main(int argc,char** argv) {
     Require(ml.m[12]/ml.m[15]>.1f && mr.m[12]/mr.m[15]>.1f,"weapon reticle moves off the center of both eyes");
     CheckPistolGrasp();
     // The first level's arsenal: pistol, SPAS, AK, Uzi and RPG.
-    for(auto name:{"BG1_PST","BG1_SHG","BG1_AK1","BG1_SMG","BG1_RPG"}) CheckSocketForgiveness(name);
+    for(auto name:{"BG1_PST","BG1_SHG","BG1_AK1","BG1_SMG","BG1_RPG","BG1_MGN","BG1_GRL","BG1_RM1"}) CheckSocketForgiveness(name);
     CheckLiveReload("BG1_PST",70,{0,30,15});CheckLiveReload("BG1_SHG",71,{0,12,6});
     CheckLiveReload("BG1_AK1",72,{0,90,30});CheckLiveReload("BG1_SMG",73,{0,64,32});
     CheckLiveReload("BG1_RPG",74,{0,3,1});
+    CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();
     std::puts("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles and rig restoration passed");
