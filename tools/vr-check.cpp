@@ -345,6 +345,15 @@ static void CheckMagazineByHand(const char* name,uint32_t id) {
         "dropped clear of the gun, it falls and its rounds go back to the pouch");
     checking="";
 }
+// The P90's magazine lies on top of the gun: it goes back on from above, held under the fist, so the hand
+// stays above it instead of inside the gun.
+static void CheckTopMagazine() {
+    checking="BG1_P90";auto profile=vr::Profile("BG1_P90");
+    Require(profile.magazine_by_hand && vr::SocketAxis(profile.feed).y<-.99f,"its magazine goes on from above");
+    Require(vr::Detach(profile.feed.seated,profile.item_from_hand).position.y>profile.feed.seated.position.y+.03f,
+        "the hand holding it seated is above it");
+    checking="";
+}
 // A magazine that drops free on its button stays in the gun when gripped.
 static void CheckMagazineByButton(const char* name,uint32_t id) {
     checking=name;auto profile=vr::Profile(name);
@@ -969,7 +978,7 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
-    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckFreshGripHold();CheckSupportHolds();
+    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckTopMagazine();CheckFreshGripHold();CheckSupportHolds();
     CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();

@@ -60,6 +60,11 @@ WeaponProfile Profile(const std::string& name) {
     // The AK, sniper rifle, heavy machine gun, P90 and MP5 have their magazines taken out by hand, and
     // the assault rifle (G36) too, though its magazine also drops free on its button.
     p.magazine_by_hand=code=="AK1" || code=="SNR" || code=="HVY" || code=="P90" || code=="MP1" || code=="ASR";
+    if(code=="P90") {
+        // Its magazine lies along the top of the gun: it is held under the fist, as a hand on top of it
+        // holds it, comes off upwards and goes back on from 5 cm above.
+        p.feed_axis={0,-1,0};p.item_from_hand={{},{.022f,-.045f,-.079f},true};
+    }
     if(code=="AK1") {
         // Measured from BG1_AK1's native rig in the preview; the live rig report refines them.
         p.magazine={0,-.0507f,.2690f};p.mechanism={0,.0521f,.2859f};
