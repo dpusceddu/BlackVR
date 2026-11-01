@@ -369,6 +369,24 @@ static void CheckMagazineByButton(const char* name,uint32_t id) {
     Require(gripped.phase==vr::ReloadPhase::Ready && ammo.loaded==10,"gripping its seated magazine leaves it in the gun");
     checking="";
 }
+// The suppressor on the chest stays there while the head looks around or nods, and turns with the body once
+// the head has turned well past it.
+static void CheckChest() {
+    checking="chest";
+    Require(vr::BodyYaw(0,.5f)==0 && std::fabs(vr::BodyYaw(0,1.2f)-.5f)<1e-5f && std::fabs(vr::BodyYaw(0,-1.2f)+.5f)<1e-5f,
+        "the body turns only once the head is more than 40 degrees off it");
+    Require(std::fabs(vr::BodyYaw(3.f,-3.f)-3.f)<1e-5f,"turning across behind is a short turn");
+    vr::Pose head{{},{0,1.65f,0},true};
+    auto still=vr::SuppressorOnChest(head,0);
+    // Nodding 30 degrees turns the head about the neck, 10 cm below and 9 cm behind the eyes.
+    vr::Vec3 neck=head.position+vr::Vec3{0,-.10f,.09f};
+    vr::Pose nodded{Turn({1,0,0},-.52f),{},true};nodded.position=neck-vr::Rotate(nodded.rotation,{0,-.10f,.09f});
+    vr::Pose turned{Turn({0,1,0},.6f),{},true};turned.position=neck-vr::Rotate(turned.rotation,{0,-.10f,.09f});
+    Require((vr::SuppressorOnChest(nodded,0).position-still.position).Length()<.001f &&
+        (vr::SuppressorOnChest(turned,vr::BodyYaw(0,vr::Yaw(turned.rotation))).position-still.position).Length()<.001f,
+        "looking around leaves it on the chest");
+    checking="";
+}
 // The suppressor comes off the muzzle into the left hand, goes to the chest when let go, and is fitted by
 // pushing it back along the bore.
 static void CheckSuppressor() {
@@ -397,7 +415,7 @@ static void CheckSuppressor() {
     for(float ahead:{.02f,.05f,.12f}) {left.grip=hand_at(ahead);tick();}
     left.squeeze=0;auto stowed=tick();
     Require(stowed.suppressor==vr::SuppressorPlace::Chest && !suppressor.fitted,"let go clear of the gun, it goes to the chest");
-    auto chest=vr::Attach(vr::SuppressorOnChest(tracking.head),{{},{0,0,-vr::kSuppressorLength*.5f},true});
+    auto chest=vr::Attach(stowed.suppressor_pose,{{},{0,0,-vr::kSuppressorLength*.5f},true});
     // The fist 5 cm from its middle, 3 cm of that below it along the upright tube: it is held there, 4.5 cm
     // from its back end.
     left.grip=vr::Detach({{},chest.position+vr::Vec3{.03f,-.03f,.02f+vr::kSuppressorLength*.5f},true},vr::SuppressorFromHand());
@@ -997,7 +1015,7 @@ int main(int argc,char** argv) {
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
     CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckTopMagazine();CheckFreshGripHold();CheckSupportHolds();
-    CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();
+    CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();
     std::puts("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles, suppressor and rig restoration passed");

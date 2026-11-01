@@ -28,11 +28,21 @@ inline Pose SuppressorInHand(const Pose& hand,float along=kSuppressorLength*.5f)
 inline float SuppressorAlong(const Pose& tube,Vec3 fist) {
     return std::clamp(-Rotate(Conjugate(tube.rotation),fist-tube.position).z,.02f,kSuppressorLength-.02f);
 }
-// Kept upright on the left of the chest, below the head and facing the way it faces.
-inline Pose SuppressorOnChest(const Pose& head) {
-    float yaw=Yaw(head.rotation);
-    Quat facing{0,std::sin(yaw*.5f),0,std::cos(yaw*.5f)},upright{.70710678f,0,0,.70710678f}; // -Z turned up
-    return {Multiply(facing,upright),head.position+Rotate(facing,{-.12f,-.40f,-.10f}),true};
+// The body's facing follows the head's only once the head turns more than 40 degrees away from it, as
+// looking around does not turn the chest.
+inline float BodyYaw(float body,float head) {
+    constexpr float kPi=3.14159265f,kSlack=.70f;
+    float turn=std::remainder(head-body,2*kPi);
+    if(turn>kSlack) body+=turn-kSlack;
+    if(turn<-kSlack) body+=turn+kSlack;
+    return std::remainder(body,2*kPi);
+}
+// Kept upright on the left of the chest, facing the way the body faces, below the neck: 10 cm below and 9 cm
+// behind the eyes, where nodding or turning the head moves it least.
+inline Pose SuppressorOnChest(const Pose& head,float body_yaw) {
+    Quat facing{0,std::sin(body_yaw*.5f),0,std::cos(body_yaw*.5f)},upright{.70710678f,0,0,.70710678f}; // -Z turned up
+    Vec3 neck=head.position+Rotate(head.rotation,{0,-.10f,.09f});
+    return {Multiply(facing,upright),neck+Rotate(facing,{-.12f,-.30f,-.19f}),true};
 }
 constexpr float kChestReach=.12f;
 // How far a point is from the fitted tube, in gun space.

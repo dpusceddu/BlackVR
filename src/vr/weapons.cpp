@@ -162,6 +162,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     struct Mechanics {SocketState socket;RailState rail;SocketState suppressor;};
     static Mechanics mechanics;
     float dt=float(std::clamp(tracking.display_seconds-previous_time,0.,.05));previous_time=tracking.display_seconds;
+    static float body_yaw=0;static bool body_known=false;
+    if(tracking.head.valid) {float yaw=Yaw(tracking.head.rotation);body_yaw=body_known ? BodyYaw(body_yaw,yaw):yaw;body_known=true;}
     frame.sounds=0;frame.shell_out=false;suppressor.fit=suppressor.remove=false;
     bool fired=id==frame.id && name==equipped_name && ammo.loaded<frame.ammo.loaded;
     // Native pickups can replace the weapon in the same object. Address alone is not identity.
@@ -193,7 +195,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         bool fitted=(suppressor.fitted && !suppressor.remove) || suppressor.fit;
         frame.suppressor=!suppressor.available ? SuppressorPlace::None:suppressor_held ? SuppressorPlace::Hand:
             fitted ? SuppressorPlace::Muzzle:tracking.head.valid ? SuppressorPlace::Chest:SuppressorPlace::None;
-        if(frame.suppressor==SuppressorPlace::Chest) frame.suppressor_pose=SuppressorOnChest(tracking.head);
+        if(frame.suppressor==SuppressorPlace::Chest) frame.suppressor_pose=SuppressorOnChest(tracking.head,body_yaw);
         if(frame.suppressor==SuppressorPlace::Muzzle) frame.suppressor_pose=Attach(frame.aim,{{},frame.profile.muzzle,true});
         if(drop.age>=0) {
             drop.age+=dt;drop.velocity.y-=9.8f*dt;
@@ -303,7 +305,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             Vec3 wrist=Rotate(Conjugate(frame.aim.rotation),left.grip.position-frame.aim.position);
             float to_tube=SuppressorDistance(frame.profile.muzzle,local);
             float to_support=frame.profile.support ? (wrist-frame.profile.support_palm).Length():1e9f;
-            Pose chest=SuppressorOnChest(tracking.head);
+            Pose chest=SuppressorOnChest(tracking.head,body_yaw);
             float to_chest=(fist-Attach(chest,{{},{0,0,-kSuppressorLength*.5f},true}).position).Length();
             // The wrist must be more than 4 cm ahead of the support palm: on BG1_SM3 that is 6 cm behind the
             // muzzle, so a hand bracing the gun already reaches the tube's back end; the AK's is 50 cm behind.
