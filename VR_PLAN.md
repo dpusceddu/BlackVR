@@ -417,4 +417,5 @@ In the headset the watch did not sit on the drawn wrist, and health and ammuniti
 
 ## Weapon fixes from the third headset list (2026-11-01)
 
+- **The M9's support hand clipped the pistol.** Braced, its palm sat 4 cm left of the grip and 2.5 cm down, at the controller's angle, so its fingers went into the frame. Level-2 preview shots, seen from the gun's left, compared spots and angles. The palm now goes 5 cm left and 5 cm down, under the shooting hand's fingers. The hand is drawn there at a fixed angle to the gun, its fist turned 45 degrees down, which left the slide and frame clear.
 - **The grenade launcher had two holds.** A hold at its grip braced it, but only a hold more than 8 cm along the barrel pushed it open, so the nearer one did nothing. The grip and barrel slide together, so a hold anywhere from the grip now pushes it open, and the open barrel is taken hold of to close anywhere from there forward.

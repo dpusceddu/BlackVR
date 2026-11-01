@@ -54,8 +54,8 @@ WeaponProfile Profile(const std::string& name) {
     if(p.loader==Loader::Single) {p.kick_turn=.12f;p.kick_back=.03f;}
     if(code=="SNR") {p.kick_turn=.10f;p.kick_back=.03f;}
     // Socketed loading and rail actions.
-    // The authored pistol is braced beside its grip, where the left hand wraps the right.
-    if(p.pistol_grasp.enabled) {p.socketed=p.action=true;p.feed=PistolWell();p.rail=PistolSlide();p.support_palm={-.04f,-.025f,-.02f};}
+    // The authored pistol is braced below and beside its grip, where the left hand cups the right's fingers.
+    if(p.pistol_grasp.enabled) {p.socketed=p.action=true;p.feed=PistolWell();p.rail=PistolSlide();p.support_palm={-.05f,-.05f,0};}
     if(p.spas_grasp.enabled) {
         const auto& spas=p.spas_grasp;
         p.socketed=p.action=p.pump=true;p.feed=SpasGate(spas);p.rail=SpasPump(spas);p.seating_seconds=.18f;
@@ -441,7 +441,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         frame.two_handed=hold;
         if(hold) {
             if(!supported) RequestHaptic(0,.2f,.025f);
-            frame.left_hand.position=Attach(frame.aim,{{},support,true}).position;
+            // Drawn at a fixed angle to the gun, its fist turned 45 degrees down under the shooting hand's
+            // fingers, whatever the controller's angle: turned with the controller, its fingers went into the frame.
+            frame.left_hand={Multiply(frame.aim.rotation,{-.38268343f,0,0,.92387953f}),Attach(frame.aim,{{},support,true}).position,true};
         }
     }
     if(!left.grip.valid) {racking=pump_back=false;mechanics.rail={};frame.mechanism_pull=0;return finish();}
