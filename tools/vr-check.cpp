@@ -444,7 +444,7 @@ static void CheckSuppressor() {
 }
 // The support hand takes hold where the gun is held, with the palms the native rigs report: BG1_SM3's
 // native support hand under the receiver, also near the trigger, and BG1_GRL's anywhere from its grip
-// along the barrel, drawn where it holds.
+// along the barrel, drawn where it holds; its barrel pushed forward opens the breech.
 static void CheckSupportHolds() {
     vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
     auto& right=tracking.hands[1];auto& left=tracking.hands[0];
@@ -470,6 +470,27 @@ static void CheckSupportHolds() {
         "BG1_GRL is braced along its barrel, and drawn where the hand holds");
     auto beyond=hold_at("BG1_GRL",97,{1,5,1},grl_rear,grl_support,{-.0175f,-.03f,-.60f});
     Require(!beyond.two_handed,"BG1_GRL is not braced past the end of its barrel hold");
+    // Held on the barrel and pushed forward, the barrel follows the hand and opens the breech 80% of the way
+    // out, as the eject does; pushed from the grip, nothing opens.
+    auto push_from=[&](uint32_t id,vr::Ammunition& ammo,vr::Vec3 at,float metres) {
+        checking="BG1_GRL barrel push";left.grip={{},{-.3f,1.0f,-.1f},true};left.squeeze=0;
+        auto tick=[&] {tracking.display_seconds+=.05;return vr::UpdateWeapon(id,"BG1_GRL",tracking,ammo);};
+        auto first=tick();
+        vr::RigReport rig{first.generation,false,false,true};rig.rear_palm=grl_rear;rig.support_palm=grl_support;vr::PublishRig(rig);
+        auto gun=tick().aim;
+        left.grip={gun.rotation,vr::Attach(gun,{{},at,true}).position,true};tick();left.squeeze=1;
+        auto pushed=tick();
+        for(float m=.01f;m<=metres+1e-4f;m+=.01f) {left.grip.position=vr::Attach(gun,{{},at+vr::Vec3{0,0,-m},true}).position;pushed=tick();}
+        return pushed;
+    };
+    vr::Ammunition part{1,5,1},full{1,5,1},from_grip{1,5,1};
+    auto half=push_from(98,part,{-.0175f,-.03f,-.30f},.06f);
+    Require(half.two_handed && half.phase==vr::ReloadPhase::Ready && std::fabs(half.breech_open-.06f/.14f)<.04f &&
+        std::fabs(half.support_shift.z-(-.30f+.1254f-.06f))<.01f,"pushed part of the way, the barrel and the hand follow it");
+    auto opened=push_from(99,full,{-.0175f,-.03f,-.30f},.12f);
+    Require(opened.phase==vr::ReloadPhase::Removed && full.loaded==0 && full.reserve==6,"pushed most of the way, the breech opens");
+    auto grip_push=push_from(100,from_grip,grl_support,.12f);
+    Require(grip_push.phase==vr::ReloadPhase::Ready && grip_push.breech_open==0,"pushing from the grip opens nothing");
     checking="";
 }
 // A hand still closed from pushing ammunition home does not take a two-handed hold until it grips again.

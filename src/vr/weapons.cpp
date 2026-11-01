@@ -78,6 +78,8 @@ WeaponProfile Profile(const std::string& name) {
         // Its native support hand is on the grip under the receiver; the hand may also hold the barrel
         // up to 28 cm further forward, short of the breech's action.
         p.support_ahead=.28f;
+        // Held on the barrel, ahead of the grip, pushing it forward opens the breech.
+        p.barrel_ahead=.08f;
     }
     if(code=="MGN") {
         // The cylinder swings out a quarter turn on its crane, and a speedloader pushes six rounds
@@ -136,6 +138,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     static int held_rounds=-1;static bool leaving=false;
     static float support_x=0,support_y=0; // support hand's offset across the barrel from the rear palm
     static float support_along=0;         // and how far along the bore from the support palm it holds
+    static float support_span=0;          // and how far from the right grip it was when it took hold
+    static float barrel_push=0;           // a held barrel pushed forward, as a fraction of the breech's travel
     static double eject_start=0;static bool eject_sent=false,left_tracked=false;
     // An ejected magazine falls from the well under gravity for a second, then goes. The game's floor
     // is not at the tracked floor's height, so it is not laid on either.
@@ -155,7 +159,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     if(id!=frame.id || name!=equipped_name) {
         equipped_name=name;frame={};frame.id=id;frame.generation=++generation;frame.profile=Profile(name);mechanics={};drop={};
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
-        empty_reload=racking=pump_back=spent=leaving=suppressor_held=suppressor_leaving=false;held_rounds=-1;
+        empty_reload=racking=pump_back=spent=leaving=suppressor_held=suppressor_leaving=false;held_rounds=-1;barrel_push=0;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=tracking.hands[0].grip.valid;
     }
     // Every weapon without a hand-authored grasp registers its palms from the native rig, whatever
@@ -207,7 +211,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(frame.profile.breech) {
             bool open=frame.phase==ReloadPhase::Removed || frame.magazine_in_hand,action=frame.profile.action;
             if(action && frame.phase==ReloadPhase::NeedsRack) frame.breech_open=1-frame.mechanism_pull;
-            else if(action && !open) frame.breech_open=0;
+            else if(action && !open) frame.breech_open=frame.two_handed ? barrel_push:0;
             else frame.breech_open=std::clamp(frame.breech_open+(open ? dt:-dt)/.15f,0.f,1.f);
         }
         frame.ammo=ammo;std::lock_guard guard(weapon_lock);published=frame;return frame;
@@ -341,10 +345,17 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             support_along=std::clamp(local.z-palm.z,-profile.support_ahead,0.f);
             float to_support=(local-(palm+Vec3{0,0,support_along})).Length();
             hold=grab && to_support<profile.support_capture && !nearer_action(to_support);
-            support_x=local.x;support_y=local.y;
+            support_x=local.x;support_y=local.y;support_span=span.Length();
         }
         frame.two_handed=hold;
-        if(hold) frame.support_shift={0,0,support_along};
+        // A held barrel follows the hand pushing it forward, by how far the hands have moved apart, and
+        // opens the breech 80% of the way out.
+        float travel=profile.breech_shift.Length(),push=0;
+        if(hold && frame.manual && profile.barrel_ahead>0 && support_along<-profile.barrel_ahead && travel>0)
+            push=std::clamp(span.Length()-support_span,0.f,travel);
+        barrel_push=travel>0 ? push/travel:0;
+        if(hold) frame.support_shift={0,0,support_along-push};
+        if(hold && barrel_push>=.8f) eject=true;
         if(frame.two_handed) {
             if(!supported) RequestHaptic(0,.2f,.025f);
             float length=span.Length(),forward=length*length-support_x*support_x-support_y*support_y;
