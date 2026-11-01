@@ -414,3 +414,7 @@ In the headset the watch did not sit on the drawn wrist, and health and ammuniti
   - a shot kicks the drawn gun but not the aim, about the hand, and settles.
 
   The preview's snapshots, every two seconds, cannot catch a kick, so it is unseen until tried in the headset. Harness seed 3 passed 483/483 with both in the game (smoothing on), including the second-list fixes.
+
+## Weapon fixes from the third headset list (2026-11-01)
+
+- **The grenade launcher had two holds.** A hold at its grip braced it, but only a hold more than 8 cm along the barrel pushed it open, so the nearer one did nothing. The grip and barrel slide together, so a hold anywhere from the grip now pushes it open, and the open barrel is taken hold of to close anywhere from there forward.

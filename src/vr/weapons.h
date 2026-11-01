@@ -45,9 +45,9 @@ struct WeaponProfile {
     // The hand may also take hold anywhere along the bore up to this far ahead of the support palm, and is
     // drawn there.
     float support_ahead=0;
-    // A hold more than this far ahead of the support palm is on a barrel that slides forward to open
-    // the breech (BG1_GRL): pushed forward most of the way, it opens it as the eject does. 0: none.
-    float barrel_ahead=0;
+    // The support hand holds a barrel that slides forward to open the breech (BG1_GRL): pushed forward most of
+    // the way, it opens it as the eject does.
+    bool sliding_barrel=false;
     float seating_seconds=.14f; // remaining travel after the grip opens on a captured item
     // A shot's drawn kick at its height: radians turned muzzle-up about the shooting hand, and metres back.
     // Half of it while braced with both hands.

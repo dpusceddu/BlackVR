@@ -134,7 +134,7 @@ class Run:
 
     def eject(self, weapon):
         s = self.p.state()
-        if float(s.get('barrel_ahead', 0)) > 0:
+        if s.flag('sliding_barrel'):
             # A sliding barrel is pushed open by the hand bracing it, its lock released while it is loaded.
             gun = s.pose('drawn_aim'); support = s.vec('support_palm')
             def at(ahead, grip): return Hand(gun.apply(add(support, (0, 0, -ahead))), gun.rotation, grip=grip)

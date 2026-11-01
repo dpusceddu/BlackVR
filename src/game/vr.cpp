@@ -683,7 +683,7 @@ static void PlayReloadSounds(X86Context& ctx,const std::string& name,uint8_t ste
 // play on the hand's strokes instead. So is the grenade launcher's sliding barrel.
 static bool HandPumped() {
     auto gun=vr::ReadWeapon();
-    return gun.id && gun.manual && ((gun.manual_pump && gun.profile.pump) || gun.profile.barrel_ahead>0) &&
+    return gun.id && gun.manual && ((gun.manual_pump && gun.profile.pump) || gun.profile.sliding_barrel) &&
         vr::ReadGameTracking().active && vr::ReadScene().gameplay;
 }
 X86_EXTERN_FUNC(__imp__sub_001E8830);
@@ -899,9 +899,9 @@ void VrTick(X86Context& ctx) {
         const auto& support=interaction.profile.support_palm;
         std::fprintf(output,"feed_open=%.4f,%.4f,%.4f\nrail_axis=%.4f,%.4f,%.4f\nrail_travel=%.4f\npump=%d\nmanual_pump=%d\n",
                      open.x,open.y,open.z,rail.axis.x,rail.axis.y,rail.axis.z,rail.travel,interaction.profile.pump,interaction.manual_pump);
-        std::fprintf(output,"support=%d\nsupport_palm=%.4f,%.4f,%.4f\nnative_support=%d\nsteer=%d\nsupport_capture=%.3f\nbarrel_ahead=%.3f\n",
+        std::fprintf(output,"support=%d\nsupport_palm=%.4f,%.4f,%.4f\nnative_support=%d\nsteer=%d\nsupport_capture=%.3f\nsliding_barrel=%d\n",
                      interaction.profile.support,support.x,support.y,support.z,interaction.profile.native_support,interaction.profile.steer,
-                     interaction.profile.support_capture,interaction.profile.barrel_ahead);
+                     interaction.profile.support_capture,interaction.profile.sliding_barrel);
         const auto& held=interaction.held;const auto& seated=interaction.profile.feed.seated.rotation;
         if(held.valid) std::fprintf(output,"logic_held=%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",held.position.x,held.position.y,held.position.z,
                                     held.rotation.x,held.rotation.y,held.rotation.z,held.rotation.w);
