@@ -426,11 +426,11 @@ static void CheckSuppressor() {
     for(float ahead:{.04f,.08f,.14f}) {left.grip=fist_at(ahead);tick_back();}
     left.squeeze=0;
     Require(tick_back().suppressor==vr::SuppressorPlace::Chest,"pulled forward from there and let go, it goes to the chest");
-    // BG1_SM3's support palm is 6 cm behind its muzzle, so a supporting fist reaches the tube's back end.
+    // BG1_SM3's support palm is 9 cm behind its muzzle, so a supporting fist reaches the tube's back end.
     checking="BG1_SM3 suppressor";
     vr::Suppressor sm3{true,true};left.squeeze=0;
     auto first_sm3=vr::UpdateWeapon(93,"BG1_SM3",tracking,ammo,sm3);
-    vr::RigReport rig{first_sm3.generation,false,false,true};rig.rear_palm={.0279f,-.0457f,-.0967f};rig.support_palm={0,-.0057f,-.2367f};
+    vr::RigReport rig{first_sm3.generation,false,false,true};rig.rear_palm={.0279f,-.0457f,-.0967f};rig.support_palm={-.0044f,-.0328f,-.2099f};
     vr::PublishRig(rig);
     tracking.display_seconds+=.05;auto sm3_gun=vr::UpdateWeapon(93,"BG1_SM3",tracking,ammo,sm3);
     // The hand 3 cm off the support palm towards the muzzle and 2 cm up, as a miss can be: its fist is then
@@ -440,6 +440,27 @@ static void CheckSuppressor() {
     tracking.display_seconds+=.05;auto braced=vr::UpdateWeapon(93,"BG1_SM3",tracking,ammo,sm3);
     Require(braced.two_handed && !sm3.remove && braced.suppressor==vr::SuppressorPlace::Muzzle,
         "gripping BG1_SM3's support spot braces it and leaves its suppressor on");
+    checking="";
+}
+// The support hand takes hold where the gun is held, with the palms the native rigs report: BG1_SM3's
+// native support hand under the receiver, also near the trigger.
+static void CheckSupportHolds() {
+    vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
+    auto& right=tracking.hands[1];auto& left=tracking.hands[0];
+    right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1.0f,-.1f},true};
+    auto hold_at=[&](const char* name,uint32_t id,vr::Ammunition ammo,vr::Vec3 rear,vr::Vec3 support,vr::Vec3 at) {
+        checking=name;left.grip={{},{-.3f,1.0f,-.1f},true};left.squeeze=0;
+        auto tick=[&] {tracking.display_seconds+=.05;return vr::UpdateWeapon(id,name,tracking,ammo);};
+        auto first=tick();
+        vr::RigReport rig{first.generation,false,false,true};rig.rear_palm=rear;rig.support_palm=support;vr::PublishRig(rig);
+        auto gun=tick();
+        left.grip={gun.aim.rotation,vr::Attach(gun.aim,{{},at,true}).position,true};tick();left.squeeze=1;
+        auto held=tick();left.squeeze=0;tick();
+        return held;
+    };
+    vr::Vec3 sm3_rear{.0279f,-.0457f,-.0967f},sm3_support{-.0044f,-.0328f,-.2099f};
+    auto sm3=hold_at("BG1_SM3",94,{20,60,30},sm3_rear,sm3_support,{0,-.04f,-.14f});
+    Require(sm3.profile.native_support && sm3.two_handed,"BG1_SM3 is braced by its native support hand, also near the trigger");
     checking="";
 }
 // A hand still closed from pushing ammunition home does not take a two-handed hold until it grips again.
@@ -918,7 +939,7 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
-    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckFreshGripHold();
+    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckFreshGripHold();CheckSupportHolds();
     CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();

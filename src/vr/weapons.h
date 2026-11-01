@@ -40,13 +40,15 @@ struct WeaponProfile {
     bool registered=false,support=true,native_support=false,steer=false;
     Vec3 rear_palm,support_palm;
     float support_capture=.12f;
+    // How far ahead of the rear palm a native support palm must lie to count as on the gun.
+    float native_reach=.12f;
     float seating_seconds=.14f; // remaining travel after the grip opens on a captured item
     PistolGrasp pistol_grasp;
     SpasGrasp spas_grasp;
 };
 WeaponProfile Profile(const std::string& name);
 // Take registered palms. A native support palm counts only where it lies on the gun, more than
-// 12 cm ahead of the rear palm; otherwise the gun is braced beside a pistol's grip, where the left
+// `native_reach` ahead of the rear palm; otherwise the gun is braced beside a pistol's grip, where the left
 // hand wraps the right, or under the barrel 14 cm ahead of the shooting hand.
 void RegisterPalms(WeaponProfile& profile,Vec3 rear_palm,Vec3 support_palm);
 // Rendering reports where the native rig draws the inserted ammunition, the action and both

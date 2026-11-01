@@ -64,6 +64,9 @@ WeaponProfile Profile(const std::string& name) {
         p.magazine={0,-.0507f,.2690f};p.mechanism={0,.0521f,.2859f};
         RegisterPalms(p,{.0217f,-.0507f,.4689f},{.0030f,-.0072f,.2035f});
     }
+    // BG1_SM3's native support hand is under the receiver 11 cm ahead of the grip, just short of a
+    // rifle's fore-end.
+    if(code=="SM3") p.native_reach=.10f;
     // A rocket enters the front of the tube tail first, with any roll.
     if(code=="RPG") {p.socketed=p.rig_seat=true;p.feed_axis={0,0,1};p.feed_travel=.12f;}
     // The rest are sampled from the native reload animations in the preview, relative to the gun.
@@ -98,7 +101,7 @@ WeaponProfile Profile(const std::string& name) {
 void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm) {
     p.registered=true;p.rear_palm=rear_palm;
     Vec3 line=support_palm-rear_palm;
-    p.native_support=std::sqrt(line.x*line.x+line.y*line.y)<.15f && -line.z>.12f;
+    p.native_support=std::sqrt(line.x*line.x+line.y*line.y)<.15f && -line.z>p.native_reach;
     p.support_palm=p.native_support ? support_palm:p.pistol ? rear_palm+Vec3{-.04f,-.025f,-.02f}:
         Vec3{0,rear_palm.y+.04f,rear_palm.z-.14f};
     p.steer=!p.pistol && -(p.support_palm-rear_palm).z>.12f;
