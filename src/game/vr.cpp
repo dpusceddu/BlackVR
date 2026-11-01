@@ -110,7 +110,9 @@ void VrRig(bool begin) {
     // So is the hand bracing a gun whose native support hand is not on it (a pistol, the Uzi).
     // And the hand holding the suppressor.
     bool suppressor_hand=gun.suppressor==vr::SuppressorPlace::Hand;
-    bool posed_left=tracked_hand || magazine_hand || suppressor_hand || (gun.two_handed && !gun.profile.native_support && !spas_hand);
+    // And the hand closing a sliding breech, on its barrel.
+    bool barrel_hand=gun.slide_grabbed && gun.profile.breech && gun.profile.action;
+    bool posed_left=tracked_hand || magazine_hand || suppressor_hand || barrel_hand || (gun.two_handed && !gun.profile.native_support && !spas_hand);
     static vr::Pose last_left;
     if(tracking.hands[0].grip.valid) last_left=tracking.hands[0].grip;
     else if(last_left.valid) tracking.hands[0].grip=last_left;
@@ -224,11 +226,12 @@ void VrRig(bool begin) {
            still(report.palms,published.palms,report.rear_palm,published.rear_palm) &&
            still(report.palms,published.palms,report.support_palm,published.support_palm))) vr::PublishRig(report);
     }
-    // A pump worked by hand (other than the SPAS's, drawn from its grasp) is drawn from where its parts
-    // rest on the gun, measured once the rig holds still: the shot animation's own stroke (BG1_RM1's
-    // pump and bolt) does not show, and only the hand's stroke moves them.
+    // A pump worked by hand (other than the SPAS's, drawn from its grasp) or a sliding breech is drawn from
+    // where its parts rest on the gun, measured once the rig holds still: the shot animation's own stroke
+    // (BG1_RM1's pump and bolt, BG1_GRL's barrel) does not show, and only the hand's stroke moves them.
     static uint64_t rest_weapon=0;static std::vector<std::pair<int,vr::Matrix>> slide_rest;
-    bool hand_pump=!spas_hand && gun.manual && gun.manual_pump && gun.profile.pump && muzzle;
+    bool sliding_breech=gun.profile.breech && gun.profile.action && !gun.profile.breech_swing;
+    bool hand_pump=!spas_hand && gun.manual && ((gun.manual_pump && gun.profile.pump) || sliding_breech) && muzzle;
     if(hand_pump && gun.generation!=rest_weapon && gun.phase==vr::ReloadPhase::Ready && gun.ammo.loaded>0 && rig_steady>=10) {
         slide_rest.clear();
         for(uint32_t i=0;i<count;i++) if(indices[i]<count && slide_bone(bone_names[i])) slide_rest.push_back({int(i),vr::Product(bone(int(i)),muzzle_inverse)});
@@ -676,10 +679,11 @@ static void PlayReloadSounds(X86Context& ctx,const std::string& name,uint8_t ste
 
 // A pump worked by hand (BG1_SHG and BG1_RM1, unless --auto-pump) is cycled by the player, not by
 // the shot animation, which still fires its pump sounds and SHELL EJECT after each shot: those
-// play on the hand's strokes instead.
+// play on the hand's strokes instead. So is the grenade launcher's sliding barrel.
 static bool HandPumped() {
     auto gun=vr::ReadWeapon();
-    return gun.id && gun.manual && gun.manual_pump && gun.profile.pump && vr::ReadGameTracking().active && vr::ReadScene().gameplay;
+    return gun.id && gun.manual && ((gun.manual_pump && gun.profile.pump) || gun.profile.barrel_ahead>0) &&
+        vr::ReadGameTracking().active && vr::ReadScene().gameplay;
 }
 X86_EXTERN_FUNC(__imp__sub_001E8830);
 X86_FUNC(sub_001E8830) {
@@ -890,8 +894,9 @@ void VrTick(X86Context& ctx) {
         const auto& support=interaction.profile.support_palm;
         std::fprintf(output,"feed_open=%.4f,%.4f,%.4f\nrail_axis=%.4f,%.4f,%.4f\nrail_travel=%.4f\npump=%d\nmanual_pump=%d\n",
                      open.x,open.y,open.z,rail.axis.x,rail.axis.y,rail.axis.z,rail.travel,interaction.profile.pump,interaction.manual_pump);
-        std::fprintf(output,"support=%d\nsupport_palm=%.4f,%.4f,%.4f\nnative_support=%d\nsteer=%d\nsupport_capture=%.3f\n",interaction.profile.support,
-                     support.x,support.y,support.z,interaction.profile.native_support,interaction.profile.steer,interaction.profile.support_capture);
+        std::fprintf(output,"support=%d\nsupport_palm=%.4f,%.4f,%.4f\nnative_support=%d\nsteer=%d\nsupport_capture=%.3f\nbarrel_ahead=%.3f\n",
+                     interaction.profile.support,support.x,support.y,support.z,interaction.profile.native_support,interaction.profile.steer,
+                     interaction.profile.support_capture,interaction.profile.barrel_ahead);
         const auto& held=interaction.held;const auto& seated=interaction.profile.feed.seated.rotation;
         if(held.valid) std::fprintf(output,"logic_held=%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",held.position.x,held.position.y,held.position.z,
                                     held.rotation.x,held.rotation.y,held.rotation.z,held.rotation.w);

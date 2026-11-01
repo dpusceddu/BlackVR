@@ -479,25 +479,33 @@ static void CheckSupportHolds() {
         "BG1_GRL is braced along its barrel, and drawn where the hand holds");
     auto beyond=hold_at("BG1_GRL",97,{1,5,1},grl_rear,grl_support,{-.0175f,-.03f,-.60f});
     Require(!beyond.two_handed,"BG1_GRL is not braced past the end of its barrel hold");
-    // Held on the barrel and pushed forward, the barrel follows the hand and opens the breech 80% of the way
-    // out, as the eject does; pushed from the grip, nothing opens.
-    auto push_from=[&](uint32_t id,vr::Ammunition& ammo,vr::Vec3 at,float metres) {
+    // Held on the barrel of an empty launcher and pushed forward, the barrel follows the hand and opens the
+    // breech 80% of the way out; loaded, it is locked unless the right A button holds its release; pushed from
+    // the grip, nothing opens.
+    auto push_from=[&](uint32_t id,vr::Ammunition& ammo,vr::Vec3 at,float metres,bool release=false) {
         checking="BG1_GRL barrel push";left.grip={{},{-.3f,1.0f,-.1f},true};left.squeeze=0;
         auto tick=[&] {tracking.display_seconds+=.05;return vr::UpdateWeapon(id,"BG1_GRL",tracking,ammo);};
         auto first=tick();
         vr::RigReport rig{first.generation,false,false,true};rig.rear_palm=grl_rear;rig.support_palm=grl_support;vr::PublishRig(rig);
         auto gun=tick().aim;
         left.grip={gun.rotation,vr::Attach(gun,{{},at,true}).position,true};tick();left.squeeze=1;
-        auto pushed=tick();
+        auto pushed=tick();right.primary=release;
         for(float m=.01f;m<=metres+1e-4f;m+=.01f) {left.grip.position=vr::Attach(gun,{{},at+vr::Vec3{0,0,-m},true}).position;pushed=tick();}
-        return pushed;
+        right.primary=false;return pushed;
     };
-    vr::Ammunition part{1,5,1},full{1,5,1},from_grip{1,5,1};
+    vr::Ammunition part{0,6,1},full{0,6,1},from_grip{0,6,1},locked{1,5,1},released{1,5,1};
     auto half=push_from(98,part,{-.0175f,-.03f,-.30f},.06f);
     Require(half.two_handed && half.phase==vr::ReloadPhase::Ready && std::fabs(half.breech_open-.06f/.14f)<.04f &&
         std::fabs(half.support_shift.z-(-.30f+.1254f-.06f))<.01f,"pushed part of the way, the barrel and the hand follow it");
     auto opened=push_from(99,full,{-.0175f,-.03f,-.30f},.12f);
-    Require(opened.phase==vr::ReloadPhase::Removed && full.loaded==0 && full.reserve==6,"pushed most of the way, the breech opens");
+    Require(opened.phase==vr::ReloadPhase::Removed && full.loaded==0 && full.reserve==6 && opened.shell_out,
+        "pushed most of the way, the breech opens and throws out the fired case");
+    auto held_shut=push_from(103,locked,{-.0175f,-.03f,-.30f},.12f);
+    Require(held_shut.two_handed && held_shut.phase==vr::ReloadPhase::Ready && held_shut.breech_open==0 && locked.loaded==1,
+        "a loaded launcher's barrel is locked");
+    auto unloaded=push_from(104,released,{-.0175f,-.03f,-.30f},.12f,true);
+    Require(unloaded.phase==vr::ReloadPhase::Removed && released.loaded==0 && released.reserve==6,
+        "with its release held, a loaded launcher's barrel opens and its grenade goes back to the pouch");
     auto grip_push=push_from(100,from_grip,grl_support,.12f);
     Require(grip_push.phase==vr::ReloadPhase::Ready && grip_push.breech_open==0,"pushing from the grip opens nothing");
     checking="";
@@ -621,8 +629,15 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
     auto retrieve=[&] {left.squeeze=0;tick();left.grip={{},{-.24f,1.12f,.1f},true};left.squeeze=1;tick();};
     // Magazines eject, and a breech opens, returning any loaded rounds.
     bool ejects=profile.loader==vr::Loader::Magazine || profile.breech;
+    auto on_barrel=[&](float ahead) {return vr::Attach(gun,{{},profile.support_palm+vr::Vec3{0,0,-ahead},true}).position;};
     auto eject=[&] {
-        tracking.hands[1].primary=true;for(int i=0;i<9;i++) tick();tracking.hands[1].primary=false;
+        if(profile.barrel_ahead>0) {
+            // A sliding barrel is pushed open by the hand bracing it, its lock released while it is loaded.
+            left.squeeze=0;left.grip={gun.rotation,on_barrel(.20f),true};tick();left.squeeze=1;tick();
+            tracking.hands[1].primary=ammo.loaded>0;
+            for(float m=.02f;m<.135f;m+=.02f) {left.grip.position=on_barrel(.20f+m);tick();}
+            tracking.hands[1].primary=false;left.squeeze=0;left.grip={{},{-.25f,1.3f,-.4f},true};
+        } else {tracking.hands[1].primary=true;for(int i=0;i<9;i++) tick();tracking.hands[1].primary=false;}
         tick();tick();auto opened=tick();
         Require(!profile.breech || opened.breech_open>.999f,"ejecting opens the breech");
     };
@@ -652,16 +667,18 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
         for(int i=0;i<4;i++) tick();
         Require(tick().breech_open<.001f,"a loaded breech closes by itself");
     }
-    // Grab off-centre and let the hand drift while pulling the action.
+    // Grab off-centre and let the hand drift while pulling the action; a sliding barrel anywhere along it.
     const auto& rail=profile.rail;float off=std::min(.05f,rail.grab_radius*.5f);
+    vr::Vec3 grab_at=profile.barrel_ahead>0 ? profile.support_palm+vr::Vec3{0,0,-.20f}+profile.breech_shift:rail.rest+vr::Vec3{0,off,0};
     auto at=[&](float pull,float drift) {
-        return gun.position+vr::Rotate(gun.rotation,rail.rest+rail.axis*(rail.travel*pull)+vr::Vec3{0,off+drift,0});
+        return gun.position+vr::Rotate(gun.rotation,grab_at+rail.axis*(rail.travel*pull)+vr::Vec3{0,drift,0});
     };
     auto operate=[&] {
         heard=0;left.squeeze=0;tick();left.grip={{},at(0,0),true};left.squeeze=1;
         Require(tick().slide_grabbed,"the action can be grabbed off-centre");
         left.grip.position=at(.6f,.02f);auto partway=tick();
         Require(!profile.breech || std::fabs(partway.breech_open-(1-partway.mechanism_pull))<1e-6f,"a closing breech follows the hand");
+        Require(!profile.breech || (partway.left_hand.position-at(.6f,0)).Length()<.001f,"the hand closing a breech is drawn on it");
         left.grip.position=at(1.1f,.03f);auto pulled=tick();
         if(profile.pump) {
             Require(!pulled.can_fire,"a pump also needs its return stroke");
@@ -670,6 +687,7 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
         auto ready=tick();
         Require(ready.can_fire && ammo.loaded==expected && ready.breech_open==0,"operating the action readies the weapon without another transfer");
         Require(heard==(vr::SoundCock|vr::SoundCockReturn),"operating the action sounds its pull and return");
+        Require(profile.barrel_ahead==0 || ready.two_handed,"the hand that closed the barrel braces the gun there");
     };
     if(profile.action) operate();
     // Opening the hand partway in seats from that depth.

@@ -133,7 +133,17 @@ class Run:
         return s
 
     def eject(self, weapon):
-        self.p.right.primary = True; self.p.step(.6); self.p.right.primary = False; s = self.p.step()
+        s = self.p.state()
+        if float(s.get('barrel_ahead', 0)) > 0:
+            # A sliding barrel is pushed open by the hand bracing it, its lock released while it is loaded.
+            gun = s.pose('drawn_aim'); support = s.vec('support_palm')
+            def at(ahead, grip): return Hand(gun.apply(add(support, (0, 0, -ahead))), gun.rotation, grip=grip)
+            self.p.left = at(.20, 0); self.p.step(); self.p.left = at(.20, 1.0); self.p.step()
+            self.p.right.primary = int(s['clip']) > 0
+            for m in (.03, .06, .09, .12, .13): self.p.left = at(.20 + m, 1.0); self.p.step(.15)
+            self.p.right.primary = False; self.p.left = Hand(REST); s = self.p.step()
+        else:
+            self.p.right.primary = True; self.p.step(.6); self.p.right.primary = False; s = self.p.step()
         self.check(weapon, 'eject', s.get('reload_phase') == 'take ammunition from left hip', s.get('reload_phase', ''))
         if s.flag('breech'): self.breech(weapon, s, 'open', 1)
 
