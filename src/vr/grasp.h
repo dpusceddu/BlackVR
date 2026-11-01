@@ -7,6 +7,16 @@ inline float Dot(Vec3 a,Vec3 b) {return a.x*b.x+a.y*b.y+a.z*b.z;}
 inline Vec3 Normalized(Vec3 value,Vec3 fallback={0,0,1}) {
     float n=value.Length();return n>1e-5f ? value*(1/n):fallback;
 }
+// A rotation turning +X, +Y and +Z onto the given right-handed unit axes
+inline Quat FromAxes(Vec3 x,Vec3 y,Vec3 z) {
+    float trace=x.x+y.y+z.z;Quat q;
+    if(trace>0) {float s=std::sqrt(trace+1)*2;q={(y.z-z.y)/s,(z.x-x.z)/s,(x.y-y.x)/s,s/4};}
+    else if(x.x>y.y && x.x>z.z) {float s=std::sqrt(1+x.x-y.y-z.z)*2;q={s/4,(y.x+x.y)/s,(z.x+x.z)/s,(y.z-z.y)/s};}
+    else if(y.y>z.z) {float s=std::sqrt(1+y.y-x.x-z.z)*2;q={(y.x+x.y)/s,s/4,(z.y+y.z)/s,(z.x-x.z)/s};}
+    else {float s=std::sqrt(1+z.z-x.x-y.y)*2;q={(z.x+x.z)/s,(z.y+y.z)/s,s/4,(x.y-y.x)/s};}
+    return q;
+}
+
 inline Pose Attach(const Pose& parent,const Pose& local) {
     return {Multiply(parent.rotation,local.rotation),parent.position+Rotate(parent.rotation,local.position),parent.valid && local.valid};
 }

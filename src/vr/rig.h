@@ -48,6 +48,19 @@ inline ArmJoints SolveAttachedArm(Vec3 shoulder,Vec3 target,Vec3 pole,float uppe
 inline Matrix RotationOnly(Matrix m) {
     Position(m,{});m.m[3]=m.m[7]=m.m[11]=0;m.m[15]=1;return m;
 }
+// The angle a rotation turns by about an axis, right-handed, from -pi to pi: its swing-twist split, so a bend about
+// any axis across this one adds nothing
+inline float TwistAbout(const Matrix& rotation,Vec3 axis) {
+    axis=Normalized(axis);
+    const auto& m=rotation.m;
+    Quat q=FromAxes({m[0],m[1],m[2]},{m[4],m[5],m[6]},{m[8],m[9],m[10]});
+    if(q.w<0) q={-q.x,-q.y,-q.z,-q.w};
+    return 2*std::atan2(q.x*axis.x+q.y*axis.y+q.z*axis.z,q.w);
+}
+inline Matrix TurnAbout(Vec3 axis,float angle) {
+    axis=Normalized(axis);float s=std::sin(angle/2);
+    return Rigid({{axis.x*s,axis.y*s,axis.z*s,std::cos(angle/2)},{},true});
+}
 
 // Native first-person wrist axes: -X runs down the fingers, -Y towards the thumb,
 // +Z into the palm. Map those to a tracked left palm facing right, fingers forward.

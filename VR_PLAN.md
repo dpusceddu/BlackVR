@@ -318,6 +318,12 @@ In the headset the counter on the gun read sideways, turned 90 degrees, although
 - **Layout.** Each part is still centred on the face as it is emitted, but the health block lies right of its frame's point and the ammunition block left of its, so centred they sat swapped and overlapping. Each now crosses over by 112 of 640 pixels (`kWristSpread`), leaving about 18 pixels between the bars; the two plates' slanted tops meet. The pair is about 11 cm along the forearm at 0.6 mm per 480p pixel.
 - **Checked.** Preview snapshots show both blocks side by side on the cuff in both eyes for a glance, and nothing looking ahead, with the wrist lowered or turned away. Reading it in the headset remains to be done.
 
+## The left forearm rolls with the hand (2026-11-01)
+
+In the headset the drawn left forearm did not roll with the hand, while the right one did.
+
+- **The forearm's roll.** The arm solver swung each forearm bone onto its new wrist by the shortest turn, which carries none of the hand's roll. The right wrist keeps the native animation's orientation, which already matches its forearm, but the left wrist takes the controller's, so its sleeve stayed put while the glove turned. What the tracked left wrist turns about the forearm beyond the swing (a swing-twist split, so bending the wrist adds nothing) now goes to the forearm's twist joint (`Joint_wrist_twist`, which only the left arm has and which had copied the elbow) in full, and a quarter of it to the elbow. Preview snapshots of the hand rolled 0, 90, -90 and 180 degrees show the sleeve turning with it, with no pinch at the cuff visible at the preview's resolution. `tools/check-vr.sh` requires the split to read back a turn about any axis and nothing for a bend across it.
+
 ## Windows build (2026-10-31)
 
 - Windows draws with the Vulkan renderer too: `src/d3d/vulkan_linux.cpp` and `src/vr/openxr_linux.*` are now `vulkan.cpp` and `openxr.*`. On Windows the renderer makes a Win32 surface on the SDK's own window, takes its size from the client rectangle, runs ImGui's Win32 platform frame and leaves HDR to the D3D12 build (`-DBLACK_D3D12=ON`, no VR). The SDK is unchanged.

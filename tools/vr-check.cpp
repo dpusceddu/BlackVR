@@ -675,6 +675,17 @@ static void CheckWristFace() {
             "the watch turns on and off at different angles");
 }
 
+// The left forearm's roll: the turn about the forearm is found, and a bend across it adds nothing
+static void CheckForearmTwist() {
+    vr::Vec3 axis=vr::Normalized({.3f,-.2f,.9f}),other=vr::Normalized({.1f,1,0});
+    for(float roll:{-2.5f,-.8f,0.f,.4f,1.6f}) {
+        Require(std::fabs(vr::TwistAbout(vr::TurnAbout(axis,roll),axis)-roll)<1e-4f,"a turn about the forearm is read back");
+        auto about_other=vr::Product(vr::RotateFromTo(other,axis),vr::Product(vr::TurnAbout(axis,roll),vr::RotateFromTo(axis,other)));
+        Require(std::fabs(vr::TwistAbout(about_other,other)-roll)<1e-3f,"the roll is read about the axis it is taken about");
+    }
+    Require(std::fabs(vr::TwistAbout(vr::RotateFromTo(axis,{.5f,.1f,.8f}),axis))<1e-4f,"a bend across the forearm reads no roll");
+}
+
 int main(int argc,char** argv) {
     if(argc>1 && std::string(argv[1])=="--button-reload") {
         setenv("BLACK_VR_MANUAL_RELOAD","0",1);CheckSpasPalmRegistration();
@@ -686,6 +697,7 @@ int main(int argc,char** argv) {
     }
     setenv("BLACK_VR_MANUAL_PUMP","1",1);
     CheckWristFace();
+    CheckForearmTwist();
     vr::Matrix p;p.m={1.3f,0,0,0,0,1.7f,0,0,0,0,1.001f,1,0,0,-.08008f,0};
     vr::Matrix inverse;Require(vr::Inverse(p,inverse),"projection is invertible");
     auto identity=vr::Product(p,inverse);

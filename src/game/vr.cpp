@@ -251,7 +251,8 @@ void VrRig(bool begin) {
     }
     auto finger_pose=fingers_ready ? vr::PoseHandFingers(finger_reference,finger_shape,gun.hand_closure):finger_reference;
     vr::Matrix posed_left_wrist;
-    vr::Matrix arm_delta[2][3];bool arm_valid[2]={};
+    // Per arm: the shoulder, the elbow, the wrist and the left forearm's twist joint
+    vr::Matrix arm_delta[2][4];bool arm_valid[2]={};
     static uint32_t calibrated_mesh=0,calibrated_instance=0;static uint64_t calibrated_weapon=0;
     static vr::Matrix left_alignment;
     if(mesh!=calibrated_mesh || instance!=calibrated_instance || gun.generation!=calibrated_weapon) {
@@ -319,12 +320,27 @@ void VrRig(bool begin) {
         auto joints=solve(vr::Position(shoulder_model),vr::Position(desired_w),vr::Position(pole_model),
             (vr::Position(old_e)-vr::Position(old_s)).Length(),(vr::Position(old_w)-vr::Position(old_e)).Length());
         auto new_s=vr::Product(vr::RotationOnly(old_s),vr::RotateFromTo(vr::Position(old_e)-vr::Position(old_s),joints.elbow-joints.shoulder));
-        auto new_e=vr::Product(vr::RotationOnly(old_e),vr::RotateFromTo(vr::Position(old_w)-vr::Position(old_e),joints.wrist-joints.elbow));
-        vr::Position(new_s,joints.shoulder);vr::Position(new_e,joints.elbow);vr::Position(desired_w,joints.wrist);
+        auto swing=vr::RotateFromTo(vr::Position(old_w)-vr::Position(old_e),joints.wrist-joints.elbow);
+        auto new_e=vr::Product(vr::RotationOnly(old_e),swing),twist_e=new_e;
+        if(!hand) {
+            // The left forearm rolls with the hand. Swinging the forearm onto the wrist carries the native wrist along;
+            // what the tracked wrist turns beyond that about the forearm goes to the forearm's twist joint, which
+            // skins the sleeve towards the wrist, and a quarter of it to the elbow. The right wrist keeps the native
+            // animation's, which already matches its forearm.
+            vr::Matrix carried_inverse;
+            if(vr::Inverse(vr::Product(vr::RotationOnly(old_w),swing),carried_inverse)) {
+                auto axis=joints.wrist-joints.elbow;
+                float roll=vr::TwistAbout(vr::Product(carried_inverse,vr::RotationOnly(desired_w)),axis);
+                twist_e=vr::Product(new_e,vr::TurnAbout(axis,roll));
+                new_e=vr::Product(new_e,vr::TurnAbout(axis,roll*.25f));
+            }
+        }
+        vr::Position(new_s,joints.shoulder);vr::Position(new_e,joints.elbow);vr::Position(twist_e,joints.elbow);
+        vr::Position(desired_w,joints.wrist);
         if(!hand) posed_left_wrist=desired_w;
-        vr::Matrix previous[]={old_s,old_e,old_w},next[]={new_s,new_e,desired_w};
+        vr::Matrix previous[]={old_s,old_e,old_w,old_e},next[]={new_s,new_e,desired_w,twist_e};
         arm_valid[hand]=true;
-        for(int part=0;part<3;part++) {
+        for(int part=0;part<4;part++) {
             vr::Matrix inverse;
             if(!vr::Inverse(previous[part],inverse)) {arm_valid[hand]=false;break;}
             arm_delta[hand][part]=vr::Product(inverse,next[part]);
@@ -387,7 +403,7 @@ void VrRig(bool begin) {
         if(indices[i]>=count && !(crane && mem::IsCommitted(palettes[0]+indices[i]*64+63) && mem::IsCommitted(palettes[1]+indices[i]*64+63))) continue;
         bool magazine=ammo_bone(name),slide=slide_bone(name);
         int hand=name.find("_lft")!=std::string::npos || name=="Joint_wrist_twist" ? 0:name.find("_rt")!=std::string::npos ? 1:-1;
-        int part=name.find("Shoulder")!=std::string::npos ? 0:name.find("Elbow")!=std::string::npos || name=="Joint_wrist_twist" ? 1:2;
+        int part=name=="Joint_wrist_twist" ? 3:name.find("Shoulder")!=std::string::npos ? 0:name.find("Elbow")!=std::string::npos ? 1:2;
         if(hand<0 && !magazine && !slide && !crane) continue;
         for(int p=0;p<2;p++) {
             if(p && palettes[1]==palettes[0]) continue;
