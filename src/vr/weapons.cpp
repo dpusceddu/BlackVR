@@ -117,6 +117,9 @@ WeaponFrame ReadWeapon() {std::lock_guard guard(weapon_lock);return published;}
 void PublishRig(const RigReport& report) {std::lock_guard guard(weapon_lock);rig_report=report;}
 RigReport ReadRig() {std::lock_guard guard(weapon_lock);return rig_report;}
 WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tracking,Ammunition& ammo) {
+    Suppressor none;return UpdateWeapon(id,name,tracking,ammo,none);
+}
+WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tracking,Ammunition& ammo,Suppressor& suppressor) {
     static WeaponFrame frame;
     static std::string equipped_name;static uint64_t generation=0;
     static bool gripped=false,pressed=false,empty_reload=false,racking=false,pump_back=false;
@@ -133,16 +136,19 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     static Drop drop;
     static double previous_time=0;
     // Interaction primitives own their state; it never outlives the weapon generation.
-    struct Mechanics {SocketState socket;RailState rail;};
+    // The suppressor in the left hand, on the muzzle's path while captured there; one just taken off is
+    // not fitted again until it has left the muzzle.
+    static bool suppressor_held=false,suppressor_leaving=false;
+    struct Mechanics {SocketState socket;RailState rail;SocketState suppressor;};
     static Mechanics mechanics;
     float dt=float(std::clamp(tracking.display_seconds-previous_time,0.,.05));previous_time=tracking.display_seconds;
-    frame.sounds=0;frame.shell_out=false;
+    frame.sounds=0;frame.shell_out=false;suppressor.fit=suppressor.remove=false;
     bool fired=id==frame.id && name==equipped_name && ammo.loaded<frame.ammo.loaded;
     // Native pickups can replace the weapon in the same object. Address alone is not identity.
     if(id!=frame.id || name!=equipped_name) {
         equipped_name=name;frame={};frame.id=id;frame.generation=++generation;frame.profile=Profile(name);mechanics={};drop={};
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
-        empty_reload=racking=pump_back=spent=leaving=false;held_rounds=-1;
+        empty_reload=racking=pump_back=spent=leaving=suppressor_held=suppressor_leaving=false;held_rounds=-1;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=tracking.hands[0].grip.valid;
     }
     // Every weapon without a hand-authored grasp registers its palms from the native rig, whatever
@@ -162,6 +168,13 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     }
     auto finish=[&] {
         frame.magazine_in_hand=frame.phase==ReloadPhase::FreshMagazine || frame.phase==ReloadPhase::Seating;
+        // A suppressor fitted by the game itself (its own button) leaves the hand.
+        if(!suppressor.available || (suppressor.fitted && !suppressor.remove)) suppressor_held=false;
+        bool fitted=(suppressor.fitted && !suppressor.remove) || suppressor.fit;
+        frame.suppressor=!suppressor.available ? SuppressorPlace::None:suppressor_held ? SuppressorPlace::Hand:
+            fitted ? SuppressorPlace::Muzzle:tracking.head.valid ? SuppressorPlace::Chest:SuppressorPlace::None;
+        if(frame.suppressor==SuppressorPlace::Chest) frame.suppressor_pose=SuppressorOnChest(tracking.head);
+        if(frame.suppressor==SuppressorPlace::Muzzle) frame.suppressor_pose=Attach(frame.aim,{{},frame.profile.muzzle,true});
         if(drop.age>=0) {
             drop.age+=dt;drop.velocity.y-=9.8f*dt;
             auto& at=drop.pose.position;at=at+drop.velocity*dt;
@@ -177,7 +190,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         frame.two_handed=frame.two_handed && (frame.can_fire || (frame.profile.pump && frame.phase==ReloadPhase::NeedsRack));
         frame.slide_grabbed=racking;
         bool spas=frame.profile.spas_grasp.enabled;
-        frame.left_shape=frame.magazine_in_hand ? (spas ? HandShape::Shell:HandShape::Magazine):
+        frame.left_shape=frame.magazine_in_hand || suppressor_held ? (spas ? HandShape::Shell:HandShape::Magazine):
             racking ? (spas ? HandShape::Pump:HandShape::Slide):
             frame.two_handed ? (spas ? HandShape::Pump:HandShape::Support):HandShape::Relaxed;
         float target=frame.left_shape==HandShape::Relaxed ? 0.f:1.f;
@@ -199,7 +212,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(frame.profile.registered) {frame.aim.valid=false;frame.two_handed=false;}
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=false;
-        racking=pump_back=false;mechanics.rail={};frame.mechanism_pull=0;return finish();
+        racking=pump_back=suppressor_held=false;mechanics.rail={};frame.mechanism_pull=0;return finish();
     }
     const auto& right=tracking.hands[1];const auto& left=tracking.hands[0];
     frame.aim=right.aim;
@@ -256,6 +269,51 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
                 ReadRail(profile.rail,frame.aim,left.grip.position).distance<to_support) ||
             (magazine<.07f && magazine<to_support);
     };
+    // The suppressor: a fresh grip on the fitted tube, by its middle or further out and nearer it than the support palm or the gun's action or magazine, takes it off along
+    // the bore, and one on the chest takes it from there. Held, it is captured onto the muzzle's path and
+    // fitted when pushed home or let go there; let go anywhere else, it goes back to the chest.
+    if(suppressor.available && left.grip.valid) {
+        auto socket=SuppressorSocket(frame.profile.muzzle);
+        Pose item=SuppressorInHand(left.grip);
+        bool hand_free=!supported && !racking && frame.phase!=ReloadPhase::FreshMagazine && frame.phase!=ReloadPhase::Seating;
+        if(!suppressor_held && grab && hand_free) {
+            // Measured from the fist, where the hand holds the tube by its middle.
+            auto middle=[](const Pose& tube) {return Attach(tube,{{},{0,0,-kSuppressorLength*.5f},true}).position;};
+            Vec3 fist=middle(item),local=Rotate(Conjugate(frame.aim.rotation),fist-frame.aim.position);
+            float to_tube=SuppressorDistance(frame.profile.muzzle,local);
+            float to_support=frame.profile.support ? (Rotate(Conjugate(frame.aim.rotation),left.grip.position-frame.aim.position)-frame.profile.support_palm).Length():1e9f;
+            float to_chest=(fist-middle(SuppressorOnChest(tracking.head))).Length();
+            // The hand must hold the tube by its middle or further out, the wrist no more than 1 cm behind the
+            // muzzle: on BG1_SM3 the support palm is 6 cm behind it, so a supporting fist already reaches the
+            // tube's back end.
+            float out=frame.profile.muzzle.z-Rotate(Conjugate(frame.aim.rotation),left.grip.position-frame.aim.position).z;
+            if(suppressor.fitted && out>-.01f && to_tube<.06f && to_tube<to_support && !nearer_action(to_tube)) {
+                suppressor.remove=true;suppressor_held=suppressor_leaving=true;mechanics.suppressor={true,1,1};
+                grab=false;RequestHaptic(0,.25f,.035f);
+            } else if(!suppressor.fitted && tracking.head.valid && to_chest<kChestReach) {
+                suppressor_held=true;suppressor_leaving=false;mechanics.suppressor={};
+                grab=false;RequestHaptic(0,.25f,.035f);
+            }
+        }
+        if(suppressor_held) {
+            auto& state=mechanics.suppressor;
+            if(TrackSocket(socket,state,frame.aim,item,dt)) RequestHaptic(0,.15f,.02f);
+            if(!state.captured || state.depth<.5f) suppressor_leaving=false;
+            // Drawn, the hand and the suppressor share the arm's reach, as held ammunition does.
+            if(state.captured) {
+                frame.suppressor_pose=SocketHeld(socket,state,frame.aim,item);
+                frame.left_hand=Detach(frame.suppressor_pose,SuppressorFromHand());
+            } else {
+                frame.left_hand=TrackedHandReach(tracking.head,left.grip);
+                frame.suppressor_pose=SuppressorInHand(frame.left_hand);
+            }
+            bool home=state.captured && state.depth>=socket.commit && !suppressor_leaving;
+            if(home || (release && state.captured)) {
+                suppressor.fit=true;suppressor_held=false;state={};
+                RequestHaptic(0,.45f,.045f);RequestHaptic(1,.3f,.045f);
+            } else if(release) {suppressor_held=false;state={};RequestHaptic(0,.1f,.03f);}
+        }
+    } else suppressor_held=false;
     Vec3 relative=Rotate(Conjugate(right.aim.rotation),left.grip.position-frame.aim.position);
     if(frame.profile.registered) {
         // The hand takes hold near the gun's support palm and keeps hold for as long as its grip

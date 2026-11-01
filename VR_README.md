@@ -72,7 +72,7 @@ The release zip is built on Linux: `tools/build-windows.sh --accept-microsoft-li
 | Left stick click | Crouch |
 | Left menu | Start / pause |
 | Left grip + Y | Recenter |
-| Left grip + X | Toggle suppressor |
+| Left grip + X | Fit or remove the suppressor with the game's own animation (it can also be done by hand) |
 | Left grip + menu | Objectives |
 | Left grip near the gun's support spot (fore-end, under a short gun's barrel, beside a pistol's grip) | Two-hand support, held until you release the grip |
 
@@ -81,6 +81,10 @@ Motion aiming is currently right handed. The aim dot follows the tracked muzzle 
 The SPAS uses measured native palm references for both controller grips. Its rear palm stays at the right grip origin while the aim pose supplies barrel direction, including when two-hand steering rotates the gun. The free left wrist sits behind its controller's palm reference, and the fore-end target uses the native palm rather than the wrist. The resulting controller span at the closed fore-end is about 31.4 cm. Mesh scale and headset FOV are unchanged; these offsets use wrist/knuckle midpoint estimates and still need a headset comfort check.
 
 Every gun can be held with two hands. Each has one **support spot**: the native support hand's place on the fore-end where the game draws one there; otherwise under the barrel 14 cm ahead of the shooting hand (the Uzi), or beside the grip where the left hand wraps the right (pistols and the revolver). Close the left grip within 12 cm of it to take hold (a fresh grip: a hand still closed from pushing ammunition home must open first); the hold then lasts until you open the grip, however far the hand drifts, and the drawn left hand stays on the support spot. On long guns and the Uzi the gun turns about the right palm so that its support line points at the left controller, at the offset across the barrel the hand had when it took hold, so attaching never jumps the aim and shouldering or sliding the hand along the gun never changes it; with the hands crossed the right hand aims alone. A pistol keeps the right controller's aim. After a shot the spent shell comes out on your back stroke, not by itself. A pump is worked by the supporting hand without letting go, and the drawn hand rides the pump: pull it back most of the way (overshooting is fine) and push it forward again; if you let go at the back, grip again and push forward. Gripping a gun never ejects its magazine.
+
+## Suppressor
+
+The guns the game lets take a suppressor, the Glock (`BG1_GK1`, which starts level 2 suppressed) and `BG1_SM3`, have it fitted and taken off by hand. Close the left grip on the fitted suppressor, holding it by its middle or further out, and pull it forward off the muzzle (gripping just behind it still braces the gun); let go of it anywhere away from the muzzle and it goes to the left of your chest, about 40 cm below and 12 cm left of your eyes, where it stays upright while the gun has none. Grip it there to take it, bring it to the muzzle along the barrel (it is caught within about 4.5 cm of the line, at any roll) and push it back on, or let go once it is caught. Grip a fitted one and let go without pulling it off, and it stays on. It is fitted at once, without the game's unscrewing animation; left grip + X still plays that animation.
 
 ## Physical reload
 
@@ -117,7 +121,7 @@ BG1_PST and BG1_SHG use their original textured ammunition meshes, materials and
 | BG1_RM1 shotgun | Loading gate and pump sampled from the native reload animation; pumped by hand after every shot. The weapon checks pass grip registration, braced aiming, the pump and shell loads. Not yet tried in the headset |
 | BG1_SHG shotgun | Native shell mesh/material, palm registration, shell grasp, fore-end support and complete physical pump checked in preview. The rear palm landmark stayed within 0.3 mm of the simulated right grip; 30-degree support steering stayed attached. Brass-first drops and tracking interruption preserve rounds; top-up `5 + 24 → 6 + 23` and empty multi-shell `0 + 23 → 1 + 22 → 2 + 21` passed, with firing blocked until both pump strokes. Final controller calibration still needs a headset check |
 | BG1_RPG launcher | Rig-driven rocket socket (tail first into the tube front). The weapon checks below pass grip registration, braced aiming and drawn-target rocket loads; not yet tried in the headset. Projectile aiming remains unverified |
-| Scopes / suppressors / grenades | Original button actions retained; proper VR optics and hand gestures remain unfinished. Left grip + X sends the game's Y, which fits or removes the suppressor on guns the level gives one (on level 2 the Glock, which starts suppressed: off about 1.5 s after the press, back on after the next); the drawn left hand does not play the unscrewing, and the suppressor appears or disappears when the game's animation reaches it |
+| Scopes / suppressors / grenades | Original button actions retained; proper VR optics and hand gestures remain unfinished. The suppressor is fitted and taken off by hand (see Suppressor). Left grip + X sends the game's Y, which plays its own animation: the drawn left hand does not follow it, and the suppressor appears or disappears when the animation reaches its event |
 
 ## Evidence and limitations
 

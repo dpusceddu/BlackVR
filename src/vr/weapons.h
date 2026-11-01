@@ -2,6 +2,7 @@
 #include "vr/types.h"
 #include "vr/pistol.h"
 #include "vr/spas.h"
+#include "vr/suppressor.h"
 #include <string>
 
 namespace vr {
@@ -79,9 +80,16 @@ struct WeaponFrame {
     bool manual_pump=false;
     uint8_t sounds=0; // WeaponSound steps taken on this update
     bool shell_out=false; // a round or spent shell was thrown out of the action on this update
+    // Where the held gun's suppressor is drawn: on the muzzle (by the game), in the left hand, or on
+    // the chest, at `suppressor_pose` (its back end, running along its -Z).
+    SuppressorPlace suppressor=SuppressorPlace::None;
+    Pose suppressor_pose;
 };
 // Called only by the game thread. Ammunition changes are committed to the guest in the same tick.
 WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking&,Ammunition& ammo);
+// The same, where the gun can take a suppressor: the hand takes it off and fits it, and `fit` or
+// `remove` asks the game to change the gun's own flag this tick.
+WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking&,Ammunition& ammo,Suppressor& suppressor);
 WeaponFrame ReadWeapon();
 inline AmmoPresentation PresentAmmo(const WeaponFrame& weapon) {
     if(weapon.magazine_in_hand || weapon.magazine_dropping) return AmmoPresentation::Held;

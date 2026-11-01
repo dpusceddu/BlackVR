@@ -360,6 +360,67 @@ static void CheckMagazineByButton(const char* name,uint32_t id) {
     Require(gripped.phase==vr::ReloadPhase::Ready && ammo.loaded==10,"gripping its seated magazine leaves it in the gun");
     checking="";
 }
+// The suppressor comes off the muzzle into the left hand, goes to the chest when let go, and is fitted by
+// pushing it back along the bore.
+static void CheckSuppressor() {
+    checking="BG1_GK1 suppressor";
+    vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
+    auto& right=tracking.hands[1];auto& left=tracking.hands[0];
+    right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1.0f,-.1f},true};
+    vr::Ammunition ammo{15,30,15};vr::Suppressor suppressor{true,true};
+    auto tick=[&] {
+        tracking.display_seconds+=.05;auto f=vr::UpdateWeapon(92,"BG1_GK1",tracking,ammo,suppressor);
+        if(suppressor.fit || suppressor.remove) suppressor.fitted=suppressor.fit; // as the game commits it
+        return f;
+    };
+    auto first=tick();auto gun=first.aim;auto muzzle=first.profile.muzzle;
+    Require(first.suppressor==vr::SuppressorPlace::Muzzle,"a fitted suppressor is drawn on the muzzle");
+    // The hand holds the tube by its middle, so its back end sits where the hand puts it.
+    auto hand_at=[&](float ahead) {return vr::Detach(vr::Attach(gun,{{},muzzle+vr::Vec3{0,0,-ahead},true}),vr::SuppressorFromHand());};
+    left.grip=hand_at(0);left.squeeze=0;tick();left.squeeze=1;
+    auto taken=tick();
+    Require(taken.suppressor==vr::SuppressorPlace::Hand && !suppressor.fitted && !taken.two_handed,
+        "gripping the fitted suppressor takes it off into the hand");
+    Require(tick().suppressor==vr::SuppressorPlace::Hand && !suppressor.fitted,"one just taken off is not fitted straight back");
+    for(float ahead:{.02f,.05f,.12f}) {left.grip=hand_at(ahead);tick();}
+    left.squeeze=0;auto stowed=tick();
+    Require(stowed.suppressor==vr::SuppressorPlace::Chest && !suppressor.fitted,"let go clear of the gun, it goes to the chest");
+    auto chest=vr::Attach(vr::SuppressorOnChest(tracking.head),{{},{0,0,-vr::kSuppressorLength*.5f},true});
+    // The fist 5 cm from its middle: unturned, the hand holds the tube's back end 7.5 cm behind the fist.
+    left.grip=vr::Detach({{},chest.position+vr::Vec3{.03f,-.03f,.02f+vr::kSuppressorLength*.5f},true},vr::SuppressorFromHand());
+    tick();left.squeeze=1;
+    Require(tick().suppressor==vr::SuppressorPlace::Hand,"gripping it on the chest takes it into the hand");
+    left.grip=hand_at(.07f);tick();
+    for(float ahead:{.03f,.01f,0.f}) {left.grip=hand_at(ahead);tick();}
+    Require(suppressor.fitted && vr::ReadWeapon().suppressor==vr::SuppressorPlace::Muzzle,"pushed back along the bore, it is fitted");
+    left.squeeze=0;tick();left.squeeze=1;tick();
+    left.grip=hand_at(.02f);tick();left.squeeze=0;tick();
+    Require(suppressor.fitted,"taken hold of and let go on the muzzle, it stays fitted");
+    // Twisted across the bore, it is not captured.
+    suppressor.fitted=false;left.grip={{},chest.position,true};tick();left.squeeze=1;tick();
+    left.grip=hand_at(.02f);left.grip.rotation={0,.70710678f,0,.70710678f};tick();tick();
+    Require(!suppressor.fitted,"held across the bore at the muzzle, it is not fitted");
+    left.squeeze=0;tick();
+    vr::Suppressor none;
+    left.grip=hand_at(0);left.squeeze=0;vr::UpdateWeapon(92,"BG1_GK1",tracking,ammo,none);left.squeeze=1;
+    Require(vr::UpdateWeapon(92,"BG1_GK1",tracking,ammo,none).suppressor==vr::SuppressorPlace::None && !none.remove,
+        "a gun that takes none has nothing to take off");
+    // BG1_SM3's support palm is 6 cm behind its muzzle, so a supporting fist reaches the tube's back end.
+    checking="BG1_SM3 suppressor";
+    vr::Suppressor sm3{true,true};left.squeeze=0;
+    auto first_sm3=vr::UpdateWeapon(93,"BG1_SM3",tracking,ammo,sm3);
+    vr::RigReport rig{first_sm3.generation,false,false,true};rig.rear_palm={.0279f,-.0457f,-.0967f};rig.support_palm={0,-.0057f,-.2367f};
+    vr::PublishRig(rig);
+    tracking.display_seconds+=.05;auto sm3_gun=vr::UpdateWeapon(93,"BG1_SM3",tracking,ammo,sm3);
+    // The hand 3 cm off the support palm towards the muzzle and 2 cm up, as a miss can be: its fist is then
+    // nearer the tube than the hand is to the support palm.
+    left.grip=vr::Pose{sm3_gun.aim.rotation,vr::Attach(sm3_gun.aim,{{},sm3_gun.profile.support_palm+vr::Vec3{0,.02f,-.03f},true}).position,true};
+    tracking.display_seconds+=.05;vr::UpdateWeapon(93,"BG1_SM3",tracking,ammo,sm3);left.squeeze=1;
+    tracking.display_seconds+=.05;auto braced=vr::UpdateWeapon(93,"BG1_SM3",tracking,ammo,sm3);
+    Require(braced.two_handed && !sm3.remove && braced.suppressor==vr::SuppressorPlace::Muzzle,
+        "gripping BG1_SM3's support spot braces it and leaves its suppressor on");
+    checking="";
+}
 // A hand still closed from pushing ammunition home does not take a two-handed hold until it grips again.
 static void CheckFreshGripHold() {
     checking="BG1_SHG fresh grip";
@@ -837,8 +898,8 @@ int main(int argc,char** argv) {
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
     CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckFreshGripHold();
-    CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);
+    CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();
-    std::puts("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles and rig restoration passed");
+    std::puts("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles, suppressor and rig restoration passed");
 }

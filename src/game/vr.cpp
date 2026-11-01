@@ -106,7 +106,9 @@ void VrRig(bool begin) {
     // fingers closed on the magazine, while it holds one.
     bool magazine_hand=gun.manual && !tracked_hand && gun.profile.rig_seat && gun.profile.loader==vr::Loader::Magazine && gun.magazine_in_hand;
     // So is the hand bracing a gun whose native support hand is not on it (a pistol, the Uzi).
-    bool posed_left=tracked_hand || magazine_hand || (gun.two_handed && !gun.profile.native_support && !spas_hand);
+    // And the hand holding the suppressor.
+    bool suppressor_hand=gun.suppressor==vr::SuppressorPlace::Hand;
+    bool posed_left=tracked_hand || magazine_hand || suppressor_hand || (gun.two_handed && !gun.profile.native_support && !spas_hand);
     static vr::Pose last_left;
     if(tracking.hands[0].grip.valid) last_left=tracking.hands[0].grip;
     else if(last_left.valid) tracking.hands[0].grip=last_left;
@@ -669,6 +671,22 @@ static void ThrowOut(X86Context& ctx,uint32_t player,uint32_t weapon) {
     CallGuest(ctx,0x162FE0,{player,data,0});ctx.ecx=ecx;
 }
 
+// The game fits and takes off a suppressor in its first-person animation events (sub_001E8830:
+// 0x7DB30CD0 and 0x7DB30BA2 with 0xB796AC6F): sub_001C29A0 with the weapon and whether it is fitted,
+// then the weapon's flag (+0x108). Its own button (the pad's Y) plays those animations only for the
+// types whose data in the type table carries a suppressor value (+0x0C: the Glock and BG1_SM3), and the
+// player draws one from its attachment model (+0x26C) while +0x3A5 is set.
+static bool TakesSuppressor(uint32_t player,uint32_t weapon) {
+    uint32_t count,entries=WeaponTypes(count),type=G<uint8_t>(weapon);
+    uint32_t data=entries && type<count ? R32(entries+type*0x20+8):0;
+    return data && G<float>(data+0x0C)>0 && G<uint8_t>(player+0x3A5) && R32(player+0x26C);
+}
+static void FitSuppressor(X86Context& ctx,uint32_t weapon,bool fitted) {
+    uint32_t eax=ctx.eax,edx=ctx.edx;ctx.eax=weapon;ctx.edx=fitted;
+    CallGuest(ctx,0x1C29A0,{});ctx.eax=eax;ctx.edx=edx;
+    G<uint8_t>(weapon+0x108)=fitted;
+}
+
 void VrTick(X86Context& ctx) {
     uint32_t world=R32(kWorld),player=world ? world+kWorldPlayer : 0;
     uint32_t state=world ? R32(world+0x5AE0) : 0;
@@ -697,7 +715,12 @@ void VrTick(X86Context& ctx) {
     vr::Ammunition ammo{int(clip),int(reserve),data ? int(R32(data+0x60)) : 0};
     auto tracking=vr::LatchGameTracking();
     auto interaction_tracking=tracking;interaction_tracking.focused=tracking.focused && immersive;
-    auto interaction=vr::UpdateWeapon(weapon,name,interaction_tracking,ammo);
+    vr::Suppressor suppressor{weapon && TakesSuppressor(player,weapon),weapon && G<uint8_t>(weapon+0x108)!=0};
+    auto interaction=vr::UpdateWeapon(weapon,name,interaction_tracking,ammo,suppressor);
+    if(immersive && weapon && (suppressor.fit || suppressor.remove)) {
+        FitSuppressor(ctx,weapon,suppressor.fit);
+        LOGR("VR suppressor %s by hand",suppressor.fit ? "fitted" : "taken off");
+    }
     if(immersive && weapon) PlayReloadSounds(ctx,name,interaction.sounds,R32(player+0x328));
     if(immersive && weapon && interaction.shell_out) ThrowOut(ctx,player,weapon);
     if(tracking.active && magazine && data && type<10) {
@@ -727,6 +750,10 @@ void VrTick(X86Context& ctx) {
             magazine,clip,reserve,data ? R32(data+0x60) : 0,magazine ? R32(magazine+0x14) : 0);
         std::fprintf(output,"manual=%d\nreload_phase=%s\ncan_fire=%d\ntwo_handed=%d\nbreech=%d\nbreech_open=%.3f\n",interaction.manual,
                      vr::PhaseName(interaction.phase),interaction.can_fire,interaction.two_handed,interaction.profile.breech,interaction.breech_open);
+        const auto& muffler=interaction.suppressor_pose;
+        std::fprintf(output,"suppressor=%d\nsuppressor_fitted=%d\nsuppressor_pose=%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",int(interaction.suppressor),
+                     weapon ? G<uint8_t>(weapon+0x108) : 0,muffler.position.x,muffler.position.y,muffler.position.z,
+                     muffler.rotation.x,muffler.rotation.y,muffler.rotation.z,muffler.rotation.w);
         const auto& ammunition=interaction.magazine.position;
         std::fprintf(output,"magazine_dropping=%d\nmagazine_at=%.4f,%.4f,%.4f\nmechanism_pull=%.3f\nslide_grabbed=%d\n",interaction.magazine_dropping,
                      ammunition.x,ammunition.y,ammunition.z,interaction.mechanism_pull,interaction.slide_grabbed);
@@ -801,13 +828,20 @@ X86_FUNC(sub_001D25D0) {
     // A fitted suppressor is queued after the gun with the muzzle locator's world matrix (its +0x40), which the
     // animation computed from the native root, so it hung off the native gun. It is queued by pointer and drawn
     // later, so while submitting the locator is swapped for a stand-in whose world matrix is the tracked muzzle,
-    // kept until the next frame; nothing else in the call reads the locator.
+    // kept until the next frame; nothing else in the call reads the locator. One in the left hand or on the
+    // chest is drawn the same way, as if fitted, at its own pose.
     static const uint32_t stand_in=mem::AllocSystem(0x80);
-    uint32_t locator=R32(anim+0x44);
-    std::memcpy(HostPtr(stand_in+0x40),muzzle.m.data(),64);
+    uint32_t locator=R32(anim+0x44),weapon=R32(player+0x29C);
+    auto gun=vr::ReadWeapon();vr::Matrix held;
+    bool away=weapon && (gun.suppressor==vr::SuppressorPlace::Hand || gun.suppressor==vr::SuppressorPlace::Chest) &&
+        VrPose(player,gun.suppressor_pose,held);
+    std::memcpy(HostPtr(stand_in+0x40),(away ? held:muzzle).m.data(),64);
+    uint8_t fitted=weapon ? G<uint8_t>(weapon+0x108):0;
+    if(away) G<uint8_t>(weapon+0x108)=1;
     W32(anim+0x44,stand_in);
     __imp__sub_001D25D0(ctx,base);
     W32(anim+0x44,locator);
+    if(away) G<uint8_t>(weapon+0x108)=fitted;
     std::memcpy(HostPtr(player+0x420),saved.data(),64);
 }
 
