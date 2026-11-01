@@ -47,6 +47,12 @@ WeaponProfile Profile(const std::string& name) {
     if(code=="RPG" || code=="GRL") {
         p.loader=Loader::Single;p.muzzle={0,.04f,-.65f};p.magazine={0,.04f,-.50f};p.mechanism={0,.04f,-.30f};
     }
+    // Kicks: pistols and the revolver short and sharp, shotguns and launchers hardest, the sniper rifle between.
+    if(p.pistol || code=="MGN") {p.kick_turn=.07f;p.kick_back=.015f;}
+    if(code=="MGN") p.kick_turn=.10f;
+    if(p.loader==Loader::Tube) {p.kick_turn=.16f;p.kick_back=.04f;}
+    if(p.loader==Loader::Single) {p.kick_turn=.12f;p.kick_back=.03f;}
+    if(code=="SNR") {p.kick_turn=.10f;p.kick_back=.03f;}
     // Socketed loading and rail actions.
     // The authored pistol is braced beside its grip, where the left hand wraps the right.
     if(p.pistol_grasp.enabled) {p.socketed=p.action=true;p.feed=PistolWell();p.rail=PistolSlide();p.support_palm={-.04f,-.025f,-.02f};}
@@ -159,6 +165,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     struct Drop {float age=-1;Pose pose;Vec3 velocity,spin;};
     static Drop drop;
     static double previous_time=0;
+    // The drawn kick: a critically damped spring, struck by each shot so that it peaks at 1 a thirtieth of a
+    // second later and settles within a fifth.
+    constexpr float kKickRate=30.f;
+    static float kick=0,kick_rate=0;
     // The smoothed turning: the gun's rotation filtered with a cutoff that rises with its filtered turning speed.
     static Quat steady_rotation;static float steady_speed=0;static bool steady_known=false;
     // Interaction primitives own their state; it never outlives the weapon generation.
@@ -177,8 +187,13 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         equipped_name=name;frame={};frame.id=id;frame.generation=++generation;frame.profile=Profile(name);mechanics={};drop={};
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
         empty_reload=racking=pump_back=spent=leaving=suppressor_held=suppressor_leaving=false;held_rounds=-1;barrel_push=0;rehold=false;
-        steady_known=false;
+        kick=kick_rate=0;steady_known=false;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=tracking.hands[0].grip.valid;
+    }
+    {
+        float decay=std::exp(-kKickRate*dt),carry=(kick_rate+kKickRate*kick)*dt;
+        kick=(kick+carry)*decay;kick_rate=(kick_rate-kKickRate*carry)*decay;
+        if(fired) kick_rate+=kKickRate*2.7182818f;
     }
     // Every weapon without a hand-authored grasp registers its palms from the native rig, whatever
     // its loading; rig-seated sockets and rails also take their seat and action from it.
@@ -231,6 +246,13 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             if(action && frame.phase==ReloadPhase::NeedsRack) frame.breech_open=1-frame.mechanism_pull;
             else if(action && !open) frame.breech_open=frame.two_handed ? barrel_push:0;
             else frame.breech_open=std::clamp(frame.breech_open+(open ? dt:-dt)/.15f,0.f,1.f);
+        }
+        {
+            const auto& profile=frame.profile;
+            float strength=std::min(kick,1.5f)*(frame.two_handed ? .5f:1.f),turn=profile.kick_turn*strength;
+            Quat up{std::sin(turn*.5f),0,0,std::cos(turn*.5f)};
+            Vec3 pivot=profile.registered ? profile.rear_palm:Vec3{};
+            frame.kick={up,pivot-Rotate(up,pivot)+Vec3{0,0,profile.kick_back*strength},true};
         }
         frame.ammo=ammo;std::lock_guard guard(weapon_lock);published=frame;return frame;
     };

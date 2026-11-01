@@ -49,6 +49,9 @@ struct WeaponProfile {
     // the breech (BG1_GRL): pushed forward most of the way, it opens it as the eject does. 0: none.
     float barrel_ahead=0;
     float seating_seconds=.14f; // remaining travel after the grip opens on a captured item
+    // A shot's drawn kick at its height: radians turned muzzle-up about the shooting hand, and metres back.
+    // Half of it while braced with both hands.
+    float kick_turn=.045f,kick_back=.012f;
     PistolGrasp pistol_grasp;
     SpasGrasp spas_grasp;
 };
@@ -93,7 +96,11 @@ struct WeaponFrame {
     // the chest, at `suppressor_pose` (its back end, running along its -Z).
     SuppressorPlace suppressor=SuppressorPlace::None;
     Pose suppressor_pose;
+    // A shot's kick, drawn only: the gun turned muzzle-up about the shooting hand and pushed back, in the
+    // gun frame. Shots keep following `aim`.
+    Pose kick{{},{},true};
 };
+inline Pose DrawnAim(const WeaponFrame& weapon) {return Attach(weapon.aim,weapon.kick);}
 // Called only by the game thread. Ammunition changes are committed to the guest in the same tick.
 WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking&,Ammunition& ammo);
 // The same, where the gun can take a suppressor: the hand takes it off and fits it, and `fit` or

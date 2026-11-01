@@ -903,6 +903,29 @@ static void CheckSteady() {
     Require(angle(gun.aim.rotation,right.grip.rotation)<1e-5f,"switched off, the gun turns with the controller");
     checking="";
 }
+// A shot kicks the drawn gun, not the aim, about the shooting hand, and settles.
+static void CheckKick() {
+    checking="BG1_AK1 kick";vr::SetAimSmoothing(true);
+    vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
+    auto& right=tracking.hands[1];auto& left=tracking.hands[0];
+    right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1.0f,-.1f},true};
+    vr::Ammunition ammo{30,60,30};
+    auto tick=[&] {tracking.display_seconds+=1/60.;return vr::UpdateWeapon(106,"BG1_AK1",tracking,ammo);};
+    auto first=tick();
+    vr::RigReport rig{first.generation,false,false,true};rig.rear_palm={.0217f,-.0507f,.4689f};rig.support_palm={.0030f,-.0072f,.2035f};
+    vr::PublishRig(rig);
+    auto angle=[](vr::Quat a,vr::Quat b) {return 2*std::acos(std::min(1.f,std::fabs(a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w)));};
+    vr::WeaponFrame gun;
+    for(int i=0;i<30;i++) gun=tick();
+    auto before=gun.aim;ammo.loaded--;tick();tick();auto kicked=tick();
+    auto muzzle_up=vr::Rotate(vr::DrawnAim(kicked).rotation,{0,0,-1}).y-vr::Rotate(kicked.aim.rotation,{0,0,-1}).y;
+    Require(muzzle_up>.03f && angle(kicked.aim.rotation,before.rotation)<1e-4f,"a shot kicks the drawn gun muzzle-up, not the aim");
+    Require((vr::Attach(vr::DrawnAim(kicked),{{},kicked.profile.rear_palm,true}).position-
+        vr::Attach(kicked.aim,{{},kicked.profile.rear_palm,true}).position).Length()<.015f,"the kick turns about the shooting hand");
+    for(int i=0;i<18;i++) gun=tick();
+    Require(angle(vr::DrawnAim(gun).rotation,gun.aim.rotation)<.002f,"the kick settles within a third of a second");
+    checking="";vr::SetAimSmoothing(false);
+}
 int main(int argc,char** argv) {
     // The other checks place the gun exactly where the controller is; smoothing is checked on its own.
     vr::SetAimSmoothing(false);
@@ -1046,7 +1069,7 @@ int main(int argc,char** argv) {
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
     CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckTopMagazine();CheckFreshGripHold();CheckSupportHolds();
-    CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();
+    CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckKick();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();
     std::puts("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles, suppressor and rig restoration passed");

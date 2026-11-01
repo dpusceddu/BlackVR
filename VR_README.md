@@ -100,7 +100,7 @@ For trying things out without playing up to them, Options â†’ RECOMP SETTINGS â†
 
 A suppressor only shows on levels that load its model, such as level 2.
 
-The held gun's turning is smoothed: while your hand is nearly still, the small tremor of the controller, which a long gun turns into a visible wobble at the muzzle and a bigger one at the crosshair, is filtered out; as soon as you turn the gun deliberately the smoothing falls away, so swinging onto a target is not delayed. The gun's grip stays on the controller, and shots go where the drawn gun points.
+The held gun's turning is smoothed: while your hand is nearly still, the small tremor of the controller, which a long gun turns into a visible wobble at the muzzle and a bigger one at the crosshair, is filtered out; as soon as you turn the gun deliberately the smoothing falls away, so swinging onto a target is not delayed. The gun's grip stays on the controller, and shots go where the drawn gun points. Each shot also kicks the drawn gun muzzle-up about your hand and back a little, settling within a fifth of a second: pistols short and sharp, the revolver and sniper rifle harder, shotguns and launchers hardest, half as much while braced with both hands. The kick is drawn only; shots keep following the controller.
 
 ## Physical reload
 

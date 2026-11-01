@@ -47,9 +47,9 @@ static bool VrPose(uint32_t player,vr::Pose pose,vr::Matrix& world) {
     pose.rotation={-pose.rotation.x,pose.rotation.y,-pose.rotation.z,pose.rotation.w};
     world=vr::Product(vr::Rigid(pose),ReadMatrix(player+0xD0));return true;
 }
-bool VrMuzzle(uint32_t player,vr::Matrix& world) {
+bool VrMuzzle(uint32_t player,vr::Matrix& world,bool drawn) {
     auto gun=vr::ReadWeapon();if(!gun.id || !gun.aim.valid) return false;
-    auto pose=gun.aim;pose.position=pose.position+vr::Rotate(pose.rotation,gun.profile.muzzle);
+    auto pose=drawn ? vr::DrawnAim(gun):gun.aim;pose.position=pose.position+vr::Rotate(pose.rotation,gun.profile.muzzle);
     return VrPose(player,pose,world);
 }
 // The gun mesh is drawn with its muzzle locator moved onto the tracked muzzle (sub_001D25D0), so the
@@ -59,7 +59,7 @@ bool VrMuzzle(uint32_t player,vr::Matrix& world) {
 bool VrOntoGun(uint32_t player,uint32_t at,bool matrix) {
     uint32_t anim=R32(player+0x328),locator=anim ? R32(anim+0x44):0;
     vr::Matrix muzzle,native_inverse;
-    if(!locator || !VrMuzzle(player,muzzle) || !vr::Inverse(ReadMatrix(locator+0x40),native_inverse)) return false;
+    if(!locator || !VrMuzzle(player,muzzle,true) || !vr::Inverse(ReadMatrix(locator+0x40),native_inverse)) return false;
     auto move=vr::Product(native_inverse,muzzle);
     float* v=&G<float>(at);
     if(!matrix) {
@@ -101,6 +101,7 @@ void VrRig(bool begin) {
     if(!begin) {patch.Restore();return;}
     auto gun=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
     if(!gun.id || !tracking.active || !tracking.focused) return;
+    gun.aim=vr::DrawnAim(gun); // the rig is drawn with the shot's kick
     bool pistol_hand=gun.manual && gun.profile.pistol_grasp.enabled;
     bool spas_hand=gun.profile.spas_grasp.enabled;
     bool tracked_hand=pistol_hand || spas_hand;
@@ -950,7 +951,7 @@ X86_EXTERN_FUNC(__imp__sub_001D25D0);
 X86_FUNC(sub_001D25D0) {
     uint32_t player=ctx.ecx,anim=R32(player+0x328);
     vr::Matrix muzzle,local_inverse,player_inverse;
-    if(!anim || !VrMuzzle(player,muzzle) || !R32(anim+0x44) ||
+    if(!anim || !VrMuzzle(player,muzzle,true) || !R32(anim+0x44) ||
        !vr::Inverse(ReadMatrix(R32(anim+0x44)),local_inverse) || !vr::Inverse(ReadMatrix(player+0xD0),player_inverse)) {
         __imp__sub_001D25D0(ctx,base);return;
     }
