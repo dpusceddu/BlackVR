@@ -394,3 +394,4 @@ In the headset the watch did not sit on the drawn wrist, and health and ammuniti
 ## Weapon fixes from the second headset list (2026-11-01)
 
 - **The P90's magazine came out only far forward.** Its rig seat is the magazine's pivot, at its front end, and the hand held it there, 8 cm ahead of the wrist: taking it out meant gripping near the front sight. It is now held 19 cm ahead of the wrist, the fist at its middle.
+- **The RM1 waited after a quick pump.** A shot sets the gun's wait (weapon `+0xDC`) to 1.37 s, the length of its own animated pump, and nothing fires until it runs out. When the hand's stroke returns, the wait is cleared. In the preview, fired at once after a stroke finished 1.05 s after the shot, it fires.

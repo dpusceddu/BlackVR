@@ -843,6 +843,10 @@ void VrTick(X86Context& ctx) {
     }
     if(immersive && weapon) PlayReloadSounds(ctx,name,interaction.sounds,R32(player+0x328));
     if(immersive && weapon && interaction.shell_out) ThrowOut(ctx,player,weapon);
+    // A pump worked by hand fires again as soon as its stroke returns, not once the shot's wait (which
+    // covers BG1_RM1's own animated stroke) runs out.
+    if(immersive && weapon && interaction.manual && interaction.manual_pump && interaction.profile.pump &&
+       (interaction.sounds&vr::SoundCockReturn) && G<float>(weapon+0xDC)>0) G<float>(weapon+0xDC)=0;
     if(tracking.active && magazine && data && type<10) {
         if(ammo.loaded!=int(clip) || ammo.reserve!=int(reserve)) {
             G<uint16_t>(magazine+0x18)=uint16_t(ammo.loaded);

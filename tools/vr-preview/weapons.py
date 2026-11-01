@@ -213,15 +213,19 @@ class Run:
         s = self.relax(); support = s.vec('support_palm'); right = Pose(BASE); gun = self.gun_for(s, right)
         # Braced up to 6 cm off the pump, like a real hand that took hold near it.
         offset = self.across((0, 0, 1), .06); brace = Hand(gun.apply(add(support, offset)), right.rotation, grip=1.0)
-        self.p.left = brace; self.p.step(); self.p.right.trigger = .9; self.p.step(.3); self.p.right.trigger = 0; s = self.p.step()
+        # Fired and pumped within the shot's own wait (1.37 s on BG1_RM1): poses are sent without waiting for state.
+        self.p.left = brace; self.p.step(); self.p.right.trigger = .9; self.p.send(.15); self.p.right.trigger = 0; self.p.send(.05); s = self.p.state()
         self.check(weapon, 'shot needs pumping', s.get('reload_phase') == 'operate slide / bolt' and s.flag('two_handed'), s.get('reload_phase', ''))
         axis = s.vec('rail_axis'); travel = float(s['rail_travel'])
         # Short of the end, then 40% past it, then most of the way forward (within a hand's 1 cm miss of
         # the 30% that counts as home).
         for f in (.5, .9, 1.4, .6, .15):
-            self.p.left = Hand(gun.apply(add(support, offset, scale(axis, f * travel), self.jitter(.01))), right.rotation, grip=1.0); s = self.p.step()
+            self.p.left = Hand(gun.apply(add(support, offset, scale(axis, f * travel), self.jitter(.01))), right.rotation, grip=1.0); self.p.send(.1)
+        s = self.p.state()
         self.check(weapon, 'pump', s.flag('can_fire') and s.flag('two_handed'),
                    f'braced {length(offset)*100:.1f} cm off the pump, overshot by 40%; ended {s.get("reload_phase")}, two-handed {s.get("two_handed")}')
+        before = int(s['clip']); self.p.right.trigger = .9; self.p.send(.2); self.p.right.trigger = 0; s = self.p.step(.1)
+        self.check(weapon, 'fires again once pumped', int(s['clip']) == before - 1, f"{before} -> {s['clip']} firing straight after the stroke")
         for trial in range(self.trials):
             s = self.relax(); before = int(s['clip'])
             if before >= int(s['capacity']): break
