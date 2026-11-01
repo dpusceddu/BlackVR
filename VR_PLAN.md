@@ -421,3 +421,14 @@ In the headset the watch did not sit on the drawn wrist, and health and ammuniti
 - **The grenade launcher had two holds.** A hold at its grip braced it, but only a hold more than 8 cm along the barrel pushed it open, so the nearer one did nothing. The grip and barrel slide together, so a hold anywhere from the grip now pushes it open, and the open barrel is taken hold of to close anywhere from there forward.
 - **The revolver opens on a flick.** A roll of the gun's top to the left faster than 6 radians a second for two updates or more, 20 degrees in all, swings the cylinder out, as A does. It is read from the right controller between updates, unsmoothed. A single update's jump does not count: the harness snaps the controller between poses, and such a jump, read as a flick, had opened the cylinder before the support hand was tried.
 - **The P90's magazine would not go in.** It went in only straight down from 5 cm above its seat, held level. The real gun's magazine is laid on the top behind its place and slid forward and down, which is what the hand did. The path now runs 30 degrees below level, from 7 cm behind and 4 cm above the seat. It catches within 6 cm, so a magazine lowered straight on is caught too, and a mostly lengthwise path also tolerates the hand's roll.
+- **The suppressor drifted off the chest when turning on the spot.** The body's facing followed the head's only past 40 degrees, so after a turn it stayed up to 40 degrees behind. Now:
+  - it is dragged along past 30 degrees;
+  - otherwise it eases towards the head's facing, over about 2 seconds, so glances do not move it but a turn settles;
+  - while looking down more than 35 degrees it eases over a quarter of a second, so looking down for it finds it in front.
+- **Checked.** `tools/check-vr.sh` checks the following:
+  - the launcher opens pushed from its grip;
+  - a left flick opens the revolver, while a right flick or a slow roll does not;
+  - a P90 magazine goes in slid along the top or lowered from above, in a hand rolled 60 degrees (this check fails on the old path);
+  - the body's facing through a glance, a turn and looking down.
+
+  The M9's new hand was compared in level-2 preview shots with the controller level and twisted 45 degrees; the pose was the same, with the frame clear. Harness seed 8 passed 477 of 478 checks; the one failure was the revolver's flick misreading a snapped controller. After that fix, the revolver passed 30/30.

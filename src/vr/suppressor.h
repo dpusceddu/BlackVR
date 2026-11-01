@@ -28,13 +28,16 @@ inline Pose SuppressorInHand(const Pose& hand,float along=kSuppressorLength*.5f)
 inline float SuppressorAlong(const Pose& tube,Vec3 fist) {
     return std::clamp(-Rotate(Conjugate(tube.rotation),fist-tube.position).z,.02f,kSuppressorLength-.02f);
 }
-// The body's facing follows the head's only once the head turns more than 40 degrees away from it, as
-// looking around does not turn the chest.
-inline float BodyYaw(float body,float head) {
-    constexpr float kPi=3.14159265f,kSlack=.70f;
+// The body's facing, from the head's (`pitch` its pitch, radians up): it is dragged along once the head turns
+// more than 30 degrees away from it, and otherwise eases towards the head's facing, slowly (about 2 seconds)
+// so that glancing around does not turn the chest but turning on the spot settles, and quickly (about a
+// quarter of a second) while looking down more than 35 degrees, as when looking for something on the chest.
+inline float BodyYaw(float body,float head,float pitch,float dt) {
+    constexpr float kPi=3.14159265f,kSlack=.52f;
     float turn=std::remainder(head-body,2*kPi);
-    if(turn>kSlack) body+=turn-kSlack;
-    if(turn<-kSlack) body+=turn+kSlack;
+    if(turn>kSlack) {body+=turn-kSlack;turn=kSlack;}
+    if(turn<-kSlack) {body+=turn+kSlack;turn=-kSlack;}
+    body+=turn*(1-std::exp(-(pitch<-.61f ? 4.f:.5f)*dt));
     return std::remainder(body,2*kPi);
 }
 // Kept upright on the left of the chest, facing the way the body faces, below the neck: 10 cm below and 9 cm

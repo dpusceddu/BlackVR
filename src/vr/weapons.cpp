@@ -184,7 +184,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     static Mechanics mechanics;
     float dt=float(std::clamp(tracking.display_seconds-previous_time,0.,.05));previous_time=tracking.display_seconds;
     static float body_yaw=0;static bool body_known=false;
-    if(tracking.head.valid) {float yaw=Yaw(tracking.head.rotation);body_yaw=body_known ? BodyYaw(body_yaw,yaw):yaw;body_known=true;}
+    if(tracking.head.valid) {
+        float yaw=Yaw(tracking.head.rotation),pitch=std::asin(std::clamp(Rotate(tracking.head.rotation,{0,0,-1}).y,-1.f,1.f));
+        body_yaw=body_known ? BodyYaw(body_yaw,yaw,pitch,dt):yaw;body_known=true;
+    }
     frame.sounds=0;frame.shell_out=false;suppressor.fit=suppressor.remove=false;
     bool fired=id==frame.id && name==equipped_name && ammo.loaded<frame.ammo.loaded;
     // Native pickups can replace the weapon in the same object. Address alone is not identity.

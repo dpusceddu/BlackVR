@@ -391,21 +391,25 @@ static void CheckMagazineByButton(const char* name,uint32_t id) {
     Require(gripped.phase==vr::ReloadPhase::Ready && ammo.loaded==10,"gripping its seated magazine leaves it in the gun");
     checking="";
 }
-// The suppressor on the chest stays there while the head looks around or nods, and turns with the body once
-// the head has turned well past it.
+// The suppressor on the chest stays there while the head looks around or nods, follows the body as it turns on
+// the spot, and is found in front of the head when looking down for it.
 static void CheckChest() {
     checking="chest";
-    Require(vr::BodyYaw(0,.5f)==0 && std::fabs(vr::BodyYaw(0,1.2f)-.5f)<1e-5f && std::fabs(vr::BodyYaw(0,-1.2f)+.5f)<1e-5f,
-        "the body turns only once the head is more than 40 degrees off it");
-    Require(std::fabs(vr::BodyYaw(3.f,-3.f)-3.f)<1e-5f,"turning across behind is a short turn");
+    auto hold=[](float head,float pitch,float seconds) {float body=0;for(float t=0;t<seconds;t+=1/60.f) body=vr::BodyYaw(body,head,pitch,1/60.f);return body;};
+    Require(hold(.3f,0,.3f)<.05f,"a glance aside for a third of a second hardly turns the body");
+    Require(std::fabs(vr::BodyYaw(0,1.2f,0,0)-.68f)<1e-4f && std::fabs(vr::BodyYaw(0,-1.2f,0,0)+.68f)<1e-4f,
+        "the body is dragged along once the head is more than 30 degrees off it");
+    Require(std::fabs(hold(.4f,0,6)-.4f)<.03f,"turned on the spot, the body settles in a few seconds");
+    Require(hold(.4f,-.9f,.6f)>.35f,"looking down, it is found in front of the head within a fraction of a second");
+    Require(std::fabs(vr::BodyYaw(3.f,-3.f,0,0)-3.f)<1e-5f,"turning across behind is a short turn");
     vr::Pose head{{},{0,1.65f,0},true};
     auto still=vr::SuppressorOnChest(head,0);
     // Nodding 30 degrees turns the head about the neck, 10 cm below and 9 cm behind the eyes.
     vr::Vec3 neck=head.position+vr::Vec3{0,-.10f,.09f};
     vr::Pose nodded{Turn({1,0,0},-.52f),{},true};nodded.position=neck-vr::Rotate(nodded.rotation,{0,-.10f,.09f});
-    vr::Pose turned{Turn({0,1,0},.6f),{},true};turned.position=neck-vr::Rotate(turned.rotation,{0,-.10f,.09f});
+    vr::Pose turned{Turn({0,1,0},.45f),{},true};turned.position=neck-vr::Rotate(turned.rotation,{0,-.10f,.09f});
     Require((vr::SuppressorOnChest(nodded,0).position-still.position).Length()<.001f &&
-        (vr::SuppressorOnChest(turned,vr::BodyYaw(0,vr::Yaw(turned.rotation))).position-still.position).Length()<.001f,
+        (vr::SuppressorOnChest(turned,vr::BodyYaw(0,vr::Yaw(turned.rotation),0,0)).position-still.position).Length()<.001f,
         "looking around leaves it on the chest");
     checking="";
 }
