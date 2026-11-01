@@ -324,6 +324,13 @@ In the headset the drawn left forearm did not roll with the hand, while the righ
 
 - **The forearm's roll.** The arm solver swung each forearm bone onto its new wrist by the shortest turn, which carries none of the hand's roll. The right wrist keeps the native animation's orientation, which already matches its forearm, but the left wrist takes the controller's, so its sleeve stayed put while the glove turned. What the tracked left wrist turns about the forearm beyond the swing (a swing-twist split, so bending the wrist adds nothing) now goes to the forearm's twist joint (`Joint_wrist_twist`, which only the left arm has and which had copied the elbow) in full, and a quarter of it to the elbow. Preview snapshots of the hand rolled 0, 90, -90 and 180 degrees show the sleeve turning with it, with no pinch at the cuff visible at the preview's resolution. `tools/check-vr.sh` requires the split to read back a turn about any axis and nothing for a bend across it.
 
+## The left forearm's roll shared along the arm (2026-11-01)
+
+Preview snapshots of the hand rolled palm down showed the sleeve wrung between the elbow and the twist joint. Logging the roll explained it: measured from the native left hand, which rests palm up under the gun, thumb up read 90 degrees, palm up 0 and palm down 179 or -179, so palm down asked half a turn of the forearm at the very point where its sign flips, and the twist joint took all of it while the elbow took a quarter.
+
+- **Range.** The roll is now taken from -90 to 270 degrees, thumb up in the middle: palm up reads 0 and palm down 180 without flipping, and the flip lies past thumb down, beyond where a wrist turns.
+- **Shared.** The whole forearm (the elbow, with the twist joint following it again) now takes the roll, and the upper arm half of it about its own length. Snapshots of the hand rolled 90, 0, -45, -90 and -135 degrees compared three splits: a quarter to the elbow pinched the sleeve at -90 and beyond; all to the forearm alone kept it whole but folded it at the elbow, low in the view; with half also on the upper arm neither shows, and the shoulder, where that twist ends, lies out of view. The watch is unchanged.
+
 ## Watch on the drawn forearm, stacked (2026-11-01)
 
 In the headset the watch did not sit on the drawn wrist, and health and ammunition side by side ran 11 cm along the forearm.
