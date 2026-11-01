@@ -673,13 +673,15 @@ static void ThrowOut(X86Context& ctx,uint32_t player,uint32_t weapon) {
 
 // The game fits and takes off a suppressor in its first-person animation events (sub_001E8830:
 // 0x7DB30CD0 and 0x7DB30BA2 with 0xB796AC6F): sub_001C29A0 with the weapon and whether it is fitted,
-// then the weapon's flag (+0x108). Its own button (the pad's Y) plays those animations only for the
-// types whose data in the type table carries a suppressor value (+0x0C: the Glock and BG1_SM3), and the
-// player draws one from its attachment model (+0x26C) while +0x3A5 is set.
+// then the weapon's flag (+0x108). Its own button (the pad's Y, sub_001BB2F0) plays those animations
+// only for the types the player has a suppressor for: a byte per type in the inventory's table
+// (weapon+0xFC is the inventory, its +0x14 the table), set for the Glock and SM3 that come with one
+// and for a gun once its suppressor is picked up, like the AK's on level 2. The player draws it from
+// its attachment model (+0x26C) while +0x3A5 is set.
 static bool TakesSuppressor(uint32_t player,uint32_t weapon) {
-    uint32_t count,entries=WeaponTypes(count),type=G<uint8_t>(weapon);
-    uint32_t data=entries && type<count ? R32(entries+type*0x20+8):0;
-    return data && G<float>(data+0x0C)>0 && G<uint8_t>(player+0x3A5) && R32(player+0x26C);
+    uint32_t count,inventory=R32(weapon+0xFC),owned=inventory ? R32(inventory+0x14) : 0,type=G<uint8_t>(weapon);
+    WeaponTypes(count);
+    return owned && type<count && G<uint8_t>(owned+type) && G<uint8_t>(player+0x3A5) && R32(player+0x26C);
 }
 static void FitSuppressor(X86Context& ctx,uint32_t weapon,bool fitted) {
     uint32_t eax=ctx.eax,edx=ctx.edx;ctx.eax=weapon;ctx.edx=fitted;
