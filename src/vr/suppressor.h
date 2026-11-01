@@ -18,10 +18,16 @@ inline Socket SuppressorSocket(Vec3 muzzle) {
     s.seated={{},muzzle,true};s.open={{},muzzle+Vec3{0,0,-.04f},true};
     return s;
 }
-// Held in the fist by its middle, running along the grip's -Z. The hand's pose is its wrist, and the
-// fist closes 8 cm ahead of it, where the pistol's magazine grasp holds a magazine.
-inline Pose SuppressorFromHand() {return {{},{.02f,.01f,-.08f+kSuppressorLength*.5f},true};}
-inline Pose SuppressorInHand(const Pose& hand) {return Attach(hand,SuppressorFromHand());}
+// Held in the fist `along` metres from its back end (its middle unless taken hold of elsewhere), running
+// along the grip's -Z. The hand's pose is its wrist, and the fist closes 8 cm ahead of it, where the
+// pistol's magazine grasp holds a magazine.
+constexpr Vec3 kSuppressorFist{.02f,.01f,-.08f};
+inline Pose SuppressorFromHand(float along=kSuppressorLength*.5f) {return {{},kSuppressorFist+Vec3{0,0,along},true};}
+inline Pose SuppressorInHand(const Pose& hand,float along=kSuppressorLength*.5f) {return Attach(hand,SuppressorFromHand(along));}
+// Where along a tube whose back end is at `tube` a fist holds it, kept 2 cm in from either end.
+inline float SuppressorAlong(const Pose& tube,Vec3 fist) {
+    return std::clamp(-Rotate(Conjugate(tube.rotation),fist-tube.position).z,.02f,kSuppressorLength-.02f);
+}
 // Kept upright on the left of the chest, below the head and facing the way it faces.
 inline Pose SuppressorOnChest(const Pose& head) {
     float yaw=Yaw(head.rotation);
