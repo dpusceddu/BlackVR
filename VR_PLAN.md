@@ -378,3 +378,9 @@ In the headset the watch did not sit on the drawn wrist, and health and ammuniti
 - The zip carries `licenses/` for the SDK and everything linked in (SDL3, ImGui, toml++, Zydis, VMA, the OpenXR loader, shaderc, glslang, SPIRV-Tools and SPIRV-Headers), and no Visual C++ runtime unless `.local/windows/vcredist` holds it.
 - Unverified: no Windows PC run, no Link/Virtual Desktop/SteamVR session, and no Windows audio device switching.
 
+
+## Weapon fixes from the headset list (2026-11-01)
+
+- **The RM1 pumped itself.** Its shot sounds and shell eject were already skipped while the pump is worked by hand, but its drawn pump and bolt took the hand's stroke on top of the native bones, which the shot animation still strokes. A hand-worked pump other than the SPAS's is now drawn from where its parts rest on the gun, measured relative to the muzzle once the rig holds still, plus the hand's stroke.
+- **Parts floating below the gun.** The native rig parks props out of its camera's sight about 30 cm below the gun: the revolver's speedloader (`Pistol_Magazine_loader`, `Bullet1`–`6`) once loaded, and the BNS's `GrenadeShell`. Any gun part more than 20 cm below the bore is no longer drawn, unless it is ammunition held in the hand.
+- **Checked.** Built, and `tools/check-vr.sh` passes (it does not cover the drawn rig). Bone positions from a level-2 preview dump; neither fix has been looked at in the preview or the headset.
