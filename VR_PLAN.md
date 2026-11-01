@@ -339,6 +339,12 @@ In the headset the watch did not sit on the drawn wrist, and health and ammuniti
 - **Stacked by drawn boxes.** Centring each part by its frame's point had left the pair 75 pixels up the forearm and 28 towards the reader, because of the widescreen anchoring. Each group's points are now boxed as they are emitted, and the next frame places the boxes: health centred above the face's middle, ammunition centred below it, 4 pixels apart. `kWristSpread` is gone. The watch is about 5 cm along the forearm and 2.5 cm across.
 - **Checked.** `tools/check-vr.sh` requires the watch on a drawn forearm 35 degrees off the grip's axis to lie along that forearm, face out of it and sit 3 cm up and out. Preview snapshots show the two groups stacked and centred on the cuff in both eyes, and nothing looking ahead, with the wrist lowered or turned away. In the preview's glance pose the solver's elbow sits near the body, so the drawn forearm and the watch's text point towards the eyes; held across the body they run across.
 
+## Suppressors on the drawn gun (2026-11-01)
+
+- **Why it floated.** `sub_001D25D0` draws the first-person model, then, when `weapon+0x108` is set, queues the fitted suppressor with a pointer to the muzzle locator's world matrix (`[[anim+0x44]+0x40]`). The VR hook moved only the model's root, so the suppressor stayed on the native gun's muzzle, which hangs in front of the view while the drawn gun follows the hand. The draw is queued by pointer and rendered later, so the matrix has to stay right after the call returns.
+- **Fix.** While submitting, the animation's locator pointer is swapped for a stand-in guest block whose world matrix is the tracked muzzle, kept until the next frame; nothing else in the call reads the locator, and it is restored afterwards, so muzzle flashes and other effects still read the native one through `VrOntoGun`.
+- **Checked.** In the level-2 preview the Glock, which starts suppressed, carries it on its muzzle; with `weapon+0x108` forced the AK, SMG, M16, MP1, sniper rifle, ASR, P90 and SM3 do too.
+
 ## Windows build (2026-10-31)
 
 - Windows draws with the Vulkan renderer too: `src/d3d/vulkan_linux.cpp` and `src/vr/openxr_linux.*` are now `vulkan.cpp` and `openxr.*`. On Windows the renderer makes a Win32 surface on the SDK's own window, takes its size from the client rectangle, runs ImGui's Win32 platform frame and leaves HDR to the D3D12 build (`-DBLACK_D3D12=ON`, no VR). The SDK is unchanged.

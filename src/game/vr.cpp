@@ -6,6 +6,7 @@
 #include "xdk/d3d8.h"
 #include "core/log.h"
 #include "kernel/disc.h"
+#include "kernel/memory.h"
 #include "xdk/hle.h"
 #include <algorithm>
 #include <cctype>
@@ -797,7 +798,16 @@ X86_FUNC(sub_001D25D0) {
     std::memcpy(saved.data(),HostPtr(player+0x420),64);
     auto transform=vr::Product(vr::Product(local_inverse,muzzle),player_inverse);
     std::memcpy(HostPtr(player+0x420),transform.m.data(),64);
+    // A fitted suppressor is queued after the gun with the muzzle locator's world matrix (its +0x40), which the
+    // animation computed from the native root, so it hung off the native gun. It is queued by pointer and drawn
+    // later, so while submitting the locator is swapped for a stand-in whose world matrix is the tracked muzzle,
+    // kept until the next frame; nothing else in the call reads the locator.
+    static const uint32_t stand_in=mem::AllocSystem(0x80);
+    uint32_t locator=R32(anim+0x44);
+    std::memcpy(HostPtr(stand_in+0x40),muzzle.m.data(),64);
+    W32(anim+0x44,stand_in);
     __imp__sub_001D25D0(ctx,base);
+    W32(anim+0x44,locator);
     std::memcpy(HostPtr(player+0x420),saved.data(),64);
 }
 
