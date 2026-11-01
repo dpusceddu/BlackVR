@@ -53,6 +53,11 @@ struct Scene {
 };
 Scene ReadScene();
 void SetGameplay(bool playing, uint32_t weapon);
+// The drawn left forearm in tracking space, as the arm was last posed: the wrist joint and the elbow. Read back
+// invalid once no arm has been posed for a quarter of a second.
+struct Forearm { Vec3 wrist, elbow; bool valid=false; };
+void PublishLeftForearm(const Forearm& forearm);
+Forearm ReadLeftForearm();
 bool HeadLook(float& yaw_degrees, float& pitch_degrees,float current_pitch_degrees);
 void SimulateTracking();
 } // namespace vr

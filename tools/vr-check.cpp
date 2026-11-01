@@ -656,23 +656,33 @@ static void CheckWristFace() {
     // grip axes X down, Y towards the body, Z to the left: a 120 degree turn about (1,-1,-1)
     vr::Quat watch_check=vr::Multiply(Turn({1,0,0},.61f),Turn({1,-1,-1},2.0943951f));
     vr::Pose wrist{watch_check,{-.05f,1.35f,-.30f},true};
-    auto face=vr::WristFace(wrist);
+    auto face=vr::WristFace(wrist,{});
     Require(vr::Rotate(face.rotation,{0,0,1}).y>.5f,"the watch faces up out of the back of a palm-down hand");
     Require(vr::Rotate(face.rotation,{1,0,0}).x>.9f,"the watch's text runs towards the fingers");
     Require(vr::Glanced(face,looking_down,false),"looking down at the raised wrist shows the watch");
     Require(!vr::Glanced(face,head,false),"the watch stays hidden while looking ahead");
     vr::Pose holding{{},{-.25f,1.3f,-.4f},true};
-    Require(!vr::Glanced(vr::WristFace(holding),looking_down,false),"a hand held forward keeps the watch hidden");
+    Require(!vr::Glanced(vr::WristFace(holding,{}),looking_down,false),"a hand held forward keeps the watch hidden");
     // 47 degrees between the face and the eyes: not shown at first, kept once shown
     vr::Pose tilted=wrist;
     for(float roll=0;roll<1.5f;roll+=.005f) {
         tilted.rotation=vr::Multiply(Turn({1,0,0},-roll),watch_check);
-        auto f=vr::WristFace(tilted);auto to_eye=vr::Normalized(looking_down.position-f.position);
+        auto f=vr::WristFace(tilted,{});auto to_eye=vr::Normalized(looking_down.position-f.position);
         auto n=vr::Rotate(f.rotation,{0,0,1});
         if(n.x*to_eye.x+n.y*to_eye.y+n.z*to_eye.z<std::cos(47*3.14159265f/180)) break;
     }
-    Require(!vr::Glanced(vr::WristFace(tilted),looking_down,false) && vr::Glanced(vr::WristFace(tilted),looking_down,true),
+    Require(!vr::Glanced(vr::WristFace(tilted,{}),looking_down,false) && vr::Glanced(vr::WristFace(tilted,{}),looking_down,true),
             "the watch turns on and off at different angles");
+    // On a drawn forearm that runs 35 degrees off the grip's +Z, the watch lies on the forearm, not along the grip
+    vr::Vec3 forearm_back=vr::Rotate(vr::Multiply(watch_check,Turn({0,1,0},.61f)),{0,0,.25f});
+    vr::Forearm arm{wrist.position,wrist.position+forearm_back,true};
+    auto worn=vr::WristFace(wrist,arm);
+    auto along=vr::Normalized(arm.wrist-arm.elbow),normal=vr::Rotate(worn.rotation,{0,0,1});
+    Require(vr::Dot(vr::Rotate(worn.rotation,{1,0,0}),along)>.999f,"the watch's text runs along the drawn forearm");
+    Require(std::fabs(vr::Dot(normal,along))<1e-4f && normal.y>.5f,"the watch faces out of the drawn forearm's back");
+    auto off=worn.position-arm.wrist;
+    Require(std::fabs(vr::Dot(off,along)+.03f)<1e-4f && std::fabs(vr::Dot(off,normal)-.03f)<1e-4f,
+            "the watch sits 3 cm up the drawn forearm from the wrist and 3 cm out of it");
 }
 
 // The left forearm's roll: the turn about the forearm is found, and a bend across it adds nothing

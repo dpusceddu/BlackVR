@@ -337,7 +337,21 @@ void VrRig(bool begin) {
         }
         vr::Position(new_s,joints.shoulder);vr::Position(new_e,joints.elbow);vr::Position(twist_e,joints.elbow);
         vr::Position(desired_w,joints.wrist);
-        if(!hand) posed_left_wrist=desired_w;
+        if(!hand) {
+            posed_left_wrist=desired_w;
+            // The drawn forearm, back in tracking space, for the watch worn on it
+            vr::Matrix to_model=vr::Product(ReadMatrix(player+0xD0),inverse_root),from_model;
+            auto game_head=vr::ReadScene().game_head;
+            if(game_head.valid && vr::Inverse(to_model,from_model)) {
+                auto tracked=[&](vr::Vec3 p) {
+                    const auto& m=from_model.m;
+                    vr::Vec3 head{p.x*m[0]+p.y*m[4]+p.z*m[8]+m[12],p.x*m[1]+p.y*m[5]+p.z*m[9]+m[13],p.x*m[2]+p.y*m[6]+p.z*m[10]+m[14]};
+                    head.x=-head.x;head.z=-head.z;
+                    return vr::Rotate(game_head.rotation,head)+game_head.position;
+                };
+                vr::PublishLeftForearm({tracked(joints.wrist),tracked(joints.elbow),true});
+            }
+        }
         vr::Matrix previous[]={old_s,old_e,old_w,old_e},next[]={new_s,new_e,desired_w,twist_e};
         arm_valid[hand]=true;
         for(int part=0;part<4;part++) {

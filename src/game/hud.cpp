@@ -46,6 +46,14 @@ struct Pull {
     bool on = false;
 };
 Pull g_pull;
+// The watch's two groups, health and ammunition: where each was drawn last before being moved, from its points, and
+// the one being drawn. Stacked by these boxes, health over ammunition, each is centred whatever its frame
+struct Box {
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    bool Empty() const { return x0 > x1; }
+};
+Box g_drawing[2], g_drawn[2];
+int g_group = -1;
 
 // The game takes the screen's shape once at boot: its flag, the view and the Flash stage follow the output.
 // View width: the game's 1 on 4:3 and 1.2 on 16:9, past that the 16:9 height of view is kept
@@ -78,6 +86,10 @@ void Emit(X86Context& ctx, uint8_t* base, uint32_t count, F emit) {
         bool side = at <= 0 || at >= g_width;
         if (g_anchor >= 0 && !(g_anchor == kCentre && side)) {
             x = at * game::Narrow() + g_anchor * g_width * (1 - game::Narrow()) - offset;
+        }
+        if (g_group >= 0) {
+            Box& box = g_drawing[g_group];
+            box = {std::min(box.x0, x + offset), std::min(box.y0, y), std::max(box.x1, x + offset), std::max(box.y1, y)};
         }
         // a moved part moves whole, a plate reaching the screen's side with it
         if (g_pull.on) {
@@ -253,10 +265,8 @@ constexpr uint32_t kBlackComponent = 0x290F1C;
 // the rounds, the reserve and the grenades
 constexpr uint32_t kHealthComponents[] = {0x290F90, 0x290FC4, 0x290FB8};
 constexpr uint32_t kAmmoComponent = 0x290F28;
-// Centred on the wrist, the health block lies right of its frame's point and the ammunition block left of its, so they
-// would sit swapped and overlapping: each crosses over by this much (of 640 pixels), health to the left, leaving a gap
-// of about 18 pixels between the two bars (the ammunition plate is drawn over the health plate's end)
-constexpr float kWristSpread = 112;
+// 640x480 pixels between the health and ammunition groups stacked on the watch
+constexpr float kWatchGap = 4;
 // the game's 2D batch: its vertex count, and the call that draws and empties it
 constexpr uint32_t kQuads = 0x2F3710;
 constexpr uint32_t kFlush = 0xD4C50;
@@ -282,6 +292,11 @@ X86_FUNC(sub_000DA4B0) {
     g_hud = 0;
     g_pull = {};
     g_place = Place::Screen;
+    for (int group = 0; group < 2; group++) {
+        if (!g_drawing[group].Empty()) g_drawn[group] = g_drawing[group];
+        g_drawing[group] = {};
+    }
+    g_group = -1;
 }
 
 // A list's item before it draws, ebx. Hidden, the HUD draws only the title card's fade: false skips the callback
@@ -313,9 +328,12 @@ bool HudItem(X86Context& ctx, uint8_t*) {
         float x=(G<float>(frame)*narrow+anchor*640*(1-narrow))/640,y=G<float>(frame+4)/480;
         float pull=place==Place::Plane ? kHudPull : 0;
         g_pull=place==Place::Screen ? Pull{} : Pull{(pull-1)*(x-.5f)*g_width,(pull-1)*(y-.5f)*g_height,true};
+        g_group=place==Place::Wrist ? (health ? 0 : 1) : -1;
         if (place == Place::Wrist) {
-            g_pull.x+=(health ? -kWristSpread : kWristSpread)*g_width/640;
-            vr::Pose face=vr::WristFace(tracking.hands[0].grip);
+            if (const Box& box = g_drawn[g_group]; !box.Empty())
+                g_pull = {g_width / 2 - (box.x0 + box.x1) / 2,
+                          health ? g_height / 2 - kWatchGap / 2 - box.y1 : g_height / 2 + kWatchGap / 2 - box.y0, true};
+            vr::Pose face=vr::WristFace(tracking.hands[0].grip,vr::ReadLeftForearm());
             g_wrist_shown=vr::Glanced(face,tracking.head,g_wrist_shown);
             if (!g_wrist_shown) return false;
             vr::Pose camera=vr::FaceCamera(face);

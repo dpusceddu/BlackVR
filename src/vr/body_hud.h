@@ -1,5 +1,6 @@
 #pragma once
 #include "vr/types.h"
+#include "vr/grasp.h"
 #include <cmath>
 #include <cstdlib>
 #include <string_view>
@@ -13,13 +14,18 @@ inline bool BodyHud() {
     return on;
 }
 
-// A watch on the back of the left wrist, 7.5 cm behind the grip's palm point. The grip faces its palm along +X
-// and its fingers along -Z: read with the palm down and the forearm across the body, the text runs towards the
-// fingers, up it away from the reader, out of the back of the hand.
-inline Pose WristFace(const Pose& grip) {
-    constexpr float h=.70710678f;
-    Pose face{Multiply(grip.rotation,{h,0,-h,0}),grip.position+Rotate(grip.rotation,{-.03f,0,.075f}),grip.valid};
-    return face;
+// A watch on the back of the drawn left wrist: 3 cm up the forearm from the wrist joint and 3 cm out of its middle,
+// on the side the back of the hand faces (the grip's -X; it faces its palm along +X). Read with the palm down and the
+// forearm across the body, its text runs along the forearm towards the hand, up it away from the reader. Without a
+// drawn arm the forearm runs back from the grip along its +Z.
+inline Pose WristFace(const Pose& grip,Forearm arm) {
+    if(!arm.valid) arm={grip.position,grip.position+Rotate(grip.rotation,{0,0,.25f}),true};
+    Vec3 along=Normalized(arm.wrist-arm.elbow),back=Rotate(grip.rotation,{-1,0,0});
+    Vec3 out=back-along*Dot(back,along);
+    if(out.Length()<1e-3f) return {{},{},false};
+    out=Normalized(out);
+    Vec3 up{out.y*along.z-out.z*along.y,out.z*along.x-out.x*along.z,out.x*along.y-out.y*along.x};
+    return {FromAxes(along,up,out),arm.wrist-along*.03f+out*.03f,grip.valid};
 }
 
 // Looked at: the face turned within 40 degrees of the eyes and within 30 degrees of where the head points; once
