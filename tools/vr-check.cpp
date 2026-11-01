@@ -349,9 +349,31 @@ static void CheckMagazineByHand(const char* name,uint32_t id) {
 // stays above it instead of inside the gun.
 static void CheckTopMagazine() {
     checking="BG1_P90";auto profile=vr::Profile("BG1_P90");
-    Require(profile.magazine_by_hand && vr::SocketAxis(profile.feed).y<-.99f,"its magazine goes on from above");
+    auto axis=vr::SocketAxis(profile.feed);
+    Require(profile.magazine_by_hand && axis.z<-.8f && axis.y<-.4f,"its magazine goes on along the top, forward and down");
     Require(vr::Detach(profile.feed.seated,profile.item_from_hand).position.y>profile.feed.seated.position.y+.03f,
         "the hand holding it seated is above it");
+    // Slid forward along the top, or lowered onto it from above, in a hand rolled 60 degrees, it goes in.
+    auto load=[&](uint32_t id,vr::Vec3 from) {
+        vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
+        auto& right=tracking.hands[1];auto& left=tracking.hands[0];
+        right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1.0f,-.1f},true};
+        vr::Ammunition ammo{0,100,50};
+        auto tick=[&] {tracking.display_seconds+=.05;return vr::UpdateWeapon(id,"BG1_P90",tracking,ammo);};
+        auto gun=tick().aim;
+        right.primary=true;for(int i=0;i<9;i++) tick();right.primary=false;tick();
+        left.grip={{},{-.24f,1.12f,.1f},true};left.squeeze=0;tick();left.squeeze=1;
+        Require(tick().phase==vr::ReloadPhase::FreshMagazine,"a fresh magazine is taken");
+        auto rolled=Turn({0,0,1},1.05f);
+        for(int i=0;i<=20;i++) {
+            vr::Pose item{rolled,vr::Attach(gun,{{},profile.feed.seated.position+from*(1-i/20.f),true}).position,true};
+            left.grip=vr::Detach(item,profile.item_from_hand);tick();
+        }
+        for(int i=0;i<6;i++) tick();
+        return ammo.loaded;
+    };
+    Require(load(108,{0,.01f,.16f})==50,"slid forward along the top, it goes in");
+    Require(load(109,{0,.10f,0})==50,"lowered from above, it goes in");
     checking="";
 }
 // A magazine that drops free on its button stays in the gun when gripped.
