@@ -34,19 +34,19 @@ Useful alternatives:
 ./run-vr.sh --smooth-turn     # 90 degrees/second at full stick
 ./run-vr.sh --hand-movement   # locomotion relative to the left controller
 ./run-vr.sh --auto-pump       # keep the SPAS's native automatic pump after ordinary shots
-./run-vr.sh --body-hud        # health on the left wrist, ammunition on the gun, shown when you look at them
+./run-vr.sh --plane-hud       # health and ammunition on the floating HUD plane instead of the wrist and gun
 ```
 
 Default turning is 30-degree snap turn. Set `BLACK_VR_SNAP_DEGREES=45` to change it (15–90). Default locomotion follows the head. Left grip + Y recenters the tracking origin, useful for standing/seated calibration. Recentring also matches your height: the game's camera stands 1.45 m above its floor, so the view (with your hands) is raised by the difference from your own eye height, measured from the headset's floor, and the game's floor lands on your real floor. Recentre standing up; seated, or below 1.45 m, the game's own height is kept. The original crouch control remains available.
 
-With `--body-hud` (`BLACK_VR_HUD=body`) the health bar and health packs leave the HUD plane for the back of the left wrist, like a watch: raise the forearm across the body, palm down, and look at it. It shows only while the back of the wrist faces your eyes (within 40 degrees) near the middle of your view (within 30), and stays until those reach 55 and 40, so it does not flicker; otherwise it is not drawn. The ammunition counter goes the same way to the left side of the gun, over the right hand: aiming ahead or down the sights it is edge on and hidden; bring the gun in, turn it across the body and roll it a little to the right to read it. The rest of the HUD stays on the plane.
+Health and ammunition are worn on the body. The health bar and health packs are on the back of the left wrist, like a watch: raise the forearm across the body, palm down, and look at it. It shows only while the back of the wrist faces your eyes (within 40 degrees) near the middle of your view (within 30), and stays until those reach 55 and 40, so it does not flicker; otherwise it is not drawn. The ammunition counter goes the same way to the left side of the gun, over the right hand: aiming ahead or down the sights it is edge on and hidden; bring the gun in, turn it across the body and roll it a little to the right to read it. The rest of the HUD (objectives and notices) stays on a floating plane ahead, brought in from the edges of the view. `--plane-hud` (`BLACK_VR_HUD=plane`) puts health and ammunition back on that plane, in its corners.
 
 ## Windows (unverified)
 
 The Windows build draws with the same Vulkan renderer and OpenXR code as Linux, so it should run through any OpenXR runtime that takes Vulkan: Quest Link or Air Link (the Meta Horizon Link app), Virtual Desktop, Steam Link or SteamVR. Make that runtime the active OpenXR runtime, connect the headset, then start `BLACK.exe`. **No one has run it on Windows yet**: it is built on Linux, and under Wine on the Legion the release's first start compiled the game code (65 files in about 40 seconds) and played the opening films at 60 fps through Vulkan. VR on Windows is untried.
 
 - VR starts whenever the active runtime has a headset; without one, or with `--no-vr`, the game runs on the desktop. The headset's audio device is used when the runtime makes it the Windows default, as Link and Virtual Desktop do.
-- `run-vr.sh`'s options go on `BLACK.exe`'s own command line, for example in a shortcut's target: `--screen`, `--button-reload`, `--smooth-turn`, `--hand-movement`, `--manual-pump`, `--auto-pump`, `--body-hud`. The `BLACK_VR_*` environment variables work as on Linux.
+- `run-vr.sh`'s options go on `BLACK.exe`'s own command line, for example in a shortcut's target: `--screen`, `--button-reload`, `--smooth-turn`, `--hand-movement`, `--manual-pump`, `--auto-pump`, `--plane-hud`. The `BLACK_VR_*` environment variables work as on Linux.
 - The first start compiles the game's code from the player's own game files, as the original Windows port does; nothing needs building.
 - HDR output is not available in the Vulkan build; `-DBLACK_D3D12=ON` builds the original Direct3D 12 renderer instead, without VR.
 

@@ -249,7 +249,7 @@ constexpr uint32_t kReticleComponent = 0x290F64; // USA HUD crosshair component'
 // opens on
 constexpr uint32_t kTitleComponent = 0x290EEC;
 constexpr uint32_t kBlackComponent = 0x290F1C;
-// USA components worn with BLACK_VR_HUD=body: on the left wrist the health bar, its frame and the health packs; on
+// USA components worn on the body unless BLACK_VR_HUD=plane: on the left wrist the health bar, its frame and the health packs; on
 // the gun the rounds, the reserve and the grenades
 constexpr uint32_t kHealthComponents[] = {0x290F90, 0x290FC4, 0x290FB8};
 constexpr uint32_t kAmmoComponent = 0x290F28;

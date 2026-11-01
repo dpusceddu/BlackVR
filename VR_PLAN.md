@@ -307,6 +307,10 @@ With `BLACK_VR_HUD=body` the ammunition counter (USA component `0x290F28`: round
 - **When.** Aimed ahead or down the sights the face is edge on to the eyes, so the counter stays hidden while shooting. Brought in front of the chest, turned about 30 degrees across the body and rolled about 30 to the right, it shows.
 - **Checked.** `tools/check-vr.sh` requires the face out of the gun's left side with its text back along the gun, hidden aiming ahead and down the sights, and shown for the turned and rolled gun under a glance. Preview snapshots show it on the pistol's slide in both eyes for that pose and with the side turned square to the eyes, and nothing aiming ahead, looking down at a gun aimed ahead, or with the turned gun while looking ahead. Seeds 3 and 8 of the weapon checks pass. The counter has not been read in the headset; at 0.6 mm per 480p pixel its digits are about 6 mm tall.
 
+## Worn HUD by default (2026-11-01)
+
+Health on the wrist and ammunition on the gun are now the default; `--plane-hud` (`BLACK_VR_HUD=plane`) replaces `--body-hud` and puts them back in the HUD plane's corners. The rest of the HUD stays on the plane either way.
+
 ## Windows build (2026-10-31)
 
 - Windows draws with the Vulkan renderer too: `src/d3d/vulkan_linux.cpp` and `src/vr/openxr_linux.*` are now `vulkan.cpp` and `openxr.*`. On Windows the renderer makes a Win32 surface on the SDK's own window, takes its size from the client rectangle, runs ImGui's Win32 platform frame and leaves HDR to the D3D12 build (`-DBLACK_D3D12=ON`, no VR). The SDK is unchanged.

@@ -4,12 +4,12 @@
 #include <cstdlib>
 #include <string_view>
 
-// HUD parts worn on the body (BLACK_VR_HUD=body): faces anchored to a tracked grip, shown only while the player
+// HUD parts worn on the body, unless BLACK_VR_HUD=plane: faces anchored to a tracked grip, shown only while the player
 // looks at them. A face's +X runs along its text, +Y up it, +Z out of it towards whoever reads it; OpenXR axes.
 namespace vr {
 
 inline bool BodyHud() {
-    static bool on=[] {auto* v=std::getenv("BLACK_VR_HUD");return v && std::string_view(v)=="body";}();
+    static bool on=[] {auto* v=std::getenv("BLACK_VR_HUD");return !v || std::string_view(v)!="plane";}();
     return on;
 }
 

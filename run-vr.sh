@@ -18,12 +18,12 @@ while [[ $# -gt 0 ]]; do
         --hand-movement) export BLACK_VR_MOVE=hand ;;
         --manual-pump) export BLACK_VR_MANUAL_PUMP=1 ;;
         --auto-pump) export BLACK_VR_MANUAL_PUMP=0 ;;
-        --body-hud) export BLACK_VR_HUD=body ;;
+        --plane-hud) export BLACK_VR_HUD=plane ;;
         --diagnostics)
             diagnostics=1
             ;;
         --help)
-            echo 'Usage: ./run-vr.sh [--preview] [--screen] [--button-reload] [--manual-pump|--auto-pump] [--smooth-turn] [--hand-movement] [--body-hud] [--diagnostics]'
+            echo 'Usage: ./run-vr.sh [--preview] [--screen] [--button-reload] [--manual-pump|--auto-pump] [--smooth-turn] [--hand-movement] [--plane-hud] [--diagnostics]'
             exit 0 ;;
         *) break ;;
     esac
