@@ -57,8 +57,9 @@ WeaponProfile Profile(const std::string& name) {
     if(p.loader==Loader::Magazine && !p.pistol_grasp.enabled && code!="MGN") {
         p.socketed=p.action=p.rig_seat=true;p.feed.key={0,0,-1};p.item_from_hand=PistolGrasp{}.magazine_from_hand;
     }
-    // The AK, sniper rifle, heavy machine gun, P90 and MP5 have their magazines taken out by hand.
-    p.magazine_by_hand=code=="AK1" || code=="SNR" || code=="HVY" || code=="P90" || code=="MP1";
+    // The AK, sniper rifle, heavy machine gun, P90 and MP5 have their magazines taken out by hand, and
+    // the assault rifle (G36) too, though its magazine also drops free on its button.
+    p.magazine_by_hand=code=="AK1" || code=="SNR" || code=="HVY" || code=="P90" || code=="MP1" || code=="ASR";
     if(code=="AK1") {
         // Measured from BG1_AK1's native rig in the preview; the live rig report refines them.
         p.magazine={0,-.0507f,.2690f};p.mechanism={0,.0521f,.2859f};
