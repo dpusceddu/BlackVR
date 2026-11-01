@@ -171,6 +171,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     static float kick=0,kick_rate=0;
     // The smoothed turning: the gun's rotation filtered with a cutoff that rises with its filtered turning speed.
     static Quat steady_rotation;static float steady_speed=0;static bool steady_known=false;
+    static Quat last_right;static bool right_known=false; // the right controller's last turn, for a flick
+    static int flick_steps=0;static float flick_roll=0;   // and the fast roll so far
     // Interaction primitives own their state; it never outlives the weapon generation.
     // The suppressor in the left hand, held where the hand took hold of it, on the muzzle's path while
     // captured there; one just taken off is not fitted again until it has left the muzzle.
@@ -187,7 +189,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         equipped_name=name;frame={};frame.id=id;frame.generation=++generation;frame.profile=Profile(name);mechanics={};drop={};
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
         empty_reload=racking=pump_back=spent=leaving=suppressor_held=suppressor_leaving=false;held_rounds=-1;barrel_push=0;rehold=false;
-        kick=kick_rate=0;steady_known=false;
+        kick=kick_rate=0;steady_known=right_known=false;flick_steps=0;flick_roll=0;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=tracking.hands[0].grip.valid;
     }
     {
@@ -263,7 +265,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(frame.profile.registered) {frame.aim.valid=false;frame.two_handed=false;}
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=false;
-        racking=pump_back=suppressor_held=false;mechanics.rail={};frame.mechanism_pull=0;steady_known=false;return finish();
+        racking=pump_back=suppressor_held=false;mechanics.rail={};frame.mechanism_pull=0;steady_known=right_known=false;return finish();
     }
     const auto& right=tracking.hands[1];const auto& left=tracking.hands[0];
     frame.aim=right.aim;
@@ -293,6 +295,18 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     if(!right.primary) eject_sent=false;
     bool eject=right.primary && !eject_sent && tracking.display_seconds-eject_start>=.35;
     if(eject) eject_sent=true;
+    // A revolver's cylinder also swings out on a flick of the gun to the left: a roll of its top to the left
+    // faster than 6 radians a second for two updates or more, 20 degrees in all. A controller that jumps in one
+    // update (a tracking glitch) is not a flick.
+    if(right_known && dt>0 && frame.profile.breech_swing!=0 && frame.phase==ReloadPhase::Ready) {
+        auto turn=Multiply(right.aim.rotation,Conjugate(last_right));
+        if(turn.w<0) turn={-turn.x,-turn.y,-turn.z,-turn.w};
+        Vec3 axis{turn.x,turn.y,turn.z};float angle=2*std::atan2(axis.Length(),turn.w);
+        float roll=axis.Length()>1e-6f ? Dot(axis*(1/axis.Length()),Rotate(right.aim.rotation,{0,0,1}))*angle/dt:0;
+        if(roll>6.f) {flick_steps++;flick_roll+=roll*dt;} else flick_steps=0,flick_roll=0;
+        if(flick_steps>=2 && flick_roll>.35f) {eject=true;flick_steps=0;flick_roll=0;}
+    }
+    last_right=right.aim.rotation;right_known=true;
     // A barrel that slides open (BG1_GRL) is opened by hand, not by the button, which only releases its lock.
     if(frame.profile.sliding_barrel) eject=false;
     pressed=right.primary;gripped=grip;

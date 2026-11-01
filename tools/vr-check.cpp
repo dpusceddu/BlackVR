@@ -873,6 +873,30 @@ static void CheckForearmTwist() {
     Require(std::fabs(vr::TwistAbout(vr::RotateFromTo(axis,{.5f,.1f,.8f}),axis))<1e-4f,"a bend across the forearm reads no roll");
 }
 
+// A flick of the revolver to the left swings its cylinder out; a slow roll, a flick to the right, or the
+// controller jumping in one update does not.
+static void CheckRevolverFlick() {
+    checking="BG1_MGN flick";
+    vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
+    auto& right=tracking.hands[1];auto& left=tracking.hands[0];
+    right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1.0f,-.1f},true};
+    vr::Ammunition ammo{6,18,6};
+    auto tick=[&](float roll) {
+        right.aim.rotation=right.grip.rotation=Turn({0,0,1},roll);tracking.display_seconds+=1/60.;
+        return vr::UpdateWeapon(107,"BG1_MGN",tracking,ammo);
+    };
+    tick(0);tick(0);
+    vr::WeaponFrame gun;
+    for(int i=1;i<=60;i++) gun=tick(.5f*i/60);
+    Require(gun.phase==vr::ReloadPhase::Ready,"rolling the revolver slowly leaves it shut");
+    for(int i=1;i<=4;i++) gun=tick(.5f-.15f*i);
+    Require(gun.phase==vr::ReloadPhase::Ready,"flicking it to the right leaves it shut");
+    tick(-.1f);gun=tick(.3f);tick(.3f);gun=tick(.3f);
+    Require(gun.phase==vr::ReloadPhase::Ready,"the controller jumping in one update leaves it shut");
+    for(int i=1;i<=4;i++) gun=tick(.3f+.15f*i);
+    Require(gun.phase==vr::ReloadPhase::Removed && ammo.loaded==0 && ammo.reserve==24,"flicking it to the left swings the cylinder out");
+    checking="";
+}
 // The gun's turning is smoothed: a tremor of the controller is damped, a deliberate turn followed closely,
 // and the shooting palm stays on the controller.
 static void CheckSteady() {
@@ -1068,7 +1092,7 @@ int main(int argc,char** argv) {
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
     CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckTopMagazine();CheckFreshGripHold();CheckSupportHolds();
-    CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckKick();
+    CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckKick();CheckRevolverFlick();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();
     std::puts("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles, suppressor and rig restoration passed");
