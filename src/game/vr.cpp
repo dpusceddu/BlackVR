@@ -521,10 +521,10 @@ void VrRig(bool begin) {
             for(auto& [i,at]:native_ammo) drawn.rigid_error=std::max(drawn.rigid_error,std::fabs(
                 (vr::Position(bone(i))-vr::Position(bone(primary))).Length()-(at-native_primary).Length()));
         } else if(ammo_presentation==vr::AmmoPresentation::Inserted && gun.phase==vr::ReloadPhase::Ready && rig_steady>=10 &&
-                  (local(primary)-(profile.feed.seated.position-profile.breech_shift)).Length()<.10f) {
+                  gun.breech_open<=0 && (local(primary)-(profile.feed.seated.position-profile.breech_shift)).Length()<.10f) {
             // Once the native rig holds still, as the seat the interaction uses is measured. A rig that puts
             // its ammunition away once loaded (the revolver's speedloader) draws no seat. A breech's seat is
-            // drawn closed.
+            // drawn closed, not while a loaded barrel is pushed partway with its lock released.
             drawn.seat=true;drawn.seat_at=local(primary);local_axes(primary,drawn.seat_y,drawn.seat_z);
         }
     }

@@ -402,4 +402,4 @@ In the headset the watch did not sit on the drawn wrist, and health and ammuniti
   - the hand closing the barrel is drawn on it and keeps hold afterwards;
   - the chest stays put through a nod and a 34-degree look aside.
 
-  The harness pumps both shotguns within the shot's wait and fires again, and opens the launcher by pushing its barrel. The RM1's wait and the P90's hold were tried in a level-2 preview. None of it has been tried in the headset.
+  The harness pumps both shotguns within the shot's wait and fires again, and opens the launcher by pushing its barrel. The RM1's wait and the P90's hold were tried in a level-2 preview. Harness seed 8 passed 481 of 483 checks. The two failures were the launcher's drawn seat, recorded while a loaded barrel was pushed partway with its lock released; it is now recorded only with the breech shut, and the launcher then passed 36/36. None of it has been tried in the headset.
