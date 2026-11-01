@@ -144,7 +144,7 @@ Giving each of the 17 weapon types on the first level: nine stream there (PST, S
 
 The extended run found that registered long guns drew the native animated support wrist: up to 10 cm along the barrel from a sliding left controller, and 15–19 cm off on the sniper and heavy gun when pulled in and swung right, where the native arm animation moves the hand. The drawn native hand now slides along its palm line on the gun to wherever the controller holds it; the SPAS keeps its hand on the pump. The checks now fail on the drawn support hand along the barrel as well as across it, scale the aim tolerance with the hands' closest spacing, and the state file is written to a temporary file and renamed so a reader never sees half of it.
 
-Suppressors: the game fits one through first-person animation events (`sub_001E8830`: event `0x7DB30CD0`/`0xB796AC6F` sets `weapon+0x108` and shows the mesh through `sub_001C29A0`), gated by a per-type flag (`entry+0x10` → `+0x6C`) that 14 of the 17 types set; BG1_SM3 arrives suppressed. Left grip + X fitted nothing on any first-level weapon in the preview, so the input or a further native condition still has to be found before a physical muzzle socket can drive it.
+Suppressors: the game fits one through first-person animation events (`sub_001E8830`: event `0x7DB30CD0`/`0xB796AC6F` sets `weapon+0x108` and shows the mesh through `sub_001C29A0`), gated by a per-type flag (`entry+0x10` → `+0x6C`) that 14 of the 17 types set; BG1_SM3 arrives suppressed. Left grip + X fitted nothing on any first-level weapon in the preview, so the input or a further native condition still has to be found before a physical muzzle socket can drive it. (Corrected below in "The suppressor button"; `+0x6C` turned out to mark ejecting weapons.)
 
 Checks: `tools/check-vr.sh` passes on Mac and Linux. The weapon checks cover all nine streamable weapons in 301 s per run; seeds 1–3 passed 180 of 180 after the fixes. One earlier seed-2 run missed the RPG's second rocket (never captured at 12 degrees and 1.2 cm off); it did not recur in a rerun of seed 2 or in 24 further rocket loads over eight seeds. The state file now reports the socket's reading of held ammunition so a recurrence explains itself.
 
@@ -344,6 +344,11 @@ In the headset the watch did not sit on the drawn wrist, and health and ammuniti
 - **Why it floated.** `sub_001D25D0` draws the first-person model, then, when `weapon+0x108` is set, queues the fitted suppressor with a pointer to the muzzle locator's world matrix (`[[anim+0x44]+0x40]`). The VR hook moved only the model's root, so the suppressor stayed on the native gun's muzzle, which hangs in front of the view while the drawn gun follows the hand. The draw is queued by pointer and rendered later, so the matrix has to stay right after the call returns.
 - **Fix.** While submitting, the animation's locator pointer is swapped for a stand-in guest block whose world matrix is the tracked muzzle, kept until the next frame; nothing else in the call reads the locator, and it is restored afterwards, so muzzle flashes and other effects still read the native one through `VrOntoGun`.
 - **Checked.** In the level-2 preview the Glock, which starts suppressed, carries it on its muzzle; with `weapon+0x108` forced the AK, SMG, M16, MP1, sniper rifle, ASR, P90 and SM3 do too.
+
+## The suppressor button (2026-11-01)
+
+- **It was never broken.** Left grip + X sends the pad's Y, the Xbox suppressor button. On level 1 nothing takes a suppressor, which is why the earlier test fitted nothing. On level 2 the Glock starts suppressed; in the preview, through VR tracking, a press removes it about 1.5 s later (the native unscrewing animation reaches its event, `0x7DB30BA2`/`0xB796AC6F` in `sub_001E8830`, which calls `sub_001C29A0` with 0 and clears `weapon+0x108`) and the next press fits it again (`0x7DB30CD0`, 1). With the pad's Y the AK and shotgun took none there.
+- **Not done.** The drawn left hand follows the controller, so the unscrewing is not seen: the suppressor appears or disappears when the animation reaches its event. Fitting it by hand at the muzzle remains open.
 
 ## Windows build (2026-10-31)
 
