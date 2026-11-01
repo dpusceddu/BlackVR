@@ -30,6 +30,7 @@
 #include "common/mouse_keyboard.h"
 #include "common/options.h"
 #include "common/translations.h"
+#include "game/debug.h"
 
 namespace app {
 
@@ -266,7 +267,7 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kGyroAiming, kGyroSensitivity, kAimAssist, kGyroAxis, kGyroButton, kGyroButtonMode, kGyroRecenter,
              kGyroCalibrate, kColourBlind, kSensitivityVertical, kAimHorizontal, kAimVertical, kInvertMouseX,
              kControllerVertical, kPadAimHorizontal, kPadAimVertical, kInvertPadX, kTextureReplacement,
-             kTextureDumping, kDumpFormat, kDeadZone };
+             kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugSuppressor, kDebugRefill, kDebugNoDamage };
 
 using rows::Kind;
 using rows::Row;
@@ -302,6 +303,11 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kTextureReplacement, "TEXTURE REPLACEMENT"},
     {Kind::Value, kTextureDumping, "TEXTURE DUMPING"},
     {Kind::Value, kDumpFormat, "DUMP FORMAT"},
+    {Kind::Heading, -1, "VR DEBUG"},
+    {Kind::Value, kDebugGun, "GIVE GUN"},
+    {Kind::Value, kDebugSuppressor, "SUPPRESSOR"},
+    {Kind::Value, kDebugRefill, "REFILL AMMO"},
+    {Kind::Value, kDebugNoDamage, "NO DAMAGE"},
 };
 
 const std::vector<Row>& InputRows() {
@@ -642,9 +648,21 @@ void StepInputRow(int id, int step, char (&text)[64]) {
     }
 }
 
+// the VR DEBUG rows: requests to the game, not settings, so nothing is saved
+bool DebugRow(int id, int step, std::string& text) {
+    switch (id) {
+        case kDebugGun: text = game::debug::Gun(step); return true;
+        case kDebugSuppressor: text = game::debug::Suppressor(step); return true;
+        case kDebugRefill: text = game::debug::Refill(step); return true;
+        case kDebugNoDamage: text = game::debug::NoDamage(step); return true;
+        default: return false;
+    }
+}
+
 // steps the value first when step is not zero
 std::string RowText(int id, int step, Settings& s = Get()) {
     if (Greyed(id)) return "NOT SUPPORTED";
+    if (std::string debug; DebugRow(id, step, debug)) return debug;
     char text[64] = "";
     if (bool* on = ToggleFlag(s, id)) {
         Flip(*on, step);

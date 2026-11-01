@@ -86,6 +86,19 @@ Every gun can be held with two hands. Each has one **support spot**: the native 
 
 A gun you have a suppressor for has it fitted and taken off by hand: the Glock (`BG1_GK1`, which starts level 2 suppressed) and `BG1_SM3` come with one, and the AK takes one once you pick up its suppressor on level 2. Close the left grip on the fitted suppressor, holding it by its middle or further out, and pull it forward off the muzzle (gripping just behind it still braces the gun); let go of it anywhere away from the muzzle and it goes to the left of your chest, about 40 cm below and 12 cm left of your eyes, where it stays upright while the gun has none. Grip it there to take it, bring it to the muzzle along the barrel (it is caught within about 4.5 cm of the line, at any roll) and push it back on, or let go once it is caught. Grip a fitted one and let go without pulling it off, and it stays on. It is fitted at once, without the game's unscrewing animation; left grip + X still plays that animation.
 
+## VR debug
+
+For trying things out without playing up to them, Options → RECOMP SETTINGS → **VR DEBUG**, in the pause menu or the main menu's options (and in the F10 panel), has four rows. Step a row with left, right or A; nothing is saved.
+
+| Row | What it does |
+| --- | --- |
+| GIVE GUN | The gun chosen is put in your hands with full ammunition once you return to the game, then the row goes back to NONE. Any of the 17 guns can be given on any level |
+| SUPPRESSOR | Whether the held gun (or the gun about to be given) has a suppressor, as if you had picked it up: on, it waits on your chest to be fitted by hand; off, it is taken off the gun |
+| REFILL AMMO | Fills the held gun's magazine and its ammunition once you return to the game |
+| NO DAMAGE | Keeps your health full while it is on, until the game is closed |
+
+A suppressor only shows on levels that load its model, such as level 2.
+
 ## Physical reload
 
 For the pistol and magazine-fed weapons:
@@ -157,7 +170,7 @@ tools/check-vr.sh
 
 The preview works without a connected headset. Edit `.local/vr-preview.toml` while it runs: position is OpenXR meters, angles are degrees, `grip` and `trigger` range from zero to one. `primary`, `secondary`, `menu` and `stick_click` are booleans. Per-pose `valid = false` simulates tracking loss; `[preview] stereo = false` provides a monoscopic rendering comparison. It uses the same interaction code as OpenXR.
 
-`BLACK_VR_GIVE=BG1_AK1` hands the player that weapon once gameplay starts, through the game's own pickup; set it to a file path instead to give whichever weapon the file names each time it changes. Every level folder on the disc keeps its own copies of the first-person guns it uses, so with `BLACK_VR_GIVE` set a gun the current level lacks is read from a level that has it, and any of the 17 weapon types can be given anywhere. A gun replaced through a give is released without dropping it into the world, since the level may have no world model for it.
+`BLACK_VR_GIVE=BG1_AK1` hands the player that weapon once gameplay starts, through the game's own pickup; set it to a file path instead to give whichever weapon the file names each time it changes. Every level folder on the disc keeps its own copies of the first-person guns it uses, so a gun the current level lacks is read from a level that has it, and any of the 17 weapon types can be given anywhere. A gun replaced through a give is released without dropping it into the world, since the level may have no world model for it.
 
 `tools/vr-preview/weapons.py` handles all 17 weapon types in a private preview copy on Linux, about twelve minutes for all of them. It aims at what the game draws, not at the interaction's own constants, with hands that miss by up to 3 cm and 15 degrees and keep moving: grip registration across aims, bracing while aiming, shouldering and sliding along the fore-end, drawn-target tactical and empty reloads, racking, pumping, shell, rocket and grenade loads, and the revolver's and grenade launcher's breech drawn open and shut. The preview folder (`.local/weapon-preview` by default, or `BLACK_VR_PREVIEW_DIR`) needs its own `black.toml` and `hdd` copied from the build folder, so it never touches the installed game's saves. It restarts the preview each run (`--keep` reuses it); `--seed` and `--trials` vary the misses.
 

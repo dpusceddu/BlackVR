@@ -2,6 +2,7 @@
 #include "vr/weapons.h"
 #include "vr/rig.h"
 #include "game/vr.h"
+#include "game/debug.h"
 #include "game/layout.h"
 #include "xdk/d3d8.h"
 #include "core/log.h"
@@ -9,6 +10,7 @@
 #include "kernel/memory.h"
 #include "xdk/hle.h"
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cstdio>
@@ -526,9 +528,8 @@ static std::string WeaponTypeName(uint32_t type) {
 }
 static std::string DecodeWeapon(uint32_t weapon) {return WeaponTypeName(G<uint8_t>(weapon));}
 
-// Each level folder keeps identical copies of the first-person guns it uses. With BLACK_VR_GIVE
-// set, a gun missing from the current level's folder comes from any level that carries it, so any
-// weapon can be given anywhere.
+// Each level folder keeps identical copies of the first-person guns it uses. A gun missing from the
+// current level's folder comes from any level that carries it, so any weapon can be given anywhere.
 static std::vector<std::string> GunFromAnyLevel(const kernel::Disc& disc,const std::vector<std::string>& parts) {
     auto lower=[](std::string text) {for(auto& c:text) c=char(std::tolower(static_cast<unsigned char>(c)));return text;};
     if(parts.size()!=4 || lower(parts[0])!="levels" || lower(parts[2])!="fpguns") return {};
@@ -539,17 +540,22 @@ static std::vector<std::string> GunFromAnyLevel(const kernel::Disc& disc,const s
     }
     return {};
 }
-static const bool gun_fallback=[] {if(std::getenv("BLACK_VR_GIVE")) kernel::SetDiscFallback(GunFromAnyLevel);return true;}();
+static const bool gun_fallback=[] {kernel::SetDiscFallback(GunFromAnyLevel);return true;}();
 
-// BLACK_VR_GIVE hands the player a weapon without walking to its pickup: either a weapon name
-// (BG1_AK1), given once, or a file naming one, given whenever its contents change. It queues
-// the inventory's own pickup (player+0x278): the player's tick streams the weapon's first-person
-// assets, then builds it in a free slot (or drops the current gun) and equips it.
+// The VR DEBUG rows' requests (game/debug.h), taken by the game's tick.
+static std::atomic<int> debug_gun{-1};         // a type to give, -1 none
+static std::atomic<int> debug_suppressor{-1};  // a type's suppressor to set, type*2 + 0 or 1, -1 none
+static std::atomic<bool> debug_refill{false},debug_no_damage{false};
+
+// The debug row's gun, or BLACK_VR_GIVE, is handed to the player without walking to its pickup.
+// BLACK_VR_GIVE is either a weapon name (BG1_AK1), given once, or a file naming one, given whenever
+// its contents change. It queues the inventory's own pickup (player+0x278): the player's tick streams
+// the weapon's first-person assets, then builds it in a free slot (or drops the current gun) and equips it.
 static bool give_pending=false;
-static void GiveWeapon(uint32_t player) {
+static std::string GiveSetting() {
     static const char* setting=std::getenv("BLACK_VR_GIVE");
-    if(!setting) return;
-    static std::string given;std::string wanted=setting;
+    if(!setting) return {};
+    std::string wanted=setting;
     if(wanted.rfind("BG1_",0)!=0) {
         wanted.clear();
         if(FILE* file=std::fopen(setting,"r")) {
@@ -557,10 +563,21 @@ static void GiveWeapon(uint32_t player) {
         }
         wanted.erase(wanted.find_last_not_of(" \r\n")+1);
     }
+    return wanted;
+}
+static void GiveWeapon(uint32_t player) {
     uint32_t inventory=player+0x278;
     if(!R32(inventory+0x38)) give_pending=false;
-    if(wanted.empty() || wanted==given || R32(inventory+0x38)) return; // +0x38: a pickup or switch in progress
-    given=wanted;
+    if(R32(inventory+0x38)) return; // +0x38: a pickup or switch in progress
+    static std::string given;std::string wanted;
+    int asked=debug_gun.exchange(-1);
+    if(asked>=0) {
+        wanted=WeaponTypeName(uint32_t(asked));
+    } else {
+        wanted=GiveSetting();
+        if(wanted.empty() || wanted==given) return;
+        given=wanted;
+    }
     uint32_t count,entries=WeaponTypes(count),type=0;
     while(type<count && WeaponTypeName(type)!=wanted) type++;
     uint32_t data=type<count ? R32(entries+type*0x20+8) : 0;
@@ -678,15 +695,96 @@ static void ThrowOut(X86Context& ctx,uint32_t player,uint32_t weapon) {
 // (weapon+0xFC is the inventory, its +0x14 the table), set for the Glock and SM3 that come with one
 // and for a gun once its suppressor is picked up, like the AK's on level 2. The player draws it from
 // its attachment model (+0x26C) while +0x3A5 is set.
-static bool TakesSuppressor(uint32_t player,uint32_t weapon) {
-    uint32_t count,inventory=R32(weapon+0xFC),owned=inventory ? R32(inventory+0x14) : 0,type=G<uint8_t>(weapon);
+static uint32_t SuppressorOwned(uint32_t inventory,uint32_t type) {
+    uint32_t count,owned=inventory ? R32(inventory+0x14) : 0;
     WeaponTypes(count);
-    return owned && type<count && G<uint8_t>(owned+type) && G<uint8_t>(player+0x3A5) && R32(player+0x26C);
+    return owned && type<count ? owned+type : 0;
+}
+static bool TakesSuppressor(uint32_t player,uint32_t weapon) {
+    uint32_t owned=SuppressorOwned(R32(weapon+0xFC),G<uint8_t>(weapon));
+    return owned && G<uint8_t>(owned) && G<uint8_t>(player+0x3A5) && R32(player+0x26C);
 }
 static void FitSuppressor(X86Context& ctx,uint32_t weapon,bool fitted) {
     uint32_t eax=ctx.eax,edx=ctx.edx;ctx.eax=weapon;ctx.edx=fitted;
     CallGuest(ctx,0x1C29A0,{});ctx.eax=eax;ctx.edx=edx;
     G<uint8_t>(weapon+0x108)=fitted;
+}
+
+// The player's health (+0x2F0, sub_00015BB0) is full at 1200 on the two easier difficulties and 750
+// on the two harder ones, the HUD's bar showing it over that.
+static float FullHealth() {
+    uint32_t game=R32(0x2D45F0);
+    return game && R32(game+0x2014C)>=2 ? 750.f : 1200.f;
+}
+// The held gun's magazine filled, and its ammunition up to three magazines (at most 999), as a given gun's.
+static void Refill(uint32_t player,uint32_t weapon) {
+    uint32_t magazine=R32(weapon+0xF4),data=magazine ? R32(magazine+8) : 0;
+    if(!data) return;
+    uint32_t capacity=R32(data+0x60),ammo=R32(data+0x64);
+    G<uint16_t>(magazine+0x18)=uint16_t(capacity);
+    if(ammo<10) G<uint16_t>(player+0x278+ammo*2)=uint16_t(std::max<uint32_t>(G<uint16_t>(player+0x278+ammo*2),std::min(capacity*3,999u)));
+    LOGR("VR debug: refilled to %u",capacity);
+}
+// The VR DEBUG rows' requests: health every tick, the rest once play has resumed, a refill after a
+// gun being given has arrived.
+static void ApplyDebug(X86Context& ctx,uint32_t player,uint32_t weapon,bool immersive) {
+    if(debug_no_damage) G<float>(player+0x2F0)=FullHealth();
+    if(!immersive || !weapon) return;
+    int suppressor=debug_suppressor.exchange(-1);
+    if(uint32_t owned=suppressor>=0 ? SuppressorOwned(player+0x278,uint32_t(suppressor/2)) : 0) {
+        bool has=suppressor%2;G<uint8_t>(owned)=has;
+        if(!has && G<uint8_t>(weapon)==suppressor/2 && G<uint8_t>(weapon+0x108)) FitSuppressor(ctx,weapon,false);
+        LOGR("VR debug: %s suppressor %s",WeaponTypeName(uint32_t(suppressor/2)).c_str(),has ? "given" : "taken away");
+    }
+    if(debug_gun<0 && !R32(player+0x278+0x38) && debug_refill.exchange(false)) Refill(player,weapon);
+}
+
+// The held gun when the game is being played, for the debug rows read from the menu.
+static uint32_t HeldWeapon() {
+    uint32_t world=R32(kWorld),player=world ? world+kWorldPlayer : 0;
+    if(!world || R32(world+0x5AE0)!=0x1C || R32(player+0xC4)!=2) return 0;
+    uint32_t weapon=R32(player+0x29C);
+    return weapon && R32(weapon+0xF0)==player ? weapon : 0;
+}
+// The guns' names in the type table, readable where the README names them.
+static std::string GunName(uint32_t type) {
+    static const std::pair<const char*,const char*> names[]={{"BG1_PST","PISTOL"},{"BG1_GK1","GLOCK"},{"BG1_SHG","SPAS-12"},
+        {"BG1_RM1","SHOTGUN"},{"BG1_SMG","UZI"},{"BG1_MP1","MP5"},{"BG1_SM3","SM3"},{"BG1_P90","P90"},{"BG1_AK1","AK47"},
+        {"BG1_ASR","ASSAULT RIFLE"},{"BG1_M16","M16"},{"BG1_BNS","BNS RIFLE"},{"BG1_SNR","SNIPER RIFLE"},
+        {"BG1_HVY","HEAVY MACHINE GUN"},{"BG1_MGN","REVOLVER"},{"BG1_RPG","RPG"},{"BG1_GRL","GRENADE LAUNCHER"}};
+    std::string code=WeaponTypeName(type);
+    for(auto& [key,name]:names) if(code==key) return name;
+    return code;
+}
+std::string debug::Gun(int step) {
+    uint32_t count;
+    if(!WeaponTypes(count) || !count) return "NONE";
+    int gun=debug_gun;
+    if(step) {
+        // NONE, then each type
+        gun=(gun+1+step+int(count)+1)%(int(count)+1)-1;
+        debug_gun=gun;
+    }
+    return gun<0 ? "NONE" : GunName(uint32_t(gun));
+}
+// for the gun about to be given, else the held one
+std::string debug::Suppressor(int step) {
+    uint32_t weapon=HeldWeapon();
+    int gun=debug_gun;uint32_t type=gun>=0 ? uint32_t(gun) : weapon ? G<uint8_t>(weapon) : 0;
+    uint32_t owned=weapon ? SuppressorOwned(R32(weapon+0xFC),type) : 0;
+    if(!owned) return "NO GUN";
+    int asked=debug_suppressor;
+    bool has=asked>=0 && uint32_t(asked/2)==type ? asked%2 : G<uint8_t>(owned)!=0;
+    if(step) {has=!has;debug_suppressor=int(type*2+has);}
+    return has ? "ON" : "OFF";
+}
+std::string debug::Refill(int step) {
+    if(step) debug_refill=true;
+    return debug_refill ? "ON RESUME" : "FILL";
+}
+std::string debug::NoDamage(int step) {
+    if(step) debug_no_damage=!debug_no_damage;
+    return debug_no_damage ? "ON" : "OFF";
 }
 
 void VrTick(X86Context& ctx) {
@@ -708,6 +806,7 @@ void VrTick(X86Context& ctx) {
     }
     vr::SetGameplay(immersive,weapon);
     if(immersive && weapon) GiveWeapon(player);
+    if(playing) ApplyDebug(ctx,player,weapon,immersive);
     uint32_t magazine=weapon ? R32(weapon+0xF4) : 0;
     uint32_t data=magazine ? R32(magazine+8) : 0;
     uint32_t type=data ? R32(data+0x64) : 0;
