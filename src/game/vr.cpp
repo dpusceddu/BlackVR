@@ -224,6 +224,18 @@ void VrRig(bool begin) {
            still(report.palms,published.palms,report.rear_palm,published.rear_palm) &&
            still(report.palms,published.palms,report.support_palm,published.support_palm))) vr::PublishRig(report);
     }
+    // A pump worked by hand (other than the SPAS's, drawn from its grasp) is drawn from where its parts
+    // rest on the gun, measured once the rig holds still: the shot animation's own stroke (BG1_RM1's
+    // pump and bolt) does not show, and only the hand's stroke moves them.
+    static uint64_t rest_weapon=0;static std::vector<std::pair<int,vr::Matrix>> slide_rest;
+    bool hand_pump=!spas_hand && gun.manual && gun.manual_pump && gun.profile.pump && muzzle;
+    if(hand_pump && gun.generation!=rest_weapon && gun.phase==vr::ReloadPhase::Ready && gun.ammo.loaded>0 && rig_steady>=10) {
+        slide_rest.clear();
+        for(uint32_t i=0;i<count;i++) if(indices[i]<count && slide_bone(bone_names[i])) slide_rest.push_back({int(i),vr::Product(bone(int(i)),muzzle_inverse)});
+        rest_weapon=gun.generation;
+    }
+    bool slide_at_rest=hand_pump && rest_weapon==gun.generation;
+    vr::Matrix muzzle_matrix=muzzle ? ReadMatrix(R32(anim+0x44)):vr::Matrix::Identity();
     vr::Matrix pump_model;bool pump_pose=false;
     if(spas_hand) {
         auto pump=vr::Attach(gun.aim,{{},gun.profile.spas_grasp.pump_joint+
@@ -460,7 +472,10 @@ void VrRig(bool begin) {
                 if(spas_hand && name=="Shotgun_Pumpgrip" && pump_pose) {
                     if(gun.manual_pump || gun.phase!=vr::ReloadPhase::Ready) matrix=pump_model;
                 }
-                else vr::Position(matrix,vr::Position(matrix)+slide_delta+breech_delta);
+                else {
+                    if(slide_at_rest) for(auto& [j,rest]:slide_rest) if(j==int(i)) matrix=vr::Product(rest,muzzle_matrix);
+                    vr::Position(matrix,vr::Position(matrix)+slide_delta+breech_delta);
+                }
             }
             if(crane) matrix=vr::Product(matrix,crane_turn[p]);
             patch.Apply(&G<float>(address),matrix);
