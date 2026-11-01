@@ -62,8 +62,9 @@ WeaponProfile Profile(const std::string& name) {
     p.magazine_by_hand=code=="AK1" || code=="SNR" || code=="HVY" || code=="P90" || code=="MP1" || code=="ASR";
     if(code=="P90") {
         // Its magazine lies along the top of the gun: it is held under the fist, as a hand on top of it
-        // holds it, comes off upwards and goes back on from 5 cm above.
-        p.feed_axis={0,-1,0};p.item_from_hand={{},{.022f,-.045f,-.079f},true};
+        // holds it, comes off upwards and goes back on from 5 cm above. The rig's magazine pivot is at its
+        // front end, about 11 cm ahead of its middle, where the hand holds it.
+        p.feed_axis={0,-1,0};p.item_from_hand={{},{.022f,-.045f,-.189f},true};
     }
     if(code=="AK1") {
         // Measured from BG1_AK1's native rig in the preview; the live rig report refines them.
