@@ -75,6 +75,9 @@ WeaponProfile Profile(const std::string& name) {
         // The rig refines the closed seat and the barrel's rest.
         p.socketed=p.rig_seat=p.action=p.breech=true;p.breech_shift={0,0,-.14f};
         p.magazine={0,.0248f,-.1727f};p.mechanism={0,.0149f,-.3778f};p.feed_axis={0,0,-1};p.feed_travel=.10f;
+        // Its native support hand is on the grip under the receiver; the hand may also hold the barrel
+        // up to 28 cm further forward, short of the breech's action.
+        p.support_ahead=.28f;
     }
     if(code=="MGN") {
         // The cylinder swings out a quarter turn on its crane, and a speedloader pushes six rounds
@@ -132,6 +135,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // and is not pushed home again until it has left the well.
     static int held_rounds=-1;static bool leaving=false;
     static float support_x=0,support_y=0; // support hand's offset across the barrel from the rear palm
+    static float support_along=0;         // and how far along the bore from the support palm it holds
     static double eject_start=0;static bool eject_sent=false,left_tracked=false;
     // An ejected magazine falls from the well under gravity for a second, then goes. The game's floor
     // is not at the tracked floor's height, so it is not laid on either.
@@ -333,11 +337,14 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         // Only a fresh grip takes hold: a hand still closed from pushing ammunition home must open first.
         if(hold && !supported) {
             auto local=Rotate(Conjugate(frame.aim.rotation),span);
-            float to_support=(local-(profile.support_palm-profile.rear_palm)).Length();
+            auto palm=profile.support_palm-profile.rear_palm;
+            support_along=std::clamp(local.z-palm.z,-profile.support_ahead,0.f);
+            float to_support=(local-(palm+Vec3{0,0,support_along})).Length();
             hold=grab && to_support<profile.support_capture && !nearer_action(to_support);
             support_x=local.x;support_y=local.y;
         }
         frame.two_handed=hold;
+        if(hold) frame.support_shift={0,0,support_along};
         if(frame.two_handed) {
             if(!supported) RequestHaptic(0,.2f,.025f);
             float length=span.Length(),forward=length*length-support_x*support_x-support_y*support_y;
@@ -350,7 +357,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
                 }
             }
             if(spas.enabled) frame.left_hand=SpasPumpHand(spas,frame.aim);
-            else if(!profile.native_support) frame.left_hand={left.grip.rotation,Attach(frame.aim,{{},profile.support_palm,true}).position,true};
+            else if(!profile.native_support) frame.left_hand={left.grip.rotation,Attach(frame.aim,{{},profile.support_palm+frame.support_shift,true}).position,true};
         }
     } else {
         // An unregistered gun (the authored pistol) aims with the right hand alone.

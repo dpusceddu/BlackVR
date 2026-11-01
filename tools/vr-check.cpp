@@ -443,7 +443,8 @@ static void CheckSuppressor() {
     checking="";
 }
 // The support hand takes hold where the gun is held, with the palms the native rigs report: BG1_SM3's
-// native support hand under the receiver, also near the trigger.
+// native support hand under the receiver, also near the trigger, and BG1_GRL's anywhere from its grip
+// along the barrel, drawn where it holds.
 static void CheckSupportHolds() {
     vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
     auto& right=tracking.hands[1];auto& left=tracking.hands[0];
@@ -461,6 +462,14 @@ static void CheckSupportHolds() {
     vr::Vec3 sm3_rear{.0279f,-.0457f,-.0967f},sm3_support{-.0044f,-.0328f,-.2099f};
     auto sm3=hold_at("BG1_SM3",94,{20,60,30},sm3_rear,sm3_support,{0,-.04f,-.14f});
     Require(sm3.profile.native_support && sm3.two_handed,"BG1_SM3 is braced by its native support hand, also near the trigger");
+    vr::Vec3 grl_rear{.0319f,-.0221f,.0314f},grl_support{-.0175f,-.0326f,-.1254f};
+    auto grip=hold_at("BG1_GRL",95,{1,5,1},grl_rear,grl_support,grl_support);
+    Require(grip.two_handed && grip.support_shift.Length()<1e-4f,"BG1_GRL is braced at its grip");
+    auto barrel=hold_at("BG1_GRL",96,{1,5,1},grl_rear,grl_support,{-.0175f,-.03f,-.38f});
+    Require(barrel.two_handed && std::fabs(barrel.support_shift.z-(-.38f+.1254f))<.005f,
+        "BG1_GRL is braced along its barrel, and drawn where the hand holds");
+    auto beyond=hold_at("BG1_GRL",97,{1,5,1},grl_rear,grl_support,{-.0175f,-.03f,-.60f});
+    Require(!beyond.two_handed,"BG1_GRL is not braced past the end of its barrel hold");
     checking="";
 }
 // A hand still closed from pushing ammunition home does not take a two-handed hold until it grips again.

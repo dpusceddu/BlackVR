@@ -300,7 +300,7 @@ void VrRig(bool begin) {
             // the animation does with the arm.
             desired_w=old_w;
             if(drawn_bone(knuckle[0])) {
-                auto palm=gun.profile.support_palm;
+                auto palm=gun.profile.support_palm+gun.support_shift;
                 if(gun.profile.pump) palm=palm+gun.profile.rail.axis*(gun.profile.rail.travel*gun.mechanism_pull);
                 vr::Matrix target;
                 if(model_pose(vr::Attach(gun.aim,{{},palm,true}),target))

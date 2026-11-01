@@ -42,6 +42,9 @@ struct WeaponProfile {
     float support_capture=.12f;
     // How far ahead of the rear palm a native support palm must lie to count as on the gun.
     float native_reach=.12f;
+    // The hand may also take hold anywhere along the bore up to this far ahead of the support palm, and is
+    // drawn there.
+    float support_ahead=0;
     float seating_seconds=.14f; // remaining travel after the grip opens on a captured item
     PistolGrasp pistol_grasp;
     SpasGrasp spas_grasp;
@@ -80,6 +83,7 @@ struct WeaponFrame {
     bool magazine_guided=false,slide_grabbed=false;
     bool magazine_dropping=false; // an ejected magazine falls from the well; `magazine` is its pose
     bool manual_pump=false;
+    Vec3 support_shift; // where along the bore the support hand holds, from the support palm, in the gun frame
     uint8_t sounds=0; // WeaponSound steps taken on this update
     bool shell_out=false; // a round or spent shell was thrown out of the action on this update
     // Where the held gun's suppressor is drawn: on the muzzle (by the game), in the left hand, or on
