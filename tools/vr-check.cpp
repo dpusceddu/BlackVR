@@ -675,22 +675,6 @@ static void CheckWristFace() {
             "the watch turns on and off at different angles");
 }
 
-// The worn ammunition counter: edge on while the gun aims ahead or down its sights, shown when it is rolled to look
-static void CheckGunFace() {
-    vr::Pose head{{},{0,1.65f,0},true};
-    vr::Pose gun{{},{.18f,1.32f,-.32f},true};
-    auto face=vr::GunFace(gun);
-    Require(vr::Rotate(face.rotation,{0,0,1}).x<-.9f,"the counter faces out of the gun's left side");
-    Require(vr::Rotate(face.rotation,{1,0,0}).z>.9f,"the counter's text runs back along the gun");
-    Require(!vr::Glanced(face,head,false),"the counter stays hidden while aiming ahead");
-    vr::Pose sights{{},{0,1.58f,-.35f},true};
-    Require(!vr::Glanced(vr::GunFace(sights),head,false),"the counter stays hidden down the sights");
-    // brought in front of the chest, turned 30 degrees across the body and rolled 30 to the right
-    vr::Pose looking=head;looking.rotation=vr::Multiply(Turn({0,1,0},-.40f),Turn({1,0,0},-.75f));
-    vr::Pose rolled{vr::Multiply(Turn({0,1,0},.52f),Turn({0,0,1},-.52f)),{.12f,1.35f,-.30f},true};
-    Require(vr::Glanced(vr::GunFace(rolled),looking,false),"rolling the gun to look at its side shows the counter");
-}
-
 int main(int argc,char** argv) {
     if(argc>1 && std::string(argv[1])=="--button-reload") {
         setenv("BLACK_VR_MANUAL_RELOAD","0",1);CheckSpasPalmRegistration();
@@ -702,7 +686,6 @@ int main(int argc,char** argv) {
     }
     setenv("BLACK_VR_MANUAL_PUMP","1",1);
     CheckWristFace();
-    CheckGunFace();
     vr::Matrix p;p.m={1.3f,0,0,0,0,1.7f,0,0,0,0,1.001f,1,0,0,-.08008f,0};
     vr::Matrix inverse;Require(vr::Inverse(p,inverse),"projection is invertible");
     auto identity=vr::Product(p,inverse);

@@ -311,6 +311,13 @@ With `BLACK_VR_HUD=body` the ammunition counter (USA component `0x290F28`: round
 
 Health on the wrist and ammunition on the gun are now the default; `--plane-hud` (`BLACK_VR_HUD=plane`) replaces `--body-hud` and puts them back in the HUD plane's corners. The rest of the HUD stays on the plane either way.
 
+## Ammunition beside health on the wrist (2026-11-01)
+
+In the headset the counter on the gun read sideways, turned 90 degrees, although preview snapshots had it along the gun; the cause was not looked into, since the counter moved instead. The ammunition counter now sits on the watch with the health block: health on the left (towards the elbow), ammunition on the right (towards the hand), shown and hidden together by the same glance. `GunFace` and its check are gone.
+
+- **Layout.** Each part is still centred on the face as it is emitted, but the health block lies right of its frame's point and the ammunition block left of its, so centred they sat swapped and overlapping. Each now crosses over by 112 of 640 pixels (`kWristSpread`), leaving about 18 pixels between the bars; the two plates' slanted tops meet. The pair is about 11 cm along the forearm at 0.6 mm per 480p pixel.
+- **Checked.** Preview snapshots show both blocks side by side on the cuff in both eyes for a glance, and nothing looking ahead, with the wrist lowered or turned away. Reading it in the headset remains to be done.
+
 ## Windows build (2026-10-31)
 
 - Windows draws with the Vulkan renderer too: `src/d3d/vulkan_linux.cpp` and `src/vr/openxr_linux.*` are now `vulkan.cpp` and `openxr.*`. On Windows the renderer makes a Win32 surface on the SDK's own window, takes its size from the client rectangle, runs ImGui's Win32 platform frame and leaves HDR to the D3D12 build (`-DBLACK_D3D12=ON`, no VR). The SDK is unchanged.

@@ -34,12 +34,12 @@ Useful alternatives:
 ./run-vr.sh --smooth-turn     # 90 degrees/second at full stick
 ./run-vr.sh --hand-movement   # locomotion relative to the left controller
 ./run-vr.sh --auto-pump       # keep the SPAS's native automatic pump after ordinary shots
-./run-vr.sh --plane-hud       # health and ammunition on the floating HUD plane instead of the wrist and gun
+./run-vr.sh --plane-hud       # health and ammunition on the floating HUD plane instead of the wrist
 ```
 
 Default turning is 30-degree snap turn. Set `BLACK_VR_SNAP_DEGREES=45` to change it (15–90). Default locomotion follows the head. Left grip + Y recenters the tracking origin, useful for standing/seated calibration. Recentring also matches your height: the game's camera stands 1.45 m above its floor, so the view (with your hands) is raised by the difference from your own eye height, measured from the headset's floor, and the game's floor lands on your real floor. Recentre standing up; seated, or below 1.45 m, the game's own height is kept. The original crouch control remains available.
 
-Health and ammunition are worn on the body. The health bar and health packs are on the back of the left wrist, like a watch: raise the forearm across the body, palm down, and look at it. It shows only while the back of the wrist faces your eyes (within 40 degrees) near the middle of your view (within 30), and stays until those reach 55 and 40, so it does not flicker; otherwise it is not drawn. The ammunition counter goes the same way to the left side of the gun, over the right hand: aiming ahead or down the sights it is edge on and hidden; bring the gun in, turn it across the body and roll it a little to the right to read it. The rest of the HUD (objectives and notices) stays on a floating plane ahead, brought in from the edges of the view. `--plane-hud` (`BLACK_VR_HUD=plane`) puts health and ammunition back on that plane, in its corners.
+Health and ammunition are worn on the back of the left wrist, like a watch, health on the left and ammunition on the right: raise the forearm across the body, palm down, and look at it. It shows only while the back of the wrist faces your eyes (within 40 degrees) near the middle of your view (within 30), and stays until those reach 55 and 40, so it does not flicker; otherwise it is not drawn. The rest of the HUD (objectives and notices) stays on a floating plane ahead, brought in from the edges of the view. `--plane-hud` (`BLACK_VR_HUD=plane`) puts health and ammunition back on that plane, in its corners.
 
 ## Windows (unverified)
 

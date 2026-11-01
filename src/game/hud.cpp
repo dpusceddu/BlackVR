@@ -249,10 +249,14 @@ constexpr uint32_t kReticleComponent = 0x290F64; // USA HUD crosshair component'
 // opens on
 constexpr uint32_t kTitleComponent = 0x290EEC;
 constexpr uint32_t kBlackComponent = 0x290F1C;
-// USA components worn on the body unless BLACK_VR_HUD=plane: on the left wrist the health bar, its frame and the health packs; on
-// the gun the rounds, the reserve and the grenades
+// USA components worn on the left wrist unless BLACK_VR_HUD=plane: the health bar, its frame and the health packs; and
+// the rounds, the reserve and the grenades
 constexpr uint32_t kHealthComponents[] = {0x290F90, 0x290FC4, 0x290FB8};
 constexpr uint32_t kAmmoComponent = 0x290F28;
+// Centred on the wrist, the health block lies right of its frame's point and the ammunition block left of its, so they
+// would sit swapped and overlapping: each crosses over by this much (of 640 pixels), health to the left, leaving a gap
+// of about 18 pixels between the two bars (the ammunition plate is drawn over the health plate's end)
+constexpr float kWristSpread = 112;
 // the game's 2D batch: its vertex count, and the call that draws and empties it
 constexpr uint32_t kQuads = 0x2F3710;
 constexpr uint32_t kFlush = 0xD4C50;
@@ -260,10 +264,9 @@ constexpr uint32_t kFlush = 0xD4C50;
 // Where the HUD part being drawn goes in VR. The game batches 2D quads across parts, so the batch is drawn whenever
 // the place changes, each draw then taking its own part's place
 namespace {
-enum class Place { Screen, Plane, Wrist, Gun };
+enum class Place { Screen, Plane, Wrist };
 Place g_place = Place::Screen;
 bool g_wrist_shown = false;
-bool g_gun_shown = false;
 }  // namespace
 
 // List draw, ecx the list
@@ -300,8 +303,7 @@ bool HudItem(X86Context& ctx, uint8_t*) {
     if(g_hud) {
         auto tracking=vr::ReadGameTracking();
         bool worn=vr::BodyHud() && !screen_only && tracking.active;
-        Place place=!vr::ReadScene().gameplay || screen ? Place::Screen
-                   : worn && health ? Place::Wrist : worn && ammo ? Place::Gun : Place::Plane;
+        Place place=!vr::ReadScene().gameplay || screen ? Place::Screen : worn && (health || ammo) ? Place::Wrist : Place::Plane;
         if (place != g_place && R32(kQuads)) CallGuest(ctx, kFlush, {});
         g_place=place;
         auto& state=d3d::State();
@@ -311,12 +313,11 @@ bool HudItem(X86Context& ctx, uint8_t*) {
         float x=(G<float>(frame)*narrow+anchor*640*(1-narrow))/640,y=G<float>(frame+4)/480;
         float pull=place==Place::Plane ? kHudPull : 0;
         g_pull=place==Place::Screen ? Pull{} : Pull{(pull-1)*(x-.5f)*g_width,(pull-1)*(y-.5f)*g_height,true};
-        if (place == Place::Wrist || place == Place::Gun) {
-            bool wrist=place==Place::Wrist;
-            vr::Pose face=wrist ? vr::WristFace(tracking.hands[0].grip) : vr::GunFace(tracking.hands[1].grip);
-            bool& shown=wrist ? g_wrist_shown : g_gun_shown;
-            shown=vr::Glanced(face,tracking.head,shown);
-            if (!shown) return false;
+        if (place == Place::Wrist) {
+            g_pull.x+=(health ? -kWristSpread : kWristSpread)*g_width/640;
+            vr::Pose face=vr::WristFace(tracking.hands[0].grip);
+            g_wrist_shown=vr::Glanced(face,tracking.head,g_wrist_shown);
+            if (!g_wrist_shown) return false;
             vr::Pose camera=vr::FaceCamera(face);
             state.vr_game_head={camera.rotation.x,camera.rotation.y,camera.rotation.z,camera.rotation.w,
                                 camera.position.x,camera.position.y,camera.position.z,1};
