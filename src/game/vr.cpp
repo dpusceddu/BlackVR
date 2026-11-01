@@ -439,7 +439,10 @@ void VrRig(bool begin) {
         bool magazine=ammo_bone(name),slide=slide_bone(name);
         int hand=name.find("_lft")!=std::string::npos || name=="Joint_wrist_twist" ? 0:name.find("_rt")!=std::string::npos ? 1:-1;
         int part=name.find("Shoulder")!=std::string::npos ? 0:name.find("Elbow")!=std::string::npos || name=="Joint_wrist_twist" ? 1:2;
-        if(hand<0 && !magazine && !slide && !crane) continue;
+        // A part the native rig parks out of its camera's sight hangs about 30 cm below the gun, in view in
+        // VR (the revolver's speedloader and its rounds once loaded, the BNS's grenade shell): it is not drawn.
+        bool parked=hand<0 && !crane && muzzle && local(int(i)).y<-.20f;
+        if(hand<0 && !magazine && !slide && !crane && !parked) continue;
         for(int p=0;p<2;p++) {
             if(p && palettes[1]==palettes[0]) continue;
             uint32_t address=palettes[p]+indices[i]*64;
@@ -478,6 +481,7 @@ void VrRig(bool begin) {
                 }
             }
             if(crane) matrix=vr::Product(matrix,crane_turn[p]);
+            if(parked && !(magazine && gun.manual && ammo_presentation==vr::AmmoPresentation::Held)) for(int j=0;j<12;j++) matrix.m[j]=0;
             patch.Apply(&G<float>(address),matrix);
         }
     }
