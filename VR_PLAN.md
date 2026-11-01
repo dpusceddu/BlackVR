@@ -403,3 +403,10 @@ In the headset the watch did not sit on the drawn wrist, and health and ammuniti
   - the chest stays put through a nod and a 34-degree look aside.
 
   The harness pumps both shotguns within the shot's wait and fires again, and opens the launcher by pushing its barrel. The RM1's wait and the P90's hold were tried in a level-2 preview. Harness seed 8 passed 481 of 483 checks. The two failures were the launcher's drawn seat, recorded while a loaded barrel was pushed partway with its lock released; it is now recorded only with the breech shut, and the launcher then passed 36/36. None of it has been tried in the headset.
+
+## A steadier gun (2026-11-01)
+
+- **Jitter.** A small controller's tremor of a fraction of a degree turns a long gun visibly. The gun's rotation now goes through a One Euro filter: its cutoff is 2 Hz plus 8 Hz per radian a second of filtered turning speed (that speed filtered at 4 Hz). An 8 Hz tremor of a quarter degree is cut to under half, and a 2 rad/s turn trails by under 2 degrees. The shooting palm is kept on the controller, and steering with the support hand is filtered with the rest. It is on by default, with a VR DEBUG row (AIM SMOOTHING) to compare. If what shows in the headset is instead stepping while the gun moves (the game drawing the gun at its own rate), this does not touch it.
+- **Checked.** `tools/check-vr.sh` runs its other checks with smoothing off, and a new check covers:
+  - a tremor is damped and a deliberate turn followed;
+  - the palm stays on the controller, and switching smoothing off follows the controller exactly.

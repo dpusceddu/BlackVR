@@ -88,7 +88,7 @@ A gun you have a suppressor for has it fitted and taken off by hand: the Glock (
 
 ## VR debug
 
-For trying things out without playing up to them, Options → RECOMP SETTINGS → **VR DEBUG**, in the pause menu or the main menu's options (and in the F10 panel), has four rows. Step a row with left, right or A; nothing is saved.
+For trying things out without playing up to them, Options → RECOMP SETTINGS → **VR DEBUG**, in the pause menu or the main menu's options (and in the F10 panel), has five rows. Step a row with left, right or A; nothing is saved.
 
 | Row | What it does |
 | --- | --- |
@@ -96,8 +96,11 @@ For trying things out without playing up to them, Options → RECOMP SETTINGS �
 | SUPPRESSOR | Whether the held gun (or the gun about to be given) has a suppressor, as if you had picked it up: on, it waits on your chest to be fitted by hand; off, it is taken off the gun |
 | REFILL AMMO | Fills the held gun's magazine and its ammunition once you return to the game |
 | NO DAMAGE | Keeps your health full while it is on, until the game is closed |
+| AIM SMOOTHING | Steadies the held gun (see below); on each time the game starts, off until it is closed |
 
 A suppressor only shows on levels that load its model, such as level 2.
+
+The held gun's turning is smoothed: while your hand is nearly still, the small tremor of the controller, which a long gun turns into a visible wobble at the muzzle and a bigger one at the crosshair, is filtered out; as soon as you turn the gun deliberately the smoothing falls away, so swinging onto a target is not delayed. The gun's grip stays on the controller, and shots go where the drawn gun points.
 
 ## Physical reload
 

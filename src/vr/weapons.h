@@ -113,4 +113,8 @@ inline Vec3 AimPoint(const WeaponFrame& weapon,float distance=12.f) {
 }
 const char* PhaseName(ReloadPhase phase);
 bool ManualReloadEnabled();
+// The held gun's turning is smoothed while the hand is nearly still, as a small controller's tremor turns a
+// long gun; a deliberate turn passes through. On unless switched off.
+void SetAimSmoothing(bool on);
+bool AimSmoothing();
 } // namespace vr

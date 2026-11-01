@@ -1,11 +1,13 @@
 #include "vr/weapons.h"
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <mutex>
 
 namespace vr {
 namespace {
 std::mutex weapon_lock;
+std::atomic<bool> aim_smoothing{true};
 WeaponFrame published;
 RigReport rig_report;
 Vec3 Unit(Vec3 v) {float length=v.Length();return length>.00001f ? v*(1/length) : Vec3{0,0,-1};}
@@ -23,6 +25,8 @@ Quat Turned(Quat q,Vec3 axis,float angle) {
     return {q.x/n,q.y/n,q.z/n,q.w/n};
 }
 }
+void SetAimSmoothing(bool on) {aim_smoothing=on;}
+bool AimSmoothing() {return aim_smoothing;}
 bool ManualReloadEnabled() {
     static bool enabled=[] {auto* v=std::getenv("BLACK_VR_MANUAL_RELOAD");return !v || std::string(v)!="0";}();
     return enabled;
@@ -155,6 +159,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     struct Drop {float age=-1;Pose pose;Vec3 velocity,spin;};
     static Drop drop;
     static double previous_time=0;
+    // The smoothed turning: the gun's rotation filtered with a cutoff that rises with its filtered turning speed.
+    static Quat steady_rotation;static float steady_speed=0;static bool steady_known=false;
     // Interaction primitives own their state; it never outlives the weapon generation.
     // The suppressor in the left hand, held where the hand took hold of it, on the muzzle's path while
     // captured there; one just taken off is not fitted again until it has left the muzzle.
@@ -171,6 +177,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         equipped_name=name;frame={};frame.id=id;frame.generation=++generation;frame.profile=Profile(name);mechanics={};drop={};
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
         empty_reload=racking=pump_back=spent=leaving=suppressor_held=suppressor_leaving=false;held_rounds=-1;barrel_push=0;rehold=false;
+        steady_known=false;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=tracking.hands[0].grip.valid;
     }
     // Every weapon without a hand-authored grasp registers its palms from the native rig, whatever
@@ -234,7 +241,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(frame.profile.registered) {frame.aim.valid=false;frame.two_handed=false;}
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=false;
-        racking=pump_back=suppressor_held=false;mechanics.rail={};frame.mechanism_pull=0;return finish();
+        racking=pump_back=suppressor_held=false;mechanics.rail={};frame.mechanism_pull=0;steady_known=false;return finish();
     }
     const auto& right=tracking.hands[1];const auto& left=tracking.hands[0];
     frame.aim=right.aim;
@@ -341,6 +348,21 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         }
     } else suppressor_held=false;
     Vec3 relative=Rotate(Conjugate(right.aim.rotation),left.grip.position-frame.aim.position);
+    // A small controller's tremor turns a long gun: its turning is filtered (a One Euro filter on the rotation),
+    // heavily while the hand is nearly still and hardly at all once it turns deliberately. The shooting palm
+    // stays on the controller.
+    auto steady=[&] {
+        if(!aim_smoothing || !steady_known) {steady_rotation=frame.aim.rotation;steady_speed=0;steady_known=true;return;}
+        if(dt>0) {
+            auto smoothing=[&](float cutoff) {return 1/(1+1/(2*3.14159265f*cutoff*dt));};
+            auto q=frame.aim.rotation;const auto& p=steady_rotation;
+            float dot=std::min(1.f,std::fabs(p.x*q.x+p.y*q.y+p.z*q.z+p.w*q.w)),speed=2*std::acos(dot)/dt;
+            steady_speed+=(speed-steady_speed)*smoothing(4.f);
+            steady_rotation=BlendRotation(p,q,smoothing(2.f+8.f*steady_speed));
+        }
+        frame.aim.rotation=steady_rotation;
+        if(frame.profile.registered) frame.aim=GunFromGrip(frame.profile.rear_palm,right.grip,frame.aim);
+    };
     if(frame.profile.registered) {
         // The hand takes hold near the gun's support palm and keeps hold for as long as its grip
         // stays closed, wherever it drifts; the drawn hand stays on the support palm. Where the
@@ -382,11 +404,15 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
                     frame.aim=GunFromGrip(profile.rear_palm,right.grip,steered);
                 }
             }
+        }
+        steady();
+        if(frame.two_handed) {
             if(spas.enabled) frame.left_hand=SpasPumpHand(spas,frame.aim);
             else if(!profile.native_support) frame.left_hand={left.grip.rotation,Attach(frame.aim,{{},profile.support_palm+frame.support_shift,true}).position,true};
         }
     } else {
         // An unregistered gun (the authored pistol) aims with the right hand alone.
+        steady();
         const auto& support=frame.profile.support_palm;
         bool hold=frame.profile.support && left.grip.valid && grip && frame.phase==ReloadPhase::Ready;
         if(hold && !supported) hold=grab && (relative-support).Length()<frame.profile.support_capture && !nearer_action((relative-support).Length());

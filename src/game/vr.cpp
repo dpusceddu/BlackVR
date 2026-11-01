@@ -809,6 +809,10 @@ std::string debug::NoDamage(int step) {
     if(step) debug_no_damage=!debug_no_damage;
     return debug_no_damage ? "ON" : "OFF";
 }
+std::string debug::Smoothing(int step) {
+    if(step) vr::SetAimSmoothing(!vr::AimSmoothing());
+    return vr::AimSmoothing() ? "ON" : "OFF";
+}
 
 void VrTick(X86Context& ctx) {
     uint32_t world=R32(kWorld),player=world ? world+kWorldPlayer : 0;

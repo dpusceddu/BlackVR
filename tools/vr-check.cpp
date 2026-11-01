@@ -874,7 +874,38 @@ static void CheckForearmTwist() {
     Require(std::fabs(vr::TwistAbout(vr::RotateFromTo(axis,{.5f,.1f,.8f}),axis))<1e-4f,"a bend across the forearm reads no roll");
 }
 
+// The gun's turning is smoothed: a tremor of the controller is damped, a deliberate turn followed closely,
+// and the shooting palm stays on the controller.
+static void CheckSteady() {
+    checking="BG1_AK1 smoothing";vr::SetAimSmoothing(true);
+    vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
+    auto& right=tracking.hands[1];auto& left=tracking.hands[0];
+    right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1.0f,-.1f},true};
+    vr::Ammunition ammo{30,60,30};
+    auto tick=[&] {tracking.display_seconds+=1/60.;return vr::UpdateWeapon(105,"BG1_AK1",tracking,ammo);};
+    auto first=tick();
+    vr::RigReport rig{first.generation,false,false,true};rig.rear_palm={.0217f,-.0507f,.4689f};rig.support_palm={.0030f,-.0072f,.2035f};
+    vr::PublishRig(rig);tick();
+    auto angle=[](vr::Quat a,vr::Quat b) {return 2*std::acos(std::min(1.f,std::fabs(a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w)));};
+    // An 8 Hz tremor of a quarter of a degree.
+    float worst=0;vr::WeaponFrame gun;
+    for(int i=0;i<120;i++) {
+        right.aim.rotation=right.grip.rotation=Turn({1,0,0},.004f*std::sin(2*3.14159265f*8*i/60.f));gun=tick();
+        if(i>=60) worst=std::max(worst,angle(gun.aim.rotation,{0,0,0,1}));
+    }
+    Require(worst<.002f,"a tremor of the controller turns the gun less than half as much");
+    Require((gun.aim.position+vr::Rotate(gun.aim.rotation,gun.profile.rear_palm)-right.grip.position).Length()<1e-5f,
+        "the smoothed gun keeps its shooting palm on the controller");
+    // A deliberate turn at 2 radians a second, for half a second.
+    for(int i=1;i<=30;i++) {right.aim.rotation=right.grip.rotation=Turn({0,1,0},2.f*i/60.f);gun=tick();}
+    Require(angle(gun.aim.rotation,right.grip.rotation)<.03f,"a deliberate turn is followed within 2 degrees");
+    vr::SetAimSmoothing(false);gun=tick();
+    Require(angle(gun.aim.rotation,right.grip.rotation)<1e-5f,"switched off, the gun turns with the controller");
+    checking="";
+}
 int main(int argc,char** argv) {
+    // The other checks place the gun exactly where the controller is; smoothing is checked on its own.
+    vr::SetAimSmoothing(false);
     if(argc>1 && std::string(argv[1])=="--button-reload") {
         setenv("BLACK_VR_MANUAL_RELOAD","0",1);CheckSpasPalmRegistration();
         std::puts("VR: SPAS palm registration also applies with button reload passed");return 0;
@@ -1015,7 +1046,7 @@ int main(int argc,char** argv) {
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
     CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckTopMagazine();CheckFreshGripHold();CheckSupportHolds();
-    CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();
+    CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();
     std::puts("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles, suppressor and rig restoration passed");
