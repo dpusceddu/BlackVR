@@ -3,7 +3,9 @@ An unofficial native PC port of the original Xbox version of Black, with extende
 
 This port was created using the [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp) tool.
 
-This branch adds a **Linux / Quest 3 VR alpha**, including OpenXR stereo, tracked aiming and physical reload interactions. See [VR setup, controls and current limitations](VR_README.md), and the [implementation plan](VR_PLAN.md).
+This branch adds **PC VR** through OpenXR, with tracked aiming and physical reloads, and a native Linux build. See [VR setup, controls and limitations](VR_README.md) and the [plan](VR_PLAN.md).
+
+This branch draws with Vulkan on Windows as on Linux, which VR needs. The original Direct3D 12 renderer, with HDR output but no VR, is built with `-DBLACK_D3D12=ON`.
 
 > [!NOTE]
 > This project does not include any game assets. You must provide the files from your own legally acquired copy of the game to install or build.
@@ -25,7 +27,7 @@ This branch adds a **Linux / Quest 3 VR alpha**, including OpenXR stereo, tracke
 - **Viewmodel Field of View** - Adjusts the first-person weapon and arms field of view.
 - **Max Frame Rate** - Caps the frame rate to your monitor's refresh rate or a custom value, or removes the cap entirely, replacing the Xbox's 30 FPS limiter.
 - **V-Sync** - Reduces screen tearing.
-- **HDR Output** - Enables HDR10 output on displays with Windows HDR turned on, detected automatically. Highlights extend up to the display's peak brightness.
+- **HDR Output** - Enables HDR10 output on displays with Windows HDR turned on, detected automatically. Highlights extend up to the display's peak brightness. On Windows, only in the Direct3D 12 build; on Linux, see [Linux](#linux).
 - **FPS Counter** - Displays the frame rate on screen.
 - **FMV Scale** - Choose between Fill, which zooms the 4:3 FMVs to fill widescreen displays, and 4:3, which keeps them at their original aspect ratio.
 - **Colour Blind Mode** - Adjusts the colours for Protanopia, Deuteranopia or Tritanopia.
@@ -76,7 +78,8 @@ The game also runs natively on Linux, drawn with Vulkan through the same rendere
 - **CPU** with 2 cores and support for SSE4.2 and POPCNT
   - Intel Nehalem (Intel Core 1st Generation)
   - AMD Bulldozer (AMD FX series)
-- **GPU** with support for Direct3D 12
+- **GPU** with a Vulkan 1.3 driver supporting `VK_KHR_push_descriptor` (the default build, with VR)
+- **GPU** with support for Direct3D 12 (the `BLACK_D3D12` build)
   - NVIDIA GeForce GT 630 (Kepler)
   - AMD Radeon HD 7750
   - Intel HD Graphics 510 (Skylake)
@@ -105,7 +108,7 @@ Install [Visual Studio 2022](https://visualstudio.microsoft.com/downloads/) and 
 > [!TIP]
 > `build.bat` offers to install the Clang and CMake components for you if they're missing.
 
-Also install the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows): the VR build draws with Vulkan on Windows too (see [VR_README.md](VR_README.md#windows-unverified)), and takes shaderc from it.
+Also install the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows): the default build draws with Vulkan on Windows (see [VR_README.md](VR_README.md#windows-untested-in-a-headset)), and takes shaderc from it.
 
 ### 4. Build the Project
 - Run `build.bat`. The first build recompiles the entire game and can take 30 to 90 minutes on weaker systems.
@@ -116,3 +119,7 @@ Also install the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows): the V
 2. Install Clang, LLD, CMake, Ninja, Git, pkg-config, the Vulkan loader and headers, and shaderc, plus SDL3's build dependencies (X11, Wayland, xkbcommon, PipeWire/PulseAudio/ALSA, udev). `build.sh` lists the packages for Arch, Debian/Ubuntu and Fedora when something is missing.
 3. Run `./build.sh` (`./build.sh debug` for full logs). The first build recompiles the entire game, 15 to 60 minutes on weaker systems.
 4. Run `out/build/release/black`.
+
+## Credits
+- [TGP482](https://github.com/TGP482) for the [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp) tool and the original PC port.
+- [datfooldive](https://github.com/datfooldive) for the native Linux port ([BLACK-XBERecomp-Linux](https://github.com/datfooldive/BLACK-XBERecomp-Linux)), which the Linux and VR builds start from.
