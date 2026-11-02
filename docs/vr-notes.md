@@ -197,6 +197,7 @@ RECOMP SETTINGS → VR DEBUG (`src/common/menu.cpp`) makes requests that `VrTick
   - `run-vr.sh --preview` reads `.local/vr-preview.toml`.
   - `tools/vr-preview/preview.py` drives `BLACK_VR_POSES`, `BLACK_VR_STATE`, `BLACK_PAD_COMMAND` and `BLACK_VR_GIVE`.
   - The state file reports what is drawn as well as what the logic uses (`drawn_*`, `socket_reading`). It is written to a temporary file and renamed, as the pose file is.
+  - Poses are read at most every 100 ms and snap, so a quick turn arrives as a single-update jump. A hand's `turn_seconds` makes the game ease it to its new rotation over that long, sampled each frame, which is how a script makes a flick.
   - `XBE_SNAPSHOT=N` saves the window every N seconds and keeps the last 32 (`XBE_SNAPSHOT_KEEP`).
 - **`tools/vr-preview/weapons.py`** drives all 17 weapon types the way a player does, in about 12 minutes per seed. It aims at what the game draws, never at the logic's own constants, with hands that miss by up to 3 cm and 15 degrees and glide between poses. It stops its preview when it ends.
 - **`tools/vr-preview/mesh.py`** reads a held gun's first-person mesh, skinned with its posed palette, in the muzzle frame VR draws it in. It prints each bone's bounds, a side profile along the barrel, and each part's vertex buffer with the area its faces turn each way.

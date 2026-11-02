@@ -64,14 +64,16 @@ class Pose:
 
 class Hand:
     """One controller: grip pose plus buttons, as the pose file takes them."""
-    def __init__(self, position, rotation=(0, 0, 0, 1), grip=0.0, trigger=0.0, primary=False, secondary=False, stick_y=0.0):
+    def __init__(self, position, rotation=(0, 0, 0, 1), grip=0.0, trigger=0.0, primary=False, secondary=False, stick_y=0.0,
+                 turn_seconds=0.0):
         self.pose = Pose(position, rotation); self.grip = grip; self.trigger = trigger
         self.primary = primary; self.secondary = secondary; self.stick_y = stick_y
+        self.turn_seconds = turn_seconds  # the game eases to this rotation over that long, from where the hand is
     def toml(self, name):
         p, q = self.pose.position, self.pose.rotation
         return (f'[{name}]\nposition=[{p[0]:.5f},{p[1]:.5f},{p[2]:.5f}]\nrotation=[{q[0]:.6f},{q[1]:.6f},{q[2]:.6f},{q[3]:.6f}]\n'
                 f'grip={self.grip}\ntrigger={self.trigger}\nprimary={str(self.primary).lower()}\n'
-                f'secondary={str(self.secondary).lower()}\nstick_y={self.stick_y}\n')
+                f'secondary={str(self.secondary).lower()}\nstick_y={self.stick_y}\nturn_seconds={self.turn_seconds}\n')
 
 def numbers(text): return tuple(float(v) for v in text.split(','))
 
