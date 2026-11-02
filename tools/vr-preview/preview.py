@@ -92,7 +92,7 @@ class Preview:
     def __init__(self, directory=DIR):
         # Resolved, as the running preview is told apart by its executable's full path.
         self.dir = Path(directory).resolve(); self.left = Hand((-.25, 1.3, -.4)); self.right = Hand((.25, 1.3, -.4))
-        self.head_yaw = 0.0; self.head_pitch = -10.0; self.sent = 0.0
+        self.head = HEAD; self.head_yaw = 0.0; self.head_pitch = -10.0; self.sent = 0.0
 
     @property
     def pid(self): return int((self.dir / 'pid').read_text())
@@ -158,7 +158,7 @@ class Preview:
         q = qeuler(self.head_yaw, self.head_pitch)
         # Written beside the file and renamed over it, so the game never reads half a pose file.
         (self.dir / 'poses.partial').write_text(
-            f'[head]\nposition=[{HEAD[0]},{HEAD[1]},{HEAD[2]}]\nrotation=[{q[0]:.6f},{q[1]:.6f},{q[2]:.6f},{q[3]:.6f}]\n'
+            f'[head]\nposition=[{self.head[0]},{self.head[1]},{self.head[2]}]\nrotation=[{q[0]:.6f},{q[1]:.6f},{q[2]:.6f},{q[3]:.6f}]\n'
             + self.left.toml('left') + self.right.toml('right'))
         os.replace(self.dir / 'poses.partial', self.dir / 'poses.toml')
         self.sent = time.time()
