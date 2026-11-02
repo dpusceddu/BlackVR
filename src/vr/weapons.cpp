@@ -407,12 +407,13 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         spent=true;
     }
     bool supported=frame.two_handed;
-    // How far the held ammunition is from a ready gun's seated magazine, which a hand there can take out
-    // where the gun's magazine comes out by hand.
+    // How far the hand is from where it holds a ready gun's seated magazine, which a hand there can take out
+    // where the gun's magazine comes out by hand. The hand is measured, not the magazine it would carry: the
+    // P90's rig pivot is 19 cm ahead of the wrist, so a wrist turned 20 degrees would carry it 7 cm off.
     auto magazine_reach=[&] {
         const auto& profile=frame.profile;
         if(!profile.magazine_by_hand || !profile.socketed || frame.phase!=ReloadPhase::Ready) return 1e9f;
-        return (held.position-SocketPose(profile.feed,frame.aim,1).position).Length();
+        return (left.grip.position-Detach(SocketPose(profile.feed,frame.aim,1),profile.item_from_hand).position).Length();
     };
     // A hand taking hold nearer a slide or bolt, or the magazine, than the support palm works that instead.
     auto nearer_action=[&](float to_support) {

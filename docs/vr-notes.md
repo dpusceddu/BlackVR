@@ -128,7 +128,7 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
 - **Ammunition accounting.** Rounds move only on ejection and insertion, so switching weapons can't duplicate them. Timed reloads and animation-driven transfers are suppressed for the active physical weapon, and pausing keeps an interrupted reload. Weapon pickups can reuse a guest object address, so profiles reset on a new weapon generation.
 - **Held ammunition.** Fresh ammunition is taken by a grip at the left hip pouch. The pistol magazine and SPAS shell have authored finger grasps. Other magazines borrow the pistol's grasp, with the rig pivot where the pistol magazine's sits, or below the fist for the P90's. Other ammunition is held at a generic point ahead of the controller. Held ammunition takes the orientation it had while seated.
 - **Ejected magazines** fall along the insertion path at 0.6 m/s, under gravity, for one second. They are not laid on the floor, because the game floor isn't at the tracked floor's height.
-- **Magazines by hand** (`magazine_by_hand`). On the AK, sniper rifle, heavy machine gun, P90, MP5 and G36, a fresh grip on the seated magazine takes it out with the gun's rounds.
+- **Magazines by hand** (`magazine_by_hand`). On the AK, sniper rifle, heavy machine gun, P90, MP5 and G36, a fresh grip on the seated magazine takes it out with the gun's rounds. It counts within 7 cm of where the hand holds the seated magazine, however the hand is turned.
   - Pushed back in, it reloads exactly those rounds.
   - Let go clear of the gun, it drops and its rounds return to the pouch.
   - Magazines that drop free on a button (pistols, Uzis, M16s) keep the eject button.

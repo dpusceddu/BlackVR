@@ -380,6 +380,21 @@ static void CheckTopMagazine() {
     };
     Require(load(108,{0,.01f,.16f})==50,"slid forward along the top, it goes in");
     Require(load(109,{0,.10f,0})==50,"lowered from above, it goes in");
+    // Gripped where the hand holds it seated, turned 30 degrees across the gun or rolled 60, it comes out.
+    auto take=[&](uint32_t id,vr::Quat turn) {
+        vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
+        auto& right=tracking.hands[1];auto& left=tracking.hands[0];
+        right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1.0f,-.1f},true};
+        vr::Ammunition ammo{50,100,50};
+        auto tick=[&] {tracking.display_seconds+=.05;return vr::UpdateWeapon(id,"BG1_P90",tracking,ammo);};
+        auto gun=tick().aim;
+        auto hand=vr::Detach(vr::SocketPose(profile.feed,gun,1),profile.item_from_hand);
+        left.grip={vr::Multiply(gun.rotation,turn),hand.position,true};left.squeeze=0;tick();left.squeeze=1;
+        auto taken=tick();
+        return taken.phase==vr::ReloadPhase::FreshMagazine && taken.magazine_in_hand && !taken.two_handed && ammo.loaded==0;
+    };
+    Require(take(110,Turn({0,1,0},.52f)),"gripped with the hand turned across the gun, it comes out");
+    Require(take(111,Turn({0,0,1},1.05f)),"gripped with the hand rolled, it comes out");
     checking="";
 }
 // A magazine that drops free on its button stays in the gun when gripped.
