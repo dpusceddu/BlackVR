@@ -69,7 +69,7 @@ Snap turn is 30 degrees by default; `BLACK_VR_SNAP_DEGREES` sets 15–90.
 | Right A hold (0.35 s) | Eject the magazine; on a cocked pump gun, release the pump |
 | Right B | Interact; back in menus |
 
-Aiming follows the right controller and is right-handed only. The dot is an aim guide at 12 m, not a predicted hit, and the game's own spread still applies. Aim assist is off.
+Aiming follows the right controller and is right-handed only. Aim with the gun's own sights; the game's own spread still applies. Aim assist is off.
 
 ## Holding a gun
 
@@ -127,6 +127,14 @@ Crouch or kneel for real and your body in the game goes down with your head: ene
 ## Health and ammunition
 
 Health and ammunition are on the back of your left forearm, like a watch: raise the forearm across your body, palm down, and look at it. The rest of the HUD (objectives and notices) floats ahead of you, kept away from the edges of the view.
+
+## VR settings
+
+Options → RECOMP SETTINGS → **VR SETTINGS**, in the pause menu, the main menu or the F10 panel. These are saved with the other settings.
+
+| Row | What it does |
+| --- | --- |
+| AIM DOT | Off by default. On, a dot floats 12 m ahead of the gun as an aim guide. It isn't a predicted hit |
 
 ## VR debug
 

@@ -102,7 +102,7 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
 
     All are halved while braced.
   - The kick is drawn only (`DrawnAim`). Shots, tracers and the aim dot keep the tracked muzzle, so automatic fire does not climb.
-- **Aiming and shots.** Shots use the tracked muzzle. The hit-scan target, and the rocket launch's target (`sub_001E8540`, `weapon+0x10`), are set along the tracked gun. The aim dot is drawn after post-processing at 12 m, as a guide; native spread still applies.
+- **Aiming and shots.** Shots use the tracked muzzle. The hit-scan target, and the rocket launch's target (`sub_001E8540`, `weapon+0x10`), are set along the tracked gun. The aim dot is drawn after post-processing at 12 m, as a guide; native spread still applies. It is off unless `vr_aim_dot` is set (VR SETTINGS → AIM DOT); the game's own reticle is hidden in immersive play.
 
 ## Loading
 

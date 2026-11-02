@@ -267,7 +267,8 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kGyroAiming, kGyroSensitivity, kAimAssist, kGyroAxis, kGyroButton, kGyroButtonMode, kGyroRecenter,
              kGyroCalibrate, kColourBlind, kSensitivityVertical, kAimHorizontal, kAimVertical, kInvertMouseX,
              kControllerVertical, kPadAimHorizontal, kPadAimVertical, kInvertPadX, kTextureReplacement,
-             kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing };
+             kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing,
+             kVrAimDot };
 
 using rows::Kind;
 using rows::Row;
@@ -303,6 +304,8 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kTextureReplacement, "TEXTURE REPLACEMENT"},
     {Kind::Value, kTextureDumping, "TEXTURE DUMPING"},
     {Kind::Value, kDumpFormat, "DUMP FORMAT"},
+    {Kind::Heading, -1, "VR SETTINGS"},
+    {Kind::Value, kVrAimDot, "AIM DOT"},
     {Kind::Heading, -1, "VR DEBUG"},
     {Kind::Value, kDebugGun, "GIVE GUN"},
     {Kind::Value, kDebugSuppressor, "SUPPRESSOR"},
@@ -373,6 +376,7 @@ bool* ToggleFlag(Settings& s, int id) {
         case kControllerHoldAim: return &o.controller_hold_aim;
         case kGyroAiming: return &o.gyro.enabled;
         case kAimAssist: return &o.aim_assist;
+        case kVrAimDot: return &o.vr_aim_dot;
         default: return nullptr;
     }
 }

@@ -1,3 +1,4 @@
+#include "common/options.h"
 #include "game/vr.h"
 #include "vr/weapons.h"
 #include "xdk/d3d8.h"
@@ -64,7 +65,7 @@ void VrDrawAmmo() {
 }
 
 void VrDrawReticle() {
-    vr::Pose marker;if(!VrAimMarker(marker)) return;
+    vr::Pose marker;if(!Opt().vr_aim_dot || !VrAimMarker(marker)) return;
     float distance=(marker.position-vr::ReadGameTracking().head.position).Length();
     Mesh mesh;mesh.reserve(72);
     auto disc=[&](float size,uint32_t colour) {

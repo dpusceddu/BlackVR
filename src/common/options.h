@@ -51,6 +51,7 @@ struct Options {
     uint32_t rumble_intensity = 100;  // percent of the game's vibration
     gyro::Settings gyro;  // the controller's gyro turns the view, beside the right stick
     bool menu_animations = true;  // off: menu pages and the pause menu change without sliding in and out
+    bool vr_aim_dot = false;  // the aim guide dot 12 m ahead of the gun in VR; off, the gun's own sights
     std::map<std::string, std::string> keys;  // action id to key names, absent is the default
 };
 Options& Opt();

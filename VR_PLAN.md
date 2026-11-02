@@ -18,7 +18,7 @@ How the finished parts work is in [docs/vr-notes.md](docs/vr-notes.md); how to p
 | 6 | **Weapons:** tracked aim and shots, registered grips, two hands on every gun, recoil, smoothing, effects on the drawn gun | Done; aim feel needs the headset |
 | 7 | **Reloads:** physical removal, retrieval, insertion and actions for all 17 types, with game-authoritative ammunition | Done; five types have no headset reports yet |
 | 8 | **Arsenal:** suppressor by hand; scopes, alternate fire, grenades and melee | Suppressor done; the rest keep their original button actions |
-| 9 | **Presentation:** HUD plane, watch, title card, Quest prompts, VR debug rows | Partly done; pointer menus, subtitles and comfort options open |
+| 9 | **Presentation:** HUD plane, watch, title card, Quest prompts, VR settings and debug rows | Partly done; pointer menus, subtitles and comfort options open |
 | 10 | **Performance and delivery:** 72 Hz, adjustable resolution, launcher, Windows release | Launcher and Windows build done; performance open |
 
 ## Acceptance
