@@ -87,6 +87,11 @@ bool ApplyPad(int port, input::Pad& pad) {
     if(left.menu) pad.buttons|=left.squeeze>.8f ? 0x20:0x10; // objectives / pause
     if(gameplay && right.stick_y>.7f) pad.buttons|=1; // firing mode / scope zoom
     if(gameplay && right.stick_y<-.7f) pad.buttons|=2; // health pack
+    // The right stick's actions are logged as they start, beside the flick lines: a thumb on the stick can set one off.
+    static bool was[3];
+    bool now[3]={gameplay && right.stick_click,gameplay && right.stick_y>.7f,gameplay && right.stick_y<-.7f};
+    static const char* names[3]={"melee (right stick click)","firing mode (right stick up)","health pack (right stick down)"};
+    for(int i=0;i<3;i++) {if(now[i] && !was[i]) LOGR("VR pad: %s",names[i]);was[i]=now[i];}
     return true;
 }
 }
