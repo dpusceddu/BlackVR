@@ -71,6 +71,8 @@ Snap turn is 30 degrees by default; `BLACK_VR_SNAP_DEGREES` sets 15–90.
 
 Aiming follows the right controller and is right-handed only. Aim with the gun's own sights; the game's own spread still applies. Aim assist is off.
 
+The sniper rifle's scope works as a real one. Bring an eye 5–10 cm behind its eyepiece and the magnified picture shows in the lens, with a cross. Holding your eye there aims, as the left trigger does, and right stick up steps the zoom from X2 to X5. The game's flat scope screen isn't shown.
+
 ## Holding a gun
 
 Your right hand's grip is where the gun's grip is. Each gun has one **support spot** for the left hand:
@@ -154,13 +156,13 @@ Options → RECOMP SETTINGS → **VR DEBUG**, in the pause menu, the main menu o
 | --- | --- |
 | M9 pistol, SPAS, AK, Uzi, RPG, RM1, revolver, grenade launcher, P90, SM3, G36, sniper rifle | Played in the headset, and pass the preview weapon checks; the latest fixes are not yet re-checked in the headset |
 | Heavy machine gun, BNS rifle, M16, Glock, MP5 | Pass the preview weapon checks; no headset reports yet |
-| Scopes, grenades, melee, alternate fire | Original button actions |
+| Grenades, melee, alternate fire | Original button actions |
 
 ## Known limitations
 
 - Recoil, smoothing and the latest weapon fixes have not yet been tried in the headset.
-- Scopes have no VR optics.
 - The sniper rifle's right side is open, because its model has faces only where the game's camera sees it.
+- The sniper scope hasn't been tried in a headset yet. With an eye at it, the world is drawn a third time, which costs about 6.5 ms of CPU a frame in the first room.
 - Dropped magazines fall for a second and vanish; nothing rests on the floor.
 - Only the pistol magazine and SPAS shell are held with authored fingers.
 - Leaning into walls isn't prevented.

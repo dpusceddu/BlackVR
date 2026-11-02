@@ -34,6 +34,14 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
   - Shadow and light views keep their own projections.
   - Lens flares placed in screen space by the CPU, if a level uses them, would still be wrong.
 - **Zoom.** In VR the game's zoom no longer narrows the field the world is culled to (the `FieldOfView` hook at `0x1BB2D6`; the zoom is the weapon data's +0xB4). Culled at the zoom's field, the eyes lost everything beside its middle. Level of detail and draw distance still follow the zoom.
+- **Scopes.** A profile with a scope gives its eyepiece, objective and lens radius in the gun frame. The sniper rifle's were measured with `mesh.py`: the axis 6.2 cm above the bore, the eyepiece's rear face 76.5 cm and the objective 50 cm behind the muzzle, a 1.8 cm lens.
+  - Each tick `vr::Scope` places them on the drawn gun and rates how squarely either eye sits behind the eyepiece (`at_eye`). It is full within 1.5 cm of the axis and 10 cm behind the lens, and none past 4.5 cm off or 16 cm behind.
+  - While `at_eye` is above 0, every world draw is replayed in a third view from the objective. Its half field is the eyepiece's apparent 14 degrees over the zoom, at least 2. The HUD, VR's own objects and the first-person list are left out.
+  - At present, each eye's image gets the picture laid on the eyepiece (`kScopeHlsl`). Each pixel's ray meets the lens plane; inside the lens, the picture is sampled at the ray's own direction, so it holds still as the eye moves. A cross marks the middle, the outer 15% fades, and the picture dims as the eye leaves the exit pupil, 8 to 25 mm off the axis.
+  - `at_eye` over 0.5 holds the game's aim (pad `0x80`), so the game zooms and the right stick steps it as on the pad.
+  - Aiming a scoped weapon sets `weapon+0x107`, and `sub_001D25D0` then leaves the gun out (`0x1D25E8`). The VR hook clears the flag while the gun is submitted.
+  - The game also opens the front-end page `sniperhud` (`Export\FrontEnd\WpnScope.bin`, the mask and zoom marks) through `sub_00122330` at `0x1EF28A`. In VR it is never opened.
+  - Cost in the first room (preview): 17 ms of renderer CPU and 1650 draws a frame at rest, 24 ms and 2550 with an eye at the scope.
 - **Performance.** Three views measured 27–30 fps in the first room. Two views with shared geometry uploads and vertex constants measured 51–54 fps (desktop preview, CPU limited). The 72 Hz combat target is open.
 - **First-person depth.** The VR projection keeps the game's 8 cm near plane, and an eye aiming down the sights is nearer than that to the receiver. In VR, the first-person list (gun, arms, muzzle flash) is drawn unclipped. Its pixel shader writes anything nearer than 8 cm into a small front share of the depth range, linear in view depth. An eye physically inside the gun's geometry still sees its inside.
 - **Eye height.** The game camera stands 1.45 m above the player's feet, and the game works in metres. The session creates a stage space. At recentring, or once the stage first reports a floor, the tracking origin is lowered by the player's eye height minus 1.45 m, at most 60 cm, so the game floor lands on the real floor. A head lower than 1.45 m keeps the game's height.
@@ -44,7 +52,7 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
     - a tracer's start.
   - The fitted suppressor is queued with a pointer to the locator matrix and drawn later. While the gun is submitted, the animation's locator pointer is swapped for a stand-in guest block holding the tracked muzzle, and it stays valid until the next frame.
 - **Gun parts.** The rig parks props about 30 cm below the gun, out of its camera's sight: the revolver's spent speedloader and the BNS's `GrenadeShell`. Any part more than 20 cm below the bore is not drawn, unless it is ammunition in the hand.
-- **The sniper rifle's open side.** Its model has faces only on its left side and top. Filling the right side would take a second, mirrored draw of the gun mesh in both backends; it is left until the scope view is worked on.
+- **The sniper rifle's open side.** Its gun part, the first of the mesh's two (the arms are the second), has 946 cm² of faces turned left and 163 turned right (`mesh.py`). Filling the right side would take a second, mirrored draw of that part.
 
 ## HUD
 
@@ -189,6 +197,7 @@ RECOMP SETTINGS → VR DEBUG (`src/common/menu.cpp`) makes requests that `VrTick
   - `XBE_SNAPSHOT=N` saves the window every N seconds and keeps the last 32 (`XBE_SNAPSHOT_KEEP`).
 - **`tools/vr-preview/weapons.py`** drives all 17 weapon types the way a player does, in about 12 minutes per seed. It aims at what the game draws, never at the logic's own constants, with hands that miss by up to 3 cm and 15 degrees and glide between poses. It stops its preview when it ends.
 - **`tools/vr-preview/mesh.py`** reads a held gun's first-person mesh, skinned with its posed palette, in the muzzle frame VR draws it in. It prints each bone's bounds, a side profile along the barrel, and each part's vertex buffer with the area its faces turn each way.
+- **`tools/vr-preview/scope.py`** gives the sniper rifle and puts the right eye 7 cm behind its eyepiece, at X2 and then X5, and back at rest. It prints the renderer's CPU time and draws, `at_eye`, the zoom and the picture's field, and saves snapshots.
 - **`tools/vr-preview/crouch.py`** lowers the simulated head from 1.65 m to 0.45 m and back. It checks the player's height, the capsule and the eyes' height in the world at each step, then walks at the lowest height to check the feet stay on the floor.
 - **Lessons.**
   - Checks that derive targets from the interaction's constants passed a gun placed 47 cm off. Aim at the drawn geometry.

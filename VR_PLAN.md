@@ -17,7 +17,7 @@ How the finished parts work is in [docs/vr-notes.md](docs/vr-notes.md); how to p
 | 5 | **Player:** snap and smooth turn, head- or hand-relative movement, eye height, physical crouch, arms | Done, except collision-aware leaning and going prone |
 | 6 | **Weapons:** tracked aim and shots, registered grips, two hands on every gun, recoil, smoothing, effects on the drawn gun | Done; aim feel needs the headset |
 | 7 | **Reloads:** physical removal, retrieval, insertion and actions for all 17 types, with game-authoritative ammunition | Done; five types have no headset reports yet |
-| 8 | **Arsenal:** suppressor by hand; scopes, alternate fire, grenades and melee | Suppressor done; the rest keep their original button actions |
+| 8 | **Arsenal:** suppressor by hand; scopes, alternate fire, grenades and melee | Suppressor and sniper scope done; the rest keep their original button actions |
 | 9 | **Presentation:** HUD plane, watch, title card, Quest prompts, VR settings and debug rows | Partly done; pointer menus, subtitles and comfort options open |
 | 10 | **Performance and delivery:** 72 Hz, adjustable resolution, launcher, Windows release | Launcher and Windows build done; performance open |
 
@@ -44,10 +44,10 @@ Needs the headset:
 - The watch's readability.
 - Eye height on WiVRn's stage floor.
 - Physical crouching behind cover: whether enemies stop hitting.
+- The sniper scope: the picture, where the eye has to be, and the aim it holds.
 - Death leading to the title card (not reached in the preview).
 
 Gameplay:
-- Scopes and VR optics.
 - Grenades by hand.
 - Motion-triggered melee.
 - Alternate fire.
@@ -61,6 +61,7 @@ Gameplay:
 Rendering:
 - 72 Hz in combat, and adjustable resolution.
 - The sniper rifle's open right side, which needs a mirrored draw.
+- The scope's third view costs about 6.5 ms of CPU a frame; it could cull to its narrow field.
 - Screen-space lens flares, if any level uses them.
 
 Presentation: pointer menus, subtitles, and comfort options for shake, sway, blur and zoom.

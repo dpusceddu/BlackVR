@@ -53,6 +53,18 @@ struct Scene {
     float crouch=0; // how far the head is below the highest it has stood since recentring, in metres
 };
 Scene ReadScene();
+// A scope's own picture and where it is shown, in tracking space. The picture is drawn from `camera` (at the
+// objective, -Z along the barrel) and laid on the eyepiece's lens, `eyepiece` (its centre, -Z towards the target).
+struct ScopeView {
+    Pose camera, eyepiece;
+    float radius=0;     // the eyepiece lens's, in metres
+    float apparent=0;   // the tangent of the half field the eyepiece shows the picture over
+    float field=0;      // the tangent of the picture's own half field: `apparent` over the magnification
+    float at_eye=0;     // 0 to 1, how squarely an eye sits behind the eyepiece; the picture is drawn above 0
+    bool valid=false;
+};
+void SetScope(const ScopeView& view);
+ScopeView ReadScope();
 void SetGameplay(bool playing, uint32_t weapon);
 // The drawn left forearm in tracking space, as the arm was last posed: the wrist joint and the elbow. Read back
 // invalid once no arm has been posed for a quarter of a second.

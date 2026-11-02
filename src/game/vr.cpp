@@ -23,6 +23,9 @@ using namespace kernel;
 using namespace layout;
 
 namespace game {
+static float g_zoom=1;
+void VrSetZoom(float zoom) {g_zoom=zoom;}
+
 void VrCameraState() {
     auto head=vr::ReadScene().game_head;
     std::lock_guard<std::recursive_mutex> guard(d3d::Lock());
@@ -36,6 +39,7 @@ void VrCameraState() {
 // eases it, and the view is raised by what was taken off, so the eyes stay on the real head.
 constexpr uint32_t kPlayerHeight=0x2E0;
 constexpr float kStandingHeight=1.65f,kLowestHeight=.6f;
+constexpr uint32_t kWeaponScoped=0x107;  // set while the weapon looks through its scope
 static float own_height=0,set_height=-1;
 static float VrPlayerHeight(bool own) {
     uint32_t world=R32(kWorld);if(!world) return 0;
@@ -888,6 +892,7 @@ void VrTick(X86Context& ctx) {
     }
     if(immersive && weapon) PlayReloadSounds(ctx,name,interaction.sounds,R32(player+0x328));
     if(immersive && weapon && interaction.shell_out) ThrowOut(ctx,player,weapon);
+    vr::SetScope(immersive && weapon ? vr::Scope(interaction,tracking.head,g_zoom) : vr::ScopeView{});
     // A pump worked by hand fires again as soon as its stroke returns, not once the shot's wait (which
     // covers BG1_RM1's own animated stroke) runs out.
     if(immersive && weapon && interaction.manual && interaction.manual_pump && interaction.profile.pump &&
@@ -917,6 +922,10 @@ void VrTick(X86Context& ctx) {
         std::fprintf(output,"page=%s\nplaying=%d\nworld=%08X\nworld_state=%X\nplayer=%08X\nweapon=%08X\nweapon_name=%s\nweapon_state=%u\nmagazine=%08X\nclip=%u\nreserve=%u\ncapacity=%u\nburst_remaining=%u\n",
             page.c_str(),immersive,world,state,player,weapon,name.c_str(),weapon ? R32(weapon+0xD8) : 0,
             magazine,clip,reserve,data ? R32(data+0x60) : 0,magazine ? R32(magazine+0x14) : 0);
+        auto scope=vr::ReadScope();const auto& lens=scope.eyepiece;
+        std::fprintf(output,"scope=%d\nscope_at_eye=%.3f\nscope_field=%.4f\nzoom=%.3f\nscope_eyepiece=%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",
+                     scope.valid,scope.at_eye,scope.field,g_zoom,lens.position.x,lens.position.y,lens.position.z,
+                     lens.rotation.x,lens.rotation.y,lens.rotation.z,lens.rotation.w);
         std::fprintf(output,"player_height=%.3f\nplayer_own_height=%.3f\ncrouch=%.3f\ncamera_y=%.3f\nview_origin_y=%.3f\n",
                      VrPlayerHeight(false),VrPlayerHeight(true),vr::ReadScene().crouch,world ? G<float>(player+0xD0+52) : 0.f,
                      vr::ReadScene().game_head.position.y);
@@ -1011,11 +1020,23 @@ X86_FUNC(sub_001D25D0) {
     std::memcpy(HostPtr(stand_in+0x40),(away ? held:muzzle).m.data(),64);
     uint8_t fitted=weapon ? G<uint8_t>(weapon+0x108):0;
     if(away) G<uint8_t>(weapon+0x108)=1;
+    // Looking through a scope the game leaves the gun out; in VR the eye looks into the scope on the gun.
+    uint8_t scoped=weapon ? G<uint8_t>(weapon+kWeaponScoped):0;
+    if(scoped) G<uint8_t>(weapon+kWeaponScoped)=0;
     W32(anim+0x44,stand_in);
     __imp__sub_001D25D0(ctx,base);
     W32(anim+0x44,locator);
     if(away) G<uint8_t>(weapon+0x108)=fitted;
+    if(scoped) G<uint8_t>(weapon+kWeaponScoped)=scoped;
     std::memcpy(HostPtr(player+0x420),saved.data(),64);
+}
+
+// Opening a front-end page over the game, eax its name. In VR the scope's picture is drawn on its eyepiece, so the
+// sniper scope's flat screen (its mask and zoom marks), opened on aiming, is left closed.
+X86_EXTERN_FUNC(__imp__sub_00122330);
+X86_FUNC(sub_00122330) {
+    if(vr::ReadTracking().active && ReadCString(ctx.eax,16)=="sniperhud") {Return(ctx,1,2);return;}
+    __imp__sub_00122330(ctx,base);
 }
 
 // Bullet direction uses the weapon's target and the game's original spread calculation.

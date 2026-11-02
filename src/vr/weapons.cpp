@@ -53,6 +53,9 @@ WeaponProfile Profile(const std::string& name) {
     if(p.loader==Loader::Tube) {p.kick_turn=.16f;p.kick_back=.04f;}
     if(p.loader==Loader::Single) {p.kick_turn=.12f;p.kick_back=.03f;}
     if(code=="SNR") {p.kick_turn=.10f;p.kick_back=.03f;}
+    // The sniper rifle's scope, measured from its first-person mesh (tools/vr-preview/mesh.py): its axis 6.2 cm
+    // above the bore, the eyepiece's rear face 76.5 cm and the objective 50 cm behind the muzzle.
+    if(code=="SNR") {p.scope=true;p.eyepiece={0,.062f,.765f};p.objective={0,.062f,.50f};p.eyepiece_radius=.018f;}
     // Socketed loading and rail actions.
     // The authored pistol is braced below and beside its grip, where the left hand cups the right's fingers.
     if(p.pistol_grasp.enabled) {p.socketed=p.action=true;p.feed=PistolWell();p.rail=PistolSlide();p.support_palm={-.05f,-.05f,0};}
@@ -131,6 +134,27 @@ void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm) {
         Vec3{0,rear_palm.y+.04f,rear_palm.z-.14f};
     p.steer=!p.pistol && -(p.support_palm-rear_palm).z>.12f;
 }
+ScopeView Scope(const WeaponFrame& weapon,const Pose& head,float zoom) {
+    ScopeView view;
+    const auto& p=weapon.profile;
+    if(!p.scope || !weapon.aim.valid || !head.valid) return view;
+    auto gun=DrawnAim(weapon); // the picture moves with the drawn gun's kick
+    view.camera=Attach(gun,{{},p.muzzle+p.objective,true});
+    view.eyepiece=Attach(gun,{{},p.muzzle+p.eyepiece,true});
+    view.radius=p.eyepiece_radius;
+    // The eyepiece shows its picture over 28 degrees, at the game's zoom and never under its first step.
+    view.apparent=std::tan(.2443f);
+    view.field=view.apparent/std::max(zoom,2.f);
+    auto smooth=[](float a,float b,float x) {float t=std::clamp((x-a)/(b-a),0.f,1.f);return t*t*(3-2*t);};
+    for(float side:{-.032f,.032f}) {
+        auto eye=Rotate(Conjugate(view.eyepiece.rotation),head.position+Rotate(head.rotation,{side,0,0})-view.eyepiece.position);
+        float behind=eye.z,off=std::hypot(eye.x,eye.y);
+        view.at_eye=std::max(view.at_eye,(1-smooth(.015f,.045f,off))*(1-smooth(.10f,.16f,behind))*smooth(-.01f,.01f,behind));
+    }
+    view.valid=true;
+    return view;
+}
+
 const char* PhaseName(ReloadPhase phase) {
     switch(phase) {
         case ReloadPhase::Ready:return "ready";

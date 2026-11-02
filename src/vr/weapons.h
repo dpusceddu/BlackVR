@@ -54,6 +54,10 @@ struct WeaponProfile {
     float kick_turn=.045f,kick_back=.012f;
     PistolGrasp pistol_grasp;
     SpasGrasp spas_grasp;
+    // A telescopic sight, in the gun frame from the muzzle: the eyepiece lens's centre and radius and the objective's
+    // centre, on the scope's axis. The scope magnifies at the game's own zoom.
+    bool scope=false;
+    Vec3 eyepiece,objective;float eyepiece_radius=0;
 };
 WeaponProfile Profile(const std::string& name);
 // Take registered palms. A native support palm counts only where it lies on the gun, more than
@@ -118,6 +122,9 @@ inline AmmoPresentation PresentAmmo(const WeaponFrame& weapon) {
 inline Vec3 AimPoint(const WeaponFrame& weapon,float distance=12.f) {
     return weapon.aim.position+Rotate(weapon.aim.rotation,weapon.profile.muzzle+Vec3{0,0,-distance});
 }
+// The held gun's scope view at the game's zoom, and how squarely either eye sits behind its eyepiece. Invalid
+// without a scope.
+ScopeView Scope(const WeaponFrame& weapon,const Pose& head,float zoom);
 const char* PhaseName(ReloadPhase phase);
 bool ManualReloadEnabled();
 // The held gun's turning is smoothed while the hand is nearly still, as a small controller's tremor turns a

@@ -96,7 +96,7 @@ FILE* OpenFile(const std::filesystem::path& path, const char* mode) {
 }
 
 constexpr int kFrames = 3;
-thread_local uint32_t g_vr_eye = 0; // 0 desktop, 1 left, 2 right; guest readbacks always use the desktop
+thread_local uint32_t g_vr_eye = 0; // 0 desktop, 1 left, 2 right, 3 a scope; guest readbacks always use the desktop
 struct EyeScope {
     uint32_t old = g_vr_eye;
     explicit EyeScope(uint32_t eye) { g_vr_eye = eye; }
@@ -195,6 +195,45 @@ float4 psmain(O i) : SV_Target {
     c.rgb *= opts.w;
     if (opts.x > 0) c.rgb = float3(lut.Sample(ps, float2(c.r, 0.5)).r, lut.Sample(ps, float2(c.g, 0.5)).g, lut.Sample(ps, float2(c.b, 0.5)).b);
     return float4(c.rgb, opts.y > 0 ? c.a : 1);
+}
+)";
+
+// A scope's picture laid on its eyepiece in one eye's view. Each pixel's ray, in the eyepiece's frame (origin the
+// lens's centre, -Z towards the target), shows the picture where it meets the lens: at the ray's own direction, as
+// an ideal scope passes it on magnified, so the picture keeps still when the eye moves. A cross marks the middle.
+const char* kScopeHlsl = R"(
+cbuffer P : register(b1) {
+    float4 tangents;  // the eye's field: left, right, up and down tangents
+    float4 eye;       // the eye in the eyepiece's frame; w the lens's radius
+    float4 ax;        // the eye's axes in the eyepiece's frame; ax.w the tangent of the eyepiece's apparent half field,
+    float4 ay;        // ay.w how bright the picture is from where this eye is
+    float4 az;
+};
+Texture2D view : register(t0);
+Texture2D picture : register(t1);
+SamplerState ls : register(s0);
+struct O { float4 p : SV_Position; float2 uv : TEXCOORD0; };
+O vs(uint id : SV_VertexID) {
+    O o;
+    float2 t = float2((id << 1) & 2, id & 2);
+    o.p = float4(t * float2(2, -2) + float2(-1, 1), 0, 1);
+    o.uv = t;
+    return o;
+}
+float4 ps(O i) : SV_Target {
+    float4 c = view.SampleLevel(ls, i.uv, 0);
+    float3 local = float3(lerp(tangents.x, tangents.y, i.uv.x), lerp(tangents.z, tangents.w, i.uv.y), -1);
+    float3 ray = ax.xyz * local.x + ay.xyz * local.y + az.xyz * local.z;
+    if (ray.z > -1e-4 || eye.z <= 0) return c;
+    float2 hit = eye.xy + ray.xy * (eye.z / -ray.z);
+    float r = length(hit) / eye.w;
+    if (r > 1) return c;
+    float2 uv = 0.5 + float2(ray.x, -ray.y) / -ray.z * (0.5 / ax.w);
+    float2 d = abs(uv - 0.5);
+    float3 seen = all(d < 0.5) ? picture.SampleLevel(ls, uv, 0).rgb : 0;
+    bool cross = d.x < 0.002 || d.y < 0.002 || (d.x < 0.007 && d.y > 0.18) || (d.y < 0.007 && d.x > 0.18);
+    seen *= cross ? 0 : 1;
+    return float4(seen * ay.w * (1 - smoothstep(0.85, 1.0, r)), 1);
 }
 )";
 
@@ -888,7 +927,15 @@ struct PassPipe {
 class VulkanBackend final : public Backend {
     std::unique_ptr<vr::OpenXR> xr_;
     bool vr_frame_started_ = false, stereo_frame_ = false;
-    std::array<vr::Eye,2> vr_eyes_;
+    // the left eye (and desktop), the right eye, and while an eye is at a scope, the scope's own picture
+    std::array<vr::Eye,3> vr_eyes_;
+    bool scope_frame_ = false;
+    vr::ScopeView scope_;
+    ImageRef scope_out_[2];  // each eye's picture with the scope's laid on its eyepiece
+    // the views a draw is repeated for, as g_vr_eye numbers them, and how many this frame
+    static constexpr uint32_t kViews[3] = {0, 2, 3};
+    uint32_t Views() const { return !stereo_frame_ ? 1 : scope_frame_ ? 3 : 2; }
+    bool CompositeScope(const Surface& front, Image* (&eyes)[2]);
     bool vr_preview_ = false;
     bool vr_draw_assembled_ = false, vr_geometry_uploaded_ = false;
     std::array<VkBuffer,16> vr_vertex_buffers_{};
@@ -987,7 +1034,7 @@ private:
     Image* Flat(Target& t);
     uint32_t Samples(uint32_t want);
     bool Pass(const char* hlsl, const char* vs_entry, const char* entry, VkFormat rtv, Image* rh, uint32_t w,
-              uint32_t h, Image* const src[3], const float p[8], float blend);
+              uint32_t h, Image* const src[3], const float* p, float blend, uint32_t floats = 8);
     VkPipeline EnsurePassPipeline(const char* hlsl, const char* vs_entry, const char* entry, VkFormat rtv, float blend);
     VkPipeline CreatePassPipeline(const PassPipe& p);
     bool BindTargets(const State& s);
@@ -2457,7 +2504,7 @@ VkPipeline VulkanBackend::EnsurePassPipeline(const char* hlsl, const char* vs_en
 }
 
 bool VulkanBackend::Pass(const char* hlsl, const char* vs_entry, const char* entry, VkFormat rtv, Image* rh,
-                         uint32_t w, uint32_t h, Image* const src[3], const float p[8], float blend) {
+                         uint32_t w, uint32_t h, Image* const src[3], const float* p, float blend, uint32_t floats) {
     VkPipeline pso = EnsurePassPipeline(hlsl, vs_entry, entry, rtv, blend);
     if (!pso) return false;
     Bindings b;
@@ -2466,7 +2513,7 @@ bool VulkanBackend::Pass(const char* hlsl, const char* vs_entry, const char* ent
         Transition(*src[i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         b.views[i] = src[i]->view;
     }
-    b.cb[0] = b.cb[1] = ConstantBuffer(p, 8 * sizeof(float));
+    b.cb[0] = b.cb[1] = ConstantBuffer(p, floats * sizeof(float));
     SetAttachments(rh, nullptr);
     SetFullViewport(w, h);
     if (blend >= 0) {
@@ -3292,7 +3339,7 @@ void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const
     if (stereo_frame_ && (s.vr_space==3 || ((world_pass || s.vr_space==2 || s.vr_space==4) && full) || view_copy)) {
         vr::Pose head{{s.vr_game_head[0],s.vr_game_head[1],s.vr_game_head[2],s.vr_game_head[3]},
                       {s.vr_game_head[4],s.vr_game_head[5],s.vr_game_head[6]},s.vr_game_head[7] != 0};
-        const auto& eye = vr_eyes_[g_vr_eye == 2 ? 1 : 0];
+        const auto& eye = vr_eyes_[g_vr_eye == 3 ? 2 : g_vr_eye == 2 ? 1 : 0];
         if (s.vr_space == 2) correction = vr::HudClip(vr::ReadTracking().head,eye);
         else if (s.vr_space == 3) correction = vr::ObjectClip(head,eye);
         else if (s.vr_space == 4) correction = vr::FaceHudClip(head,eye,vr::kFaceDistance);
@@ -3505,19 +3552,28 @@ void VulkanBackend::StartVrFrame() {
                         {v.pose.position.x,v.pose.position.y,v.pose.position.z},true},
                        v.fov.angleLeft,v.fov.angleRight,v.fov.angleUp,v.fov.angleDown};
     }
+    // A third view, from the scope, only while an eye is at it: it repeats every world draw.
+    scope_ = vr::ReadScope();
+    scope_frame_ = stereo_frame_ && scope_.valid && scope_.at_eye > 0;
+    if (scope_frame_) {
+        float half = std::atan(scope_.field);
+        vr_eyes_[2] = {scope_.camera, -half, half, half, -half};
+    }
 }
 
 void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) {
     StartVrFrame();
     // Both views consume the same protected inputs and uploaded geometry; the desktop mirrors the left eye.
     vr_draw_assembled_=vr_geometry_uploaded_=false;vr_vertex_constants_={};
-    for (uint32_t eye=0;eye<(stereo_frame_ ? 2u : 1u);eye++) {
-        EyeScope scope(eye ? 2 : 0); DrawOne(s,prim,start,count,indices);
+    for (uint32_t view=0;view<Views();view++) {
+        EyeScope scope(kViews[view]); DrawOne(s,prim,start,count,indices);
     }
 }
 
 void VulkanBackend::DrawOne(const State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) {
     if((s.vr_space==3 || s.vr_space==4) && !stereo_frame_) return;
+    // The scope sees the world: not the HUD, VR's own objects, or the first-person gun and arms it is mounted on.
+    if (g_vr_eye == 3 && (s.vr_space >= 2 || NearDepth(s))) return;
     PerfScope perf_draw{g_perf.draw};
     g_perf.draws++;
     if (cap_) CapStep(s.rt);
@@ -3627,8 +3683,8 @@ void VulkanBackend::ClearTarget(Target& t, const State& s, const ClearArgs& c, s
 void VulkanBackend::Clear(const State& s, uint32_t count, const uint8_t* rects, uint32_t flags, uint32_t color, float z,
                           uint32_t stencil) {
     StartVrFrame();
-    for (uint32_t eye=0;eye<(stereo_frame_ ? 2u : 1u);eye++) {
-        EyeScope scope(eye ? 2 : 0); ClearOne(s,count,rects,flags,color,z,stencil);
+    for (uint32_t view=0;view<Views();view++) {
+        EyeScope scope(kViews[view]); ClearOne(s,count,rects,flags,color,z,stencil);
     }
 }
 
@@ -3808,8 +3864,8 @@ void VulkanBackend::CopyByRegion(const Target& src_t, Image* src_res, Target& ds
 void VulkanBackend::Copy(const Surface& src, const Surface& dst, uint32_t count, uint32_t src_rects,
                          uint32_t dst_points) {
     StartVrFrame();
-    for (uint32_t eye=0;eye<(stereo_frame_ ? 2u : 1u);eye++) {
-        EyeScope scope(eye ? 2 : 0); CopyOne(src,dst,count,src_rects,dst_points);
+    for (uint32_t view=0;view<Views();view++) {
+        EyeScope scope(kViews[view]); CopyOne(src,dst,count,src_rects,dst_points);
     }
 }
 
@@ -4045,6 +4101,47 @@ void VulkanBackend::DrawFrame(Target* t, uint32_t bi) {
         vkCmdClearColorImage(cl_, bb.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
     }
     Transition(bb, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+}
+
+// Each eye's picture with the scope's laid on its eyepiece (kScopeHlsl), in scope_out_; eyes then names those.
+bool VulkanBackend::CompositeScope(const Surface& front, Image* (&eyes)[2]) {
+    Image* picture = nullptr;
+    {
+        EyeScope scope(3);
+        if (Target* t = FindTarget(front, false)) picture = Flat(*t);
+    }
+    if (!picture) return false;
+    auto smooth = [](float a, float b, float x) {
+        float t = std::clamp((x - a) / (b - a), 0.f, 1.f);
+        return t * t * (3 - 2 * t);
+    };
+    vr::Quat to_lens = vr::Conjugate(scope_.eyepiece.rotation);
+    for (int i = 0; i < 2; i++) {
+        Image* src = eyes[i];
+        if (!src) continue;
+        ImageRef& out = scope_out_[i];
+        if (!out || out->w != src->w || out->h != src->h || out->format != src->format) {
+            Release(std::move(out));
+            out = CreateImage(src->format, src->w, src->h, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                                                              VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+            if (!out) return false;
+        }
+        const vr::Eye& eye = vr_eyes_[i];
+        vr::Vec3 at = vr::Rotate(to_lens, eye.pose.position - scope_.eyepiece.position);
+        vr::Vec3 axes[3];
+        for (int k = 0; k < 3; k++) axes[k] = vr::Rotate(to_lens, vr::Rotate(eye.pose.rotation, {k == 0 ? 1.f : 0, k == 1 ? 1.f : 0, k == 2 ? 1.f : 0}));
+        // A real scope's exit pupil: the picture darkens as the eye leaves the axis or backs away from the lens.
+        float bright = (1 - smooth(.008f, .025f, std::hypot(at.x, at.y))) * (1 - smooth(.10f, .16f, at.z)) * smooth(-.01f, .01f, at.z);
+        const float p[20] = {std::tan(eye.left), std::tan(eye.right), std::tan(eye.up), std::tan(eye.down),
+                             at.x, at.y, at.z, scope_.radius,
+                             axes[0].x, axes[0].y, axes[0].z, scope_.apparent,
+                             axes[1].x, axes[1].y, axes[1].z, bright,
+                             axes[2].x, axes[2].y, axes[2].z, 0};
+        Image* const sources[3] = {src, picture, nullptr};
+        if (!Pass(kScopeHlsl, "vs", "ps", src->format, out.get(), src->w, src->h, sources, p, -1, 20)) return false;
+        eyes[i] = out.get();
+    }
+    return true;
 }
 
 // what the frame shows: the target made readable, SMAA's blend of it when that is on
@@ -4391,12 +4488,16 @@ void VulkanBackend::Present(const Surface& front) {
     if (ramp_dirty_) UploadGammaRamp();
     Transition(*lut_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
-    if (xr_ && stereo_frame_) for (uint32_t eye=1;eye<=2;eye++) {
-        EyeScope scope(eye == 1 ? 0 : 2);
-        if (Target* target = FindTarget(front,false)) if (Image* image = Flat(*target)) {
-            Transition(*image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-            xr_->CopyEye(int(eye-1),cl_,image->image,image->w,image->h);
-        }
+    // each eye's finished picture, with the scope's on its eyepiece while an eye is at it
+    Image* eyes[2] = {};
+    if (stereo_frame_) for (uint32_t eye=0;eye<2;eye++) {
+        EyeScope scope(kViews[eye]);
+        if (Target* target = FindTarget(front,false)) eyes[eye] = Flat(*target);
+    }
+    if (scope_frame_) CompositeScope(front, eyes);
+    if (xr_ && stereo_frame_) for (uint32_t eye=0;eye<2;eye++) if (Image* image = eyes[eye]) {
+        Transition(*image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        xr_->CopyEye(int(eye),cl_,image->image,image->w,image->h);
     }
 
     uint32_t bi = 0;
@@ -4407,8 +4508,7 @@ void VulkanBackend::Present(const Surface& front) {
             Image& output = *bb_[bi];
             Transition(output,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
             for (uint32_t eye=1;eye<=2;eye++) {
-                EyeScope scope(eye == 1 ? 0 : 2);
-                if (Target* target = FindTarget(front,false)) if (Image* image = Flat(*target)) {
+                if (Image* image = eyes[eye-1]) {
                     Transition(*image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
                     VkImageBlit blit{};
                     blit.srcSubresource=blit.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};

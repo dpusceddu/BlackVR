@@ -13,5 +13,7 @@ void VrDrawReticle();
 void VrTick(X86Context&);
 void VrRig(bool begin);
 void VrCameraState();
+// The held weapon's zoom this frame, 1 unless aiming, for the scope's picture.
+void VrSetZoom(float zoom);
 void VrWeaponUpdate(X86Context&,uint8_t* base);
 }
