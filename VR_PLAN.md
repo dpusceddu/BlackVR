@@ -39,6 +39,7 @@ Needs the headset:
 - The latest fixes to the M9, grenade launcher, revolver and P90.
 - Recoil and smoothing feel.
 - The revolver flick, tipping its old speedloader out, and flicking the loaded cylinder shut.
+- Tipping the grenade launcher's fired shell out.
 - The P90's slide-on magazine.
 - The chest suppressor's position.
 - The watch's readability.

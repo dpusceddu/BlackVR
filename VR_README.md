@@ -111,8 +111,9 @@ A flick to the right also shuts the cylinder without loading; the revolver is th
 
 **Grenade launcher**
 1. After a shot, grip anywhere from its grip along the barrel and push forward about 14 cm to open it. While it is loaded, hold right A as you push.
-2. Push a grenade, nose first, into the back of the barrel.
-3. Pull the barrel back to close it. Your hand keeps hold of the gun afterwards.
+2. After a shot, tip the muzzle up, past 45 degrees, to let the fired shell fall out. Until it does, you can't take a new grenade.
+3. Push a grenade, nose first, into the back of the barrel.
+4. Pull the barrel back to close it. Your hand keeps hold of the gun afterwards.
 
 **RPG.** Push the rocket into the front of the tube, tail first.
 

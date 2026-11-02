@@ -268,7 +268,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             fitted ? SuppressorPlace::Muzzle:tracking.head.valid ? SuppressorPlace::Chest:SuppressorPlace::None;
         if(frame.suppressor==SuppressorPlace::Chest) frame.suppressor_pose=SuppressorOnChest(tracking.head,body_yaw);
         if(frame.suppressor==SuppressorPlace::Muzzle) frame.suppressor_pose=Attach(frame.aim,{{},frame.profile.muzzle,true});
-        // The emptied cylinder's speedloader falls out of its back once the muzzle points 45 degrees up or more.
+        // The emptied cylinder's speedloader, or the launcher's fired case, falls out of the back once the muzzle points
+        // 45 degrees up or more.
         if(frame.phase!=ReloadPhase::Removed) frame.spent_in=false;
         if(frame.profile.breech_swing!=0 && frame.phase==ReloadPhase::NeedsRack) frame.magazine=SocketPose(frame.profile.feed,frame.aim,1);
         if(frame.spent_in) {
@@ -553,10 +554,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     if(frame.phase==ReloadPhase::Ready && (profile.loader==Loader::Magazine || profile.breech) && eject) {
         if(ammo.reserve+ammo.loaded<=65535) {
             empty_reload=ammo.loaded==0 || profile.breech; // an opened breech always needs closing
-            frame.shell_out=profile.sliding_barrel && ammo.loaded==0; // the fired grenade's case
+            // An opened cylinder keeps its speedloader, and an opened launcher its fired grenade's case, until tipped out.
+            frame.spent_in=profile.breech_swing!=0 || (profile.sliding_barrel && ammo.loaded==0);
             ammo.reserve+=ammo.loaded;ammo.loaded=0; // retained rounds return to the pouch, once
             frame.phase=ReloadPhase::Removed;frame.sounds|=SoundUnload;mechanics.rail={};racking=false;frame.mechanism_pull=0;
-            frame.spent_in=profile.breech_swing!=0;
             if(profile.loader==Loader::Magazine && !profile.breech && profile.socketed) {
                 // Out of the well along its path, with a slight tumble.
                 drop={0,SocketPose(profile.feed,frame.aim,1),Rotate(frame.aim.rotation,SocketAxis(profile.feed)*-.6f),

@@ -94,8 +94,8 @@ struct WeaponFrame {
     float hand_closure=0,seating=0;
     bool magazine_guided=false,slide_grabbed=false;
     bool magazine_dropping=false; // an ejected magazine falls from the well; `magazine` is its pose
-    // An opened cylinder still holds the last speedloader and its rounds, at its seat (`magazine`), until the
-    // muzzle is tipped up and they fall out
+    // An opened cylinder still holds the last speedloader and its rounds, and an opened launcher its fired grenade's
+    // case, at the seat (`magazine`), until the muzzle is tipped up and they fall out
     bool spent_in=false;
     bool manual_pump=false;
     Vec3 support_shift; // where along the bore the support hand holds, from the support palm, in the gun frame

@@ -138,7 +138,9 @@ void DrawOverlay(X86Context& ctx, uint8_t*) {
         bool tube=profile.loader==vr::Loader::Tube,cylinder=profile.breech_swing!=0,barrel=profile.breech && !cylinder,
             rocket=profile.loader==vr::Loader::Single && !barrel;
         switch(weapon.phase) {
-        case vr::ReloadPhase::Removed:hint=weapon.spent_in ? "TIP MUZZLE UP TO EMPTY CYLINDER":"GRIP AMMUNITION AT LEFT HIP";break;
+        case vr::ReloadPhase::Removed:
+            hint=!weapon.spent_in ? "GRIP AMMUNITION AT LEFT HIP":cylinder ? "TIP MUZZLE UP TO EMPTY CYLINDER":"TIP MUZZLE UP TO DROP SHELL";
+            break;
         case vr::ReloadPhase::FreshMagazine:
             if(!profile.socketed) hint=tube ? "INSERT SHELL AND RELEASE GRIP":"RELEASE GRIP AT MAGAZINE WELL";
             else if(weapon.magazine_guided) hint=tube ? "PUSH SHELL INTO LOADING GATE":rocket ? "PUSH ROCKET INTO TUBE":

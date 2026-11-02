@@ -547,13 +547,13 @@ static void CheckSupportHolds() {
     Require(half.two_handed && half.phase==vr::ReloadPhase::Ready && std::fabs(half.breech_open-.06f/.14f)<.04f &&
         std::fabs(half.support_shift.z-(-.30f+.1254f-.06f))<.01f,"pushed part of the way, the barrel and the hand follow it");
     auto opened=push_from(99,full,{-.0175f,-.03f,-.30f},.12f);
-    Require(opened.phase==vr::ReloadPhase::Removed && full.loaded==0 && full.reserve==6 && opened.shell_out,
-        "pushed most of the way, the breech opens and throws out the fired case");
+    Require(opened.phase==vr::ReloadPhase::Removed && full.loaded==0 && full.reserve==6 && !opened.shell_out && opened.spent_in &&
+        vr::PresentAmmo(opened)==vr::AmmoPresentation::Held,"pushed most of the way, the breech opens and keeps the fired case");
     auto held_shut=push_from(103,locked,{-.0175f,-.03f,-.30f},.12f);
     Require(held_shut.two_handed && held_shut.phase==vr::ReloadPhase::Ready && held_shut.breech_open==0 && locked.loaded==1,
         "a loaded launcher's barrel is locked");
     auto unloaded=push_from(104,released,{-.0175f,-.03f,-.30f},.12f,true);
-    Require(unloaded.phase==vr::ReloadPhase::Removed && released.loaded==0 && released.reserve==6,
+    Require(unloaded.phase==vr::ReloadPhase::Removed && released.loaded==0 && released.reserve==6 && !unloaded.spent_in,
         "with its release held, a loaded launcher's barrel opens and its grenade goes back to the pouch");
     auto grip_push=push_from(100,from_grip,grl_support,.12f);
     Require(grip_push.phase==vr::ReloadPhase::Removed && from_grip.reserve==6,"pushed from its grip, the breech opens too");
@@ -680,6 +680,7 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
     bool ejects=profile.loader==vr::Loader::Magazine || profile.breech;
     auto on_barrel=[&](float ahead) {return vr::Attach(gun,{{},profile.support_palm+vr::Vec3{0,0,-ahead},true}).position;};
     auto eject=[&] {
+        bool fired=ammo.loaded==0;
         if(profile.sliding_barrel) {
             // A sliding barrel is pushed open by the hand bracing it, its lock released while it is loaded.
             left.squeeze=0;left.grip={gun.rotation,on_barrel(.20f),true};tick();left.squeeze=1;tick();
@@ -689,10 +690,11 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
         } else {tracking.hands[1].primary=true;for(int i=0;i<9;i++) tick();tracking.hands[1].primary=false;}
         tick();tick();auto opened=tick();
         Require(!profile.breech || opened.breech_open>.999f,"ejecting opens the breech");
-        if(profile.breech_swing) {
-            // The last speedloader stays in the open cylinder, and no fresh one can be taken, until the muzzle tips up.
-            Require(opened.spent_in && vr::PresentAmmo(opened)==vr::AmmoPresentation::Held,"the emptied cylinder still holds its speedloader");
-            retrieve();Require(tick().phase==vr::ReloadPhase::Removed,"no speedloader is taken while the old one is in");
+        if(profile.breech_swing || (profile.sliding_barrel && fired)) {
+            // The last speedloader stays in the open cylinder, or the fired case in the launcher, and no fresh
+            // ammunition can be taken, until the muzzle tips up.
+            Require(opened.spent_in && vr::PresentAmmo(opened)==vr::AmmoPresentation::Held,"the opened breech still holds its spent ammunition");
+            retrieve();Require(tick().phase==vr::ReloadPhase::Removed,"no ammunition is taken while the spent is in");
             left.squeeze=0;left.grip={{},{-.25f,1.3f,-.4f},true};
             auto& right=tracking.hands[1];
             right.aim.rotation=right.grip.rotation=Turn({1,0,0},.6f);
@@ -701,7 +703,7 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
             auto tipped=tick();
             Require(!tipped.spent_in && tipped.magazine_dropping,"tipped 57 degrees up it falls out");
             right.aim.rotation=right.grip.rotation={};for(int i=0;i<20;i++) tick();
-        }
+        } else Require(!opened.spent_in,"an opened breech holds nothing spent when its round goes back to the pouch");
     };
     // A loaded cylinder waits open: a still hand flicks it to the right to shut it, then rolls back slowly.
     auto flick_shut=[&] {
