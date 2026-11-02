@@ -187,6 +187,7 @@ RECOMP SETTINGS → VR DEBUG (`src/common/menu.cpp`) makes requests that `VrTick
   - The state file reports what is drawn as well as what the logic uses (`drawn_*`, `socket_reading`). It is written to a temporary file and renamed, as the pose file is.
   - `XBE_SNAPSHOT=N` saves the window every N seconds and keeps the last 32 (`XBE_SNAPSHOT_KEEP`).
 - **`tools/vr-preview/weapons.py`** drives all 17 weapon types the way a player does, in about 12 minutes per seed. It aims at what the game draws, never at the logic's own constants, with hands that miss by up to 3 cm and 15 degrees and glide between poses. It stops its preview when it ends.
+- **`tools/vr-preview/mesh.py`** reads a held gun's first-person mesh, skinned with its posed palette, in the muzzle frame VR draws it in. It prints each bone's bounds, a side profile along the barrel, and each part's vertex buffer with the area its faces turn each way.
 - **`tools/vr-preview/crouch.py`** lowers the simulated head from 1.65 m to 0.45 m and back. It checks the player's height, the capsule and the eyes' height in the world at each step, then walks at the lowest height to check the feet stay on the floor.
 - **Lessons.**
   - Checks that derive targets from the interaction's constants passed a gun placed 47 cm off. Aim at the drawn geometry.
