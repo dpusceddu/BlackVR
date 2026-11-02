@@ -1,4 +1,5 @@
 #include "vr/weapons.h"
+#include "core/log.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
@@ -213,7 +214,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // The smoothed turning: the gun's rotation filtered with a cutoff that rises with its filtered turning speed.
     static Quat steady_rotation;static float steady_speed=0;static bool steady_known=false;
     static Quat last_right;static bool right_known=false; // the right controller's last turn, for a flick
-    static int flick_steps=0;static float flick_roll=0;   // and the fast roll so far, positive to the left
+    static int flick_steps=0;static float flick_roll=0;   // and a flick's roll so far, positive to the left, and its fast updates
+    static float flick_age=0,flick_peak=0;                 // how long it has rolled, and its fastest roll
     static float flick_calm=0,flick_wait=0;                // how long the roll has been slow, and before the next flick
     // Interaction primitives own their state; it never outlives the weapon generation.
     // The suppressor in the left hand, held where the hand took hold of it, on the muzzle's path while
@@ -234,7 +236,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         equipped_name=name;frame={};frame.id=id;frame.generation=++generation;frame.profile=Profile(name);mechanics={};drop={};
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
         empty_reload=racking=pump_back=spent=leaving=suppressor_held=suppressor_leaving=false;held_rounds=-1;barrel_push=0;rehold=false;
-        kick=kick_rate=0;steady_known=right_known=false;flick_steps=0;flick_roll=0;flick_calm=flick_wait=0;
+        kick=kick_rate=0;steady_known=right_known=false;flick_steps=0;flick_roll=0;flick_age=flick_peak=0;flick_calm=flick_wait=0;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=tracking.hands[0].grip.valid;
     }
     {
@@ -355,10 +357,12 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     bool eject=right.primary && !eject_sent && tracking.display_seconds-eject_start>=.35;
     if(eject) eject_sent=true;
     // A revolver's cylinder also swings out on a flick of the gun to the left, and in on a flick to the right,
-    // loaded or not: a roll of its top faster than 6 radians a second for two updates or more, 40 degrees in all,
-    // started from a hand that has rolled slower than 3 radians a second for 0.15 s. The hand rolling back after a
-    // flick, ordinary handling and a controller that jumps in one update (a tracking glitch) are not flicks, and
-    // none counts for half a second after one.
+    // loaded or not. A flick starts from a hand that has rolled slower than 3 radians a second for 0.15 s, its top
+    // rolling faster than that and passing 6 radians a second within 0.08 s, and counts once it has rolled 40 degrees
+    // one way with two updates or more above 6. The whole roll counts, not only its fastest part: a hand speeds up
+    // and slows down, and its fast middle alone was short of 40 degrees. The hand rolling back after a flick,
+    // ordinary handling, a slow wind-up and a controller that jumps in one update (a tracking glitch) are not
+    // flicks, and none counts for half a second after one. Each fast roll is logged, counted or not.
     bool close=false;
     if(right_known && dt>0 && frame.profile.breech_swing!=0 &&
        (frame.phase==ReloadPhase::Ready || frame.phase==ReloadPhase::Removed || frame.phase==ReloadPhase::NeedsRack)) {
@@ -367,15 +371,23 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         Vec3 axis{turn.x,turn.y,turn.z};float angle=2*std::atan2(axis.Length(),turn.w);
         float roll=axis.Length()>1e-6f ? Dot(axis*(1/axis.Length()),Rotate(right.aim.rotation,{0,0,1}))*angle/dt:0;
         flick_wait=std::max(0.f,flick_wait-dt);
-        bool fast=std::fabs(roll)>6.f;
-        if(fast && flick_steps>0 && (roll>0)==(flick_roll>0)) {flick_steps++;flick_roll+=roll*dt;}
-        else if(fast && flick_steps==0 && flick_calm>=.15f && flick_wait<=0) {flick_steps=1;flick_roll=roll*dt;}
-        else flick_steps=0,flick_roll=0;
-        flick_calm=std::fabs(roll)<3.f ? flick_calm+dt:0;
+        bool moving=std::fabs(roll)>3.f,fast=std::fabs(roll)>6.f;
+        auto end=[&](const char* why) {
+            if(flick_peak>6.f) LOGR("VR flick %s: %.0f degrees %s, %d fast updates, %.2f s, peak %.1f rad/s",why,
+                std::fabs(flick_roll)*57.3f,flick_roll>0 ? "left":"right",flick_steps,flick_age,flick_peak);
+            flick_age=flick_roll=flick_peak=0;flick_steps=0;
+        };
+        if(flick_age>0 && moving && (roll>0)==(flick_roll>0)) {flick_age+=dt;flick_roll+=roll*dt;flick_steps+=fast;}
+        else if(flick_age>0) end("not counted");
+        else if(moving && flick_calm>=.15f && flick_wait<=0) {flick_age=dt;flick_roll=roll*dt;flick_steps=fast;}
+        else if(fast && flick_calm>=.15f) LOGR("VR flick ignored: %.2f s after the last",.5f-flick_wait);
+        flick_peak=flick_age>0 ? std::max(flick_peak,std::fabs(roll)):0;
+        if(flick_age>.08f && flick_steps==0) end("not counted, wound up slowly");
+        flick_calm=moving ? 0:flick_calm+dt;
         if(flick_steps>=2 && std::fabs(flick_roll)>=.7f) {
-            (flick_roll>0 ? eject:close)=true;flick_steps=0;flick_roll=0;flick_wait=.5f;
+            (flick_roll>0 ? eject:close)=true;end("counted");flick_wait=.5f;
         }
-    } else flick_steps=0,flick_roll=0,flick_calm=0;
+    } else flick_age=flick_roll=flick_peak=0,flick_steps=0,flick_calm=0;
     last_right=right.aim.rotation;right_known=true;
     // A barrel that slides open (BG1_GRL) is opened by hand, not by the button, which only releases its lock.
     if(frame.profile.sliding_barrel) eject=false;

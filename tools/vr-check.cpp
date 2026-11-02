@@ -965,6 +965,12 @@ static void CheckRevolverFlick() {
         int steps=std::max(1,int(std::fabs(by)/rate*60+.5f));
         for(int i=0;i<steps;i++) {at+=by/steps;tick();}
     };
+    // roll `by` radians over `seconds` as a hand does, speeding up and slowing down, after the hand has rested
+    auto swing=[&](float by,float seconds) {
+        hold(.6f);sounds=0;
+        int steps=int(seconds*60+.5f);float from=at;
+        for(int i=1;i<=steps;i++) {float t=float(i)/steps;at=from+by*(t-std::sin(6.2831853f*t)/6.2831853f);tick();}
+    };
     auto shut=[&] {return gun.phase==vr::ReloadPhase::Ready;};
     auto open=[&] {return gun.phase==vr::ReloadPhase::Removed;};
     roll(.5f,.5f);Require(shut(),"rolling the revolver slowly leaves it shut");
@@ -982,6 +988,10 @@ static void CheckRevolverFlick() {
     roll(-.9f,9);
     Require(shut() && ammo.loaded==0 && ammo.reserve==24 && (sounds&vr::SoundClose),"flicking it to the right swings the empty cylinder shut");
     roll(.9f,9);Require(open() && ammo.loaded==0 && ammo.reserve==24,"a flick to the left opens it again");
+    // A hand's flick: 45 degrees in 0.16 s, peaking near 10 rad/s, about a third of it slower than 6.
+    swing(-.785f,.16f);Require(shut(),"a hand's flick of 45 degrees to the right shuts it");
+    swing(.785f,.16f);Require(open(),"a hand's flick of 45 degrees to the left opens it");
+    swing(-.5f,.16f);Require(open(),"a hand's flick of 29 degrees leaves it open");
     checking="";
 }
 // The gun's turning is smoothed: a tremor of the controller is damped, a deliberate turn followed closely,
