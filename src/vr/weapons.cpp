@@ -56,6 +56,9 @@ WeaponProfile Profile(const std::string& name) {
     // The sniper rifle's scope, measured from its first-person mesh (tools/vr-preview/mesh.py): its axis 6.2 cm
     // above the bore, the eyepiece's rear face 76.5 cm and the objective 50 cm behind the muzzle.
     if(code=="SNR") {p.scope=true;p.eyepiece={0,.062f,.765f};p.objective={0,.062f,.50f};p.eyepiece_radius=.018f;}
+    // Its gun part, the first of the mesh's two (the arms are the second), has 946 cm2 of faces turned left and 163
+    // turned right (tools/vr-preview/mesh.py).
+    if(code=="SNR") p.open_part=0;
     // Socketed loading and rail actions.
     // The authored pistol is braced below and beside its grip, where the left hand cups the right's fingers.
     if(p.pistol_grasp.enabled) {p.socketed=p.action=true;p.feed=PistolWell();p.rail=PistolSlide();p.support_palm={-.05f,-.05f,0};}
@@ -153,6 +156,16 @@ ScopeView Scope(const WeaponFrame& weapon,const Pose& head,float zoom) {
     }
     view.valid=true;
     return view;
+}
+
+OpenSide OpenSidePlane(const WeaponFrame& weapon) {
+    OpenSide side;
+    if(weapon.profile.open_part<0 || !weapon.aim.valid) return side;
+    auto gun=DrawnAim(weapon);
+    side.point=Attach(gun,{{},weapon.profile.muzzle,true}).position;
+    side.normal=Rotate(gun.rotation,{1,0,0});
+    side.valid=true;
+    return side;
 }
 
 const char* PhaseName(ReloadPhase phase) {

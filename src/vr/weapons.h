@@ -58,6 +58,8 @@ struct WeaponProfile {
     // centre, on the scope's axis. The scope magnifies at the game's own zoom.
     bool scope=false;
     Vec3 eyepiece,objective;float eyepiece_radius=0;
+    // The first-person mesh's part (one draw) that has faces only on the gun's left side, -1 none
+    int open_part=-1;
 };
 WeaponProfile Profile(const std::string& name);
 // Take registered palms. A native support palm counts only where it lies on the gun, more than
@@ -125,6 +127,9 @@ inline Vec3 AimPoint(const WeaponFrame& weapon,float distance=12.f) {
 // The held gun's scope view at the game's zoom, and how squarely either eye sits behind its eyepiece. Invalid
 // without a scope.
 ScopeView Scope(const WeaponFrame& weapon,const Pose& head,float zoom);
+// The plane through the drawn gun's bore, upright in the gun, that its open part is mirrored across. Invalid
+// without an open part; the caller fills in the part's vertices.
+OpenSide OpenSidePlane(const WeaponFrame& weapon);
 const char* PhaseName(ReloadPhase phase);
 bool ManualReloadEnabled();
 // The held gun's turning is smoothed while the hand is nearly still, as a small controller's tremor turns a

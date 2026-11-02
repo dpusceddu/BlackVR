@@ -9,7 +9,7 @@ namespace vr {
 namespace {
 std::mutex lock; Tracking current,game_tracking; Scene scene; std::array<std::array<float,2>,2> haptics{};
 Forearm left_forearm; std::chrono::steady_clock::time_point left_forearm_time;
-Vec3 origin; float crouch_view=0; ScopeView scope;
+Vec3 origin; float crouch_view=0; ScopeView scope; OpenSide open_side;
 }
 Tracking ReadTracking() { std::lock_guard guard(lock); return current; }
 Tracking ReadGameTracking() {std::lock_guard guard(lock);return game_tracking;}
@@ -30,6 +30,8 @@ std::array<float,2> TakeHaptic(int hand) {
 Scene ReadScene() {std::lock_guard guard(lock);return scene;}
 void SetScope(const ScopeView& view) {std::lock_guard guard(lock);scope=view;}
 ScopeView ReadScope() {std::lock_guard guard(lock);return scope;}
+void SetOpenSide(const OpenSide& side) {std::lock_guard guard(lock);open_side=side;}
+OpenSide ReadOpenSide() {std::lock_guard guard(lock);return open_side;}
 void PublishLeftForearm(const Forearm& forearm) {
     std::lock_guard guard(lock);left_forearm=forearm;left_forearm_time=std::chrono::steady_clock::now();
 }

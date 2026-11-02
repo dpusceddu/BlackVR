@@ -893,6 +893,14 @@ void VrTick(X86Context& ctx) {
     if(immersive && weapon) PlayReloadSounds(ctx,name,interaction.sounds,R32(player+0x328));
     if(immersive && weapon && interaction.shell_out) ThrowOut(ctx,player,weapon);
     vr::SetScope(immersive && weapon ? vr::Scope(interaction,tracking.head,g_zoom) : vr::ScopeView{});
+    {
+        vr::OpenSide side=immersive && weapon ? vr::OpenSidePlane(interaction) : vr::OpenSide{};
+        uint32_t mesh=side.valid && R32(player+0x320) ? R32(R32(player+0x320)) : 0;
+        int part=interaction.profile.open_part;
+        if(mesh && uint32_t(part)<R32(mesh+0x24)) side.vertices=mem::VirtualFromPhysical(R32(R32(mesh+0x1C)+part*28+4));
+        side.valid=side.vertices!=0;
+        vr::SetOpenSide(side);
+    }
     // A pump worked by hand fires again as soon as its stroke returns, not once the shot's wait (which
     // covers BG1_RM1's own animated stroke) runs out.
     if(immersive && weapon && interaction.manual && interaction.manual_pump && interaction.profile.pump &&
@@ -922,6 +930,7 @@ void VrTick(X86Context& ctx) {
         std::fprintf(output,"page=%s\nplaying=%d\nworld=%08X\nworld_state=%X\nplayer=%08X\nweapon=%08X\nweapon_name=%s\nweapon_state=%u\nmagazine=%08X\nclip=%u\nreserve=%u\ncapacity=%u\nburst_remaining=%u\n",
             page.c_str(),immersive,world,state,player,weapon,name.c_str(),weapon ? R32(weapon+0xD8) : 0,
             magazine,clip,reserve,data ? R32(data+0x60) : 0,magazine ? R32(magazine+0x14) : 0);
+        std::fprintf(output,"open_side=%d\n",vr::ReadOpenSide().valid);
         auto scope=vr::ReadScope();const auto& lens=scope.eyepiece;
         std::fprintf(output,"scope=%d\nscope_at_eye=%.3f\nscope_field=%.4f\nzoom=%.3f\nscope_eyepiece=%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",
                      scope.valid,scope.at_eye,scope.field,g_zoom,lens.position.x,lens.position.y,lens.position.z,

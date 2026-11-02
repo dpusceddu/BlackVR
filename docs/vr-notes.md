@@ -52,7 +52,9 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
     - a tracer's start.
   - The fitted suppressor is queued with a pointer to the locator matrix and drawn later. While the gun is submitted, the animation's locator pointer is swapped for a stand-in guest block holding the tracked muzzle, and it stays valid until the next frame.
 - **Gun parts.** The rig parks props about 30 cm below the gun, out of its camera's sight: the revolver's spent speedloader and the BNS's `GrenadeShell`. Any part more than 20 cm below the bore is not drawn, unless it is ammunition in the hand.
-- **The sniper rifle's open side.** Its gun part, the first of the mesh's two (the arms are the second), has 946 cm² of faces turned left and 163 turned right (`mesh.py`). Filling the right side would take a second, mirrored draw of that part.
+- **The sniper rifle's open side.** Its gun part, the first of the mesh's two (the arms are the second), has 946 cm² of faces turned left and 163 turned right (`mesh.py`).
+  - Each tick the game publishes the part's vertex data address and the plane through the drawn bore, upright in the gun (`vr::OpenSide`).
+  - The Vulkan renderer draws a first-person draw from that vertex data a second time in each eye. That draw is reflected across the plane in the game's view space (`GameViewReflection`), with its culling turned over. The right side is therefore the left's mirror image.
 
 ## HUD
 
@@ -197,7 +199,7 @@ RECOMP SETTINGS → VR DEBUG (`src/common/menu.cpp`) makes requests that `VrTick
   - `XBE_SNAPSHOT=N` saves the window every N seconds and keeps the last 32 (`XBE_SNAPSHOT_KEEP`).
 - **`tools/vr-preview/weapons.py`** drives all 17 weapon types the way a player does, in about 12 minutes per seed. It aims at what the game draws, never at the logic's own constants, with hands that miss by up to 3 cm and 15 degrees and glide between poses. It stops its preview when it ends.
 - **`tools/vr-preview/mesh.py`** reads a held gun's first-person mesh, skinned with its posed palette, in the muzzle frame VR draws it in. It prints each bone's bounds, a side profile along the barrel, and each part's vertex buffer with the area its faces turn each way.
-- **`tools/vr-preview/scope.py`** gives the sniper rifle and puts the right eye 7 cm behind its eyepiece, at X2 and then X5, and back at rest. It prints the renderer's CPU time and draws, `at_eye`, the zoom and the picture's field, and saves snapshots.
+- **`tools/vr-preview/scope.py`** gives the sniper rifle and puts the right eye 7 cm behind its eyepiece, at X2 and then X5, and back at rest. It prints the renderer's CPU time and draws, `at_eye`, the zoom and the picture's field, and saves snapshots. Last it looks at the rifle from 30 cm to its right.
 - **`tools/vr-preview/crouch.py`** lowers the simulated head from 1.65 m to 0.45 m and back. It checks the player's height, the capsule and the eyes' height in the world at each step, then walks at the lowest height to check the feet stay on the floor.
 - **Lessons.**
   - Checks that derive targets from the interaction's constants passed a gun placed 47 cm off. Aim at the drawn geometry.

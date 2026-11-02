@@ -161,7 +161,6 @@ Options → RECOMP SETTINGS → **VR DEBUG**, in the pause menu, the main menu o
 ## Known limitations
 
 - Recoil, smoothing and the latest weapon fixes have not yet been tried in the headset.
-- The sniper rifle's right side is open, because its model has faces only where the game's camera sees it.
 - The sniper scope hasn't been tried in a headset yet. With an eye at it, the world is drawn a third time, which costs about 6.5 ms of CPU a frame in the first room.
 - Dropped magazines fall for a second and vanish; nothing rests on the floor.
 - Only the pistol magazine and SPAS shell are held with authored fingers.

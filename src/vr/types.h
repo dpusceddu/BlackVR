@@ -65,6 +65,15 @@ struct ScopeView {
 };
 void SetScope(const ScopeView& view);
 ScopeView ReadScope();
+// A drawn gun's mesh part modelled on its left side only, by the address of its vertex data, and the plane through
+// the bore, in tracking space, that VR mirrors it across to close the right side.
+struct OpenSide {
+    uint32_t vertices=0;
+    Vec3 point, normal;
+    bool valid=false;
+};
+void SetOpenSide(const OpenSide& side);
+OpenSide ReadOpenSide();
 void SetGameplay(bool playing, uint32_t weapon);
 // The drawn left forearm in tracking space, as the arm was last posed: the wrist joint and the elbow. Read back
 // invalid once no arm has been posed for a quarter of a second.

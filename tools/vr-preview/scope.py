@@ -4,6 +4,8 @@ Gives BG1_SNR and holds it level, then compares the rifle at rest with the right
 looking down the scope, at the first zoom and after the right stick steps it to X5. For each it prints the
 renderer's draws and CPU milliseconds a frame (from XBE_PERF), how squarely the eye sits at the scope, the game's
 zoom and the scope picture's field, and copies a snapshot. At the eye the game must aim (zoom over 1); at rest not.
+Last it looks at the rifle from 30 cm to its right, where the model has few faces and VR mirrors its left side
+(`open_side` must be on).
 
     python3 tools/vr-preview/scope.py [--keep] [--pictures DIR]
 """
@@ -49,6 +51,13 @@ def behind_eyepiece(p, s, relief=.07):
     eye = lens.apply((0, 0, relief))
     p.head = sub(eye, qrot(qeuler(p.head_yaw, p.head_pitch), (.032, 0, 0)))
 
+def beside(p, s, out=.30, ahead=.25):
+    """Put the head `out` to the right of the eyepiece and `ahead` of it towards the muzzle, looking at the rifle."""
+    lens = s.pose('scope_eyepiece')
+    left = qrot(lens.rotation, (-1, 0, 0))
+    p.head_yaw = math.degrees(math.atan2(-left[0], -left[2])); p.head_pitch = 0.0
+    p.head = lens.apply((out, 0, -ahead))
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--keep', action='store_true', help='leave the preview running afterwards')
@@ -61,12 +70,13 @@ def main():
     try:
         p.left = Hand(REST); p.right = Hand(AIM); p.head_pitch = 0.0; s = p.give(GUN)
         print(f'{GUN}: aim zoom {zoom(p.guest()):.2f}', flush=True)
-        for name in ('rest', 'at-eye', 'at-eye-x5', 'rest-again'):
+        for name in ('rest', 'at-eye', 'at-eye-x5', 'rest-again', 'right-side'):
             if name == 'at-eye-x5':  # still at the eye, once the first zoom has settled the right stick up steps it
                 p.right.stick_y = 1.0; p.step(.5); p.right.stick_y = 0.0
             else:
                 p.head, p.head_yaw, p.head_pitch = HEAD, 0.0, 0.0
                 if name == 'at-eye': behind_eyepiece(p, p.step(1.0))
+                if name == 'right-side': beside(p, p.step(1.0))
             s = p.step(2.0)
             if name.startswith('at-eye'): behind_eyepiece(p, s); s = p.step(1.0)
             since = log_clock(log); time.sleep(4.5)
@@ -75,9 +85,11 @@ def main():
             at_eye, field, game_zoom = float(s['scope_at_eye']), float(s['scope_field']), float(s['zoom'])
             want = name.startswith('at-eye')
             ok = (at_eye > .5) == want and (game_zoom > 1.5) == want and (name != 'at-eye-x5' or game_zoom > 4)
+            ok = ok and s['open_side'] == '1'
             failures += not ok
             print(f'{"ok  " if ok else "FAIL"} {name}: {host:.2f} ms host a frame, {draws:.0f} draws a frame; '
-                  f'at eye {at_eye:.2f}, zoom {game_zoom:.2f}, picture half field {math.degrees(math.atan(field)):.1f} degrees', flush=True)
+                  f'at eye {at_eye:.2f}, zoom {game_zoom:.2f}, picture half field {math.degrees(math.atan(field)):.1f} degrees, '
+                  f'open side {s["open_side"]}', flush=True)
             if args.pictures:
                 args.pictures.mkdir(parents=True, exist_ok=True); p.snapshot(args.pictures / f'{name}.bmp')
     finally:

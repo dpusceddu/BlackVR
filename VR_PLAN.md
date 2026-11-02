@@ -60,7 +60,6 @@ Gameplay:
 
 Rendering:
 - 72 Hz in combat, and adjustable resolution.
-- The sniper rifle's open right side, which needs a mirrored draw.
 - The scope's third view costs about 6.5 ms of CPU a frame; it could cull to its narrow field.
 - Screen-space lens flares, if any level uses them.
 

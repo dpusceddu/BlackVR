@@ -56,6 +56,21 @@ inline Matrix EyeClip(const std::array<float,16>& projection,const Pose& game_he
     headset.m[8]=-(r+l)/(r-l);headset.m[9]=-(u+d)/(u-d);
     return Product(Product(inverse,view),headset);
 }
+// A reflection across a plane given in tracking space, as it acts in the game's view from `game_head`, which is
+// left handed with +Z forward
+inline Matrix GameViewReflection(const Pose& game_head,Vec3 point,Vec3 normal) {
+    auto view=[&](Vec3 v) {v=Rotate(Conjugate(game_head.rotation),v);v.z=-v.z;return v;};
+    Vec3 n=view(normal);n=n*(1/std::max(n.Length(),1e-6f));
+    Vec3 o=view(point-game_head.position);
+    const float a[3]={n.x,n.y,n.z};
+    float d=o.x*n.x+o.y*n.y+o.z*n.z;
+    Matrix result=Matrix::Identity();
+    for(int r=0;r<3;r++) {
+        for(int c=0;c<3;c++) result.m[r*4+c]-=2*a[r]*a[c];
+        result.m[12+r]=2*d*a[r];
+    }
+    return result;
+}
 // The HUD on a plane 2.5 m ahead of the head, the screen 4 m by 2.25 m on it and 15 cm low
 inline Matrix HudClip(const Pose& head,const Eye& eye) {
     Matrix projection;projection.m={1,0,0,0,0,1,0,0,0,0,1.00016f,1,0,0,-.08001f,0};

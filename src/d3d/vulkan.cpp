@@ -936,6 +936,10 @@ class VulkanBackend final : public Backend {
     static constexpr uint32_t kViews[3] = {0, 2, 3};
     uint32_t Views() const { return !stereo_frame_ ? 1 : scope_frame_ ? 3 : 2; }
     bool CompositeScope(const Surface& front, Image* (&eyes)[2]);
+    // a gun part modelled on one side only, drawn a second time mirrored across its bore to close the other
+    vr::OpenSide open_side_;
+    bool mirrored_ = false;
+    bool OpenSide(const State& s) const;
     bool vr_preview_ = false;
     bool vr_draw_assembled_ = false, vr_geometry_uploaded_ = false;
     std::array<VkBuffer,16> vr_vertex_buffers_{};
@@ -3108,6 +3112,7 @@ void VulkanBackend::BuildPipelineKey(const State& s, const Assembled& a, uint64_
     KeyBlend(s, k);
     if (k.has_ds) KeyDepthStencil(s, a, k);
     KeyRasterizer(s, a, k);
+    if (mirrored_) k.ccw = !k.ccw;  // a reflection turns the winding over
 }
 
 
@@ -3343,8 +3348,12 @@ void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const
         if (s.vr_space == 2) correction = vr::HudClip(vr::ReadTracking().head,eye);
         else if (s.vr_space == 3) correction = vr::ObjectClip(head,eye);
         else if (s.vr_space == 4) correction = vr::FaceHudClip(head,eye,vr::kFaceDistance);
-        else {
-            if (head.valid) correction=vr::EyeClip(s.transforms[kTsProjection],head,eye);
+        else if (head.valid) {
+            correction=vr::EyeClip(s.transforms[kTsProjection],head,eye);
+            vr::Matrix inverse;
+            if (mirrored_ && vr::Inverse(vr::Matrix{projection},inverse))
+                correction=vr::Product(vr::Product(vr::Product(inverse,
+                    vr::GameViewReflection(head,open_side_.point,open_side_.normal)),vr::Matrix{projection}),correction);
         }
     }
     Transpose(correction.m.data(), c.vr_clip);
@@ -3553,6 +3562,7 @@ void VulkanBackend::StartVrFrame() {
                        v.fov.angleLeft,v.fov.angleRight,v.fov.angleUp,v.fov.angleDown};
     }
     // A third view, from the scope, only while an eye is at it: it repeats every world draw.
+    open_side_ = vr::ReadOpenSide();
     scope_ = vr::ReadScope();
     scope_frame_ = stereo_frame_ && scope_.valid && scope_.at_eye > 0;
     if (scope_frame_) {
@@ -3568,6 +3578,17 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     for (uint32_t view=0;view<Views();view++) {
         EyeScope scope(kViews[view]); DrawOne(s,prim,start,count,indices);
     }
+    if (OpenSide(s)) {
+        mirrored_ = true;
+        for (uint32_t eye : {0u, 2u}) {EyeScope scope(eye); DrawOne(s,prim,start,count,indices);}
+        mirrored_ = false;
+    }
+}
+
+bool VulkanBackend::OpenSide(const State& s) const {
+    constexpr uint32_t kVertexData = 4;  // D3DVertexBuffer's Data
+    return stereo_frame_ && open_side_.valid && NearDepth(s) && s.streams[0].vb &&
+           mem::VirtualFromPhysical(kernel::R32(s.streams[0].vb + kVertexData)) == open_side_.vertices;
 }
 
 void VulkanBackend::DrawOne(const State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) {
