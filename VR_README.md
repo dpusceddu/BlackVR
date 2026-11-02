@@ -51,7 +51,7 @@ Snap turn is 30 degrees by default; `BLACK_VR_SNAP_DEGREES` sets 15–90.
 | Quest control | Action |
 | --- | --- |
 | Left stick | Move, menu navigation |
-| Left stick click | Crouch |
+| Left stick click | Crouch (crouching for real works too) |
 | Left trigger | Aim, scope |
 | Left X | Grenade |
 | Left Y | Change weapon |
@@ -119,6 +119,10 @@ The Glock and SM3 come with a suppressor. The AK takes one once you pick up its 
 - **Take it off.** Grip it anywhere along its length and pull it forward off the muzzle. It stays in your fist.
 - **Store it.** Let go of it away from the muzzle and it goes to the left of your chest, about 40 cm below your eyes. It turns with your body, not your head: glances leave it in place, and it settles in front of you a couple of seconds after you turn. When you look down for it, it comes in front within a quarter of a second.
 - **Fit it.** Grip it on your chest, bring it to the muzzle along the barrel and push it on, or let go once it's caught.
+
+## Crouching
+
+Crouch or kneel for real and your body in the game goes down with your head: enemies aim lower, and their shots have to reach the lower body to hit you. Whether that keeps you safe behind cover hasn't been tried in a headset yet. It follows your head down to 60 cm, measured from the highest you have stood since recentring, so recentre standing. Walking speed doesn't change. The stick crouch still works on its own or together with a real crouch.
 
 ## Health and ammunition
 

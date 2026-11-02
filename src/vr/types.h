@@ -50,6 +50,7 @@ struct Scene {
     bool gameplay=false;
     uint32_t weapon=0;
     Pose game_head; // orientation applied to the game camera; translation origin before physical leaning
+    float crouch=0; // how far the head is below the highest it has stood since recentring, in metres
 };
 Scene ReadScene();
 void SetGameplay(bool playing, uint32_t weapon);
@@ -59,5 +60,8 @@ struct Forearm { Vec3 wrist, elbow; bool valid=false; };
 void PublishLeftForearm(const Forearm& forearm);
 Forearm ReadLeftForearm();
 bool HeadLook(float& yaw_degrees, float& pitch_degrees,float current_pitch_degrees);
+// Lowers the game head's origin by the height the game camera was lowered for the real crouch, so the eyes stay
+// on the real head.
+void SetCrouchView(float lowered);
 void SimulateTracking();
 } // namespace vr

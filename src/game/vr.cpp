@@ -30,6 +30,42 @@ void VrCameraState() {
         head.position.x,head.position.y,head.position.z,head.valid ? 1.f:0.f};
 }
 
+// The player's eye height above its feet (player+0x2E0): 1.65 m standing, eased to 1.2 m while the game's crouch
+// is held (sub_001F08D0). The player's collision capsule is built from it each frame (sub_001BE010), and enemies'
+// aim and sight read it. It follows the real head down instead: the game's own value is put back before the game
+// eases it, and the view is raised by what was taken off, so the eyes stay on the real head.
+constexpr uint32_t kPlayerHeight=0x2E0;
+constexpr float kStandingHeight=1.65f,kLowestHeight=.6f;
+static float own_height=0,set_height=-1;
+static float VrPlayerHeight(bool own) {
+    uint32_t world=R32(kWorld);if(!world) return 0;
+    float height=G<float>(world+kWorldPlayer+kPlayerHeight);
+    return own && set_height>=0 && height==set_height ? own_height:height;
+}
+X86_EXTERN_FUNC(__imp__sub_001F08D0);
+X86_FUNC(sub_001F08D0) {
+    uint32_t player=R32(kWorld)+kWorldPlayer;
+    if(ctx.ecx==player) {
+        if(set_height>=0 && G<float>(player+kPlayerHeight)==set_height) G<float>(player+kPlayerHeight)=own_height;
+        set_height=-1;
+    }
+    __imp__sub_001F08D0(ctx,base);
+}
+X86_EXTERN_FUNC(__imp__sub_001BE010);
+X86_FUNC(sub_001BE010) {
+    uint32_t player=R32(kWorld)+kWorldPlayer;
+    if(ctx.esi==player) {
+        float& height=G<float>(player+kPlayerHeight);
+        if(set_height<0 || height!=set_height) own_height=height;
+        auto scene=vr::ReadScene();
+        float wanted=own_height;
+        if(scene.gameplay && scene.game_head.valid) wanted=std::clamp(kStandingHeight-scene.crouch,kLowestHeight,own_height);
+        height=set_height=wanted;
+        vr::SetCrouchView(own_height-wanted);VrCameraState();
+    }
+    __imp__sub_001BE010(ctx,base);
+}
+
 static vr::Matrix ReadMatrix(uint32_t at) {
     vr::Matrix m;
     std::memcpy(m.m.data(),HostPtr(at),64);
@@ -881,6 +917,9 @@ void VrTick(X86Context& ctx) {
         std::fprintf(output,"page=%s\nplaying=%d\nworld=%08X\nworld_state=%X\nplayer=%08X\nweapon=%08X\nweapon_name=%s\nweapon_state=%u\nmagazine=%08X\nclip=%u\nreserve=%u\ncapacity=%u\nburst_remaining=%u\n",
             page.c_str(),immersive,world,state,player,weapon,name.c_str(),weapon ? R32(weapon+0xD8) : 0,
             magazine,clip,reserve,data ? R32(data+0x60) : 0,magazine ? R32(magazine+0x14) : 0);
+        std::fprintf(output,"player_height=%.3f\nplayer_own_height=%.3f\ncrouch=%.3f\ncamera_y=%.3f\nview_origin_y=%.3f\n",
+                     VrPlayerHeight(false),VrPlayerHeight(true),vr::ReadScene().crouch,world ? G<float>(player+0xD0+52) : 0.f,
+                     vr::ReadScene().game_head.position.y);
         std::fprintf(output,"manual=%d\nreload_phase=%s\ncan_fire=%d\ntwo_handed=%d\nbreech=%d\nbreech_open=%.3f\n",interaction.manual,
                      vr::PhaseName(interaction.phase),interaction.can_fire,interaction.two_handed,interaction.profile.breech,interaction.breech_open);
         const auto& muffler=interaction.suppressor_pose;

@@ -64,6 +64,11 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
   - The twist is taken on a range from −90 to 270 degrees, so palm down reads 180 and doesn't flip sign.
   - The elbow takes the twist, the twist joint (`Joint_wrist_twist`) follows it, and the upper arm takes half.
   - The right wrist keeps the native orientation, which already matches its forearm.
+- **Crouching.** The player's height (player+0x2E0) is its eye height above its feet: 1.65 m standing, eased to 1.2 m while the game's crouch is held (sub_001F08D0, rate player+0x2F4). Each frame the game builds the player's collision capsule from it (sub_001BE010), tests hits as a cylinder from the feet to that height (0x1C5430, 0x1DC102), and enemies aim at a share of it (0x1AFD42, 0x1A25B2).
+  - The real head drives it: 1.65 m less how far the head is below the highest it has stood since recentring, down to 0.6 m and never above the game's own value. Physical crouching therefore lowers the body enemies aim at and hit, without the game's crouch.
+  - The game's own value is kept apart and put back before the game eases it, so the stick crouch still works and stacks with the real one.
+  - The game camera follows the lowered height, so the game head's origin is lowered by the same amount and the eyes stay on the real head.
+  - Movement speed and the crouch flags (player+0x3A1, +0x3A2) stay the game's: crouching for real doesn't slow walking.
 - **Turning and moving.** Snap turn is 30 degrees by default (`BLACK_VR_SNAP_DEGREES`, 15–90), or smooth turn with `--smooth-turn`. Locomotion follows the head, or the left controller with `--hand-movement`. Left grip + Y recentres. Aim assist is off while tracking. Leaning has no world collision.
 
 ## Holding a gun
@@ -182,6 +187,7 @@ RECOMP SETTINGS → VR DEBUG (`src/common/menu.cpp`) makes requests that `VrTick
   - The state file reports what is drawn as well as what the logic uses (`drawn_*`, `socket_reading`). It is written to a temporary file and renamed, as the pose file is.
   - `XBE_SNAPSHOT=N` saves the window every N seconds and keeps the last 32 (`XBE_SNAPSHOT_KEEP`).
 - **`tools/vr-preview/weapons.py`** drives all 17 weapon types the way a player does, in about 12 minutes per seed. It aims at what the game draws, never at the logic's own constants, with hands that miss by up to 3 cm and 15 degrees and glide between poses. It stops its preview when it ends.
+- **`tools/vr-preview/crouch.py`** lowers the simulated head from 1.65 m to 0.45 m and back. It checks the player's height, the capsule and the eyes' height in the world at each step, then walks at the lowest height to check the feet stay on the floor.
 - **Lessons.**
   - Checks that derive targets from the interaction's constants passed a gun placed 47 cm off. Aim at the drawn geometry.
   - Teleported hands and half-written pose files caused false strokes and dropped holds. Glide, and write files by renaming.

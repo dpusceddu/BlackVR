@@ -9,6 +9,7 @@ namespace vr {
 namespace {
 std::mutex lock; Tracking current,game_tracking; Scene scene; std::array<std::array<float,2>,2> haptics{};
 Forearm left_forearm; std::chrono::steady_clock::time_point left_forearm_time;
+Vec3 origin; float crouch_view=0;
 }
 Tracking ReadTracking() { std::lock_guard guard(lock); return current; }
 Tracking ReadGameTracking() {std::lock_guard guard(lock);return game_tracking;}
@@ -41,19 +42,24 @@ void SetGameplay(bool playing,uint32_t weapon) {
 bool HeadLook(float& yaw_degrees,float& pitch_degrees,float current_pitch_degrees) {
     auto tracking=ReadGameTracking();
     static bool initialized=false,turned=false,recentered=false,lifted=false;
-    static Vec3 origin;
+    static float standing=0;
     static float last_yaw=0;
     static auto last_time=std::chrono::steady_clock::now();
     auto now=std::chrono::steady_clock::now();
     float dt=std::clamp(std::chrono::duration<float>(now-last_time).count(),0.f,.05f);last_time=now;
-    if(!tracking.active || !tracking.focused || !tracking.head.valid) {initialized=false;return false;}
+    if(!tracking.active || !tracking.focused || !tracking.head.valid) {
+        initialized=false;std::lock_guard guard(lock);scene.crouch=0;return false;
+    }
     auto head=tracking.head;
     const Vec3 forward=Rotate(head.rotation,{0,0,-1});
     float yaw=std::atan2(-forward.x,-forward.z),pitch=std::asin(std::clamp(forward.y,-1.f,1.f));
     bool recenter=tracking.hands[0].secondary && tracking.hands[0].squeeze>0.8f;
     if(!initialized || (recenter && !recentered)) {
-        origin=head.position;last_yaw=yaw;initialized=true;lifted=false;
+        origin=head.position;last_yaw=yaw;initialized=true;lifted=false;standing=head.position.y;
     }
+    // The crouch is measured from the highest the head has stood since recentring, which also corrects a start
+    // made seated or crouched once the player stands.
+    standing=std::max(standing,head.position.y);
     // The game's camera stands 1.45 m above its floor (measured in the preview; the game works in metres).
     // Lowering the origin by the difference from the player's own eye height at recentring puts the
     // game's floor on the real floor: head and hands rise together. A head below the game's (seated) keeps
@@ -82,7 +88,14 @@ bool HeadLook(float& yaw_degrees,float& pitch_degrees,float current_pitch_degree
     Quat yaw_q{0,std::sin(yaw*0.5f),0,std::cos(yaw*0.5f)};
     float applied_pitch=-game_pitch/degrees;
     Quat pitch_q{std::sin(applied_pitch*0.5f),0,0,std::cos(applied_pitch*0.5f)};
-    {std::lock_guard guard(lock);scene.game_head={Multiply(yaw_q,pitch_q),origin,true};}
+    {
+        std::lock_guard guard(lock);
+        scene.game_head={Multiply(yaw_q,pitch_q),origin-Vec3{0,crouch_view,0},true};scene.crouch=standing-head.position.y;
+    }
     return true;
+}
+void SetCrouchView(float lowered) {
+    std::lock_guard guard(lock);crouch_view=lowered;
+    if(scene.game_head.valid) scene.game_head.position=origin-Vec3{0,lowered,0};
 }
 }
