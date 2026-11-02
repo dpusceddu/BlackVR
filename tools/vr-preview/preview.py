@@ -9,7 +9,7 @@ interaction state to state.txt (BLACK_VR_STATE) and takes weapons named in give.
 Positions are metres and rotations quaternions (x, y, z, w) in the tracking frame unless
 named otherwise; "gun frame" is the tracked gun pose the state file calls drawn_aim.
 """
-import math, os, shutil, signal, struct, subprocess, time
+import math, os, shutil, signal, struct, subprocess, sys, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -90,7 +90,8 @@ class Guest:
 
 class Preview:
     def __init__(self, directory=DIR):
-        self.dir = Path(directory); self.left = Hand((-.25, 1.3, -.4)); self.right = Hand((.25, 1.3, -.4))
+        # Resolved, as the running preview is told apart by its executable's full path.
+        self.dir = Path(directory).resolve(); self.left = Hand((-.25, 1.3, -.4)); self.right = Hand((.25, 1.3, -.4))
         self.head_yaw = 0.0; self.head_pitch = -10.0; self.sent = 0.0
 
     @property
@@ -116,14 +117,18 @@ class Preview:
         """Stop the preview, if it runs the preview's own copy."""
         if not (self.dir / 'pid').exists(): return
         proc = Path(f'/proc/{self.pid}/exe')
-        if proc.exists() and str(proc.resolve()).removesuffix(' (deleted)') == str(self.dir / 'black'):
-            # A preview stuck on the disc error screen ignores SIGTERM.
-            for sig in (signal.SIGTERM, signal.SIGKILL):
-                os.kill(self.pid, sig)
-                for _ in range(50):
-                    if not proc.exists(): break
-                    time.sleep(.1)
-                if not proc.exists(): break
+        try: running = str(proc.resolve(strict=True)).removesuffix(' (deleted)')
+        except OSError: return  # already gone
+        if running != str(self.dir / 'black'):
+            print(f'preview: pid {self.pid} runs {running}, not this preview; left alone', file=sys.stderr); return
+        # A preview stuck on the disc error screen ignores SIGTERM.
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try: os.kill(self.pid, sig)
+            except ProcessLookupError: return
+            for _ in range(50):
+                if not proc.exists(): return
+                time.sleep(.1)
+        raise RuntimeError(f'preview pid {self.pid} did not stop')
 
     def advance(self, timeout=180):
         """Press through the title, difficulty and opening notice until gameplay takes input."""
