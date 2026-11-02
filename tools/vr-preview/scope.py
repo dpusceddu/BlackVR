@@ -1,7 +1,8 @@
 """Look through the sniper rifle's scope in the preview and measure what it costs.
 
 Gives BG1_SNR and holds it level, then compares the rifle at rest with the right eye 7 cm behind the eyepiece,
-looking down the scope, at the first zoom and after the right stick steps it to X5. For each it prints the
+looking down the scope, at the first zoom and after the right stick steps it to X5, then 1 cm off the scope's
+axis, where the picture must still fill the lens inside its round edge. For each it prints the
 renderer's draws and CPU milliseconds a frame (from XBE_PERF), how squarely the eye sits at the scope, the game's
 zoom and the scope picture's field, and copies a snapshot. At the eye the game must aim (zoom over 1); at rest not.
 Last it looks at the rifle from 30 cm to its right, where the model has few faces and VR mirrors its left side
@@ -43,12 +44,13 @@ def zoom(guest):
     data = guest.u32(weapon + 0xEC)
     return struct.unpack('<f', guest.read(data + 0xB4, 4))[0]
 
-def behind_eyepiece(p, s, relief=.07):
-    """Put the head so its right eye is `relief` behind the eyepiece, looking down the scope."""
+def behind_eyepiece(p, s, relief=.07, off=0.0):
+    """Put the head so its right eye is `relief` behind the eyepiece and `off` to the right of its axis, looking
+    down the scope."""
     lens = s.pose('scope_eyepiece')
     forward = qrot(lens.rotation, (0, 0, -1))
     p.head_yaw = math.degrees(math.atan2(-forward[0], -forward[2])); p.head_pitch = math.degrees(math.asin(forward[1]))
-    eye = lens.apply((0, 0, relief))
+    eye = lens.apply((off, 0, relief))
     p.head = sub(eye, qrot(qeuler(p.head_yaw, p.head_pitch), (.032, 0, 0)))
 
 def beside(p, s, out=.30, ahead=.25):
@@ -70,15 +72,17 @@ def main():
     try:
         p.left = Hand(REST); p.right = Hand(AIM); p.head_pitch = 0.0; s = p.give(GUN)
         print(f'{GUN}: aim zoom {zoom(p.guest()):.2f}', flush=True)
-        for name in ('rest', 'at-eye', 'at-eye-x5', 'rest-again', 'right-side'):
+        for name in ('rest', 'at-eye', 'at-eye-x5', 'at-eye-off', 'rest-again', 'right-side'):
             if name == 'at-eye-x5':  # still at the eye, once the first zoom has settled the right stick up steps it
                 p.right.stick_y = 1.0; p.step(.5); p.right.stick_y = 0.0
+            elif name == 'at-eye-off':
+                behind_eyepiece(p, p.state(), off=.01)
             else:
                 p.head, p.head_yaw, p.head_pitch = HEAD, 0.0, 0.0
                 if name == 'at-eye': behind_eyepiece(p, p.step(1.0))
                 if name == 'right-side': beside(p, p.step(1.0))
             s = p.step(2.0)
-            if name.startswith('at-eye'): behind_eyepiece(p, s); s = p.step(1.0)
+            if name.startswith('at-eye'): behind_eyepiece(p, s, off=.01 if name == 'at-eye-off' else 0); s = p.step(1.0)
             since = log_clock(log); time.sleep(4.5)
             host, draws = perf(log, since)
             s = p.state()

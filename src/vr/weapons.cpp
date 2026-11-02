@@ -145,8 +145,9 @@ ScopeView Scope(const WeaponFrame& weapon,const Pose& head,float zoom) {
     view.camera=Attach(gun,{{},p.muzzle+p.objective,true});
     view.eyepiece=Attach(gun,{{},p.muzzle+p.eyepiece,true});
     view.radius=p.eyepiece_radius;
-    // The eyepiece shows its picture over 28 degrees, at the game's zoom and never under its first step.
-    view.apparent=std::tan(.2443f);
+    // The eyepiece shows its picture over 48 degrees, at the game's zoom and never under its first step. Wider than
+    // the 29 degrees its lens covers from 7 cm, an eye off the axis still finds the picture across the lens.
+    view.apparent=std::tan(.4189f);
     view.field=view.apparent/std::max(zoom,2.f);
     auto smooth=[](float a,float b,float x) {float t=std::clamp((x-a)/(b-a),0.f,1.f);return t*t*(3-2*t);};
     for(float side:{-.032f,.032f}) {

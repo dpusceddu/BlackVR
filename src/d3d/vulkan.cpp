@@ -200,7 +200,8 @@ float4 psmain(O i) : SV_Target {
 
 // A scope's picture laid on its eyepiece in one eye's view. Each pixel's ray, in the eyepiece's frame (origin the
 // lens's centre, -Z towards the target), shows the picture where it meets the lens: at the ray's own direction, as
-// an ideal scope passes it on magnified, so the picture keeps still when the eye moves. A cross marks the middle.
+// an ideal scope passes it on magnified, so the picture keeps still when the eye moves. A round field stop bounds it
+// at the eyepiece's apparent field, and a cross marks the middle.
 const char* kScopeHlsl = R"(
 cbuffer P : register(b1) {
     float4 tangents;  // the eye's field: left, right, up and down tangents
@@ -230,7 +231,8 @@ float4 ps(O i) : SV_Target {
     if (r > 1) return c;
     float2 uv = 0.5 + float2(ray.x, -ray.y) / -ray.z * (0.5 / ax.w);
     float2 d = abs(uv - 0.5);
-    float3 seen = all(d < 0.5) ? picture.SampleLevel(ls, uv, 0).rgb : 0;
+    float stop = 2 * length(uv - 0.5);
+    float3 seen = stop < 1 ? picture.SampleLevel(ls, uv, 0).rgb * (1 - smoothstep(0.94, 1.0, stop)) : 0;
     bool cross = d.x < 0.002 || d.y < 0.002 || (d.x < 0.007 && d.y > 0.18) || (d.y < 0.007 && d.x > 0.18);
     seen *= cross ? 0 : 1;
     return float4(seen * ay.w * (1 - smoothstep(0.85, 1.0, r)), 1);
