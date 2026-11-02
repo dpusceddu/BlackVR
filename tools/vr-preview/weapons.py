@@ -1,4 +1,4 @@
-"""Handle every first-level weapon in the preview the way a player does.
+"""Handle every weapon type in the preview the way a player does.
 
 Targets come from what the game draws (the drawn_* state fields), never from the interaction
 logic's own constants, and the hands miss them by a few centimetres and degrees and keep
@@ -265,7 +265,7 @@ class Run:
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('weapons', nargs='*', default=WEAPONS)
-    parser.add_argument('--seed', type=int, default=1); parser.add_argument('--trials', type=int, default=2)
+    parser.add_argument('--seed', type=int, default=3); parser.add_argument('--trials', type=int, default=2)
     parser.add_argument('--keep', action='store_true', help='reuse the running preview instead of restarting it, and leave it running')
     args = parser.parse_args()
     p = Preview(); out = p.dir / 'weapon-checks'; out.mkdir(exist_ok=True)

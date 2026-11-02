@@ -12,9 +12,15 @@
 namespace input {void OnChar(unsigned) {}}
 namespace logx {void Write(Level,const char*,...) {}}
 
+// A failure is reported and the checks go on, so one failure does not hide the rest; the run fails at the end.
 static const char* checking="";
+static int failures=0;
 static void Require(bool condition,const char* message) {
-    if(!condition) {std::fprintf(stderr,"VR check failed%s%s: %s\n",*checking ? " for ":"",checking,message);std::exit(1);}
+    if(!condition) {std::fprintf(stderr,"VR check failed%s%s: %s\n",*checking ? " for ":"",checking,message);failures++;}
+}
+static int Finish(const char* passed) {
+    if(failures) {std::fprintf(stderr,"%d VR checks failed\n",failures);return 1;}
+    std::puts(passed);return 0;
 }
 // Ammunition at a distance in metres along its insertion path (negative: outside the gun).
 static vr::Pose FeedAt(const vr::Socket& feed,const vr::Pose& gun,float metres) {
@@ -980,11 +986,11 @@ int main(int argc,char** argv) {
     vr::SetAimSmoothing(false);
     if(argc>1 && std::string(argv[1])=="--button-reload") {
         setenv("BLACK_VR_MANUAL_RELOAD","0",1);CheckSpasPalmRegistration();
-        std::puts("VR: SPAS palm registration also applies with button reload passed");return 0;
+        return Finish("VR: SPAS palm registration also applies with button reload passed");
     }
     if(argc==2 && std::string(argv[1])=="--auto-pump") {
         setenv("BLACK_VR_MANUAL_PUMP","0",1);CheckSpasAutomaticPump();
-        std::puts("VR: default SPAS automatic/empty-reload pump behavior passed");return 0;
+        return Finish("VR: default SPAS automatic/empty-reload pump behavior passed");
     }
     setenv("BLACK_VR_MANUAL_PUMP","1",1);
     CheckWristFace();
@@ -1121,5 +1127,5 @@ int main(int argc,char** argv) {
     CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckKick();CheckRevolverFlick();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();
-    std::puts("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles, suppressor and rig restoration passed");
+    return Finish("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles, suppressor and rig restoration passed");
 }
