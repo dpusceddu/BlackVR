@@ -186,7 +186,11 @@ class Preview:
         g = self.guest(); player = g.u32(0x2D45D4) + 0x30; weapon = g.u32(player + 0x29C); magazine = g.u32(weapon + 0xF4)
         g.write(magazine + 0x18, struct.pack('<H', rounds))
 
-    def snapshot(self, path):
-        """Copy the newest preview screenshot (taken every two seconds) to path."""
-        shots = sorted((self.dir / 'snapshots').glob('*.bmp'), key=lambda p: p.stat().st_mtime)
+    def snapshot(self, path, timeout=3):
+        """Copy to path the first preview screenshot (taken every two seconds) after the last pose was sent."""
+        end = time.time() + timeout
+        while True:
+            shots = sorted((self.dir / 'snapshots').glob('*.bmp'), key=lambda p: p.stat().st_mtime)
+            if shots and (shots[-1].stat().st_mtime > self.sent or time.time() > end): break
+            time.sleep(.1)
         if shots: shutil.copyfile(shots[-1], path)
