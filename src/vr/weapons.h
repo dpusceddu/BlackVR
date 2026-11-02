@@ -117,7 +117,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking&,Amm
 WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking&,Ammunition& ammo,Suppressor& suppressor);
 WeaponFrame ReadWeapon();
 inline AmmoPresentation PresentAmmo(const WeaponFrame& weapon) {
-    if(weapon.magazine_in_hand || weapon.magazine_dropping || weapon.spent_in) return AmmoPresentation::Held;
+    // An open cylinder shows its speedloader at the seat: the old one until tipped out, a fresh one until shut.
+    bool in_cylinder=weapon.spent_in || (weapon.profile.breech_swing!=0 && weapon.phase==ReloadPhase::NeedsRack);
+    if(weapon.magazine_in_hand || weapon.magazine_dropping || in_cylinder) return AmmoPresentation::Held;
     bool loaded=weapon.phase==ReloadPhase::Ready || weapon.phase==ReloadPhase::NeedsRack;
     if(weapon.profile.loader==Loader::Magazine && loaded) return AmmoPresentation::Inserted;
     // A launcher shows its loaded rocket; tube shells stay inside the gun.

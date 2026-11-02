@@ -149,7 +149,7 @@ void DrawOverlay(X86Context& ctx, uint8_t*) {
             break;
         case vr::ReloadPhase::Seating:hint=tube ? "LOADING SHELL":rocket ? "LOADING ROCKET":cylinder ? "LOADING CYLINDER":
             barrel ? "LOADING GRENADE":"SEATING MAGAZINE";break;
-        case vr::ReloadPhase::NeedsRack:hint=tube ? "RACK PUMP BACK AND FORWARD":barrel ? "GRIP BARREL AND PULL BACK":"GRIP SLIDE / BOLT AND PULL BACK";break;
+        case vr::ReloadPhase::NeedsRack:hint=cylinder ? "FLICK RIGHT TO CLOSE CYLINDER":tube ? "RACK PUMP BACK AND FORWARD":barrel ? "GRIP BARREL AND PULL BACK":"GRIP SLIDE / BOLT AND PULL BACK";break;
         case vr::ReloadPhase::Ready:
             if(!weapon.ammo.loaded) hint=profile.sliding_barrel ? "GRIP BARREL AND PUSH FORWARD":
                 profile.loader==vr::Loader::Magazine || profile.breech ? "RELOAD: HOLD A":"GRIP AMMUNITION AT LEFT HIP";

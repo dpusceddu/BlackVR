@@ -703,6 +703,17 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
             right.aim.rotation=right.grip.rotation={};for(int i=0;i<20;i++) tick();
         }
     };
+    // A loaded cylinder waits open: a still hand flicks it to the right to shut it, then rolls back slowly.
+    auto flick_shut=[&] {
+        auto& right=tracking.hands[1];
+        for(int i=0;i<12;i++) tick();
+        heard=0;
+        for(int i=1;i<=2;i++) {right.aim.rotation=right.grip.rotation=Turn({0,0,1},-.45f*i);tick();}
+        auto shut=tick();
+        Require(shut.phase==vr::ReloadPhase::Ready && shut.can_fire && (heard&vr::SoundClose),"a flick to the right shuts the loaded cylinder");
+        for(int i=1;i<=20;i++) {right.aim.rotation=right.grip.rotation=Turn({0,0,1},-.9f+.045f*i);tick();}
+        right.aim.rotation=right.grip.rotation={};for(int i=0;i<12;i++) tick();
+    };
     if(ejects) {heard=0;eject();Require(ammo.loaded==0 && heard==vr::SoundUnload,"the magazine ejects, sounding only its removal");}
     int before=ammo.loaded;
     retrieve();
@@ -718,14 +729,27 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
     int expected=profile.loader==vr::Loader::Magazine ? ammo.capacity:before+1;
     Require(ammo.loaded==expected,"pushing home loads once without releasing the grip");
     tick();Require(ammo.loaded==expected,"a held grip after loading cannot transfer again");
-    Require(home.phase==(profile.action ? vr::ReloadPhase::NeedsRack:vr::ReloadPhase::Ready),
-        "an empty load needs the action exactly when the weapon has one");
+    Require(home.phase==(profile.action || profile.breech_swing ? vr::ReloadPhase::NeedsRack:vr::ReloadPhase::Ready),
+        "an empty load needs the action exactly when the weapon has one, or a cylinder its flick");
     Require((heard&(vr::SoundLoad|vr::SoundSeat))==(vr::SoundLoad|vr::SoundSeat) && !(heard&(vr::SoundCock|vr::SoundUnload)) &&
-        bool(heard&vr::SoundClose)==(profile.breech && !profile.action),"pushing ammunition home sounds its entry and seating, and a breech without an action closing");
+        bool(heard&vr::SoundClose)==(profile.breech && !profile.action && !profile.breech_swing),
+        "pushing ammunition home sounds its entry and seating, and a breech without an action or cylinder closing");
     if(profile.loader==vr::Loader::Single)
         Require(vr::PresentAmmo(home)==vr::AmmoPresentation::Inserted,"a loaded launcher shows its rocket");
-    // A breech without an action closes once loaded.
-    if(profile.breech && !profile.action) {
+    if(profile.breech_swing) {
+        for(int i=0;i<20;i++) tick();
+        auto waiting=tick();
+        Require(waiting.breech_open>.999f && !waiting.can_fire && vr::PresentAmmo(waiting)==vr::AmmoPresentation::Held &&
+            (waiting.magazine.position-FeedAt(feed,gun,travel).position).Length()<1e-3f,
+            "a loaded cylinder stays open, its speedloader at the seat, until flicked shut");
+        left.squeeze=1;left.grip={{},{-.24f,1.12f,.1f},true};tick();tick();
+        Require(tick().phase==vr::ReloadPhase::NeedsRack,"no second speedloader is taken while the cylinder is open");
+        left.squeeze=0;left.grip={{},{-.25f,1.3f,-.4f},true};tick();
+        flick_shut();
+        Require(tick().breech_open<.001f && ammo.loaded==expected,"the shut cylinder keeps its rounds");
+    }
+    // A breech without an action or cylinder closes once loaded.
+    else if(profile.breech && !profile.action) {
         for(int i=0;i<4;i++) tick();
         Require(tick().breech_open<.001f,"a loaded breech closes by itself");
     }
@@ -764,6 +788,7 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
     Require(ammo.loaded==(profile.loader==vr::Loader::Magazine ? ammo.capacity:before+1),"partial-depth seating commits exactly once");
     // Releasing uncaptured ammunition drops it without spending rounds; an open breech stays open.
     if(profile.breech && profile.action) operate();
+    if(profile.breech_swing) flick_shut();
     for(int i=0;i<4;i++) tick();
     if(ejects) eject();
     else ammo.loaded=0,ammo.reserve=total;

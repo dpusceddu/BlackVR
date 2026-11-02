@@ -38,7 +38,7 @@ Needs the headset:
 - The heavy machine gun, BNS rifle, M16, Glock and MP5, which have no headset reports yet.
 - The latest fixes to the M9, grenade launcher, revolver and P90.
 - Recoil and smoothing feel.
-- The revolver flick, and tipping its old speedloader out.
+- The revolver flick, tipping its old speedloader out, and flicking the loaded cylinder shut.
 - The P90's slide-on magazine.
 - The chest suppressor's position.
 - The watch's readability.

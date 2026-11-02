@@ -208,10 +208,19 @@ class Run:
         self.check(weapon, name, s.flag('can_fire'), f'pulled from 3 cm off the drawn rest; ended {s.get("reload_phase")}')
         self.p.left = Hand(REST); return self.p.step()
 
+    def flick_shut(self, weapon):
+        """A loaded cylinder stands open until the still hand rolls the gun 60 degrees right in 0.1 s; it rolls back slowly."""
+        s = self.p.state(); self.breech(weapon, s, 'open while loaded', 1)
+        right = self.p.right; self.p.step(.6)
+        self.p.right = Hand(right.pose.position, qmul(right.pose.rotation, qeuler(roll=-60)), turn_seconds=.1); s = self.p.step(.3)
+        self.check(weapon, 'flick shuts the cylinder', s.flag('can_fire'), f"ended {s.get('reload_phase')}")
+        self.p.right = Hand(right.pose.position, right.pose.rotation, turn_seconds=.6); self.p.step(.8)
+        self.p.right = right; return self.p.step()
+
     def load(self, weapon, trial):
-        """Insert, then operate the action if the load needs it (a breech always closes)."""
+        """Insert, then operate the action if the load needs it, or flick a cylinder shut (a breech always closes)."""
         s = self.insert(weapon, trial)
-        if s.get('reload_phase') == 'operate slide / bolt': s = self.rack(weapon)
+        if s.get('reload_phase') == 'operate slide / bolt': s = self.flick_shut(weapon) if s.flag('cylinder') else self.rack(weapon)
         if s.flag('breech'): self.breech(weapon, self.p.step(), 'closed', 0)
         return s
 

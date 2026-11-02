@@ -268,6 +268,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(frame.suppressor==SuppressorPlace::Muzzle) frame.suppressor_pose=Attach(frame.aim,{{},frame.profile.muzzle,true});
         // The emptied cylinder's speedloader falls out of its back once the muzzle points 45 degrees up or more.
         if(frame.phase!=ReloadPhase::Removed) frame.spent_in=false;
+        if(frame.profile.breech_swing!=0 && frame.phase==ReloadPhase::NeedsRack) frame.magazine=SocketPose(frame.profile.feed,frame.aim,1);
         if(frame.spent_in) {
             const auto& feed=frame.profile.feed;
             frame.magazine=SocketPose(feed,frame.aim,1);
@@ -301,7 +302,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         // A breech swings open from the eject until it is loaded. One with an action then follows the
         // hand closing it, and one without swings shut by itself.
         if(frame.profile.breech) {
-            bool open=frame.phase==ReloadPhase::Removed || frame.magazine_in_hand,action=frame.profile.action;
+            bool open=frame.phase==ReloadPhase::Removed || frame.magazine_in_hand ||
+                (frame.profile.breech_swing!=0 && frame.phase==ReloadPhase::NeedsRack),action=frame.profile.action;
             if(action && frame.phase==ReloadPhase::NeedsRack) frame.breech_open=1-frame.mechanism_pull;
             else if(action && !open) frame.breech_open=frame.two_handed ? barrel_push:0;
             else frame.breech_open=std::clamp(frame.breech_open+(open ? dt:-dt)/.15f,0.f,1.f);
@@ -359,7 +361,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // none counts for half a second after one.
     bool close=false;
     if(right_known && dt>0 && frame.profile.breech_swing!=0 &&
-       (frame.phase==ReloadPhase::Ready || frame.phase==ReloadPhase::Removed)) {
+       (frame.phase==ReloadPhase::Ready || frame.phase==ReloadPhase::Removed || frame.phase==ReloadPhase::NeedsRack)) {
         auto turn=Multiply(right.aim.rotation,Conjugate(last_right));
         if(turn.w<0) turn={-turn.x,-turn.y,-turn.z,-turn.w};
         Vec3 axis{turn.x,turn.y,turn.z};float angle=2*std::atan2(axis.Length(),turn.w);
@@ -552,8 +554,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             RequestHaptic(0,.35f,.04f);RequestHaptic(1,.25f,.04f);
         }
     }
-    // An open cylinder flicked shut with nothing loaded leaves the revolver empty.
-    if(frame.phase==ReloadPhase::Removed && close) {
+    // An open cylinder is flicked shut, loaded or not; shut empty, the revolver has no rounds.
+    if(close && (frame.phase==ReloadPhase::Removed || (frame.phase==ReloadPhase::NeedsRack && profile.breech_swing!=0))) {
         frame.phase=ReloadPhase::Ready;frame.sounds|=SoundClose;
         RequestHaptic(0,.25f,.035f);RequestHaptic(1,.35f,.04f);
     }
@@ -580,7 +582,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         return articulated ? PistolHand(pistol,item):spas_hand ? SpasHand(spas,item):Detach(item,profile.item_from_hand);
     };
     bool action=profile.socketed && profile.action;
-    auto loaded_phase=[&] {return empty_reload && (action || !profile.socketed) ? ReloadPhase::NeedsRack:ReloadPhase::Ready;};
+    // A loaded cylinder stays open until it is flicked shut.
+    auto loaded_phase=[&] {
+        return (empty_reload && (action || !profile.socketed)) || profile.breech_swing!=0 ? ReloadPhase::NeedsRack:ReloadPhase::Ready;
+    };
     if(profile.socketed && frame.phase==ReloadPhase::FreshMagazine) {
         if(TrackSocket(profile.feed,mechanics.socket,frame.aim,held,dt)) RequestHaptic(0,.15f,.02f);
         if(!mechanics.socket.captured || mechanics.socket.depth<.5f) leaving=false;
@@ -626,7 +631,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             if(held_rounds>=0) {ammo.loaded=held_rounds;held_rounds=-1;} // the magazine taken out goes back with its rounds
             else {ammo.loaded+=count;ammo.reserve-=count;}
             frame.phase=loaded_phase();mechanics.socket={};
-            frame.sounds|=SoundSeat|(profile.breech && !action ? SoundClose:0);
+            frame.sounds|=SoundSeat|(profile.breech && !action && !profile.breech_swing ? SoundClose:0);
             RequestHaptic(0,.45f,.045f);RequestHaptic(1,.3f,.045f);
         }
     }
@@ -702,7 +707,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             frame.sounds|=profile.pump ? SoundCockReturn:SoundCock|SoundCockReturn; // a released slide or bolt springs back
             RequestHaptic(0,.4f,.04f);RequestHaptic(1,.3f,.04f);
         }
-    } else if(frame.phase==ReloadPhase::NeedsRack) {
+    } else if(frame.phase==ReloadPhase::NeedsRack && profile.breech_swing==0) { // a cylinder is only flicked shut
         if(!racking && (grab || (pump && grip)) && slide<.16f) {racking=true;rack_start=relative;}
         if(racking && grip) frame.mechanism_pull=std::clamp((relative.z-(pump ? profile.mechanism.z:rack_start.z))/.08f,0.f,1.f);
         if(pump && frame.mechanism_pull>=1) pump_back=true;
