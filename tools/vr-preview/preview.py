@@ -99,16 +99,7 @@ class Preview:
     def restart(self, binary=ROOT / 'out/build/release/black'):
         """Stop the previous preview (only if it runs the preview's own copy) and start a fresh one."""
         exe = self.dir / 'black'
-        if (self.dir / 'pid').exists():
-            proc = Path(f'/proc/{self.pid}/exe')
-            if proc.exists() and str(proc.resolve()).removesuffix(' (deleted)') == str(exe):
-                # A preview stuck on the disc error screen ignores SIGTERM.
-                for sig in (signal.SIGTERM, signal.SIGKILL):
-                    os.kill(self.pid, sig)
-                    for _ in range(50):
-                        if not proc.exists(): break
-                        time.sleep(.1)
-                    if not proc.exists(): break
+        self.stop()
         for name in ('state.txt', 'pad.txt', 'give.txt', 'poses.toml'): (self.dir / name).unlink(missing_ok=True)
         shutil.copyfile(binary, exe); exe.chmod(0o755)
         self.send(wait=0)
@@ -120,6 +111,19 @@ class Preview:
         p = subprocess.Popen(['nice', '-n', '15', str(exe)], env=env, cwd=self.dir, stdin=subprocess.DEVNULL,
                              stdout=(self.dir / 'run.log').open('w'), stderr=subprocess.STDOUT, start_new_session=True)
         (self.dir / 'pid').write_text(str(p.pid))
+
+    def stop(self):
+        """Stop the preview, if it runs the preview's own copy."""
+        if not (self.dir / 'pid').exists(): return
+        proc = Path(f'/proc/{self.pid}/exe')
+        if proc.exists() and str(proc.resolve()).removesuffix(' (deleted)') == str(self.dir / 'black'):
+            # A preview stuck on the disc error screen ignores SIGTERM.
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                os.kill(self.pid, sig)
+                for _ in range(50):
+                    if not proc.exists(): break
+                    time.sleep(.1)
+                if not proc.exists(): break
 
     def advance(self, timeout=180):
         """Press through the title, difficulty and opening notice until gameplay takes input."""

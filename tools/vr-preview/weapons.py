@@ -266,15 +266,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('weapons', nargs='*', default=WEAPONS)
     parser.add_argument('--seed', type=int, default=1); parser.add_argument('--trials', type=int, default=2)
-    parser.add_argument('--keep', action='store_true', help='reuse the running preview instead of restarting it')
+    parser.add_argument('--keep', action='store_true', help='reuse the running preview instead of restarting it, and leave it running')
     args = parser.parse_args()
     p = Preview(); out = p.dir / 'weapon-checks'; out.mkdir(exist_ok=True)
     if not args.keep: p.restart()
-    p.advance()
-    run = Run(p, random.Random(args.seed), out); run.trials = args.trials
-    for weapon in args.weapons:
-        try: run.weapon(weapon)
-        except Exception as error: run.check(weapon, 'completed', False, f'{type(error).__name__}: {error}')
+    try:
+        p.advance()
+        run = Run(p, random.Random(args.seed), out); run.trials = args.trials
+        for weapon in args.weapons:
+            try: run.weapon(weapon)
+            except Exception as error: run.check(weapon, 'completed', False, f'{type(error).__name__}: {error}')
+    finally:
+        # A preview left running keeps the GPU busy and its screenshots coming.
+        if not args.keep: p.stop()
     failed = [r for r in run.results if not r[2]]
     print(f'\n{len(run.results) - len(failed)}/{len(run.results)} checks passed' + (f'; failure snapshots in {out}' if failed else ''))
     for weapon, name, _, detail in failed: print(f'  FAIL {weapon} {name}: {detail}')
