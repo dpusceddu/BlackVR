@@ -1,434 +1,70 @@
-# Black Quest 3 VR implementation
+# Black VR plan
 
-## Product target and working approach
+The goal is a PC VR version of Black: Linux first, then Windows. Tracked aiming and physical reloads come first. The first target is a Quest 3 streamed through WiVRn from an RTX 3060 Laptop (6 GB) PC.
 
-A Linux-first PC VR alpha on the Legion (Ryzen 7 5800H, RTX 3060 Laptop 6 GB), streamed to a Quest 3 with Touch controllers. The Mac is the development workstation. The user supplies the USA Xbox ISO in `.assets/`.
+Product first. Prioritise playable builds and real game integration. Keep checks on graphics correctness, input, ammunition accounting, resource lifetime and crashes. Preserve the existing game improvements and saves. Keep game assets, generated code and local captures out of Git.
 
-Product first: prioritize playable builds, visible progress and real game integration. Keep checks focused on graphics correctness, input, ammunition accounting, resource lifetime and crashes. Do not spend time testing trivial changes or building speculative frameworks. Preserve existing game improvements and saves. Keep assets, generated code and local captures out of Git.
+How the finished parts work is in [docs/vr-notes.md](docs/vr-notes.md); how to play is in [VR_README.md](VR_README.md).
 
-## Implementation batch
+## Workstreams
 
-1. **Linux baseline:** bring the native Vulkan/SDL platform work forward from datfooldive/BLACK-XBERecomp-Linux, pin the SDK, build on the Legion, establish desktop rendering, audio, input and saves. Preserve newer upstream fixes.
-2. **Diagnostics:** add a desktop VR diagnostic mode, simulated/replayed poses, rendering capture and a portable interaction core. Use a small set of meaningful automated checks.
-3. **OpenXR:** session lifecycle, runtime-compatible Vulkan device/queue, swapchains, frame pacing, predicted views, Touch actions, haptics, recentering and recovery. WiVRn is the first runtime to evaluate; SteamVR/ALVR is an alternative.
-4. **Stereo:** simulate once and render both eyes with correct resource lifetimes, programmable/fixed shaders, separate eye targets, culling, transparency and effects. Menus/cinematics use a virtual screen.
-5. **Player:** separate head, body and weapon orientation; configurable locomotion and snap/smooth turn; standing/seated calibration, crouching and collision-aware leaning; headset-oriented audio.
-6. **Weapons:** inspect rigs/locators/animations, create individual profiles, aim and shoot from the tracked muzzle, align effects, implement one/two-handed grips, recoil, hand presentation and haptics. A first working magazine-fed rifle is an integration checkpoint, not the end of the batch.
-7. **Reloads:** identify actual magazine/reserve ammunition and reload events; implement physical removal, retrieval, insertion and mechanism operation with game-authoritative ammunition. Handle interruption, switches, death, checkpoints and lost tracking. Preserve the existing reserve-ammunition economy.
-8. **Arsenal:** extend profiles across verified loading mechanisms, then scopes, alternate fire, suppressor controls, grenades and motion-triggered melee using existing combat rules. Maintain an honest per-weapon support matrix.
-9. **Presentation:** readable HUD/subtitles, pointer menus, pause/loading/death/cinematic transitions, VR settings and comfort adaptations for shake, sway, blur and zoom.
-10. **Performance and delivery:** target 72 Hz with adjustable resolution; profile representative combat/destruction, frame pacing, latency, VRAM and memory. Package launch/setup tools and record evidence and remaining headset checks.
+| # | Workstream | State |
+| --- | --- | --- |
+| 1 | **Linux baseline:** native Vulkan/SDL3, audio, input, saves | Done |
+| 2 | **Diagnostics:** simulated poses, state file, preview copy, focused checks, weapon harness | Done |
+| 3 | **OpenXR:** session lifecycle, swapchains, Touch actions, haptics, recentring, quit and relaunch | Done; recovery after a runtime loss may still need a restart |
+| 4 | **Stereo:** per-eye targets, direct draws, glow buffers, first-person depth, menus and films on a virtual screen | Done; particles, shadow cameras, damage effects and scene transitions not yet checked visually |
+| 5 | **Player:** snap and smooth turn, head- or hand-relative movement, eye height, arms | Done, except collision-aware leaning |
+| 6 | **Weapons:** tracked aim and shots, registered grips, two hands on every gun, recoil, smoothing, effects on the drawn gun | Done; aim feel needs the headset |
+| 7 | **Reloads:** physical removal, retrieval, insertion and actions for all 17 types, with game-authoritative ammunition | Done; five types have no headset reports yet |
+| 8 | **Arsenal:** suppressor by hand; scopes, alternate fire, grenades and melee | Suppressor done; the rest keep their original button actions |
+| 9 | **Presentation:** HUD plane, watch, title card, Quest prompts, VR debug rows | Partly done; pointer menus, subtitles and comfort options open |
+| 10 | **Performance and delivery:** 72 Hz, adjustable resolution, launcher, Windows release | Launcher and Windows build done; performance open |
 
 ## Acceptance
 
-- Correct stereo and responsive Quest 3 tracking.
-- Independent weapon aiming and matching actual shot behavior.
-- Verified physical reload profiles across the support matrix; unfinished entries remain unfinished.
+- Correct stereo and responsive tracking.
+- Weapon aiming independent of the head, matching where shots actually go.
+- Verified physical reloads across the support matrix in [VR_README.md](VR_README.md); anything unfinished is marked unfinished.
 - Usable campaign input, menus, subtitles, saves and transitions.
-- Measured configuration on the Legion, reproducible builds and focused regression checks.
-- Separate build/source verification from actual headset validation and subjective comfort testing.
-
-Standalone Quest execution, native macOS gameplay, full-body IK and general world physics interaction are outside this batch. D3D12/Proton is a fallback if a reproducible native Linux blocker warrants it.
-
-## Progress
-
-- Planning/source review completed at upstream `10b8464fa06ebd6e54e814b250e9e3554a48ef1c`.
-- Linux reference: `datfooldive/BLACK-XBERecomp-Linux`, `37febd18e0040ae5ba64dfab4320231d3983b53c`.
-- Plan saved and implementation branch: `codex/quest3-vr-alpha`.
-- USA ISO prepared without changing the original: `assets/default.xbe`, SHA-1 `c5bfed25449c8212d7a976f15246e87ead57713f`; compact game partition in ignored `.assets/game.iso`.
-- Linux platform port integrated while retaining upstream game changes; SDK updated to `91146ff` with Linux additions. Native Legion build succeeds, all 64 translated partitions compiled.
-- Desktop Vulkan boot and title rendering confirmed on the RTX 3060 Laptop GPU. Isolated build/run directory: `/home/valvey/src/black-vr`.
-- OpenXR Vulkan device/session, virtual-screen submission, Touch input and haptic plumbing implemented. Host development packages and WiVRn installed; server started with a temporary LAN firewall allowance.
-- **User verified on Quest 3: picture and controls work** (2026-10-29). This verifies the virtual-screen stage, not immersive stereo or manual reloading.
-- Immersive stereo implemented: per-eye render targets, eye projection and physical head pose correction, single simulation. First-level side-by-side desktop captures confirm distinct views; headset verification is pending.
-- Added live-editable simulated poses and an input channel scoped to the running game for remote menu/combat checks.
-- Tracked gun root and muzzle integrated with the original player render/shot functions; live pistol shots changed direction with the controller while the head stayed still. Original spread remains.
-- Physical reload core and original hand/magazine/slide rig adjustments implemented. Live pistol tactical and empty reloads conserve ammo; empty insertion blocks firing until slide operation. Automatic/timed animation transfers suppressed for the active physical weapon.
-- Added two-hand aim support, shot/reload haptics, recenter, snap/smooth turn and optional controller-relative locomotion. Generic profiles exist for the wider arsenal, with individual validation still outstanding.
-- Initial three-view performance was about 27–30 fps in the first room. Removed the redundant desktop view and share geometry uploads/vertex constants; final measurements and further performance work remain necessary.
-- Two-view preview measured about 51–54 fps in that room. Added finite-depth HUD, contextual reload instructions, Quest button prompts, missing health/suppressor/firing-mode/objective controls, and pause transition with reload-state preservation.
-- Picked up BG1_SHG through normal first-level input. Live pellet firing and shell loading verified (`5 loaded + 24 reserve → 6 + 23`). Connected its shell and pump bones; added optional full manual pump cycling, with a focused back/forward-stroke check.
-- Full optional pump cycle subsequently passed in live gameplay: the back stroke kept firing blocked, the forward stroke unlocked it, and shell loading conserved rounds. The alpha is built and the development preview is stopped after verification; WiVRn remains available for the next headset session.
-- User subsequently tested immersive gameplay on Quest 3 and requested a focused polishing pass for tutorial A, unstable arms and scenery bleeding into the first room. Continue with focused preview and native gameplay checks; distinguish these from validation of the revised build in the headset. See [VR_README.md](VR_README.md) for controls, evidence, fallback modes and limitations.
-- Remote current application PID is in `.local/black.pid`; preview logs are `.local/preview-run.log`. `XR_RUNTIME_JSON=/usr/share/openxr/1/openxr_wivrn.json` selects WiVRn when it has not selected its manifest automatically.
-
-## First headset feedback: polishing pass (2026-10-30)
-
-1. **Campaign input:** forward A during active gameplay so native tutorial notices can close. Keep timed reload suppression at the weapon hook. Require a 0.35-second hold for magazine ejection, leaving a tap for confirmation; rearm interaction edges across menus and tracking interruption.
-2. **Arms:** handle aliased animation palettes once, preserve auxiliary matrix data and restore exact native values after submission. Replace independent joint translations with a bounded two-bone arm solve. Use one tracking snapshot for game camera, weapon and arm pose; retain a last valid left-hand render pose during tracking loss.
-3. **Scenery:** apply the eye transform to direct depth-tested level and lighting draws as well as model lists. Stamp the game camera before scene submission so direct draws use the correct pose. Keep 2D, shadow targets and compositing paths distinct.
-4. **Delivery:** build on the Legion, check representative poses and native weapon interactions, update the control guide and leave the installed Black VR launcher ready. Recheck tutorial dismissal, arm alignment and room occlusion in the headset on the next user session.
-
-Polish evidence: native Linux build and focused Mac/Linux checks passed. Preview captures cover both separate and aliased bone palettes, neutral/raised/extended hands, left tracking loss/recovery and head leaning. A short simulated Touch A press dismissed the actual stored-health-pack tutorial, removed the blur and allowed continued movement without changing ammo. Normal gameplay reached the AK pickup, exposing a reused guest weapon address; profile/rig reset now includes a weapon generation. Revised headset alignment remains to be checked by the user.
-
-The final build replayed the opening sequence and passed the tutorial again, then picked up BG1_AK1 in the reused shotgun object. Live two-hand support stayed active without ejecting the magazine. Rifle firing and tactical reload passed with guest ammunition `57 + 120 → 0 + 177 → 60 + 117`. Final preview logs/captures remain in the ignored `.local/` evidence directory on the Legion.
-
-## Headset launch setup (2026-10-30)
-
-The user should be able to play from the Quest without a laptop command. Install Black in WiVRn's headset launcher using the `X-WiVRn-VR` desktop category, configure automatic launch on headset connection, and enable the WiVRn user service. Use the same display-aware wrapper for desktop and headset launches. Refresh configuration without stopping the user's active game. Acquire the game lock before clearing diagnostics so a duplicate launch preserves the running session's state.
-
-Installed on the Legion without restarting the active game. The WiVRn D-Bus configuration reads back the launch wrapper, the service is enabled, and the desktop entry passes validation. A duplicate launcher invocation was refused while preserving the running process and diagnostics file. Automatic launch on a new headset connection still needs the next natural reconnect; the active session was left alone.
-
-## Quest audio routing (2026-10-30)
-
-The live Black stream was linked to the Legion's muted analog speakers. Moved that stream to `wivrn.sink`; the user confirmed sound in the Quest. Native VR audio now selects the WiVRn playback device through SDL instead of opening the system-default device. The Linux build passed, and a silent probe using the production audio source opened `WiVRn` through the native PipeWire backend with two channels. The default server sink and speaker mute setting remain unchanged, and the user's running game was left active.
-
-## Weapon interaction polish (2026-10-30)
-
-Address the user's four follow-up reports together:
-
-1. Replace the head-centered crosshair with a stereo dot on the tracked muzzle ray. Draw it over the finished scene, independent of the title's current viewport. Use a readable size before upscaling. This is a 12 m aim guide; collision-tested impact placement remains future work.
-2. Hide the native SPAS reload shell outside the held-ammunition state. Retrieve a separate red/brass 3D shell from the left hip, follow the hand's position and rotation, and hide it on insertion or drop. Widen two-hand attachment/retention, avoid an aim snap on attachment, and anchor the long-gun support wrist to its fore-end profile instead of retaining the original animation's wrist position.
-3. Remove grip-triggered magazine ejection. Pistol bracing preserves the shooting hand's aim; only right A held for 0.35 s ejects. A tap remains tutorial confirmation.
-4. Render a separate visible pistol reload magazine because moving the native magazine bone alone does not override the original animation's visibility. Preserve native inserted magazines and button-reload animations.
-
-The implementation uses a small tracked-geometry draw path with protected vertex storage and isolated render state. The native preview runs from a separate binary directory with cloned saves and dummy audio, leaving the user's game untouched during checks. Focused Mac/Linux checks pass for aim projection, safe pistol bracing, support hysteresis, shell visibility states, reload/drop ammunition conservation, existing pump/chamber behavior and palette restoration. Native gameplay checks passed pistol support and `15 + 30 → 0 + 45 → 15 + 30`; SPAS support survived hand drift, and shell retrieval/drop/insertion preserved `5 + 24` until insertion committed `6 + 23`. Captures cover held ammunition and both eye images. Final controller alignment and comfort still require the user's next Quest session.
-
-## Pistol grasp and insertion (2026-10-30)
-
-BG1_PST now uses one explicit palm-to-magazine attachment for rendering and interaction. Authored poses drive its existing finger/thumb bones, independent of native reload animation, with a bounded shared hand/object reach and an exact wrist attachment. The feed end and two orientation axes determine whether the magazine can enter the well. Nearby valid approaches receive guidance; release starts a 140 ms seating motion, and ammunition transfers once at completion. Pause and tracking loss suspend seating. The slide grasp follows the slide in gun space, including its backward stroke. Other weapon profiles retain their existing interaction paths.
-
-Portable checks cover rotated attachments, reach and bone lengths, actual finger articulation, invalid feed-end/orientation rejection, seating interruption and ammunition conservation, and slide completion. Native Linux preview checks cover tactical `15 + 30 → 0 + 45 → 15 + 30`, dropping a backwards magazine without transfer, and empty `0 + 30 → 15 + 15` with firing blocked until a complete slide pull. Stereo captures inspect relaxed, held, rotated, extended, tracking-loss/recovery, guided insertion and slide poses. These are desktop preview checks; final grasp alignment and comfort require Quest assessment.
-
-The untextured box magazine was subsequently replaced by BG1_PST's original mesh, material and lighting. The held magazine joint receives an explicit rigid frame, retaining the native vertex skinning and texture path without inheriting animation-driven scale. Grasp/feed offsets use measured native vertices; seating travels from the grip-base opening to the original muzzle-relative magazine joint, avoiding a position change when native inserted presentation resumes. No extracted mesh or texture is added to Git.
-
-## SPAS shell grasp and pump (2026-10-30)
-
-BG1_SHG now renders its original shell mesh/material with a shared hand attachment and an authored shell grasp. Its original fore-end finger pose and measured wrist frame are retained for support and pumping. Shell dimensions and the closed pump joint come from the native skinned asset; loading-gate contact and orientation were sampled from the original reload animation. Crimp-first alignment guides a 180 ms insertion before transferring one round. Shell roll is unrestricted. Dropping, pause, tracking loss and weapon replacement retain the game's reserve-ammunition accounting.
-
-Multiple shells can be loaded while a pump cycle is pending. An empty reload always requires a full back/forward cycle, and additional shells cannot clear that requirement. The optional every-shot manual mode uses the same cycle measured from the actual grip start. Default after-shot pumping retains its original animation, with the supported wrist following the pump displacement. Portable checks exercise both pump modes, rotated shell alignment, invalid insertion, interrupted seating and ammunition conservation; final headset alignment remains to be assessed.
-
-Native preview checked support, shell rotation, tracking loss/recovery, brass-first dropping without reserve loss, top-up `5 + 24 → 6 + 23`, and empty multi-shell loading `0 + 23 → 1 + 22 → 2 + 21`. Firing stayed blocked until the final pump's forward stroke. Mesh/texture extraction and the original-animation sampling remain in ignored development evidence; no game assets are added to Git.
-
-The final shell pinch leaves the cartridge body ahead of the index finger and thumb. A separate default-mode preview confirmed automatic post-shot pumping, original fore-end support, rotated shell visibility, brass-first rejection and top-up loading after this adjustment. The private preview is stopped after checks; the installed launcher build is retained.
-
-## SPAS palm registration (2026-10-30)
-
-The SPAS now derives its gun origin from the native rear palm landmark and the right controller grip origin, while retaining the aim pose's barrel direction. The left controller is also a palm reference: a measured wrist offset locates the rendered hand, and the native fore-end palm defines support and pump input. The nominal controller span is 31.4 cm. Two-hand steering pivots about the rear palm and reanchors the gun after rotation. Both SPAS wrists retain their attachments when resolving arm reach. The placement applies with physical or button reload; other weapon profiles, mesh scale and headset projection retain their existing behavior.
-
-SPAS support capture/retention is now 6/10 cm, measured against the posed fore-end palm. Moving away from a pump stroke releases its grasp without completing the cycle. Portable Mac/Linux checks cover distinct aim/grip poses, arbitrary rotations, free-hand palm registration, steering, capture/stretch limits, tracking interruption and both reload modes. The live native rear-palm audit measured at most 0.3 mm of error against the simulated grip origin. Native preview checked rejection of the old wrist target, 30-degree support steering, stretch detachment and the existing manual shell-loading/pump sequence. The palm landmarks are wrist/knuckle midpoint estimates; controller calibration and comfort still require a Quest check.
-
-## Socket and rail interaction primitives (2026-10-30)
-
-Headset feedback: pistol insertion needed one exact spot and a grip release, pushing further failed, and SPAS shells never loaded. Both acceptance tests ran only at the release instant and excluded the inserted position itself (pistol: feed end within 2.5 cm of the opening against 8.5 cm of travel; SPAS: 2 cm against 5 cm). The SPAS gate's sampled axis is also mostly vertical in gun space, with a 45 degree cone against a shell held along the controller.
-
-`src/vr/interaction.h` adds two gun-space primitives evaluated every frame. A socket captures held ammunition generously (50 degrees from its insertion axis, 60 degrees of key/roll for keyed items, 4.5 cm off the path, from 4 cm outside to 3 cm past the seat), then constrains it to a one-axis path with hysteresis (75 degrees, 7.5 cm). Depth follows the hand's projection and clamps at the seat; 90% loads while still held, and releasing captured ammunition seats it from its current depth. A rail measures a grasped mechanism from where the hand took hold, latches a full stroke for pumps, and releases beyond its retention distance. Interaction reads the raw controller; the 65 cm reach limit only shapes the drawn hand.
-
-`WeaponProfile` now carries the socket, rail, held-item grasp and palm registration as data, and `UpdateWeapon` runs one flow for every socketed weapon. BG1_PST and BG1_SHG use their measured geometry (SPAS shells accept 65 degrees, since the sampled gate points mostly upward). BG1_AK1, BG1_SMG and BG1_RPG take their seat, action and both palms from the native rig while it is drawn: rendering converts bone positions relative to the muzzle locator into the tracked gun frame and publishes them once stable for ten frames. Registered weapons place the rear palm on the right controller grip, steer about it, brace at the native support palm, and keep the native support wrist. Unsocketed weapons keep the earlier release-near-the-well path.
-
-Checks: portable Mac/Linux sweeps cover all five weapons with 1,000 random orientations each, tilt up to 40 degrees (55 for SPAS), 3.5 cm of lateral offset and 3 cm of overshoot, and require wrong-end-first rejection at every depth; live UpdateWeapon sequences cover push-to-load, partial-depth seating, uncaptured drops, off-centre/drifting action pulls, pump return strokes, rig registration, support and steering. The native preview (private copy, cloned saves) passed the pistol (tilted capture, push-home, partial seating, drop, empty load with offset slide), SPAS (forward-held shell captured and pushed home, brass-first rejected, `5 + 24 → 6 + 23`) and AK (rig registration, native-palm support, tilted push-home `0 + 180 → 60 + 120`). The runtime rig measurement reproduced the hand-measured SPAS rear palm within 5 mm and its fore-end palm within 6 mm. The Uzi and RPG were not reached in the preview; headset comfort and alignment for all five remain to be assessed.
-
-## Two-handed holding and AK registration (2026-10-30)
-
-Headset feedback on the socket build: two-handed support released as soon as the gun was shouldered, the AK sat far back with its magazine and reload in the wrong place, and per-shot SPAS pumping was wanted but depended on reliable support.
-
-Support was retained against one point on the gun (10 cm SPAS, 14 cm rifles) while steering only followed the direction between the hands, so shouldering, which changes their spacing, detached it; it was also forced off outside the ready phase, so any pump dropped it. Support on registered weapons is now a line parallel to the barrel through the native support palm. The hand's offset across the barrel is fixed when it takes hold, and the gun turns about the rear palm so the line passes through the hand at whatever distance it is along it: spacing changes leave the aim unchanged. It releases only on opening the hand or moving past either end of the fore-end window (SPAS 12 cm behind to 25 cm ahead; rifles 12 cm to 30 cm). Pump weapons keep support through the stroke, and the supporting hand takes the pump wherever it sits; pump rails measure retention against the stroke that starts at the grab point. Socketed pumps now cycle by hand after every shot by default (`--auto-pump` / `BLACK_VR_MANUAL_PUMP=0` restores the native automatic pump).
-
-BG1_AK1 carries its rig-measured seat, bolt and palms as profile defaults, so it is registered from the first frame; the live rig report still refines them. The rig measurement had stayed settled under continuous head yaw/pitch, gun-hand motion and walking in the preview. Its top-round bone (`Bullets`) now travels with the magazine instead of floating in the empty receiver, and held socketed ammunition takes its native orientation from the muzzle locator. A seat-pose comparison confirmed the held-magazine transform reproduces the native magazine matrix exactly on the SPAS and AK.
-
-Checks: new portable sequences shoulder each braced long gun by 15 cm, slide the support hand, and cycle a braced SPAS pump after a shot, requiring continuous support and unchanged aim. Native preview: braced SPAS shouldered 12 cm, fired, pumped and fired again twice with support held throughout and the second trigger pull blocked until the pump; AK registered at pickup, stayed supported through 18 cm of shouldering, and loaded with a push-home reload (`0 + 180 → 60 + 120`). Headset feel, and why the AK's live registration had not taken effect in the headset, remain to be confirmed on the Quest.
-
-## Drawn-geometry checks and weapon give (2026-10-30)
-
-The AK problems reported from the headset (placed far back, reload impossible) had passed the earlier preview checks because those scripts derived hand poses from the same constants the interaction code uses, one still frame at a time. The checks now close the loop through rendering.
-
-Rendering re-reads the patched rig after drawing and reports, in the tracked gun frame, the rendered palms against both controllers, the held ammunition against the pose the interaction reads, the spread of the bones drawn as ammunition, and the native inserted ammunition against the socket seat, together with the drawn poses to aim at. `BLACK_VR_GIVE` queues the inventory's own pickup (type name key, type and rounds at `player+0x278`+0x30/+0x44/+0x40, state 1 at +0x38): the player's tick streams the first-person assets and builds, slots and equips the weapon, so the whole arsenal is reachable from the level start in one session. The preview pose file also takes quaternions.
-
-`tools/vr-preview/weapons.py` aims every first-level weapon's ammunition at its drawn seat (the logic seat for the SPAS, whose shells are drawn only in the hand), with up to 15 degrees and 1.2 cm of miss, steps it through the well while held, and braces long guns through twelve frames of aiming, 15 cm of shouldering and sliding along the fore-end with 1.5 cm of hand jitter. Its first run found two faults no headset session had reached: the Uzi's native left hand hangs 57 cm from the gun, so its registered "support palm" made two-handed holding unreachable; and the RPG's palms are only 17.5 cm apart, so the 12 cm fore-end window let the hands close to 5 cm and hand jitter swung the aim by 11 degrees. Registration now offers support only for a support palm on the gun (within 15 cm of the barrel line and over 12 cm ahead of the rear palm) and limits the window to keep the hands 10 cm apart. A run takes 161 s; seeds 1–5 each pass 88 of 88 checks. With the AK's palm registration removed again, the run fails with the drawn rear palm 47.2 cm from the right grip, the headset fault.
-
-Limits: ammunition bones are still chosen by name, so the AK's floating `Bullets` fault would not have been caught; classifying them by the skeleton or skinning would close that. The drawn support hand on registered long guns keeps its native wrist and sits up to about 10 cm along the barrel from a sliding left controller; the checks report this rather than fail on it. Comfort, real tracking noise and occlusion with the hands together still need the headset.
-
-## Every streamable weapon, and suppressors (2026-10-30)
-
-Giving each of the 17 weapon types on the first level: nine stream there (PST, SHG, SNR, SMG, ASR, AK1, RPG, HVY, BNS); the other eight (GRL, SM3, P90, MGN, M16, RM1, GK1, MP1) stop the game on its disc error screen, so they need a later level. The sniper, assault rifle, heavy machine gun and BNS still used the unregistered path, with the drawn grip 26–50 cm from the right controller, the AK's original fault. Every magazine weapon except the articulated pistol and the revolver now takes the rig-seated socket, bolt rail and palm registration; the checks found no weapon-specific geometry needed.
-
-The extended run found that registered long guns drew the native animated support wrist: up to 10 cm along the barrel from a sliding left controller, and 15–19 cm off on the sniper and heavy gun when pulled in and swung right, where the native arm animation moves the hand. The drawn native hand now slides along its palm line on the gun to wherever the controller holds it; the SPAS keeps its hand on the pump. The checks now fail on the drawn support hand along the barrel as well as across it, scale the aim tolerance with the hands' closest spacing, and the state file is written to a temporary file and renamed so a reader never sees half of it.
-
-Suppressors: the game fits one through first-person animation events (`sub_001E8830`: event `0x7DB30CD0`/`0xB796AC6F` sets `weapon+0x108` and shows the mesh through `sub_001C29A0`), gated by a per-type flag (`entry+0x10` → `+0x6C`) that 14 of the 17 types set; BG1_SM3 arrives suppressed. Left grip + X fitted nothing on any first-level weapon in the preview, so the input or a further native condition still has to be found before a physical muzzle socket can drive it. (Corrected below in "The suppressor button"; `+0x6C` turned out to mark ejecting weapons.)
-
-Checks: `tools/check-vr.sh` passes on Mac and Linux. The weapon checks cover all nine streamable weapons in 301 s per run; seeds 1–3 passed 180 of 180 after the fixes. One earlier seed-2 run missed the RPG's second rocket (never captured at 12 degrees and 1.2 cm off); it did not recur in a rerun of seed 2 or in 24 further rocket loads over eight seeds. The state file now reports the socket's reading of held ammunition so a recurrence explains itself.
-
-## Every weapon type in the preview (2026-10-31)
-
-The disc keeps a copy of each first-person gun in every level folder that uses it (`levels/level_NN/fpguns`, identical sizes across levels), and the preview's first mission is `level_00`. The SDK's disc lookup now takes a game fallback for missing paths; Black serves a missing gun from any level folder that has it (at first only with `BLACK_VR_GIVE` set, now always, for the VR DEBUG rows), so all 17 types can be given on the first level. A pickup into a full inventory drops the replaced gun into the world, which crashed for guns with no world model on the level; the drop made by the inventory pickup (`sub_001E0EB0` returning to `0x1E2A4A`) is skipped while a give is pending, and the replaced gun is released as usual. A first version skipped whichever drop came next and let an unrelated drop take the skip; matching the return address fixed that.
-
-Running all 17 found: socketed pistols other than the articulated one hid their held magazine (a rule for an older separate prop); a held magazine took the native bone's current rotation, which the MP5 (`BG1_MP1`) reload animation turns by 29 degrees, so the drawn magazine could not be aimed into its well; and the drawn seat was refreshed on frames where the rig had not settled. Held ammunition now takes the seated orientation recorded while the gun is loaded, and the drawn seat is recorded only once the rig holds still. Every weapon without an authored grasp now registers its palms from the rig whatever its loading, which put the revolver, grenade launcher and RM1 grips on the controller (they were 4.6, 5 and 24 cm off); their loading stays on the release-near-the-well path, with its offsets kept relative to the right grip. The SM3, P90, M16, GK1 and MP1 took the rig-seated path with no further changes.
-
-The weapon checks now also require the drawn and logic seats to agree and the drawn grip to stay on the controller while braced, and report any exception per weapon instead of stopping.
-
-Repeated seeds found two registration faults that only some hand paths reached. The rig report republished whenever a pose held still for ten frames, so a native pose held while braced (the heavy gun pulled back from the room's wall) became the support palm and the hold let go; refinement now continues only while the gun is not braced. And the support window shortened by the 10 cm spacing rule was clamped against its own previous value, so an early measurement taken during the equip animation narrowed the grenade launcher's window to 0.5 cm for good; it is now derived from the designed reach each time.
-
-Checks: `tools/check-vr.sh` passes on Mac and Linux. The weapon checks take about 490 s for all 17 types; with the final build seeds 3 and 8 pass 347 of 347, and seeds 2, 4, 6 and 7 passed 347 of 347 on the builds before the last two fixes. The revolver, grenade launcher and RM1 loading paths are not covered. Headset feel for every weapon beyond the first five remains untested.
-
-## Revolver, grenade launcher and RM1 loading (2026-10-31)
-
-The three weapons still on the release-near-the-well path now load through sockets, with their geometry sampled from the native reload animations in the preview (`BLACK_VR_MANUAL_RELOAD=0`, bone matrices taken relative to the gun's own root bone, since the muzzle locator moves during the animations).
-
-- **BG1_GRL** is an M203-style launcher with one round: the barrel (`Shotgun_Pumpgrip`) slides 14 cm forward, the spent case drops out, a grenade goes in nose first, and the barrel slides back. A new **breech** in the weapon profile opens on the eject control, returning a loaded round to the pouch; the grenade's seat is the rig's closed seat carried 14 cm forward with the barrel, and the barrel closes by hand along a rail from its open position. The drawn barrel, and a grenade loaded in it, follow the hand. Its `Shotgun_Clip` bone had counted as ammunition (and, being first, as the measured seat); "Clip" now only names magazines.
-- **BG1_MGN**'s cylinder swings out a quarter turn about its crane (`Pistol_Magazine_Pin`). The cylinder itself is `Pistol_Magazine`, drawn by the gun mesh from a palette slot (46) past the arm mesh's 44 bones, which the rig code had taken for an undrawn bone; patching only the crane rotated nothing visible. Both now turn about the crane's axis while the breech is open, matching the native open pose. A speedloader enters the back of the cylinder along the bore at any roll, loads six rounds, and the cylinder swings shut. The parked native speedloader no longer counts as a drawn seat (a drawn seat must lie within 10 cm of the logic's).
-- **BG1_RM1** takes shells through the gate under the receiver along the animation's path (rising about 37 degrees, the shell tipping from 52 to 35 degrees), with the SPAS's 65-degree tolerance, and is pumped by hand after every shot over the measured 7 cm stroke. Its bolt (`Shotgun_Door`) is drawn moving with the pump. Rig weapons' actions are now drawn moved along their rail in the gun frame instead of along the model's z axis.
-
-The reload hints name the speedloader, cylinder, grenade and barrel. Checks: `tools/check-vr.sh` adds socket sweeps and live reloads for the three (the breech opening, a dropped round leaving it open, the revolver closing by itself and the barrel following the closing hand). The preview weapon checks drive all three like the others and also require the drawn breech to stand open after the eject and shut after loading. Screenshots of the revolver against the native animation's open frame showed the same cylinder position once the cylinder bone was patched. With all 17 types, seeds 3 and 8 pass 406 of 406 in about 545 s each. None of the three has been tried in the headset.
-
-## WiVRn quit and relaunch repair (2026-10-31)
-
-A previous game process survived the end of its OpenXR session, continuing audio and retaining the single-instance lock. Stopped that stale WiVRn application service, backed up saves and cleared the failed duplicate launches; the separate development preview was left untouched.
-
-Terminal session/instance events and fatal frame failures now request the host application to quit, rather than leaving desktop gameplay running. Temporary STOPPING/IDLE transitions remain resumable. Headset launches require a working OpenXR session and close on initialization failure. Relaunches wait up to three seconds for an exiting process to release the lock. The native build passed, and a focused probe exercised actual OpenXR event handling for quit, session/instance loss, polling/wait errors, positive loss-pending results and temporary stop followed by quit.
-
-## Held magazines, falling magazines and the rack sound (2026-10-31)
-
-Headset feedback: the AK magazine was still held on the wrong side and could not be loaded, racking the pistol made no sound, and ejected magazines (pistol, AK, Uzi) vanished instead of falling.
-
-Preview screenshots of the held AK and Uzi magazines showed why: on every gun but the pistol and SPAS the drawn left hand was the native animation's hand, aligned once against the right hand, and the magazine was drawn 7.5 cm ahead of the controller wherever that hand was. The AK's curved magazine hung below and behind an open hand. The weapon checks still passed because they aim the drawn magazine at the drawn well with whatever hand pose that takes; they do not judge whether the pose is one a player would hold. Rig-seated magazines now use the pistol's headset-measured grasp: while a magazine is held, the left hand is posed from the controller with the pistol's wrist basis and closed fingers, and the magazine's rig pivot sits where the pistol magazine's does. Screenshots show the AK and Uzi magazines in the fist with their tops above it, like the pistol's. Headset alignment remains to be checked.
-
-An ejected magazine now falls out of its well along the insertion path at 0.6 m/s, under gravity and with a slight tumble, for one second, drawn from the same bones as held ammunition; fresh ammunition taken from the hip replaces it. It is not laid on the floor, because the game's floor is not at the tracked floor's height: in the preview a magazine stopped at the tracked floor was already below the game's. Rig-measured socket poses carry positions only, so the falling pose is marked valid explicitly; without that the drawing silently kept the magazine in the well.
-
-The rack sound was not found at first; see the next section for how it was.
-
-Checks: `tools/check-vr.sh` now requires an ejected pistol magazine to fall and then go.
-
-## Two hands on every gun, at one spot, for as long as the grip is closed (2026-10-31)
-
-Headset feedback: the two-handed hold let go too easily on some guns; it should last while the left grip is held, the second hand should go to one fixed place per gun, and every gun should take two hands, the pistol and Uzi included.
-
-The hold used a window along the fore-end (12 cm behind to 30 cm ahead of the native support palm, 6–8 cm across it) and let go as soon as the hand left it; the drawn native hand slid along the fore-end with the controller. Guns whose native support hand is not on them (the Uzi, the other pistols, the revolver) had no hold at all. Now every gun has one support palm: the native one where it lies on the gun more than 12 cm ahead of the rear palm; otherwise under the barrel 14 cm ahead of the shooting hand, or for a pistol beside the grip where the left hand wraps the right. The left grip takes hold within 12 cm of it and keeps hold until it opens, through any drift, while the gun is ready (or being pumped). The drawn hand stays on the support palm (riding a pump through its stroke): the native support hand where it is on the gun, otherwise the controller-posed hand. Steering is unchanged where the hands are at least 12 cm apart: the gun turns about the rear palm so that the line from it, at the offset across the barrel captured when the hand took hold, points at the left controller, so attaching never jumps the aim; a pistol keeps the right controller's aim, and a hand crossed behind the shooting hand stops steering instead of turning the gun around.
-
-Checks: `tools/check-vr.sh` now requires a closed grip to keep hold through 30 cm of stretch and any drift, a grip 20 cm from the support palm not to take hold, and the Uzi, a Glock and the revolver to be braced with the drawn hand on their support point (the Uzi steering, the pistols not). The preview weapon checks brace every gun, then aim, shoulder and wander the closed left hand up to 15 cm off the support palm, requiring the hold to last, the drawn palm to stay on the support palm, a steering hand to keep its place across the barrel or a pistol to keep the right controller's aim, and opening the grip to let go. A drawn hand posed from the controller first had its grip origin on the support palm, leaving the palm itself 4.3 cm off; the palm (wrist/middle-knuckle midpoint, from the posed fingers or, on the Uzi, which draws too few fingers to pose, the native knuckle) is now placed on it. The weapon checks also had to wait for the first-person gun to be drawn at the start of the level: the pistol, tested first, had been measured before it was drawn, and a missing measurement had counted as a pass. The authored pistol is not palm-registered, and its drawn right palm sits 5.7 cm from the controller grip; that placement was tuned in the headset and is reported, not failed. With all 17 types, seeds 3 and 8 pass 447 of 447 in about 620 s each; the held-magazine and falling-magazine build before this change passed 406 of 406 on both.
-
-## Native reload sounds for physical reloads (2026-10-31)
-
-The rack sound, and every other reload sound, comes from named sound events in the first-person reload animations. The animation event dispatcher (`sub_00179830`) turns an event's name into a 64-bit key (base-40, most significant character first, padded with spaces to 12) and calls a registered handler with the key and the animation; the sound handler, `sub_0014D600`, looks the key up in the loaded sound table and plays it on the player. The earlier trace had missed it because it logged only calls from gameplay code at 0x160000 and above; logging the first call of each of the 733 functions in 0x13C000–0x156FFF from each caller found `sub_0014D600` called from `0x179884` with the pistol's `PSTBRCH0` during its native reload.
-
-Recording every weapon's native empty and tactical reload (`BLACK_VR_MANUAL_RELOAD=0`) gave each weapon's sequence, named consistently: `UNLD` (magazine out), `LD` (in, often in two parts), `COCK` (action, sometimes in two parts). For example the AK fires `AKUNLD0`, `AKLD0`, `AKLD1`, `AKCOCK0`, `AKCOCK1`; the pistol `PSTUNLD0`, `PSTLD0`, `PSTLD0B`, `PSTCOCKP1`; the RM1 `SHTGRM-LD0` and `-LD1` per shell, then `-COCK0` and `-COCK1`; the revolver `MGNUNLD0`, then `MGNLD0` to `MGNLD3`. `UpdateWeapon` now reports the physical steps taken on each update: eject, ammunition entering its seat and seated, an action pulled and returned (a pump at the end of each stroke, a slide or bolt at the end of its pull, since it springs back), and a breech without an action closing. `VrTick` plays each weapon's matching event through `sub_0014D600` on the game thread, spacing steps taken on one update 0.25 s apart as the animations do. A temporary trace of the play routine (`sub_0014C8F0`) confirmed every played event was found in the sound table for the pistol, AK, RM1 and revolver; the preview has no audio device, so hearing them is left to the headset.
-
-Checks: `tools/check-vr.sh` requires the live reloads to report exactly the removal on eject, entry and seating (and a closing for the revolver) on loading, and the pull and return on operating the action. With all 17 types the weapon checks still pass 447 of 447 on seeds 3 and 8.
-
-## Aiming down the sights without cutting the gun open (2026-10-31)
-
-Headset feedback: aiming down the sights often showed the inside of the gun. The VR eye projection keeps the game's z terms, so its near plane stays at 8 cm, and the eye sits nearer than that to a gun held up to it: the rear sight and receiver lie 4–10 cm in front of an aiming eye, so the near plane cut them open and showed their insides. In the preview, with an eye 2–12 cm behind and just above the AK's action, the cut showed a dark open block; on the Uzi, flat cut slabs.
-
-The renderer already had the structural answer for a wide viewmodel field of view: the first-person list (gun, arms, muzzle flash) draws unclipped at the near plane, and its pixel shader writes what lies nearer than 8 cm into a small front share of the depth range, linearly in view depth, so those parts keep their order between themselves and stay in front of the world. It is now on whenever VR tracking is active. Nothing moves: the gun stays on the controller and the sight picture and aim are unchanged. Preview screenshots with the eye on the AK's sight line 4–10 cm behind the action, and behind the pistol's slide, show the receiver, rear sight and front sight whole.
-
-What remains is an eye actually inside the gun's geometry, held lower than its sights (in the preview, 2.5 cm above the AK's bolt, under its top cover): the inside of the receiver then shows, because the eye is inside it. Keeping the head out of the gun would need the gun's shape, and moving the gun would move it off the hand; this is left until the headset shows it matters.
-
-## Muzzle flash and gun effects on the drawn gun (2026-10-31)
-
-Headset feedback: the muzzle flash was usually not on the muzzle. The flash sprite (`sub_0016B1E0`, at 0x16B312) is drawn with the muzzle locator's world matrix, `[animation+0x44]+0x40`, which the preview confirmed is the locator's model matrix times the game's own first-person root (`player+0x420`) and the player transform, rigid with unit axes. The gun mesh itself is drawn on the controller by moving that locator onto the tracked muzzle (`sub_001D25D0`), but the flash kept the game's camera-relative gun: with the gun held off to the side, the pistol's and AK's flashes appeared near the middle of the view, beside the slide and over the receiver.
-
-`VrOntoGun` now applies the one rigid move the gun mesh gets, the inverse of the locator's native world matrix followed by the tracked muzzle, to whatever the game places on the first-person gun: the flash sprite, effects that follow or start at a gun locator (`GunEffect`, `GunEffectStart`, which for a wide viewmodel already moved them onto its picture), and a missed bullet's tracer start. In the preview the pistol's, AK's and Uzi's flashes now sit on their muzzles with the gun pointed away to the side, and the AK's spent casings leave its ejection port.
-
-## Pump strokes that finish (2026-10-31)
-
-Headset feedback: SPAS pump strokes often did not finish, and the pump sound sometimes played more than once for one stroke. The pump was a rail measured from where the hand took hold and dropped once the hand was more than 10 cm from the pump's line or pulled more than 10 cm past either end. While braced, it was re-created at once from wherever the hand then was, with its back stroke forgotten. Since every gun's support hold now takes hold up to 12 cm from its spot and keeps it while the grip is closed, a braced hand could sit off the pump's line and lose the stroke on every update; an overshooting pull lost it too. Each re-created stroke could reach the back again (another pull sound) and could not finish forward.
-
-A pump is now worked by the supporting hand for as long as it holds the gun (or, unbraced, while it stays within the rail's retention distance): the stroke is the hand's travel along the barrel from where it took hold, whatever its offset across the fore-end, and pulling past either end only stops the pump there. The back stroke latches once a cycle at 85% of the travel, sounding the pull once; the cycle finishes, sounding the return, once the pump comes back within 30% of the front. Letting go at the back leaves the pump drawn back, and holding again finds it there, so pushing forward finishes the cycle. Slides and bolts keep their rail.
-
-Checks: `tools/check-vr.sh` adds a sloppy stroke (85% back with the hand 4 cm across the fore-end, 16 cm past the start, then most of the way forward), which must finish with one pull and one return sound; letting go at the back and finishing after holding again; and sliding forward without a back stroke never finishing. Run against the previous pump code, the sloppy stroke fails. The preview weapon checks now brace up to 6 cm off the pump and pull 40% past its end; the SPAS and RM1 pass on seeds 3, 5 and 8.
-
-## Racking a ready gun (2026-10-31)
-
-Request: working the action should be possible when the gun does not need it, spending a round. A ready gun's slide or bolt can now be gripped and pulled like after an empty reload: the pull throws out the chambered round (one fewer loaded, none returned to the reserve; nothing on an empty gun), sounds the pull and return, and the gun is out of battery, unable to fire, while the slide is more than 10% back. A hand taking hold nearer the slide or bolt than the support palm works the action instead of bracing the gun, so the AK's bolt (about 10 cm from its fore-end support palm) and the pistol's slide can be grabbed.
-
-A pump is held by the bracing hand, whose place along the fore-end also changes as the gun is shouldered or pushed out, or the hand settles, so a ready pump cycles only on a deliberate back stroke: the hand itself (in the room, not just relative to the gun) pulls 85% of the travel back along the barrel within 0.35 s of leaving the front. Slower travel moves where a stroke starts instead, and the drawn pump moves only during such a stroke. A first version measured the stroke relative to the gun within 0.6 s; the preview checks' bracing test, shouldering the gun while the left hand wandered, set it off, as shouldering in the headset would have. After a shot the pump stroke starts where the hand is. The back stroke throws out the chambered shell and the pump then needs its forward stroke, as after a shot. The breech weapons (grenade launcher, revolver) have no action to work when ready.
-
-Checks: `tools/check-vr.sh` racks a ready AK and pistol (one round out, both sounds, out of battery while back, nothing spent when empty) and strokes a ready SPAS and RM1 deliberately (one shell out, pull and return sounds), and requires a braced hand sliding 8 cm along a ready pump over 1.6 s, or the gun pushed out 9 cm in 0.15 s, not to cycle it. The preview weapon checks rack each loaded magazine gun after its empty reload and require one round fewer; accidental pump cycles while bracing would fail the shotgun checks, which fire after bracing.
-
-Making the preview checks move like hands found three more faults. The checks used to teleport both hands once per 0.45 s frame; they now glide between poses, so a jump no longer looks like a fast stroke, and they write the pose file to a temporary file and rename it, since the game, reading a half-written file without its `[left]` section, took the left grip as released for a frame and dropped a hold.
-
-- With continuous hand motion the drawn right hand drifted up to 1.8 cm off the controller on the M16 and revolver: the right wrist was drawn wherever the native animation's sway put it. A registered gun's shooting palm is now pinned to its rear palm, where the controller holds the gun, as the support hand is pinned to its spot.
-- Racking the assault rifle right after an empty reload did not finish: the native animation settled its bolt during the rack, the rig re-measured the bolt's rest, and the stroke's start moved under the hand. The rig no longer re-registers an action while it is held, or a seat while it holds captured ammunition.
-- The checks' last forward pump stroke ended at 25% of the travel, which with a 1 cm miss could read just past the 30% that counts as home; it now ends at 15%. With all 17 types, seeds 3, 6 and 8 each pass 471 of 471 in about 715 s.
-
-## Pump lock, hand-thrown shells and the SPAS port (2026-10-31)
-
-Headset feedback: a ready SPAS was far too easy to pump by accident while braced; after each shot the shot animation still ejected a shell (and sounded a pump) by itself; and shells had to go in too far forward.
-
-- **Pump lock.** Bringing the gun up to the shoulder moves both hands back, the right more, so the left hand travels back in the room and relative to the gun at once: no rule on hand motion separates that from a pump. As on a real pump gun, whose action is locked while it is cocked until the slide release is pressed, a ready pump gun's pump now only moves while right A is held (A ejects nothing on a tube gun); then any back stroke of the bracing hand throws out the chambered shell and the forward stroke feeds the next. After a shot or an empty reload the pump is free as before. The 0.35 s and in-the-room conditions are gone.
-- **Shells out on the hand's stroke.** In the preview, a shell flew out of the SPAS 0.8 s after a shot with the pump untouched: the shot animation fires the first-person `SHELL EJECT` event (`sub_001E8830`, key words `0xB22EDCC0`, `0xB76B1021`) and the pump sound events. For a pump worked by hand those are now skipped (the event in `sub_001E8830`; the weapon's pump sounds in `sub_0014D600` when called from the animation dispatcher at `0x179884`), and the shell is thrown out when the hand's back stroke reaches the back, through the same effect the event uses (`sub_00162FE0` on the world's effects at `[0x2D1990]+0x506D0`, with the player, the weapon type's data and 0), for weapons whose data marks them as ejecting (`+0x6C`, the flag earlier taken for suppressors). A back stroke after a shot throws out the spent shell, one on a ready gun the live one, and one after an empty reload nothing; racking a ready slide or bolt throws out its round the same way. In the preview the spent shell now leaves the receiver on the back stroke and nothing before it.
-- **SPAS port.** The gate was the crimp contact sampled from the native reload animation, 29.6 cm ahead of the rear palm, level with the pump: the animation pushes shells in at the magazine tube's mouth at the front of the port. Seen from below in the preview, the receiver's underside runs from the end of the pump to the trigger guard; the gate is now 8 cm further back, under the middle of the port.
-
-Checks: `tools/check-vr.sh` requires a cocked pump's full stroke without the release to do nothing, and with it held to throw out the chambered shell. With all 17 types the weapon checks pass 471 of 471 on seeds 3 and 8.
-
-## Glow drawn from each eye (2026-10-31)
-
-Headset feedback: special effects, mostly things that shine, looked wrong, for example the light from the first room's windows. Preview screenshots of that room in stereo and with stereo off showed it: the game's own view has hazy shafts falling from the windows into the room, while each VR eye had a glowing column on the wall between two windows, at the same pixel in both eyes, as if infinitely far.
-
-A frame capture showed why. The game draws glowing objects (light shafts, lamps, fires, flashes) a second time into small glow buffers, a quarter and an eighth of the screen (160×120 and 80×60 here), depth-tested against a shrunk copy of the depth buffer, blurs them and lays the result back over the view with a full-screen triangle (draws 1046–1140). Every render target already has a copy per eye, but the per-eye transform applied only to draws into a target of the screen's full size, so the glow sources were drawn from the game's single camera and field of view, tested against each eye's depth, and laid over each eye's picture where that camera would have seen them. The fault was in the VR renderer, not the recompilation: with stereo off the glow lines up.
-
-Draws into a scaled-down copy of the view now take each eye's transform as the view does: a world or model pass into a target with the screen's aspect ratio, smaller than it, drawn with the projection the last full-size world pass used. Shadow and light views have their own projections and are left alone. Preview screenshots now show the shafts from the window in both eyes, placed with the parallax of something a few metres away, as in the game's own view. The same glow buffers serve every glowing effect, so lamps, fires, explosions and muzzle flashes are fixed alike; lens flares or coronas placed in screen space by the game's CPU, if a level uses them, would not be, and none were in this frame.
-
-## Eye height (2026-10-31)
-
-Headset feedback: the player felt short, and things looked wide. Each eye uses the headset's own field of view and eye poses, so the projection was not it. The VR view is anchored where the head was at recentring, and the game's camera, measured in the preview, stands 1.45 m above the player's feet (the game works in metres: the AK's registered palms are 27 cm apart, the SPAS's 31 cm). An adult's standing eye height is about 1.6–1.7 m, so the game's floor sat 15–25 cm nearer the eyes than the real one, and the world looked that much bigger.
-
-The OpenXR session now also creates a stage space, whose origin is on the floor, and reports the head's height above it. At recentring (and once the stage first reports a floor) the tracking origin is lowered by the difference between the player's eye height and the game's 1.45 m, at most 60 cm, so head and hands rise together and the game's floor lands on the real floor. A head below the game's height, as when seated, keeps the game's. Without a stage space nothing changes. The preview's tracking stands on its floor (head at 1.65 m), so its view rises 20 cm; screenshots of the first room show it, and the portable and weapon checks are unchanged. The headset check is still to come: WiVRn's stage should follow the Quest's floor.
-
-## Magazines by hand, rocket aim and fresh-grip holds (2026-10-31)
-
-Headset feedback: take the AK's magazine out by hand and be able to put it back; the RPG sometimes fired rockets at quite wrong heights; and after pushing a SPAS shell or an RPG rocket home, the hand often took a two-handed hold by itself.
-
-- **Magazines by hand.** On every gun with a modelled magazine well, a fresh grip where the hand would hold the seated magazine (the held ammunition within 7 cm of the seat, and nearer it than the slide or bolt, or than the support palm) takes the magazine out: it is captured at the seat, follows the hand down its well, and carries the gun's rounds; the gun is empty. It is not pushed home again until it has left the well at least halfway. Pushed back in, or let go while still in the well, it reloads exactly its own rounds; let go clear of the gun, it falls from the hand and its rounds go back to the pouch, as with the eject control, before a fresh magazine is taken. An empty magazine taken out still needs the action worked after a fresh one goes in.
-- **Rocket aim.** The rocket launch (`sub_001E8540`) starts the rocket at the player's muzzle matrix, already the tracked launcher's, but points it at the weapon's target point (`weapon+0x10`), which the game aims from its camera's crosshair; the hit-scan fix only rewrote the target while a bullet's direction was taken. The target is now set along the tracked launcher for the launch too. In the preview, with the head level, the launcher tilted 20° up bursts its rocket against the ceiling and 20° down into the floor ahead. The grenade launcher builds its grenade's direction from the muzzle matrix itself and was already right.
-- **Fresh-grip holds.** A two-handed hold now starts only on a grip that closes near the support spot; a hand still closed from pushing ammunition home must open first.
-
-Checks: `tools/check-vr.sh` takes an AK magazine out by hand, requires it not to go straight back, pushes it back (its 20 rounds return, the reserve unchanged), then drops it clear (it falls, its rounds return to the reserve); and requires a hand still closed after pushing a SPAS shell home not to take hold at the fore-end until it grips again. With all 17 types the preview weapon checks pass 471 of 471 on seeds 3 and 8.
-
-Hand removal was first given to every gun with a modelled well; it now follows how each gun's magazine comes out. The AK, sniper rifle, heavy machine gun, P90 and MP5, whose magazines are rocked, stripped or lifted out, take theirs out by hand (`WeaponProfile::magazine_by_hand`); the pistols, Uzis, M16, M16 with grenade launcher and assault rifle, whose magazines drop free on a button, keep the eject button only, and a grip at their magazine braces the gun instead. `tools/check-vr.sh` takes the AK's and MP5's magazines out by hand and requires the M16's and Glock's to stay in when gripped.
-
-## Title card after a restart (2026-10-31)
-
-Headset feedback: restarting the mission, or dying, put the player back in the first room with a flat screen of the game briefly in front of them. Preview snapshots every 0.1 s found it: after the loading screen the game is back in play (world state `1C`, so immersive) while it shows the level's title card, a black screen on which "4 DAYS EARLIER" and then the street and time are typed before the room fades in. The card is drawn by HUD items, and every HUD item but the card's fade went onto the head-relative HUD plane, so in VR the black screen was a 2 m panel at 2.5 m with the room around it. The first start shows the same card, but the head pose is not yet valid there and the frame went to the floating screen whole.
-
-Bisecting the HUD items' spaces in the preview and a frame capture found two components: the title card (vtable `0x290EEC`, its fade and the typewriter text) and the black screen it opens on (vtable `0x290F1C`, drawn through the game's text item with an empty string). Their items now draw over the whole view, as the fade alone did before; everything else stays on the HUD plane. Snapshots of a restart now show the loading screen, a black view with the card typed on it, and the room fading in with the HUD on its plane. The world-state log (`VR scene: ...`) now records each change of presentation. Dying was not reached in the preview; the fix follows the card's components, whatever brings the card up.
-
-## HUD brought in from the edges (2026-10-31)
-
-Headset feedback: the HUD was hard to read, too close to the edges of the view; and the health indicator seemed not to change after taking hits.
-
-- **Health.** In the preview, rockets fired into the floor at the player's feet took the game to "heartbeat indicates health is low", and the health bar showed it the same way in stereo and with stereo off: the part still left is bright green, the part lost turns dim green. The gauge works; the lost part is hard to tell from the rest, all the more at the edge of the view. Nothing was changed for it.
-- **Where the HUD was.** The HUD plane is 4 m wide and 2.25 m tall at 2.5 m, so the corners, where the game puts health and ammunition, were 36 degrees off the middle across and 24 up or down: near the edge of the Quest 3's lenses, well past where the eyes turn comfortably.
-- **Brought in.** Shrinking the plane would have shrunk the text with it. Instead each HUD part keeps its size and is moved halfway from its place to the screen's middle, as its vertices are emitted, the same place the widescreen anchoring already moves them: by its component's frame, wherever the anchoring put it. The corners are now about 20 degrees off the middle across and 11 up or down, and the plane is 15 cm lower. A first try moved each part in the renderer instead and drew some text twice in two places: the game batches 2D quads across HUD parts and draws a batch when its texture changes, so a draw can carry the next part's state. Moving vertices as they are emitted does not depend on when the batch is drawn.
-
-## Health on the wrist (2026-10-31)
-
-`BLACK_VR_HUD=body` (`--body-hud`) moves the HUD's health bar, its frame and the health packs (USA components `0x290F90`, `0x290FC4`, `0x290FB8`) from the HUD plane to the back of the left wrist, as a watch the player looks at. It is opt-in until it has been tried in the headset.
-
-- **The face.** 7.5 cm behind the left grip's palm point towards the elbow and 3 cm out of the back of the hand (OpenXR's grip faces its palm along +X, its fingers along -Z, as the arm solver already takes it). Read with the forearm across the body and the palm down, its text runs towards the fingers. At 0.6 mm per 480p pixel the health block is about 8 cm wide.
-- **When.** Only while the face turns within 40 degrees of the eyes and lies within 30 degrees of where the head points, kept until 55 and 40; otherwise the parts are not drawn. Everything else on the HUD stays on the plane.
-- **Drawing.** A new VR space 4 draws a HUD part on a plane through a tracked face: each part is moved to the screen's middle as it is emitted, and the eye transform puts the screen's middle on the face, from a camera 30 cm out of it. The game batches 2D quads across HUD parts, so the HUD now draws the batch (`sub_000D4C50`, as the FPS counter does) whenever the next part goes to a different place: each draw keeps its own part's place. This also stops a part's last quads taking the next part's space at the title card. Parts moved for the plane or the wrist now move whole, including points on the screen's side, which the health block's plate reaches.
-- **Checked.** `tools/check-vr.sh` requires the watch to face up out of a palm-down hand with its text towards the fingers, to show for a glance down at the raised wrist, to stay hidden looking ahead and with the hand held forward, and to turn on and off at different angles. Preview snapshots show it on the cuff behind the glove, the right way up, in both eyes, and nothing looking ahead, with the wrist lowered or turned away. A fourth component at the health block's place (`0x290EF8`) draws nothing in ordinary play and stays on the plane.
-
-## Ammunition on the gun (2026-11-01)
-
-With `BLACK_VR_HUD=body` the ammunition counter (USA component `0x290F28`: rounds, reserve and grenades) also leaves the HUD plane, for the left side of the gun in the right hand.
-
-- **The face.** 3.5 cm left of the right grip and 6 cm above it, over the slide, facing out of the gun's left side and tipped 15 degrees up; its text runs back along the gun. It is drawn as the watch is, in VR space 4, and shown by the same glance test with its own shown state.
-- **When.** Aimed ahead or down the sights the face is edge on to the eyes, so the counter stays hidden while shooting. Brought in front of the chest, turned about 30 degrees across the body and rolled about 30 to the right, it shows.
-- **Checked.** `tools/check-vr.sh` requires the face out of the gun's left side with its text back along the gun, hidden aiming ahead and down the sights, and shown for the turned and rolled gun under a glance. Preview snapshots show it on the pistol's slide in both eyes for that pose and with the side turned square to the eyes, and nothing aiming ahead, looking down at a gun aimed ahead, or with the turned gun while looking ahead. Seeds 3 and 8 of the weapon checks pass. The counter has not been read in the headset; at 0.6 mm per 480p pixel its digits are about 6 mm tall.
-
-## Worn HUD by default (2026-11-01)
-
-Health on the wrist and ammunition on the gun are now the default; `--plane-hud` (`BLACK_VR_HUD=plane`) replaces `--body-hud` and puts them back in the HUD plane's corners. The rest of the HUD stays on the plane either way.
-
-## Ammunition beside health on the wrist (2026-11-01)
-
-In the headset the counter on the gun read sideways, turned 90 degrees, although preview snapshots had it along the gun; the cause was not looked into, since the counter moved instead. The ammunition counter now sits on the watch with the health block: health on the left (towards the elbow), ammunition on the right (towards the hand), shown and hidden together by the same glance. `GunFace` and its check are gone.
-
-- **Layout.** Each part is still centred on the face as it is emitted, but the health block lies right of its frame's point and the ammunition block left of its, so centred they sat swapped and overlapping. Each now crosses over by 112 of 640 pixels (`kWristSpread`), leaving about 18 pixels between the bars; the two plates' slanted tops meet. The pair is about 11 cm along the forearm at 0.6 mm per 480p pixel.
-- **Checked.** Preview snapshots show both blocks side by side on the cuff in both eyes for a glance, and nothing looking ahead, with the wrist lowered or turned away. Reading it in the headset remains to be done.
-
-## The left forearm rolls with the hand (2026-11-01)
-
-In the headset the drawn left forearm did not roll with the hand, while the right one did.
-
-- **The forearm's roll.** The arm solver swung each forearm bone onto its new wrist by the shortest turn, which carries none of the hand's roll. The right wrist keeps the native animation's orientation, which already matches its forearm, but the left wrist takes the controller's, so its sleeve stayed put while the glove turned. What the tracked left wrist turns about the forearm beyond the swing (a swing-twist split, so bending the wrist adds nothing) now goes to the forearm's twist joint (`Joint_wrist_twist`, which only the left arm has and which had copied the elbow) in full, and a quarter of it to the elbow. Preview snapshots of the hand rolled 0, 90, -90 and 180 degrees show the sleeve turning with it, with no pinch at the cuff visible at the preview's resolution. `tools/check-vr.sh` requires the split to read back a turn about any axis and nothing for a bend across it.
-
-## The left forearm's roll shared along the arm (2026-11-01)
-
-Preview snapshots of the hand rolled palm down showed the sleeve wrung between the elbow and the twist joint. Logging the roll explained it: measured from the native left hand, which rests palm up under the gun, thumb up read 90 degrees, palm up 0 and palm down 179 or -179, so palm down asked half a turn of the forearm at the very point where its sign flips, and the twist joint took all of it while the elbow took a quarter.
-
-- **Range.** The roll is now taken from -90 to 270 degrees, thumb up in the middle: palm up reads 0 and palm down 180 without flipping, and the flip lies past thumb down, beyond where a wrist turns.
-- **Shared.** The whole forearm (the elbow, with the twist joint following it again) now takes the roll, and the upper arm half of it about its own length. Snapshots of the hand rolled 90, 0, -45, -90 and -135 degrees compared three splits: a quarter to the elbow pinched the sleeve at -90 and beyond; all to the forearm alone kept it whole but folded it at the elbow, low in the view; with half also on the upper arm neither shows, and the shoulder, where that twist ends, lies out of view. The watch is unchanged.
-
-## VR debug rows (2026-11-01)
-
-- **Where.** A VR DEBUG category at the end of RECOMP SETTINGS (`src/common/menu.cpp`), so it shows in the pause menu's options, the main menu's and the F10 panel through the recomp's own rows; a fourth button beside RECOMP SETTINGS would not fit the pause menu. The rows are requests, not settings (`game/debug.h`): the menu only asks and `VrTick` applies them, so nothing is saved and the game is not touched from the menu. A value row steps on left, right and A alike, so each row is a value: GIVE GUN chooses the gun given on return, REFILL AMMO reads FILL and then ON RESUME.
-- **Give.** The row's gun goes through `BLACK_VR_GIVE`'s path, the inventory's own pickup, once play resumes. Serving a gun from another level's folder is now always on, since the row gives any of the 17 guns anywhere.
-- **Suppressor.** Sets the gun type's byte in the inventory's suppressor table, as its pickup does; turned off on the held gun it is also taken off. While a gun is about to be given the row shows and sets that gun's.
-- **Refill.** The magazine (`weapon+0xF4`, +0x18) to the type's capacity and the reserve to three magazines, at most 999, as a given gun's; after a gun being given has arrived.
-- **No damage.** The health (`player+0x2F0`, read by `sub_00015BB0` for the bar) held each tick at full: 1200 on the two easier difficulties and 750 on the two harder (`[0x2D45F0]+0x2014C`). The game itself takes no damage while `player+0x384` is set, but that is a mode compared with 1 and 2 elsewhere, and a script sets the health to FLT_MAX (`0x1B262C`); neither is used, so the health a checkpoint keeps is never more than full. A single hit larger than full health can still kill.
-- **Checked.** In the level-2 preview, through the pause menu's rows: the AK given with its suppressor, which waited on the chest; health written to 300 back at 1200 with NO DAMAGE on; the AK fired down to 44 and refilled to 60. The game's own unlockables (silver weapons with unlimited ammunition, Black Ops mode, the M16A2) need finished difficulties and cover none of this.
-
-## Watch on the drawn forearm, stacked (2026-11-01)
-
-In the headset the watch did not sit on the drawn wrist, and health and ammunition side by side ran 11 cm along the forearm.
-
-- **On the drawn forearm.** The drawn left wrist joint sits at the controller's grip point and its forearm runs to where the solver puts the elbow, while the watch was placed along the grip's own axes: on the Quest the grip's +Z follows the controller's handle, tilted from the forearm, so the watch landed below and beside the drawn wrist. The posed arm now publishes its wrist and elbow in tracking space (`PublishLeftForearm`), and the watch sits 3 cm up that line from the wrist and 3 cm out of it towards the back of the hand, its text along the forearm towards the hand. Without a posed arm for a quarter of a second it falls back to the grip's axes.
-- **Stacked by drawn boxes.** Centring each part by its frame's point had left the pair 75 pixels up the forearm and 28 towards the reader, because of the widescreen anchoring. Each group's points are now boxed as they are emitted, and the next frame places the boxes: health centred above the face's middle, ammunition centred below it, 4 pixels apart. `kWristSpread` is gone. The watch is about 5 cm along the forearm and 2.5 cm across.
-- **Checked.** `tools/check-vr.sh` requires the watch on a drawn forearm 35 degrees off the grip's axis to lie along that forearm, face out of it and sit 3 cm up and out. Preview snapshots show the two groups stacked and centred on the cuff in both eyes, and nothing looking ahead, with the wrist lowered or turned away. In the preview's glance pose the solver's elbow sits near the body, so the drawn forearm and the watch's text point towards the eyes; held across the body they run across.
-
-## Suppressors on the drawn gun (2026-11-01)
-
-- **Why it floated.** `sub_001D25D0` draws the first-person model, then, when `weapon+0x108` is set, queues the fitted suppressor with a pointer to the muzzle locator's world matrix (`[[anim+0x44]+0x40]`). The VR hook moved only the model's root, so the suppressor stayed on the native gun's muzzle, which hangs in front of the view while the drawn gun follows the hand. The draw is queued by pointer and rendered later, so the matrix has to stay right after the call returns.
-- **Fix.** While submitting, the animation's locator pointer is swapped for a stand-in guest block whose world matrix is the tracked muzzle, kept until the next frame; nothing else in the call reads the locator, and it is restored afterwards, so muzzle flashes and other effects still read the native one through `VrOntoGun`.
-- **Checked.** In the level-2 preview the Glock, which starts suppressed, carries it on its muzzle; with `weapon+0x108` forced the AK, SMG, M16, MP1, sniper rifle, ASR, P90 and SM3 do too.
-
-## The suppressor button (2026-11-01)
-
-- **It was never broken.** Left grip + X sends the pad's Y, the Xbox suppressor button. On level 1 nothing takes a suppressor, which is why the earlier test fitted nothing. On level 2 the Glock starts suppressed; in the preview, through VR tracking, a press removes it about 1.5 s later (the native unscrewing animation reaches its event, `0x7DB30BA2`/`0xB796AC6F` in `sub_001E8830`, which calls `sub_001C29A0` with 0 and clears `weapon+0x108`) and the next press fits it again (`0x7DB30CD0`, 1). With the pad's Y the AK and shotgun took none there.
-- **Not done.** The drawn left hand follows the controller, so the unscrewing is not seen: the suppressor appears or disappears when the animation reaches its event. Fitting it by hand at the muzzle remains open.
-
-## The suppressor by hand (2026-11-01)
-
-- **Which guns.** The game's Y fits a suppressor only on the types the player has one for. (An earlier reading took the type data's `+0x0C` for this gate; it is 0.5 on most types and is not.) The pad's Y reaches `sub_001BB2F0`, which sets the state only if the inventory's table (`weapon+0xFC` is the inventory, `player+0x278`; its `+0x14` points to a byte per type) has the gun's byte. The Glock and `BG1_SM3` come with theirs set; the AK's is set when its suppressor is picked up on level 2 (found in a played game, where Y then fitted the AK, and with a hardware watchpoint on the weapon state in the preview). The bytes live behind the pointer, which is why the pickup changed nothing in the player or the weapon record. The player draws it from its attachment model (`player+0x26C`) while `player+0x3A5` is set. Y sets the weapon's state to `0x17` (fit) or `0x18` (take off), which the weapon update (`sub_001EEFD0`) turns into the animations `0x19`/`0x1A`; switching weapons re-applies `sub_001C29A0` with the new gun's flag (`0x1D3A70`).
-- **By hand.** `UpdateWeapon` takes the suppressor beside the ammunition: whether the gun takes one and whether it is fitted, and returns `fit` or `remove`, which `VrTick` commits as the animation events do (`sub_001C29A0`, then `weapon+0x108`). A fresh left grip within 6 cm of the fitted tube, anywhere along it with the wrist more than 4 cm ahead of the support palm, and nearer it than the support palm, the action or the magazine, takes it off: it is held on the muzzle's path (a socket from 4 cm ahead of the muzzle to the muzzle, any roll) and leaves it when pulled forward. It stays in the fist where it was taken (8 cm ahead of the wrist, as the pistol's magazine grasp holds a magazine), on the muzzle and from the chest alike, kept 2 cm in from either end. Let go away from the muzzle, it goes to the chest. Caught on the path and pushed home, or let go there, it is fitted. A hand holding it is free of everything else: the grab is not also a support hold, a magazine take-out or an ammunition take.
-- **Drawn.** The game draws one suppressor, in the muzzle locator's frame. One in the hand or on the chest is drawn the same way, as if fitted, with the stand-in locator at its own pose, so the fitted flag is set only while the gun is submitted. The hand holding it is posed like one holding a magazine (fingers closed) and shares the arm's 65 cm reach with it.
-- **Checked.** `tools/check-vr.sh` takes the Glock's suppressor off, lets it go to the chest, takes it back and pushes it home; it stays on when gripped and let go on the muzzle, is not fitted held across the bore, a gun that takes none has nothing to take off, and a grip 3 cm off `BG1_SM3`'s support palm (6 cm behind its muzzle) still braces it. The first harness run had lost that support hold, and the SM3's rack, to the suppressor. In the level-2 preview the same cycle ran through the game, drawn in the hand, on the chest and back on the muzzle. On the AK it took nothing, and Y did nothing, until its table byte was set as the pickup sets it; then Y fitted it and the hand took it off, to the chest and back on.
-- **Anywhere along it.** The first rule (the wrist no more than 1 cm behind the muzzle, so the fist on the middle or further out) took the AK's only at its tip, though its support palm is 50 cm behind the muzzle: only the SM3's, 6 cm behind, needed it. The rule now keeps the wrist 4 cm ahead of the support palm, and the tube is held where it was taken instead of jumping to its middle. In the level-2 preview the AK's, gripped with the fist 2 cm ahead of the muzzle, came off without moving and went to the chest when let go; `tools/check-vr.sh` checks the same on the Glock and still has the SM3's support hold.
-- **Not done.** No headset check yet: the chest spot, the 6 cm grab and the 15 cm tube length are estimates. The suppressor is fitted at once, without twisting.
-
-## Windows build (2026-10-31)
-
-- Windows draws with the Vulkan renderer too: `src/d3d/vulkan_linux.cpp` and `src/vr/openxr_linux.*` are now `vulkan.cpp` and `openxr.*`. On Windows the renderer makes a Win32 surface on the SDK's own window, takes its size from the client rectangle, runs ImGui's Win32 platform frame and leaves HDR to the D3D12 build (`-DBLACK_D3D12=ON`, no VR). The SDK is unchanged.
-- CMake takes Vulkan and shaderc from the Vulkan SDK (or `tools/build-windows.sh`'s copies), VMA as on Linux, and builds the Khronos OpenXR loader 1.1.65, whose DLL goes beside `BLACK.exe`.
-- VR starts by default on Windows (`--no-vr` or `BLACK_VR=0` for none). `src/vr/launch_options.cpp` turns `run-vr.sh`'s flags on the executable's command line into the same environment switches.
-- `tools/build-windows.sh` cross-compiles the release on Linux with clang, xwin's MSVC runtime and Windows SDK, LLVM's Windows `clang.exe`/`lld-link.exe` for the first start's compile, and Wine for the build's Windows tools; `tools/windows/toolchain.cmake` is its CMake toolchain.
-- Wine 11.20 on the Legion (desktop, `BLACK_VR=0`): the packaged executable built `Black.dll` with its bundled `clang.exe` and `lld-link.exe` (65 files, about 40 s), loaded it, found the RTX 3060 through Vulkan 1.4 and played the Criterion logo and the opening film at 60 fps with XAudio2 loaded (`XBE_SNAPSHOT` frames). Gameplay was not reached in that run.
-- The zip carries `licenses/` for the SDK and everything linked in (SDL3, ImGui, toml++, Zydis, VMA, the OpenXR loader, shaderc, glslang, SPIRV-Tools and SPIRV-Headers), and no Visual C++ runtime unless `.local/windows/vcredist` holds it.
-- Unverified: no Windows PC run, no Link/Virtual Desktop/SteamVR session, and no Windows audio device switching.
-
-
-## Weapon fixes from the headset list (2026-11-01)
-
-- **The RM1 pumped itself.** Its shot sounds and shell eject were already skipped while the pump is worked by hand, but its drawn pump and bolt took the hand's stroke on top of the native bones, which the shot animation still strokes. A hand-worked pump other than the SPAS's is now drawn from where its parts rest on the gun, measured relative to the muzzle once the rig holds still, plus the hand's stroke.
-- **Parts floating below the gun.** The native rig parks props out of its camera's sight about 30 cm below the gun: the revolver's speedloader (`Pistol_Magazine_loader`, `Bullet1`–`6`) once loaded, and the BNS's `GrenadeShell`. Any gun part more than 20 cm below the bore is no longer drawn, unless it is ammunition held in the hand.
-- **The SM3's support hand.** Its native support hand is under the receiver 11 cm ahead of the right palm (`-0.0044,-0.0328,-0.2099`), short of the 12 cm a native support palm needed, so a made-up one 14 cm ahead and 4 cm higher was used: the posed hand floated over the gun and a grip near the trigger missed it. A profile now sets how far ahead its native support palm must be (10 cm for the SM3), so the SM3 is braced by its native hand and takes hold within 12 cm of it, near the trigger too.
-- **The grenade launcher's support hand.** Its native support hand is on the grip under the receiver (`-0.0175,-0.0326,-0.1254`), and a hold was taken only within 12 cm of it. A profile can now let the hand take hold anywhere along the bore up to a distance ahead of the support palm, 28 cm on `BG1_GRL` (short of the breech's action, which only moves after the eject), and the drawn hand, native or posed, is carried along the bore to where it holds.
-- **The grenade launcher's pump.** Its barrel slides 14 cm forward to open the breech, which only the eject (right A held) did. A support hold more than 8 cm ahead of its grip is on the barrel: pushing it forward, measured by how far the hands move apart so that steering does not count, carries the drawn barrel and hand with it and opens the breech at 80% of the travel, as the eject does (a loaded grenade goes back to the pouch). Closing it after loading is unchanged: the barrel is pulled back by hand. A hold on the grip pushes nothing.
-- **The G36's magazine by hand.** The assault rifle (`BG1_ASR`) had been left on the eject button because its magazine drops free; it now also comes out by hand, like the AK's, which it handles much like.
-- **The P90's magazine.** It lies along the top of the gun (its rig seat is at `0,0.0757,-0.0871`, above the bore), but like every rig magazine it was held above the fist and went in upwards from 5 cm below its seat, inside the gun: to take it out the hand had to reach into the gun's top, and a fresh one could only be aligned from inside it. It is now held under the fist, as a hand on top of it holds it, comes off upwards and goes back on from 5 cm above.
-- **The sniper rifle's missing half (not done).** In the level-2 preview it is whole from its left side, but from its right and from below only stray edges show: the model has no faces there, as the native camera only sees its left side and top. Filling the right side would take drawing the gun mesh a second time reflected across the bore's vertical plane (the reflection folded into the per-draw clip correction, culling reversed), in both the Vulkan and D3D12 backends, after picking the gun mesh's draw out of the gun list; the underside would stay open. Left for when the renderer is worked on, with the scope view.
-- **Checked.** Built, and `tools/check-vr.sh` passes (it does not cover the drawn rig). Bone positions from a level-2 preview dump; neither fix has been looked at in the preview or the headset. The SM3 and grenade launcher holds were measured in a level-2 preview (the SM3 took hold only from 5 cm behind to 5 cm ahead of its made-up palm, the launcher from 10 cm ahead of its grip to 10 cm behind it); `tools/check-vr.sh` now holds both with the measured palms, and fails on the old rules; it also pushes the launcher's barrel part of the way, most of the way, and from the grip. It takes the G36's and P90's magazines out by hand and back in, and requires the P90's to go on from above with the hand above it. The P90's and G36's seats were read in a level-2 preview.
-
-## Weapon fixes from the second headset list (2026-11-01)
-
-- **The P90's magazine came out only far forward.** Its rig seat is the magazine's pivot, at its front end, and the hand held it there, 8 cm ahead of the wrist: taking it out meant gripping near the front sight. It is now held 19 cm ahead of the wrist, the fist at its middle.
-- **The RM1 waited after a quick pump.** A shot sets the gun's wait (weapon `+0xDC`) to 1.37 s, the length of its own animated pump, and nothing fires until it runs out. When the hand's stroke returns, the wait is cleared. In the preview, fired at once after a stroke finished 1.05 s after the shot, it fires.
-- **The grenade launcher's breech.** Holding A no longer opens it. Instead, after a shot the hand on the barrel pushes it open. Loaded, the barrel is locked, as a pump gun's action is, unless A is held while pushing. Its shot animation's barrel stroke is not drawn: like the RM1's pump, it is drawn from its rest plus the hand's stroke, and its shot sounds and shell eject play on the hand's stroke, the fired case thrown out as the barrel opens. Closing it, the barrel is taken hold of anywhere along it (or near its action, as before), the drawn hand rides it with a haptic tick on taking hold, and once shut, the same grip braces the gun there.
-- **The suppressor on the chest followed the head.** It hung a fixed offset below the eyes, turned with the head's yaw, so looking around swung it and nodding moved it. It now hangs below a neck point 10 cm below and 9 cm behind the eyes, facing the body's yaw, which follows the head's only once the head turns more than 40 degrees away.
-- **Checked.** `tools/check-vr.sh` checks the following; the launcher's lock and the hand keeping hold fail on the old rules:
-  - the launcher is locked while loaded, opens with A held, and throws out the fired case;
-  - the hand closing the barrel is drawn on it and keeps hold afterwards;
-  - the chest stays put through a nod and a 34-degree look aside.
-
-  The harness pumps both shotguns within the shot's wait and fires again, and opens the launcher by pushing its barrel. The RM1's wait and the P90's hold were tried in a level-2 preview. Harness seed 8 passed 481 of 483 checks. The two failures were the launcher's drawn seat, recorded while a loaded barrel was pushed partway with its lock released; it is now recorded only with the breech shut, and the launcher then passed 36/36. None of it has been tried in the headset.
-
-## Recoil and a steadier gun (2026-11-01)
-
-- **Recoil.** Nothing showed a shot but the muzzle flash and the controller's buzz. Each shot now strikes a critically damped spring that peaks a thirtieth of a second later at the gun's kick and settles within a fifth: the drawn gun turns muzzle-up about the shooting palm and moves back. Strengths per gun: 2.6 degrees and 1.2 cm for rifles; pistols 4 degrees and 1.5 cm; revolver and sniper rifle 6; launchers 7 and 3 cm; shotguns 9 and 4 cm. All are halved while braced. The kick is drawn only: the rig, the gun mesh and what the game places on it (flash, smoke) take the kicked muzzle, while shots, tracers and the aim marker keep the tracked one, so automatic fire does not climb.
-- **Jitter.** A small controller's tremor of a fraction of a degree turns a long gun visibly. The gun's rotation now goes through a One Euro filter: its cutoff is 2 Hz plus 8 Hz per radian a second of filtered turning speed (that speed filtered at 4 Hz). An 8 Hz tremor of a quarter degree is cut to under half, and a 2 rad/s turn trails by under 2 degrees. The shooting palm is kept on the controller, and steering with the support hand is filtered with the rest. It is on by default, with a VR DEBUG row (AIM SMOOTHING) to compare. If what shows in the headset is instead stepping while the gun moves (the game drawing the gun at its own rate), this does not touch it.
-- **Checked.** `tools/check-vr.sh` runs its other checks with smoothing off, and a new check covers:
-  - a tremor is damped and a deliberate turn followed;
-  - the palm stays on the controller, and switching smoothing off follows the controller exactly;
-  - a shot kicks the drawn gun but not the aim, about the hand, and settles.
-
-  The preview's snapshots, every two seconds, cannot catch a kick, so it is unseen until tried in the headset. Harness seed 3 passed 483/483 with both in the game (smoothing on), including the second-list fixes.
-
-## Weapon fixes from the third headset list (2026-11-01)
-
-- **The M9's support hand clipped the pistol.** Braced, its palm sat 4 cm left of the grip and 2.5 cm down, at the controller's angle, so its fingers went into the frame. Level-2 preview shots, seen from the gun's left, compared spots and angles. The palm now goes 5 cm left and 5 cm down, under the shooting hand's fingers. The hand is drawn there at a fixed angle to the gun, its fist turned 45 degrees down, which left the slide and frame clear.
-- **The grenade launcher had two holds.** A hold at its grip braced it, but only a hold more than 8 cm along the barrel pushed it open, so the nearer one did nothing. The grip and barrel slide together, so a hold anywhere from the grip now pushes it open, and the open barrel is taken hold of to close anywhere from there forward.
-- **The revolver opens on a flick.** A roll of the gun's top to the left faster than 6 radians a second for two updates or more, 20 degrees in all, swings the cylinder out, as A does. It is read from the right controller between updates, unsmoothed. A single update's jump does not count: the harness snaps the controller between poses, and such a jump, read as a flick, had opened the cylinder before the support hand was tried.
-- **The P90's magazine would not go in.** It went in only straight down from 5 cm above its seat, held level. The real gun's magazine is laid on the top behind its place and slid forward and down, which is what the hand did. The path now runs 30 degrees below level, from 7 cm behind and 4 cm above the seat. It catches within 6 cm, so a magazine lowered straight on is caught too, and a mostly lengthwise path also tolerates the hand's roll.
-- **The suppressor drifted off the chest when turning on the spot.** The body's facing followed the head's only past 40 degrees, so after a turn it stayed up to 40 degrees behind. Now:
-  - it is dragged along past 30 degrees;
-  - otherwise it eases towards the head's facing, over about 2 seconds, so glances do not move it but a turn settles;
-  - while looking down more than 35 degrees it eases over a quarter of a second, so looking down for it finds it in front.
-- **Checked.** `tools/check-vr.sh` checks the following:
-  - the launcher opens pushed from its grip;
-  - a left flick opens the revolver, while a right flick or a slow roll does not;
-  - a P90 magazine goes in slid along the top or lowered from above, in a hand rolled 60 degrees (this check fails on the old path);
-  - the body's facing through a glance, a turn and looking down.
-
-  The M9's new hand was compared in level-2 preview shots with the controller level and twisted 45 degrees; the pose was the same, with the frame clear. Harness seed 8 passed 477 of 478 checks; the one failure was the revolver's flick misreading a snapped controller. After that fix, the revolver passed 30/30.
+- A measured configuration, reproducible builds and focused regression checks.
+- Build and preview checks reported separately from headset validation and comfort.
+
+Standalone Quest execution, native macOS gameplay, full-body IK and general world physics are out of scope.
+
+## Open work
+
+Needs the headset:
+- The heavy machine gun, BNS rifle, M16, Glock and MP5, which have no headset reports yet.
+- The latest fixes to the M9, grenade launcher, revolver and P90.
+- Recoil and smoothing feel.
+- The revolver flick.
+- The P90's slide-on magazine.
+- The chest suppressor's position.
+- The watch's readability.
+- Eye height on WiVRn's stage floor.
+- Death leading to the title card (not reached in the preview).
+
+Gameplay:
+- Scopes and VR optics.
+- Grenades by hand.
+- Motion-triggered melee.
+- Alternate fire.
+- A left-handed mode.
+- Collision-aware leaning.
+- The suppressor's twist when fitted.
+- Free-object physics for dropped magazines and ammunition.
+- Authored grasps for ammunition other than the pistol magazine and SPAS shell.
+
+Rendering:
+- 72 Hz in combat, and adjustable resolution.
+- The sniper rifle's open right side, which needs a mirrored draw.
+- Screen-space lens flares, if any level uses them.
+
+Presentation: pointer menus, subtitles, and comfort options for shake, sway, blur and zoom.
+
+Windows: a run on Windows hardware through Link, Virtual Desktop or SteamVR.
+
+Tooling:
+- Ammunition bones are chosen by name. Classifying them by skeleton or skinning would catch misnamed parts.
+- `check-vr.sh` is not wired into ctest or CI.
