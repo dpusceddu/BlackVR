@@ -945,8 +945,9 @@ void VrTick(X86Context& ctx) {
                      weapon ? G<uint8_t>(weapon+0x108) : 0,muffler.position.x,muffler.position.y,muffler.position.z,
                      muffler.rotation.x,muffler.rotation.y,muffler.rotation.z,muffler.rotation.w);
         const auto& ammunition=interaction.magazine.position;
-        std::fprintf(output,"magazine_dropping=%d\nmagazine_at=%.4f,%.4f,%.4f\nmechanism_pull=%.3f\nslide_grabbed=%d\n",interaction.magazine_dropping,
-                     ammunition.x,ammunition.y,ammunition.z,interaction.mechanism_pull,interaction.slide_grabbed);
+        std::fprintf(output,"magazine_dropping=%d\nspent_in=%d\nmagazine_at=%.4f,%.4f,%.4f\nmechanism_pull=%.3f\nslide_grabbed=%d\n",
+                     interaction.magazine_dropping,interaction.spent_in,ammunition.x,ammunition.y,ammunition.z,
+                     interaction.mechanism_pull,interaction.slide_grabbed);
         const auto& feed=interaction.profile.feed.seated.position;const auto& rest=interaction.profile.rail.rest;
         const auto& rear=interaction.profile.rear_palm;auto rig=vr::ReadRig();
         std::fprintf(output,"socketed=%d\ncaptured=%d\nseat=%.4f,%.4f,%.4f\naction=%.4f,%.4f,%.4f\nregistered=%d\nrear_palm=%.4f,%.4f,%.4f\n",

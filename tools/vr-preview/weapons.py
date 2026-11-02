@@ -146,6 +146,15 @@ class Run:
             self.p.right.primary = True; self.p.step(.6); self.p.right.primary = False; s = self.p.step()
         self.check(weapon, 'eject', s.get('reload_phase') == 'take ammunition from left hip', s.get('reload_phase', ''))
         if s.flag('breech'): self.breech(weapon, s, 'open', 1)
+        if s.flag('spent_in'):
+            # An opened cylinder keeps its old speedloader until the muzzle tips up: not at 30 degrees, at 60.
+            right = self.p.right
+            self.p.right = Hand(right.pose.position, qmul(qeuler(0, 30), right.pose.rotation)); s = self.p.step()
+            kept = s.flag('spent_in')
+            self.p.right = Hand(right.pose.position, qmul(qeuler(0, 60), right.pose.rotation)); s = self.p.step()
+            self.check(weapon, 'tipping up empties the cylinder', kept and not s.flag('spent_in'),
+                       f"in at 30 degrees up {int(kept)}, at 60 {s.get('spent_in')}")
+            self.p.right = right; self.p.step()
 
     def breech(self, weapon, s, state, fraction):
         """The drawn barrel or cylinder stands where the logic has the breech."""

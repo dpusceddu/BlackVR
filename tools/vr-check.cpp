@@ -689,6 +689,19 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
         } else {tracking.hands[1].primary=true;for(int i=0;i<9;i++) tick();tracking.hands[1].primary=false;}
         tick();tick();auto opened=tick();
         Require(!profile.breech || opened.breech_open>.999f,"ejecting opens the breech");
+        if(profile.breech_swing) {
+            // The last speedloader stays in the open cylinder, and no fresh one can be taken, until the muzzle tips up.
+            Require(opened.spent_in && vr::PresentAmmo(opened)==vr::AmmoPresentation::Held,"the emptied cylinder still holds its speedloader");
+            retrieve();Require(tick().phase==vr::ReloadPhase::Removed,"no speedloader is taken while the old one is in");
+            left.squeeze=0;left.grip={{},{-.25f,1.3f,-.4f},true};
+            auto& right=tracking.hands[1];
+            right.aim.rotation=right.grip.rotation=Turn({1,0,0},.6f);
+            Require(tick().spent_in,"tipped 34 degrees up it stays in");
+            right.aim.rotation=right.grip.rotation=Turn({1,0,0},1.f);
+            auto tipped=tick();
+            Require(!tipped.spent_in && tipped.magazine_dropping,"tipped 57 degrees up it falls out");
+            right.aim.rotation=right.grip.rotation={};for(int i=0;i<20;i++) tick();
+        }
     };
     if(ejects) {heard=0;eject();Require(ammo.loaded==0 && heard==vr::SoundUnload,"the magazine ejects, sounding only its removal");}
     int before=ammo.loaded;

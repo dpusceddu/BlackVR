@@ -94,6 +94,9 @@ struct WeaponFrame {
     float hand_closure=0,seating=0;
     bool magazine_guided=false,slide_grabbed=false;
     bool magazine_dropping=false; // an ejected magazine falls from the well; `magazine` is its pose
+    // An opened cylinder still holds the last speedloader and its rounds, at its seat (`magazine`), until the
+    // muzzle is tipped up and they fall out
+    bool spent_in=false;
     bool manual_pump=false;
     Vec3 support_shift; // where along the bore the support hand holds, from the support palm, in the gun frame
     uint8_t sounds=0; // WeaponSound steps taken on this update
@@ -114,7 +117,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking&,Amm
 WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking&,Ammunition& ammo,Suppressor& suppressor);
 WeaponFrame ReadWeapon();
 inline AmmoPresentation PresentAmmo(const WeaponFrame& weapon) {
-    if(weapon.magazine_in_hand || weapon.magazine_dropping) return AmmoPresentation::Held;
+    if(weapon.magazine_in_hand || weapon.magazine_dropping || weapon.spent_in) return AmmoPresentation::Held;
     bool loaded=weapon.phase==ReloadPhase::Ready || weapon.phase==ReloadPhase::NeedsRack;
     if(weapon.profile.loader==Loader::Magazine && loaded) return AmmoPresentation::Inserted;
     // A launcher shows its loaded rocket; tube shells stay inside the gun.

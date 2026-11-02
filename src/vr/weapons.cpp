@@ -264,6 +264,18 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             fitted ? SuppressorPlace::Muzzle:tracking.head.valid ? SuppressorPlace::Chest:SuppressorPlace::None;
         if(frame.suppressor==SuppressorPlace::Chest) frame.suppressor_pose=SuppressorOnChest(tracking.head,body_yaw);
         if(frame.suppressor==SuppressorPlace::Muzzle) frame.suppressor_pose=Attach(frame.aim,{{},frame.profile.muzzle,true});
+        // The emptied cylinder's speedloader falls out of its back once the muzzle points 45 degrees up or more.
+        if(frame.phase!=ReloadPhase::Removed) frame.spent_in=false;
+        if(frame.spent_in) {
+            const auto& feed=frame.profile.feed;
+            frame.magazine=SocketPose(feed,frame.aim,1);
+            if(Rotate(frame.aim.rotation,{0,0,-1}).y>=.707f) {
+                frame.spent_in=false;
+                drop={0,frame.magazine,Rotate(frame.aim.rotation,SocketAxis(feed)*-.6f),Rotate(frame.aim.rotation,{2.5f,0,1.f})};
+                drop.pose.valid=true;
+                RequestHaptic(1,.2f,.03f);
+            }
+        }
         if(drop.age>=0) {
             drop.age+=dt;drop.velocity.y-=9.8f*dt;
             auto& at=drop.pose.position;at=at+drop.velocity*dt;
@@ -522,6 +534,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             frame.shell_out=profile.sliding_barrel && ammo.loaded==0; // the fired grenade's case
             ammo.reserve+=ammo.loaded;ammo.loaded=0; // retained rounds return to the pouch, once
             frame.phase=ReloadPhase::Removed;frame.sounds|=SoundUnload;mechanics.rail={};racking=false;frame.mechanism_pull=0;
+            frame.spent_in=profile.breech_swing!=0;
             if(profile.loader==Loader::Magazine && !profile.breech && profile.socketed) {
                 // Out of the well along its path, with a slight tumble.
                 drop={0,SocketPose(profile.feed,frame.aim,1),Rotate(frame.aim.rotation,SocketAxis(profile.feed)*-.6f),
@@ -546,7 +559,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     }
     Vec3 pouch=tracking.head.position+Rotate({0,std::sin(Yaw(tracking.head.rotation)*.5f),0,std::cos(Yaw(tracking.head.rotation)*.5f)},{-.24f,-.53f,.10f});
     bool at_pouch=(left.grip.position-pouch).Length()<.28f;
-    bool can_take=frame.phase==ReloadPhase::Removed ||
+    bool can_take=(frame.phase==ReloadPhase::Removed && !frame.spent_in) ||
         ((frame.phase==ReloadPhase::Ready || (profile.socketed && frame.phase==ReloadPhase::NeedsRack && !racking)) &&
          profile.loader!=Loader::Magazine && !profile.breech && ammo.loaded<ammo.capacity);
     if(can_take && grab && at_pouch && ammo.reserve>0) {

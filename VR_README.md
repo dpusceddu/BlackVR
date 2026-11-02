@@ -103,7 +103,8 @@ Fresh ammunition comes from a pouch at your **left hip**, about 24 cm left of, 5
 
 **Revolver**
 1. Flick it to the left (roll its top over quickly), or hold A, to swing the cylinder out.
-2. Take a speedloader from the hip and push it into the back of the cylinder. It swings shut once loaded.
+2. Tip the muzzle up, past 45 degrees, to let the old speedloader fall out. Until it does, you can't take a new one.
+3. Take a speedloader from the hip and push it into the back of the cylinder. It swings shut once loaded.
 
 Flick it to the right to swing the open cylinder shut without loading; the revolver is then empty.
 
