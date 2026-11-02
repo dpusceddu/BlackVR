@@ -198,7 +198,10 @@ void FieldOfView(X86Context& ctx, uint8_t*) {
     if (vr) g_gun = 1;
     float& fov = ctx.xmm[1].f[0];
     g_game_fov = fov;
-    if (view != 1) fov = std::atan(std::tan(fov * kHalf) * view) / kHalf;
+    // In VR the eyes keep their own field while aiming, so the world is culled to the whole view: culled at the
+    // zoom's, the eyes lost what lay beside its middle. Detail and draw distance still follow the zoom.
+    if (vr) fov = std::atan(std::tan(kGameFov * kHalf) * view) / kHalf;
+    else if (view != 1) fov = std::atan(std::tan(fov * kHalf) * view) / kHalf;
     g_view_fov = fov;
 }
 
