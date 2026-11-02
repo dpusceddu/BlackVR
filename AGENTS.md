@@ -25,7 +25,9 @@ These rules apply to anyone changing this repository, human or agent.
   - Run all guns on seeds 3 and 8 only before a merge or release.
   - Don't hold a turn open for it: commit once `check-vr.sh` passes, report the harness as pending, and fix up the commit if it fails.
   - When you skip it, say so.
-- **Visual changes.** Look at preview snapshots of the change. To answer a question in the preview, extend a reusable script under `tools/vr-preview/`, one that prints numbers as well as taking pictures, rather than writing another throwaway script. A one-off that turns out to be needed a second time goes there.
+- **Visual changes.** Look at a preview snapshot of the change.
+- **Feel is settled in the headset.** Thresholds, timings and how a gesture or aim feels can only be judged in a headset. Pick a value, say why, build it, and ask the maintainer to try it, rather than tuning it in the preview.
+- **No new preview scripts.** Don't add a script under `tools/vr-preview/` for one feature or question. Scripts like that cost more to keep working than they caught. To guard behaviour, add a case to `tools/vr-check.cpp`, or a step to the weapon harness when it is weapon handling. A one-off look at the preview stays in `.local/` and is not committed.
 - **Reporting.** Report build and preview results apart from what has been tried in a headset. Never claim headset behaviour that only the preview has shown.
 - **Status line.** End every report of finished work with one line of status:
   - the last commit, and whether anything is uncommitted or unpushed;
