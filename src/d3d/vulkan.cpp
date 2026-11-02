@@ -4672,7 +4672,8 @@ void VulkanBackend::CapSave(const CapImage& img, const std::filesystem::path& fi
 }
 
 // XBE_SNAPSHOT=N: the window's picture every N seconds to snapshots/NNNN.bmp beside the exe, for a run with no screen;
-// the back buffer is copied with the frame and written once the GPU is past it
+// the back buffer is copied with the frame and written once the GPU is past it. Only the last XBE_SNAPSHOT_KEEP
+// pictures (32 by default) are kept, overwritten in turn: a run left going overnight once filled the disk.
 BufferRef VulkanBackend::RecordSnapshot(uint32_t bi) {
     static const double every = [] {
         const char* v = std::getenv("XBE_SNAPSHOT");
@@ -4691,12 +4692,16 @@ BufferRef VulkanBackend::RecordSnapshot(uint32_t bi) {
 }
 
 void VulkanBackend::SaveSnapshot(const Buffer& b) {
+    static const uint32_t keep = [] {
+        const char* v = std::getenv("XBE_SNAPSHOT_KEEP");
+        return std::max(1, v ? std::atoi(v) : 32);
+    }();
     static uint32_t n = 0;
     std::error_code ec;
     auto dir = app::ExeDir() / "snapshots";
     std::filesystem::create_directories(dir, ec);
     char name[32];
-    snprintf(name, sizeof(name), "%04u.bmp", n++);
+    snprintf(name, sizeof(name), "%04u.bmp", n++ % keep);
     vmaInvalidateAllocation(vma_, b.alloc, 0, VK_WHOLE_SIZE);
     FILE* f = OpenFile(dir / name, "wb");
     if (!f) return;
