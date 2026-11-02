@@ -217,6 +217,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     static int flick_steps=0;static float flick_roll=0;   // and a flick's roll so far, positive to the left, and its fast updates
     static float flick_age=0,flick_peak=0;                 // how long it has rolled, and its fastest roll
     static float flick_calm=0,flick_wait=0;                // how long the roll has been slow, and before the next flick
+    // The rounds an opened cylinder still holds with its speedloader: shut again before it is tipped out, they are
+    // loaded again; tipped out, they have gone back to the pouch.
+    static int cylinder_rounds=0;
     // Interaction primitives own their state; it never outlives the weapon generation.
     // The suppressor in the left hand, held where the hand took hold of it, on the muzzle's path while
     // captured there; one just taken off is not fitted again until it has left the muzzle.
@@ -236,7 +239,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         equipped_name=name;frame={};frame.id=id;frame.generation=++generation;frame.profile=Profile(name);mechanics={};drop={};
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
         empty_reload=racking=pump_back=spent=leaving=suppressor_held=suppressor_leaving=false;held_rounds=-1;barrel_push=0;rehold=false;
-        kick=kick_rate=0;steady_known=right_known=false;flick_steps=0;flick_roll=0;flick_age=flick_peak=0;flick_calm=flick_wait=0;
+        kick=kick_rate=0;steady_known=right_known=false;flick_steps=0;flick_roll=0;flick_age=flick_peak=0;flick_calm=flick_wait=0;cylinder_rounds=0;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=tracking.hands[0].grip.valid;
     }
     {
@@ -276,7 +279,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             const auto& feed=frame.profile.feed;
             frame.magazine=SocketPose(feed,frame.aim,1);
             if(Rotate(frame.aim.rotation,{0,0,-1}).y>=.707f) {
-                frame.spent_in=false;
+                frame.spent_in=false;cylinder_rounds=0;
                 drop={0,frame.magazine,Rotate(frame.aim.rotation,SocketAxis(feed)*-.6f),Rotate(frame.aim.rotation,{2.5f,0,1.f})};
                 drop.pose.valid=true;
                 RequestHaptic(1,.2f,.03f);
@@ -556,6 +559,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             empty_reload=ammo.loaded==0 || profile.breech; // an opened breech always needs closing
             // An opened cylinder keeps its speedloader, and an opened launcher its fired grenade's case, until tipped out.
             frame.spent_in=profile.breech_swing!=0 || (profile.sliding_barrel && ammo.loaded==0);
+            cylinder_rounds=profile.breech_swing!=0 ? ammo.loaded:0;
             ammo.reserve+=ammo.loaded;ammo.loaded=0; // retained rounds return to the pouch, once
             frame.phase=ReloadPhase::Removed;frame.sounds|=SoundUnload;mechanics.rail={};racking=false;frame.mechanism_pull=0;
             if(profile.loader==Loader::Magazine && !profile.breech && profile.socketed) {
@@ -567,8 +571,13 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             RequestHaptic(0,.35f,.04f);RequestHaptic(1,.25f,.04f);
         }
     }
-    // An open cylinder is flicked shut, loaded or not; shut empty, the revolver has no rounds.
+    // An open cylinder is flicked shut, loaded or not. Shut with its old speedloader still in, it keeps the rounds it
+    // had; emptied, it has none.
     if(close && (frame.phase==ReloadPhase::Removed || (frame.phase==ReloadPhase::NeedsRack && profile.breech_swing!=0))) {
+        if(frame.phase==ReloadPhase::Removed && frame.spent_in) {
+            int back=std::min(cylinder_rounds,ammo.reserve);ammo.loaded+=back;ammo.reserve-=back;
+        }
+        cylinder_rounds=0;
         frame.phase=ReloadPhase::Ready;frame.sounds|=SoundClose;
         RequestHaptic(0,.25f,.035f);RequestHaptic(1,.35f,.04f);
     }

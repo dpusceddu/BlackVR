@@ -954,10 +954,10 @@ static void CheckRevolverFlick() {
     auto& right=tracking.hands[1];auto& left=tracking.hands[0];
     right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1.0f,-.1f},true};
     vr::Ammunition ammo{6,18,6};
-    float at=0;uint8_t sounds=0; // the hand's roll, positive to the left, and the steps heard since the last move
+    float at=0,up=0;uint8_t sounds=0; // the hand's roll, positive to the left, its muzzle's tip up, and the steps heard since the last move
     vr::WeaponFrame gun;
     auto tick=[&] {
-        right.aim.rotation=right.grip.rotation=Turn({0,0,1},at);tracking.display_seconds+=1/60.;
+        right.aim.rotation=right.grip.rotation=vr::Multiply(Turn({1,0,0},up),Turn({0,0,1},at));tracking.display_seconds+=1/60.;
         gun=vr::UpdateWeapon(107,"BG1_MGN",tracking,ammo);sounds|=gun.sounds;
     };
     auto hold=[&](float seconds) {for(int i=0;i<int(seconds*60);i++) tick();};
@@ -988,8 +988,12 @@ static void CheckRevolverFlick() {
     roll(-1.f,1.f);Require(open(),"rolling it back slowly leaves the cylinder open");
     hold(.6f);at-=.6f;tick();Require(open(),"the controller jumping right in one update leaves it open");
     roll(-.9f,9);
-    Require(shut() && ammo.loaded==0 && ammo.reserve==24 && (sounds&vr::SoundClose),"flicking it to the right swings the empty cylinder shut");
-    roll(.9f,9);Require(open() && ammo.loaded==0 && ammo.reserve==24,"a flick to the left opens it again");
+    Require(shut() && ammo.loaded==6 && ammo.reserve==18 && (sounds&vr::SoundClose),
+        "flicked shut before its speedloader is tipped out, the cylinder keeps its rounds");
+    roll(.9f,9);Require(open() && ammo.loaded==0 && ammo.reserve==24 && gun.spent_in,"a flick to the left opens it again");
+    up=1;hold(.3f);up=0;hold(.3f);Require(open() && !gun.spent_in,"tipped up, its speedloader falls out");
+    roll(-.9f,9);Require(shut() && ammo.loaded==0 && ammo.reserve==24,"flicked shut emptied, the cylinder has no rounds");
+    roll(.9f,9);Require(open() && ammo.loaded==0 && ammo.reserve==24,"a flick to the left opens the empty cylinder");
     // A hand's flick: 45 degrees in 0.16 s, peaking near 10 rad/s, about a third of it slower than 6.
     swing(-.785f,.16f);Require(shut(),"a hand's flick of 45 degrees to the right shuts it");
     swing(.785f,.16f);Require(open(),"a hand's flick of 45 degrees to the left opens it");
