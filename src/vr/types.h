@@ -2,6 +2,8 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <memory>
+#include <vector>
 
 namespace vr {
 struct Vec3 {
@@ -66,9 +68,12 @@ struct ScopeView {
 void SetScope(const ScopeView& view);
 ScopeView ReadScope();
 // A drawn gun's mesh part modelled on its left side only, by the address of its vertex data, and the plane through
-// the bore, in tracking space, that VR mirrors it across to close the right side.
+// the bore, in tracking space, that VR mirrors it across to close the right side. While its ammunition is out of the
+// gun, `kept` holds the part's triangles without those on the ammunition, as a list, for the draw of the part's
+// `count` indices: the mirrored copy draws only those, so a magazine in the hand or falling isn't mirrored too.
 struct OpenSide {
-    uint32_t vertices=0;
+    uint32_t vertices=0,count=0;
+    std::shared_ptr<const std::vector<uint16_t>> kept;
     Vec3 point, normal;
     bool valid=false;
 };

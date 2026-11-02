@@ -3581,8 +3581,15 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
         EyeScope scope(kViews[view]); DrawOne(s,prim,start,count,indices);
     }
     if (OpenSide(s)) {
+        // With its ammunition out of the gun, the mirrored copy draws the part's own triangles without it.
+        bool kept = open_side_.kept && count == open_side_.count;
+        if (kept) vr_draw_assembled_ = vr_geometry_uploaded_ = false;
         mirrored_ = true;
-        for (uint32_t eye : {0u, 2u}) {EyeScope scope(eye); DrawOne(s,prim,start,count,indices);}
+        for (uint32_t eye : {0u, 2u}) {
+            EyeScope scope(eye);
+            if (kept) DrawOne(s,5,0,uint32_t(open_side_.kept->size()),reinterpret_cast<const uint8_t*>(open_side_.kept->data()));
+            else DrawOne(s,prim,start,count,indices);
+        }
         mirrored_ = false;
     }
 }

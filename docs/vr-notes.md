@@ -55,6 +55,7 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
 - **The sniper rifle's open side.** Its gun part, the first of the mesh's two (the arms are the second), has 946 cm² of faces turned left and 163 turned right (`mesh.py`).
   - Each tick the game publishes the part's vertex data address and the plane through the drawn bore, upright in the gun (`vr::OpenSide`).
   - The Vulkan renderer draws a first-person draw from that vertex data a second time in each eye. That draw is reflected across the plane in the game's view space (`GameViewReflection`), with its culling turned over. The right side is therefore the left's mirror image.
+  - The magazine is skinned into the same part, so out of the gun it was mirrored too: a second magazine across the bore from the one in the hand or falling. Once a gun, the game reads the part's strip into a triangle list without any triangle on a bone named for a magazine, clip or round (a vertex's two bone registers, three a bone in the mesh's order, at bytes 16 and 18). While the ammunition isn't seated, the mirrored copy draws that list (3,606 of the strip's triangles) instead of the part's own indices. A seated magazine is still mirrored.
 
 ## HUD
 
