@@ -105,6 +105,8 @@ Fresh ammunition comes from a pouch at your **left hip**, about 24 cm left of, 5
 1. Flick it to the left (roll its top over quickly), or hold A, to swing the cylinder out.
 2. Take a speedloader from the hip and push it into the back of the cylinder. It swings shut once loaded.
 
+Flick it to the right to swing the open cylinder shut without loading; the revolver is then empty.
+
 **Grenade launcher**
 1. After a shot, grip anywhere from its grip along the barrel and push forward about 14 cm to open it. While it is loaded, hold right A as you push.
 2. Push a grenade, nose first, into the back of the barrel.

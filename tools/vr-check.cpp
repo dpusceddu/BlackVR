@@ -905,8 +905,8 @@ static void CheckForearmTwist() {
     Require(std::fabs(vr::TwistAbout(vr::RotateFromTo(axis,{.5f,.1f,.8f}),axis))<1e-4f,"a bend across the forearm reads no roll");
 }
 
-// A flick of the revolver to the left swings its cylinder out; a slow roll, a flick to the right, or the
-// controller jumping in one update does not.
+// A flick of the revolver to the left swings its cylinder out, and one to the right swings it back in, empty or
+// not; a slow roll, a flick the other way, or the controller jumping in one update does neither.
 static void CheckRevolverFlick() {
     checking="BG1_MGN flick";
     vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
@@ -927,6 +927,18 @@ static void CheckRevolverFlick() {
     Require(gun.phase==vr::ReloadPhase::Ready,"the controller jumping in one update leaves it shut");
     for(int i=1;i<=4;i++) gun=tick(.3f+.15f*i);
     Require(gun.phase==vr::ReloadPhase::Removed && ammo.loaded==0 && ammo.reserve==24,"flicking it to the left swings the cylinder out");
+    for(int i=1;i<=4;i++) gun=tick(.9f+.15f*i);
+    Require(gun.phase==vr::ReloadPhase::Removed,"flicking the open cylinder further left leaves it open");
+    for(int i=1;i<=60;i++) gun=tick(1.5f-1.f*i/60);
+    Require(gun.phase==vr::ReloadPhase::Removed,"rolling it back slowly leaves the cylinder open");
+    tick(.5f);gun=tick(.1f);tick(.1f);gun=tick(.1f);
+    Require(gun.phase==vr::ReloadPhase::Removed,"the controller jumping right in one update leaves it open");
+    uint8_t sounds=0;
+    for(int i=1;i<=4;i++) {gun=tick(.1f-.15f*i);sounds|=gun.sounds;}
+    Require(gun.phase==vr::ReloadPhase::Ready && ammo.loaded==0 && ammo.reserve==24 && (sounds&vr::SoundClose),
+            "flicking it to the right swings the empty cylinder shut");
+    for(int i=1;i<=4;i++) gun=tick(-.5f+.15f*i);
+    Require(gun.phase==vr::ReloadPhase::Removed && ammo.loaded==0 && ammo.reserve==24,"a flick to the left opens it again");
     checking="";
 }
 // The gun's turning is smoothed: a tremor of the controller is damped, a deliberate turn followed closely,
