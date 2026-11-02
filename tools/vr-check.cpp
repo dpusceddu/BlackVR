@@ -919,39 +919,44 @@ static void CheckForearmTwist() {
 }
 
 // A flick of the revolver to the left swings its cylinder out, and one to the right swings it back in, empty or
-// not; a slow roll, a flick the other way, or the controller jumping in one update does neither.
+// not. A flick starts from a still hand and rolls 40 degrees; a slow roll, a short quick one, one out of a moving
+// hand, the hand rolling back after a flick, or the controller jumping in one update does nothing.
 static void CheckRevolverFlick() {
     checking="BG1_MGN flick";
     vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
     auto& right=tracking.hands[1];auto& left=tracking.hands[0];
     right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1.0f,-.1f},true};
     vr::Ammunition ammo{6,18,6};
-    auto tick=[&](float roll) {
-        right.aim.rotation=right.grip.rotation=Turn({0,0,1},roll);tracking.display_seconds+=1/60.;
-        return vr::UpdateWeapon(107,"BG1_MGN",tracking,ammo);
-    };
-    tick(0);tick(0);
+    float at=0;uint8_t sounds=0; // the hand's roll, positive to the left, and the steps heard since the last move
     vr::WeaponFrame gun;
-    for(int i=1;i<=60;i++) gun=tick(.5f*i/60);
-    Require(gun.phase==vr::ReloadPhase::Ready,"rolling the revolver slowly leaves it shut");
-    for(int i=1;i<=4;i++) gun=tick(.5f-.15f*i);
-    Require(gun.phase==vr::ReloadPhase::Ready,"flicking it to the right leaves it shut");
-    tick(-.1f);gun=tick(.3f);tick(.3f);gun=tick(.3f);
-    Require(gun.phase==vr::ReloadPhase::Ready,"the controller jumping in one update leaves it shut");
-    for(int i=1;i<=4;i++) gun=tick(.3f+.15f*i);
-    Require(gun.phase==vr::ReloadPhase::Removed && ammo.loaded==0 && ammo.reserve==24,"flicking it to the left swings the cylinder out");
-    for(int i=1;i<=4;i++) gun=tick(.9f+.15f*i);
-    Require(gun.phase==vr::ReloadPhase::Removed,"flicking the open cylinder further left leaves it open");
-    for(int i=1;i<=60;i++) gun=tick(1.5f-1.f*i/60);
-    Require(gun.phase==vr::ReloadPhase::Removed,"rolling it back slowly leaves the cylinder open");
-    tick(.5f);gun=tick(.1f);tick(.1f);gun=tick(.1f);
-    Require(gun.phase==vr::ReloadPhase::Removed,"the controller jumping right in one update leaves it open");
-    uint8_t sounds=0;
-    for(int i=1;i<=4;i++) {gun=tick(.1f-.15f*i);sounds|=gun.sounds;}
-    Require(gun.phase==vr::ReloadPhase::Ready && ammo.loaded==0 && ammo.reserve==24 && (sounds&vr::SoundClose),
-            "flicking it to the right swings the empty cylinder shut");
-    for(int i=1;i<=4;i++) gun=tick(-.5f+.15f*i);
-    Require(gun.phase==vr::ReloadPhase::Removed && ammo.loaded==0 && ammo.reserve==24,"a flick to the left opens it again");
+    auto tick=[&] {
+        right.aim.rotation=right.grip.rotation=Turn({0,0,1},at);tracking.display_seconds+=1/60.;
+        gun=vr::UpdateWeapon(107,"BG1_MGN",tracking,ammo);sounds|=gun.sounds;
+    };
+    auto hold=[&](float seconds) {for(int i=0;i<int(seconds*60);i++) tick();};
+    // roll `by` radians at `rate` radians a second, after the hand has rested
+    auto roll=[&](float by,float rate,float rest=.6f) {
+        hold(rest);sounds=0;
+        int steps=std::max(1,int(std::fabs(by)/rate*60+.5f));
+        for(int i=0;i<steps;i++) {at+=by/steps;tick();}
+    };
+    auto shut=[&] {return gun.phase==vr::ReloadPhase::Ready;};
+    auto open=[&] {return gun.phase==vr::ReloadPhase::Removed;};
+    roll(.5f,.5f);Require(shut(),"rolling the revolver slowly leaves it shut");
+    roll(.35f,9);Require(shut(),"a quick roll of 20 degrees to the left leaves it shut");
+    hold(.6f);for(int i=0;i<10;i++) {at+=4.f/60;tick();}
+    roll(.9f,9,0);Require(shut(),"a flick out of a hand already rolling leaves it shut");
+    hold(.6f);at+=.6f;tick();Require(shut(),"the controller jumping in one update leaves it shut");
+    roll(-.9f,9);Require(shut(),"flicking it to the right leaves it shut");
+    roll(.9f,9);Require(open() && ammo.loaded==0 && ammo.reserve==24,"flicking it to the left swings the cylinder out");
+    roll(-.9f,9,0);Require(open(),"the hand rolling straight back leaves it open");
+    roll(-.9f,9,.2f);Require(open(),"a flick to the right within half a second of the last leaves it open");
+    roll(.9f,9);Require(open(),"flicking the open cylinder further left leaves it open");
+    roll(-1.f,1.f);Require(open(),"rolling it back slowly leaves the cylinder open");
+    hold(.6f);at-=.6f;tick();Require(open(),"the controller jumping right in one update leaves it open");
+    roll(-.9f,9);
+    Require(shut() && ammo.loaded==0 && ammo.reserve==24 && (sounds&vr::SoundClose),"flicking it to the right swings the empty cylinder shut");
+    roll(.9f,9);Require(open() && ammo.loaded==0 && ammo.reserve==24,"a flick to the left opens it again");
     checking="";
 }
 // The gun's turning is smoothed: a tremor of the controller is damped, a deliberate turn followed closely,
