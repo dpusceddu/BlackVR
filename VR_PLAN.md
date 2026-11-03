@@ -49,8 +49,8 @@ Needs the headset:
 - The title card after a restart or a death, on the flat screen as on a first start (a death not reached in the preview).
 
 Gameplay:
-- Grenades by hand.
-- Motion-triggered melee.
+- Grenades by hand: taken from a pouch at the right hip and thrown when the grip opens, with the hand's speed and direction. Not started: the game's throw (where its grenade gets its start, speed and direction) is not yet found. The hand's grenade locators are `J_B_Grenade_Loc` and `Grenade_Loc`.
+- Melee by a punch of the free left hand, not by the gun. Not started: the game's melee hit test is not yet found.
 - Alternate fire.
 - A left-handed mode.
 - Collision-aware leaning.
