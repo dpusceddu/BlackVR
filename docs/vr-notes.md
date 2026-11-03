@@ -66,7 +66,7 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
   - It shows while the face is within 40 degrees of facing the eyes and within 30 degrees of the view's centre, and stays shown until those reach 55 and 40.
   - It is drawn in VR space 4, a plane through a tracked face. Whenever the next HUD part goes to a different place, the HUD flushes the 2D batch (`sub_000D4C50`).
   - `--plane-hud` (`BLACK_VR_HUD=plane`) puts health and ammunition back in the plane's corners.
-- **The title card.** The level's title card (vtable `0x290EEC`) and the black screen it opens on (`0x290F1C`) draw over the whole view, not on the plane.
+- **The title card.** The level's title card (vtable `0x290EEC`) and the black screen it opens on (`0x290F1C`) draw over the whole view, not on the plane. The game head is forgotten whenever the world state is not `1C` (a level loading, or no world), and the camera's next look recentres on the head. A level's first start and a restart therefore both show the card on the flat screen, in stereo only once the game's camera control looks with the head. Before this, a restart kept the previous run's head, so the card was drawn in stereo at the same pixels in each eye, which do not fuse.
 - **Prompts.** Quest button labels replace keyboard and Xbox prompts, and reload steps show as hints.
 
 ## Body

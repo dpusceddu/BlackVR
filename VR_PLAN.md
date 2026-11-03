@@ -46,7 +46,7 @@ Needs the headset:
 - Eye height on WiVRn's stage floor.
 - Physical crouching behind cover: whether enemies stop hitting.
 - The sniper scope: the picture, where the eye has to be, and the aim it holds.
-- Death leading to the title card (not reached in the preview).
+- The title card after a restart or a death, on the flat screen as on a first start (a death not reached in the preview).
 
 Gameplay:
 - Grenades by hand.

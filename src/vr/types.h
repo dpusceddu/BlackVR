@@ -86,6 +86,9 @@ struct Forearm { Vec3 wrist, elbow; bool valid=false; };
 void PublishLeftForearm(const Forearm& forearm);
 Forearm ReadLeftForearm();
 bool HeadLook(float& yaw_degrees, float& pitch_degrees,float current_pitch_degrees);
+// Forgets the game head while a level loads: as on a level's first start, the frame stays on the flat screen until
+// the game's camera next looks with the head, which recentres on it.
+void ResetGameHead();
 // Lowers the game head's origin by the height the game camera was lowered for the real crouch, so the eyes stay
 // on the real head.
 void SetCrouchView(float lowered);

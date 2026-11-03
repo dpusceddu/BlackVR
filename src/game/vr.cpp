@@ -902,6 +902,8 @@ void VrTick(X86Context& ctx) {
              player_state,page.c_str());
     }
     vr::SetGameplay(immersive,weapon);
+    // A restart or a death loads the level again, as a start from the menu does: the head is forgotten there too.
+    if(state!=0x1C) vr::ResetGameHead();
     if(immersive && weapon) GiveWeapon(player);
     if(playing) ApplyDebug(ctx,player,weapon,immersive);
     uint32_t magazine=weapon ? R32(weapon+0xF4) : 0;

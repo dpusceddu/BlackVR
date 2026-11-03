@@ -9,7 +9,7 @@ namespace vr {
 namespace {
 std::mutex lock; Tracking current,game_tracking; Scene scene; std::array<std::array<float,2>,2> haptics{};
 Forearm left_forearm; std::chrono::steady_clock::time_point left_forearm_time;
-Vec3 origin; float crouch_view=0; ScopeView scope; OpenSide open_side;
+Vec3 origin; float crouch_view=0; bool head_reset=false; ScopeView scope; OpenSide open_side;
 }
 Tracking ReadTracking() { std::lock_guard guard(lock); return current; }
 Tracking ReadGameTracking() {std::lock_guard guard(lock);return game_tracking;}
@@ -43,6 +43,7 @@ Forearm ReadLeftForearm() {
 void SetGameplay(bool playing,uint32_t weapon) {
     std::lock_guard guard(lock); scene.gameplay=playing; scene.weapon=weapon;
 }
+void ResetGameHead() {std::lock_guard guard(lock);scene.game_head={};scene.crouch=0;head_reset=true;}
 bool HeadLook(float& yaw_degrees,float& pitch_degrees,float current_pitch_degrees) {
     auto tracking=ReadGameTracking();
     static bool initialized=false,turned=false,recentered=false,lifted=false;
@@ -54,6 +55,7 @@ bool HeadLook(float& yaw_degrees,float& pitch_degrees,float current_pitch_degree
     if(!tracking.active || !tracking.focused || !tracking.head.valid) {
         initialized=false;std::lock_guard guard(lock);scene.crouch=0;return false;
     }
+    {std::lock_guard guard(lock);if(head_reset) initialized=head_reset=false;}
     auto head=tracking.head;
     const Vec3 forward=Rotate(head.rotation,{0,0,-1});
     float yaw=std::atan2(-forward.x,-forward.z),pitch=std::asin(std::clamp(forward.y,-1.f,1.f));

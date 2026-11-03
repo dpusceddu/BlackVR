@@ -1124,6 +1124,17 @@ int main(int argc,char** argv) {
     Require(vr::HeadLook(yaw,pitch,0) && std::fabs(pitch+30)<.001f,"initial head pitch follows gravity");
     tracking.head.rotation={std::sin(.6981317f),0,0,std::cos(.6981317f)};vr::PublishTracking(tracking);vr::LatchGameTracking();
     Require(vr::HeadLook(yaw,pitch,-30) && std::fabs(pitch+40)<.001f,"game pitch clamp leaves residual rotation to the eyes");
+    // A restart loads the level again: the head is forgotten, so its title card is on the flat screen as on a first
+    // start, and the next look recentres on the head where it now is.
+    Require(vr::ReadScene().game_head.valid,"the game head is known once the camera looks with the head");
+    vr::ResetGameHead();
+    Require(!vr::ReadScene().game_head.valid,"a level loading forgets the game head");
+    auto stood=tracking.head.position;tracking.head.position=stood+vr::Vec3{.5f,0,.5f};
+    vr::PublishTracking(tracking);vr::LatchGameTracking();vr::HeadLook(yaw,pitch,-40);
+    auto recentred=vr::ReadScene().game_head;
+    Require(recentred.valid && std::fabs(recentred.position.x-tracking.head.position.x)<.001f &&
+        std::fabs(recentred.position.z-tracking.head.position.z)<.001f,"the next look recentres on the head");
+    tracking.head.position=stood;
     tracking.head.rotation={};tracking.hands[1].primary=false;hand.squeeze=0;
     vr::Ammunition shells{6,24,6};auto shotgun=vr::Profile("BG1_SHG");
     auto cycle=[&] {return vr::UpdateWeapon(3,"BG1_SHG",tracking,shells);};
