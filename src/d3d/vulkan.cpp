@@ -120,10 +120,12 @@ constexpr uint32_t kBindingTex = 2;
 constexpr uint32_t kBindingSampler = 6;
 constexpr uint32_t kBindings = 10;
 
-// perf diagnostic: where a frame's time goes, logged once a second with diag::Perf
+// perf diagnostic: where a frame's time goes, logged once a second with diag::Perf. Without it the clock is never
+// read: a draw takes several readings, and where the kernel has fallen back from the TSC to HPET each costs 1.4 us.
 using PerfClock = std::chrono::steady_clock;
+PerfClock::time_point PerfNow() { return diag::Perf() ? PerfClock::now() : PerfClock::time_point{}; }
 double PerfMs(PerfClock::time_point t) {
-    return std::chrono::duration<double, std::milli>(PerfClock::now() - t).count();
+    return diag::Perf() ? std::chrono::duration<double, std::milli>(PerfClock::now() - t).count() : 0.0;
 }
 struct Perf {
     // milliseconds
@@ -161,7 +163,7 @@ struct Perf {
 Perf g_perf;
 struct PerfScope {
     double& acc;
-    PerfClock::time_point t = PerfClock::now();
+    PerfClock::time_point t = PerfNow();
     ~PerfScope() { acc += PerfMs(t); }
 };
 
@@ -2839,7 +2841,7 @@ Image* VulkanBackend::BindGuestTexture(const State& s, int stage, const TextureD
         tx.frame = presents_ + 1;
         tx.palette = palette.hash;
         const uint8_t* p = static_cast<const uint8_t*>(kernel::HostPtr(d.data));
-        auto perf_t = PerfClock::now();
+        auto perf_t = PerfNow();
         uint64_t sig = MemSig(d.data, total) ^ DirtyEpoch(d.data) ^ palette.hash;
         g_perf.sig += PerfMs(perf_t);
         if (sig != tx.sig || !same) {
@@ -3000,7 +3002,7 @@ void VulkanBackend::EnsureVertexShader(const State& s, const Assembled& a, DrawS
 
 // textures may have recorded copies that unbound the targets or moved them out of their attachment layouts
 bool VulkanBackend::BindStageTexturesAndTargets(const State& s, DrawTextures& stages) {
-    auto perf_t = PerfClock::now();
+    auto perf_t = PerfNow();
     draw_rt_ = bound_rt_;
     draw_ds_ = bound_ds_;
     for (int i = 0; i < 4; i++) stages.res[i] = BindTexture(s, i, stages);
@@ -3568,7 +3570,7 @@ void VulkanBackend::DrawGeometry(const Assembled& a) {
 // Assemble, timed and counted
 bool VulkanBackend::AssembleDraw(const State& s, uint32_t prim, uint32_t start, uint32_t count,
                                 const uint8_t* indices, Assembled& a) {
-    auto perf_t = PerfClock::now();
+    auto perf_t = PerfNow();
     bool assembled = Assemble(s, prim, start, count, indices, a);
     g_perf.assemble += PerfMs(perf_t);
     g_perf.verts += a.vertex_count;
@@ -4446,7 +4448,7 @@ void VulkanBackend::ReleaseOldTextures() {
 void VulkanBackend::ResetFrame() {
     Frame& f = CurrentFrame();
     if (f.fence && CompletedFence() < f.fence) {
-        auto perf_wait = PerfClock::now();
+        auto perf_wait = PerfNow();
         WaitFence(f.fence);
         g_perf.wait += PerfMs(perf_wait);
     }
@@ -4597,7 +4599,7 @@ void VulkanBackend::Present(const Surface& front) {
     }
     BufferRef snapshot = acquired ? RecordSnapshot(bi) : nullptr;
     present_fence_[presents_ % (kFrames + 1)].store(fence_value_ + 1);
-    auto perf_swap = PerfClock::now();
+    auto perf_swap = PerfNow();
     SubmitPresent(acquired, bi);
     if (xr_) xr_->EndFrame();
     vr_frame_started_ = false;
