@@ -4,6 +4,7 @@
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
 #include <array>
+#include <chrono>
 #include <vector>
 #include "vr/types.h"
 
@@ -47,6 +48,9 @@ private:
     bool running_=false, focused_=false, frame_open_=false, image_acquired_=false, copied_=false;
     bool immersive_=false;
     bool quit_requested_=false;
+    // Since when the session has not been shown in the headset: unset while it is visible or focused.
+    std::chrono::steady_clock::time_point hidden_since_=std::chrono::steady_clock::now();
+    bool shown_=false;
     struct EyeSwapchain {
         XrSwapchain handle=XR_NULL_HANDLE;
         std::vector<XrSwapchainImageVulkanKHR> images;

@@ -16,6 +16,7 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
   - Not yet run on Windows hardware or through any Windows OpenXR runtime.
 - **OpenXR session.**
   - Terminal session or instance events, and fatal frame errors, quit the game, so no hidden desktop copy keeps the launch lock. Temporary STOPPING/IDLE transitions stay resumable.
+  - WiVRn 26.9 sends the game nothing when the headset's WiVRn app is closed: the headset's own session goes to STOPPING and IDLE, the game's only from VISIBLE to SYNCHRONIZED, exactly as when the headset is taken off, and about 6 minutes later WiVRn pauses the session and waits for a new connection. A game started that way ran for 44 hours. The game now quits once it has not been shown (VISIBLE or FOCUSED) for 10 minutes.
   - A headset launch closes if OpenXR fails to initialise.
   - Relaunches wait up to 3 s for an exiting process to release the lock.
 - **WiVRn launch.** `tools/install-vr-launcher.sh --wivrn` does three things:

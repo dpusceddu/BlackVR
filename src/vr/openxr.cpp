@@ -234,6 +234,9 @@ bool OpenXR::BeginFrame() {
             auto state=reinterpret_cast<XrEventDataSessionStateChanged*>(&event)->state;
             LOGR("VR: session state %d",int(state));
             focused_=state==XR_SESSION_STATE_FOCUSED;
+            bool shown=state==XR_SESSION_STATE_VISIBLE || focused_;
+            if(shown_ && !shown) hidden_since_=std::chrono::steady_clock::now();
+            shown_=shown;
             if(state==XR_SESSION_STATE_READY && !running_) {
                 XrSessionBeginInfo begin{XR_TYPE_SESSION_BEGIN_INFO}; begin.primaryViewConfigurationType=XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
                 running_=Check(xrBeginSession(session_,&begin),"begin session");
@@ -250,6 +253,11 @@ bool OpenXR::BeginFrame() {
     }
     if(polled!=XR_EVENT_UNAVAILABLE && !Check(polled,"poll events")) {
         RequestQuit("could not poll VR events");return false;
+    }
+    // WiVRn keeps the game running when the headset closes its app, and the game is told only that it is no longer
+    // shown, as when the headset is taken off. Ten minutes without being shown ends it.
+    if(!shown_ && std::chrono::steady_clock::now()-hidden_since_>std::chrono::minutes(10)) {
+        RequestQuit("not shown in the headset for 10 minutes");return false;
     }
     if(!running_) return false;
     XrFrameWaitInfo wait{XR_TYPE_FRAME_WAIT_INFO};
