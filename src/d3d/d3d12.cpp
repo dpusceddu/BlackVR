@@ -2787,7 +2787,7 @@ void D3D12Backend::FillTextureConstants(const State& s, const DrawShaders& sh, c
     for (int i = 0; i < 4; i++) {
         TextureDesc d;
         if (s.textures[size_t(i)] && Describe(s.textures[size_t(i)], d)) FillTexelConstants(i, d, stages, c);
-        if (stages.rt[i]) c.rtshift[i] = RenderTargetShift(s, sh);
+        if (stages.rt[i]) c.rtshift[i] = c.rtshifty[i] = RenderTargetShift(s, sh);
         const auto& t = s.tss[size_t(i)];
         c.bump[i][0] = Bits(t[kTssBumpEnvMat00]);
         c.bump[i][1] = Bits(t[kTssBumpEnvMat01]);

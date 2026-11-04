@@ -781,14 +781,19 @@ bool LatchCpuWrite(Target& t) {
 
 uint32_t Ms(const Target& t) { return t.res->samples; }
 
+// host pixels per console pixel across and down: they differ in VR, where eye targets take the eye image's shape
+float ScaleX(const Target& t) { return float(t.w) / t.gw; }
+float ScaleY(const Target& t) { return float(t.h) / t.gh; }
+
 // the viewport in target pixels
 Rect ViewRect(const Viewport& v, const Target& t) {
-    float sc = float(t.w) / t.gw;
+    float sx = ScaleX(t);
+    float sy = ScaleY(t);
     Rect r;
-    r.left = std::clamp<int32_t>(int32_t(v.x * sc), 0, t.w);
-    r.top = std::clamp<int32_t>(int32_t(v.y * sc), 0, t.h);
-    r.right = std::clamp<int32_t>(int32_t((v.x + v.w) * sc), 0, t.w);
-    r.bottom = std::clamp<int32_t>(int32_t((v.y + v.h) * sc), 0, t.h);
+    r.left = std::clamp<int32_t>(int32_t(v.x * sx), 0, t.w);
+    r.top = std::clamp<int32_t>(int32_t(v.y * sy), 0, t.h);
+    r.right = std::clamp<int32_t>(int32_t((v.x + v.w) * sx), 0, t.w);
+    r.bottom = std::clamp<int32_t>(int32_t((v.y + v.h) * sy), 0, t.h);
     return r;
 }
 
@@ -1086,8 +1091,8 @@ private:
     void KeyDepthStencil(const State& s, const Assembled& a, PsoKey& k);
     bool MarksOcclusion(const PsoKey& k) const;
     VkPipeline EnsurePipeline(const PsoKey& k, VkShaderModule vs, VkShaderModule ps);
-    float TargetScale() const;  // host pixels per console pixel of the bound target
-    float RenderTargetShift(const State& s, const DrawShaders& sh) const;
+    // host pixels a render target's reads move, across and down
+    std::array<float, 2> RenderTargetShift(const State& s, const DrawShaders& sh) const;
     void UploadConstants(const State& s, const DrawShaders& sh, const PsoKey& k, const DrawTextures& stages,
                          GuestExtent size, DrawConstants& c, Bindings& b);
     void FillTextureConstants(const State& s, const DrawShaders& sh, const DrawTextures& stages, DrawConstants& c);
@@ -1101,7 +1106,7 @@ private:
     void CaptureShader(const char* kind, uint64_t key, const std::string& src);
     void SetTextureViewsAndSamplers(const State& s, const Assembled& a, DrawTextures& stages, Bindings& b);
     void StageSamplers(const State& s, const DrawTextures& stages, bool clamp, VkSampler (&out)[4]);
-    void SetViewportScissor(const State& s, uint32_t gw);
+    void SetViewportScissor(const State& s, uint32_t gw, uint32_t gh);
     void SetBlendFactorStencilRef(const State& s, const PsoKey& k);
     void DrawGeometry(const Assembled& a);
     // shaders by source hash: Compile returns the module and sets hash
@@ -1116,6 +1121,7 @@ private:
     void CreateDefaults();
     bool InitUi();
     void LoadSettings();
+    void SetScale(float scale);
     // Present, in call order, each callee right after its caller
     void FinishCapture(const Surface& front);
     void StartCapture();
@@ -1260,7 +1266,10 @@ private:
     std::array<float, 16> view_projection_{};  // the last projection a full-size world pass drew with
     uint32_t bb_w_ = 0;
     uint32_t bb_h_ = 0;
-    float scale_ = 1.0f;
+    float scale_ = 1.0f;     // the render scale setting's, host pixels per console pixel
+    float scale_x_ = 1.0f;   // what targets of the view's shape are made at across and down: scale_ both ways,
+    float scale_y_ = 1.0f;   // but in VR the eye image's shape at the same pixel count
+    float eye_aspect_ = 0;   // VR: width over height of the image each eye is copied into, 0 on the desktop
     uint32_t msaa_ = 1;      // samples in use
     uint32_t msaa_set_ = 0;  // the setting they came from
     // ambient occlusion: the raw pass and its first blur, each with view z beside it
@@ -1365,8 +1374,18 @@ bool VulkanBackend::Init(uint32_t width, uint32_t height) {
     vsync_ = !xr_ && app::Get().vsync;
     if (!CreateSwapchain(px.width, px.height, false)) return false;
     if (!InitUi()) return false;
+    if (xr_) {
+        eye_aspect_ = xr_->EyeAspect();
+    } else if (vr_preview_) {
+        vr::Eye eye;
+        eye_aspect_ = (std::tan(eye.right) - std::tan(eye.left)) / (std::tan(eye.up) - std::tan(eye.down));
+    }
     LoadSettings();
-    LOGI("vulkan: %ux%u guest, %ux%u window, render scale %.3f", width, height, bb_w_, bb_h_, scale_);
+    LOGI("vulkan: %ux%u guest, %ux%u window, render scale %.3f (%.3f across, %.3f down)", width, height, bb_w_, bb_h_,
+         scale_, scale_x_, scale_y_);
+    if (eye_aspect_ > 0)
+        LOGR("VR: eye targets %ldx%ld, the eye image's shape (%.3f wide per unit of height)",
+             std::lround(width * scale_x_), std::lround(height * scale_y_), eye_aspect_);
     return true;
 }
 
@@ -1643,9 +1662,20 @@ bool VulkanBackend::InitUi() {
 }
 
 void VulkanBackend::LoadSettings() {
-    scale_ = app::RenderScale(guest_h_);
+    SetScale(app::RenderScale(guest_h_));
     msaa_set_ = game::Opt().msaa;
     msaa_ = Samples(msaa_set_);
+}
+
+// Each eye's image is stretched into the image it is copied into: a target of the guest's 4:3 over a nearly square
+// eye had 40% more pixels per degree across than down. In VR, targets of the view's shape take the eye image's
+// shape instead, with the pixel count the setting gives.
+void VulkanBackend::SetScale(float scale) {
+    scale_ = scale_x_ = scale_y_ = scale;
+    if (eye_aspect_ <= 0) return;
+    float stretch = std::sqrt(eye_aspect_ * float(guest_h_) / float(guest_w_));
+    scale_x_ = scale * stretch;
+    scale_y_ = scale / stretch;
 }
 
 ImageRef VulkanBackend::CreateImage(VkFormat fmt, uint32_t w, uint32_t h, VkImageUsageFlags usage, uint32_t samples,
@@ -1963,8 +1993,10 @@ void VulkanBackend::ReleaseTarget(std::unordered_map<uint64_t, Target>::iterator
 
 // the host image of a new target, at render scale; the scene and its depth multisampled
 bool VulkanBackend::CreateTargetResource(Target& t) {
-    t.w = std::max(1u, uint32_t(std::lround(t.gw * scale_)));
-    t.h = std::max(1u, uint32_t(std::lround(t.gh * scale_)));
+    // the view and its scaled-down copies take the eye image's shape; shadow maps and other targets keep the scale
+    bool view_shaped = uint64_t(t.gw) * guest_h_ == uint64_t(t.gh) * guest_w_;
+    t.w = std::max(1u, uint32_t(std::lround(t.gw * (view_shaped ? scale_x_ : scale_))));
+    t.h = std::max(1u, uint32_t(std::lround(t.gh * (view_shaped ? scale_y_ : scale_))));
     // the game's small maps and blur chain stay as they are
     uint32_t samples = t.gw == guest_w_ && t.gh == guest_h_ ? msaa_ : 1;
     constexpr VkImageUsageFlags kCommon = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
@@ -2678,7 +2710,7 @@ Image* VulkanBackend::BindTargetTexture(const State& s, int stage, const Texture
     info.kind = kTex2D;
     // a pass shrinking it averages each tap over a console texel, else upscaled taps skip texels and ghost
     Target* rt = FindTarget(s.rt, false);
-    float k = float(t.w) / (t.gw * stages.k[stage]);
+    float k = std::max(ScaleX(t), ScaleY(t)) / stages.k[stage];
     // a blur between the small targets reads texel for texel, whatever their sizes
     bool blur = rt && t.gw < guest_w_ && rt->gw < guest_w_;
     if (!t.depth && box && k > kUpscaledMin && rt && rt != &t && (blur || t.gw > rt->gw || t.gh > rt->gh)) {
@@ -3082,7 +3114,8 @@ void VulkanBackend::KeyDepthStencil(const State& s, const Assembled& a, PsoKey& 
     // and an upscaled target's pixels are smaller
     if (a.topology == Topology::Triangles && SimpleState(s, kMSolidOffsetEnable)) {
         k.zbias = int32_t(std::lround(Bits(SimpleState(s, kMDepthOffset)) * kDepth24Max / s.zscale));
-        k.zslope = Bits(SimpleState(s, kMSlopeScale)) * (bound_ds_ ? float(bound_ds_->w) / bound_ds_->gw : 1.0f);
+        float scale = bound_ds_ ? std::max(ScaleX(*bound_ds_), ScaleY(*bound_ds_)) : 1.0f;
+        k.zslope = Bits(SimpleState(s, kMSlopeScale)) * scale;
     }
 }
 
@@ -3176,7 +3209,11 @@ void VulkanBackend::FillTextureConstants(const State& s, const DrawShaders& sh, 
     for (int i = 0; i < 4; i++) {
         TextureDesc d;
         if (s.textures[size_t(i)] && Describe(s.textures[size_t(i)], d)) FillTexelConstants(i, d, stages, c);
-        if (stages.rt[i]) c.rtshift[i] = RenderTargetShift(s, sh);
+        if (stages.rt[i]) {
+            auto shift = RenderTargetShift(s, sh);
+            c.rtshift[i] = shift[0];
+            c.rtshifty[i] = shift[1];
+        }
         const auto& t = s.tss[size_t(i)];
         c.bump[i][0] = Bits(t[kTssBumpEnvMat00]);
         c.bump[i][1] = Bits(t[kTssBumpEnvMat01]);
@@ -3302,17 +3339,14 @@ void FillLightConstants(const State& s, const FixedKey& fk, DrawConstants& c) {
     }
 }
 
-float VulkanBackend::TargetScale() const {
-    const Target* t = bound_rt_ ? bound_rt_ : bound_ds_;
-    if (!t || !t->gw) return 1;
-    return float(t->w) / float(t->gw);
-}
-
 // the XDK's screen space offset puts the console's positions half a pixel right and down of the host's, unless a
 // program writes them without c-37; render target reads move back that far (TexUv)
-float VulkanBackend::RenderTargetShift(const State& s, const DrawShaders& sh) const {
+std::array<float, 2> VulkanBackend::RenderTargetShift(const State& s, const DrawShaders& sh) const {
     bool offset = !sh.prog || ReadsViewportOffset(s.vs->program);
-    return offset ? -0.5f * TargetScale() : 0.0f;
+    const Target* t = bound_rt_ ? bound_rt_ : bound_ds_;
+    if (!offset) return {0, 0};
+    if (!t || !t->gw || !t->gh) return {-0.5f, -0.5f};
+    return {-0.5f * ScaleX(*t), -0.5f * ScaleY(*t)};
 }
 
 void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const PsoKey& k, const DrawTextures& stages,
@@ -3464,21 +3498,22 @@ void VulkanBackend::SetTextureViewsAndSamplers(const State& s, const Assembled& 
 }
 
 // viewport covers the target, the guest viewport is in the shader; scissor clips to it
-void VulkanBackend::SetViewportScissor(const State& s, uint32_t gw) {
+void VulkanBackend::SetViewportScissor(const State& s, uint32_t gw, uint32_t gh) {
     float W = float(bound_rt_ ? bound_rt_->w : bound_ds_->w);
     float H = float(bound_rt_ ? bound_rt_->h : bound_ds_->h);
     if(s.vr_space==3) {SetFullViewport(uint32_t(W),uint32_t(H));return;}
     SetViewport(0, 0, W, H);
-    float sc = W / gw;
-    int32_t x0 = int32_t(s.viewport.x * sc);
-    int32_t y0 = int32_t(s.viewport.y * sc);
-    int32_t x1 = int32_t((s.viewport.x + s.viewport.w) * sc);
-    int32_t y1 = int32_t((s.viewport.y + s.viewport.h) * sc);
+    float sx = W / gw;
+    float sy = H / gh;
+    int32_t x0 = int32_t(s.viewport.x * sx);
+    int32_t y0 = int32_t(s.viewport.y * sy);
+    int32_t x1 = int32_t((s.viewport.x + s.viewport.w) * sx);
+    int32_t y1 = int32_t((s.viewport.y + s.viewport.h) * sy);
     if (s.scissor_count) {
-        x0 = std::max(x0, int32_t(s.scissors[0] * sc));
-        y0 = std::max(y0, int32_t(s.scissors[1] * sc));
-        x1 = std::min(x1, int32_t(s.scissors[2] * sc));
-        y1 = std::min(y1, int32_t(s.scissors[3] * sc));
+        x0 = std::max(x0, int32_t(s.scissors[0] * sx));
+        y0 = std::max(y0, int32_t(s.scissors[1] * sy));
+        x1 = std::min(x1, int32_t(s.scissors[2] * sx));
+        y1 = std::min(y1, int32_t(s.scissors[3] * sy));
     }
     SetScissor({std::clamp<int32_t>(x0, 0, int32_t(W)), std::clamp<int32_t>(y0, 0, int32_t(H)),
                 std::clamp<int32_t>(x1, 0, int32_t(W)), std::clamp<int32_t>(y1, 0, int32_t(H))});
@@ -3651,7 +3686,7 @@ void VulkanBackend::DrawOne(const State& s, uint32_t prim, uint32_t start, uint3
     // texture views and samplers, viewport and scissor, blend factor and stencil reference
     SetTextureViewsAndSamplers(s, a, stages, b);
     PushBindings(b);
-    SetViewportScissor(s, size.w);
+    SetViewportScissor(s, size.w, size.h);
     SetBlendFactorStencilRef(s, k);
 
     // geometry
@@ -3661,11 +3696,12 @@ void VulkanBackend::DrawOne(const State& s, uint32_t prim, uint32_t start, uint3
 
 // a guest rect scaled to the target and clamped to it
 VkClearRect ScaledRect(const Target& t, int x0, int y0, int x1, int y1) {
-    float sc = float(t.w) / t.gw;
-    int32_t l = std::clamp<int32_t>(int32_t(x0 * sc), 0, int32_t(t.w));
-    int32_t tp = std::clamp<int32_t>(int32_t(y0 * sc), 0, int32_t(t.h));
-    int32_t r = std::clamp<int32_t>(int32_t(x1 * sc), 0, int32_t(t.w));
-    int32_t b = std::clamp<int32_t>(int32_t(y1 * sc), 0, int32_t(t.h));
+    float sx = ScaleX(t);
+    float sy = ScaleY(t);
+    int32_t l = std::clamp<int32_t>(int32_t(x0 * sx), 0, int32_t(t.w));
+    int32_t tp = std::clamp<int32_t>(int32_t(y0 * sy), 0, int32_t(t.h));
+    int32_t r = std::clamp<int32_t>(int32_t(x1 * sx), 0, int32_t(t.w));
+    int32_t b = std::clamp<int32_t>(int32_t(y1 * sy), 0, int32_t(t.h));
     return {{{l, tp}, {uint32_t(std::max(r - l, 0)), uint32_t(std::max(b - tp, 0))}}, 0, 1};
 }
 
@@ -3820,8 +3856,9 @@ constexpr float kTapsSlack = 1e-3f;
 void VulkanBackend::CopyByDraw(const Target& src_t, Image* src_res, Target& dst_t, const CopyList& l) {
     Transition(*src_res, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     SetAttachments(dst_t.res.get(), nullptr);
-    float src_scale = float(src_t.w) / src_t.gw;
-    float dst_scale = float(dst_t.w) / dst_t.gw;
+    float dst_sx = ScaleX(dst_t);
+    float dst_sy = ScaleY(dst_t);
+    float shrink = std::max(ScaleX(src_t) / dst_sx, ScaleY(src_t) / dst_sy);
     bool listed = l.count && l.src_rects;
     uint32_t n = listed ? l.count : 1;
     for (uint32_t i = 0; i < n; i++) {
@@ -3830,10 +3867,10 @@ void VulkanBackend::CopyByDraw(const Target& src_t, Image* src_res, Target& dst_
         DrawnRect r{.x0 = 0, .y0 = 0, .x1 = whole_w, .y1 = whole_h};
         if (listed) r = ReadDrawnRect(l.src_rects, l.dst_points, i);
         if (r.x1 <= r.x0 || r.y1 <= r.y0) continue;
-        float vx = r.dx * dst_scale;
-        float vy = r.dy * dst_scale;
-        float vw = (r.x1 - r.x0) * dst_scale;
-        float vh = (r.y1 - r.y0) * dst_scale;
+        float vx = r.dx * dst_sx;
+        float vy = r.dy * dst_sy;
+        float vw = (r.x1 - r.x0) * dst_sx;
+        float vh = (r.y1 - r.y0) * dst_sy;
         int32_t right = std::min(int32_t(vx + vw), int32_t(dst_t.w));
         int32_t bottom = std::min(int32_t(vy + vh), int32_t(dst_t.h));
         Rect scissor{int32_t(vx), int32_t(vy), right, bottom};
@@ -3841,7 +3878,7 @@ void VulkanBackend::CopyByDraw(const Target& src_t, Image* src_res, Target& dst_
         SetViewport(vx, vy, vw, vh);
         SetScissor(scissor);
         float uv[4] = {r.x0 / src_t.gw, r.y0 / src_t.gh, (r.x1 - r.x0) / src_t.gw, (r.y1 - r.y0) / src_t.gh};
-        uint32_t taps = uint32_t(std::ceil(std::max(src_scale / dst_scale, 1.0f) - kTapsSlack));
+        uint32_t taps = uint32_t(std::ceil(std::max(shrink, 1.0f) - kTapsSlack));
         float mul = 1 / dst_t.range;
         BlitOptions o{.alpha = true, .taps = taps, .mul = mul, .rtv = dst_t.fmt, .samples = Ms(dst_t)};
         Blit(src_res, uv, o);
@@ -3854,7 +3891,8 @@ void VulkanBackend::CopyByDraw(const Target& src_t, Image* src_res, Target& dst_
 void VulkanBackend::CopyByRegion(const Target& src_t, Image* src_res, Target& dst_t, const CopyList& l) {
     Transition(*src_res, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     Transition(*dst_t.res, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    float dst_scale = float(dst_t.w) / dst_t.gw;
+    float dst_sx = ScaleX(dst_t);
+    float dst_sy = ScaleY(dst_t);
     bool listed = l.count && l.src_rects;
     uint32_t n = listed ? l.count : 1;
     for (uint32_t i = 0; i < n; i++) {
@@ -3866,16 +3904,16 @@ void VulkanBackend::CopyByRegion(const Target& src_t, Image* src_res, Target& ds
         uint32_t dy = 0;
         if (listed) {
             GuestRect r = ReadGuestRect(l.src_rects, i);
-            left = ScaleUnsigned(r.left, dst_scale);
-            top = ScaleUnsigned(r.top, dst_scale);
-            right = std::min(ScaleUnsigned(r.right, dst_scale), src_t.w);
-            bottom = std::min(ScaleUnsigned(r.bottom, dst_scale), src_t.h);
+            left = ScaleUnsigned(r.left, dst_sx);
+            top = ScaleUnsigned(r.top, dst_sy);
+            right = std::min(ScaleUnsigned(r.right, dst_sx), src_t.w);
+            bottom = std::min(ScaleUnsigned(r.bottom, dst_sy), src_t.h);
             dx = left;
             dy = top;
             if (l.dst_points) {
                 GuestPoint p = ReadGuestPoint(l.dst_points, i);
-                dx = ScaleUnsigned(p.x, dst_scale);
-                dy = ScaleUnsigned(p.y, dst_scale);
+                dx = ScaleUnsigned(p.x, dst_sx);
+                dy = ScaleUnsigned(p.y, dst_sy);
             }
         }
         if (right <= left || bottom <= top || dx >= dst_t.w || dy >= dst_t.h) continue;
@@ -4586,7 +4624,7 @@ void VulkanBackend::ApplySettings() {
         Flush();
         targets_.clear();
         late_.clear();
-        scale_ = want;
+        SetScale(want);
         if (msaa != msaa_set_) {
             msaa_set_ = msaa;
             msaa_ = Samples(msaa_set_);

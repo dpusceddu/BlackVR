@@ -26,6 +26,8 @@ public:
     bool FrameOpen() const { return frame_open_; }
     bool Immersive() const { return immersive_; }
     const std::array<XrView,2>& Views() const { return views_; }
+    // width over height of the left eye's swapchain image, 0 before the session has one
+    float EyeAspect() const { return eyes_[0].height ? float(eyes_[0].width)/float(eyes_[0].height) : 0.f; }
     XrTime DisplayTime() const { return frame_.predictedDisplayTime; }
 private:
     void RequestQuit(const char* reason);

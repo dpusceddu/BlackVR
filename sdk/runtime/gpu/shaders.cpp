@@ -56,6 +56,7 @@ const char* kCommonTail = R"(    float4 spread[4];
     float4 rtshift;
     float4 zparams;
     float4x4 vr_clip;
+    float4 rtshifty;
 };
 )";
 
@@ -387,8 +388,7 @@ std::string TexUv(const TexInfo& t, int i, const std::string& uv) {
     if (t.rect) n += F(" / texsize[%d].xy", i);
     n += F(" + texsize[%d].zw", i);
     if (!(t.flags & kTexTarget)) return n;
-    std::string step = "ddx(" + n + ") + ddy(" + n + ")";
-    return n + F(" + rtshift[%d] * (", i) + step + ")";
+    return n + F(" + rtshift[%d] * ddx(", i) + n + F(") + rtshifty[%d] * ddy(", i) + n + ")";
 }
 
 // texture shader stage i, per its mode
