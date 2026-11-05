@@ -416,13 +416,16 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         spent=true;
     }
     bool supported=frame.two_handed;
-    // How far the hand is from where it holds a ready gun's seated magazine, which a hand there can take out
-    // where the gun's magazine comes out by hand. The hand is measured, not the magazine it would carry: the
-    // P90's rig pivot is 19 cm ahead of the wrist, so a wrist turned 20 degrees would carry it 7 cm off.
+    // The fixed seated wrist grasp keeps the P90's long magazine pivot from moving the pickup region
+    // as the hand turns. The AK also accepts its original orientation-aware grasp: changing to the fixed
+    // wrist alone rejected previously valid angled grabs. Use the nearer AK grasp for pickup and priority.
     auto magazine_reach=[&] {
         const auto& profile=frame.profile;
         if(!profile.magazine_by_hand || !profile.socketed || frame.phase!=ReloadPhase::Ready) return 1e9f;
-        return (left.grip.position-Detach(SocketPose(profile.feed,frame.aim,1),profile.item_from_hand).position).Length();
+        auto seat=SocketPose(profile.feed,frame.aim,1);
+        float reach=(left.grip.position-Detach(seat,profile.item_from_hand).position).Length();
+        if(name=="BG1_AK1") reach=std::min(reach,(held.position-seat.position).Length());
+        return reach;
     };
     // A hand taking hold nearer a slide or bolt, or the magazine, than the support palm works that instead.
     auto nearer_action=[&](float to_support) {

@@ -366,6 +366,35 @@ static void CheckMagazineByHand(const char* name,uint32_t id) {
         "dropped clear of the gun, it falls and its rounds go back to the pouch");
     checking="";
 }
+// The P90 wrist-position fix must not reject AK grasps that worked when pickup
+// measured the magazine carried by the turned hand.
+static void CheckAkMagazinePickupAngles() {
+    checking="AK angled magazine pickup";
+    uint32_t id=130;
+    for(auto gun_turn:{vr::Quat{},vr::Multiply(Turn({0,1,0},.4f),Turn({1,0,0},-.3f))})
+    for(auto hand_turn:{Turn({0,1,0},1.0471976f),Turn({1,0,0},1.0471976f),Turn({0,1,0},-1.5707963f)})
+    for(int placement=0;placement<3;placement++) {
+        vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
+        auto& right=tracking.hands[1];auto& left=tracking.hands[0];
+        right.aim=right.grip={gun_turn,{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1.0f,-.1f},true};
+        vr::Ammunition ammo{60,180,60};++id;
+        auto tick=[&] {tracking.display_seconds+=.05;return vr::UpdateWeapon(id,"BG1_AK1",tracking,ammo);};
+        auto ready=tick();auto seat=vr::SocketPose(ready.profile.feed,ready.aim,1);
+        auto rotation=vr::Multiply(gun_turn,hand_turn);
+        auto at=placement==0 ? seat.position-vr::Rotate(rotation,ready.profile.item_from_hand.position):
+            vr::Detach(seat,ready.profile.item_from_hand).position;
+        if(placement==2) at=at+vr::Rotate(gun_turn,{0,-.20f,0});
+        left.grip={rotation,at,true};tick();left.squeeze=1;auto taken=tick();
+        if(placement<2)
+            Require(taken.phase==vr::ReloadPhase::FreshMagazine && taken.magazine_in_hand && !taken.two_handed &&
+                ammo.loaded==0 && ammo.reserve==180,placement==0 ?
+                "an angled AK grasp with its magazine at the seat still takes it out":
+                "an angled AK hand at the fixed wrist hotspot still takes it out");
+        else Require(!taken.magazine_in_hand && ammo.loaded==60,
+            "a hand well outside both AK magazine grasps does not take it out");
+    }
+    checking="";
+}
 // The P90's magazine lies on top of the gun: it goes back on from above, held under the fist, so the hand
 // stays above it instead of inside the gun.
 static void CheckTopMagazine() {
@@ -410,6 +439,7 @@ static void CheckTopMagazine() {
     };
     Require(take(110,Turn({0,1,0},.52f)),"gripped with the hand turned across the gun, it comes out");
     Require(take(111,Turn({0,0,1},1.05f)),"gripped with the hand rolled, it comes out");
+    Require(take(112,Turn({0,1,0},1.0471976f)),"the P90 keeps its fixed wrist pickup with a 60-degree yaw");
     checking="";
 }
 // A magazine that drops free on its button stays in the gun when gripped.
@@ -1286,7 +1316,7 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
-    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckTopMagazine();CheckFreshGripHold();CheckSupportHolds();
+    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckAkMagazinePickupAngles();CheckTopMagazine();CheckFreshGripHold();CheckSupportHolds();
     CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckKick();CheckRevolverFlick();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();
