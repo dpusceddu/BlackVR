@@ -366,10 +366,10 @@ static void CheckMagazineByHand(const char* name,uint32_t id) {
         "dropped clear of the gun, it falls and its rounds go back to the pouch");
     checking="";
 }
-// Preserve the pre-88a419e pickup region for every magazine removed by hand.
+// Preserve the restored pickup region outside the P90-specific body grasp.
 static void CheckMagazinePickupAngles() {
     uint32_t id=130;
-    for(auto name:{"BG1_AK1","BG1_P90","BG1_MP1","BG1_ASR","BG1_HVY","BG1_SNR"})
+    for(auto name:{"BG1_AK1","BG1_MP1","BG1_ASR","BG1_HVY","BG1_SNR"})
     for(auto gun_turn:{vr::Quat{},vr::Multiply(Turn({0,1,0},.4f),Turn({1,0,0},-.3f))})
     for(auto hand_turn:{Turn({0,1,0},1.0471976f),Turn({1,0,0},1.0471976f),Turn({0,1,0},-1.5707963f)})
     for(int placement=0;placement<3;placement++) {
@@ -401,6 +401,7 @@ static void CheckMagazinePickupAngles() {
 // stays above it instead of inside the gun.
 static void CheckTopMagazine() {
     checking="BG1_P90";auto profile=vr::Profile("BG1_P90");
+    Require(profile.feed.open.valid && profile.feed.seated.valid,"P90 socket targets remain valid rendered poses");
     auto axis=vr::SocketAxis(profile.feed);
     Require(profile.magazine_by_hand && axis.z<-.8f && axis.y<-.4f,"its magazine goes on along the top, forward and down");
     Require(vr::Detach(profile.feed.seated,profile.item_from_hand).position.y>profile.feed.seated.position.y+.03f,
@@ -426,6 +427,75 @@ static void CheckTopMagazine() {
     };
     Require(load(108,{0,.01f,.16f})==50,"slid forward along the top, it goes in");
     Require(load(109,{0,.10f,0})==50,"lowered from above, it goes in");
+    checking="";
+}
+// P90 pickup follows physical fist contact, and its removed magazine follows the
+// controller until a deliberate return to the loading path.
+static void CheckP90MagazineHandling() {
+    checking="P90 body grasp and extraction";
+    uint32_t id=900;
+    for(auto gun_turn:{vr::Quat{},vr::Multiply(Turn({0,1,0},.4f),Turn({1,0,0},-.3f))})
+    for(auto hand_turn:{vr::Quat{},Turn({0,1,0},1.0471976f),Turn({1,0,0},-.7853982f),Turn({0,0,1},-1.5707963f)}) {
+        vr::Tracking t;t.active=t.focused=true;t.head={{},{0,1.65f,0},true};
+        auto& right=t.hands[1];auto& left=t.hands[0];
+        right.grip=right.aim={gun_turn,{.18f,1.32f,-.32f},true};left.grip={{},{-.3f,1.1f,-.15f},true};
+        vr::Ammunition ammo{100,300,100};++id;
+        auto tick=[&] {t.display_seconds+=.05;return vr::UpdateWeapon(id,"BG1_P90",t,ammo);};
+        auto first=tick();vr::RigReport rig{first.generation,true,true,true};
+        rig.seat_at={0,.0757f,-.0871f};rig.action_at={0,.0749f,-.0516f};
+        rig.rear_palm={.0219f,-.0330f,.0814f};rig.support_palm={-.0212f,-.0421f,-.0560f};vr::PublishRig(rig);
+        auto ready=tick();auto seat=vr::SocketPose(ready.profile.feed,ready.aim,1);const auto grasp=ready.profile.p90_grasp;
+        auto rotation=vr::Multiply(gun_turn,hand_turn);
+        auto contact=vr::Attach(seat,{{},{0,0,.145f},true}).position;
+        auto start=contact-vr::Rotate(rotation,grasp.fist);left.grip={rotation,start,true};tick();left.squeeze=1;auto f=tick();
+        auto on_controller=[&](const vr::WeaponFrame& v) {
+            return (v.left_hand.position-left.grip.position).Length()<1e-5f &&
+                vr::Dot(vr::Rotate(v.left_hand.rotation,{0,1,0}),vr::Rotate(left.grip.rotation,{0,1,0}))>.99999f;
+        };
+        Require(f.magazine_in_hand && ammo.loaded==0 && ammo.reserve==300 && !f.two_handed,
+            "P90 magazine body contact takes the magazine with yawed, pitched and palm-down hands");
+        Require(f.magazine.valid && f.held.valid && !f.magazine_guided && on_controller(f) &&
+            (f.magazine.position-seat.position).Length()<1e-5f &&
+            vr::Dot(vr::Rotate(f.magazine.rotation,{0,1,0}),vr::Rotate(seat.rotation,{0,1,0}))>.99999f,
+            "P90 pickup preserves the seated magazine pose and the controller wrist without a snap");
+        for(float lift:{.04f,.08f,.12f,.11f}) {
+            auto shift=vr::Rotate(gun_turn,{0,lift,0});left.grip.position=start+shift;f=tick();
+            Require(!f.magazine_guided && on_controller(f) &&
+                (f.magazine.position-seat.position-shift).Length()<1e-5f,
+                "P90 extraction and a 1 cm inward wobble stay free of loading guidance");
+        }
+        left.grip.position=start+vr::Rotate(gun_turn,{0,.05f,0});f=tick();
+        Require(f.magazine_guided,"a deliberate P90 return engages the insertion socket");
+        left.grip.position=start;tick();left.squeeze=0;for(int i=0;i<6;i++) f=tick();
+        Require(f.phase==vr::ReloadPhase::Ready && ammo.loaded==100 && ammo.reserve==300,
+            "reinserting the P90 magazine restores its own rounds exactly once");
+        // Taking hold and opening again without lifting leaves it seated.
+        left.grip={rotation,start,true};tick();left.squeeze=1;tick();left.squeeze=0;f=tick();
+        Require(f.phase==vr::ReloadPhase::Ready && ammo.loaded==100 && ammo.reserve==300 && !f.magazine_dropping,
+            "letting go of a P90 magazine that has not been lifted leaves it seated");
+        // A dropped magazine returns its rounds, and the next pouch item has a fresh grasp.
+        left.squeeze=1;tick();left.grip.position=start+vr::Rotate(gun_turn,{0,.15f,0});tick();left.squeeze=0;f=tick();
+        Require(f.phase==vr::ReloadPhase::Removed && f.magazine_dropping && ammo.loaded==0 && ammo.reserve==400,
+            "dropping an extracted P90 magazine returns its rounds once");
+        left.grip={{},{-.24f,1.12f,.10f},true};tick();left.squeeze=1;f=tick();
+        auto fresh=vr::Attach(left.grip,ready.profile.item_from_hand);
+        Require(f.magazine_in_hand && (f.held.position-fresh.position).Length()<1e-5f,
+            "a fresh P90 pouch magazine does not inherit the removed magazine's grasp");
+    }
+    // The P90 body grasp leaves both the neighbouring bolt and the native foregrip available.
+    for(auto offset:{vr::Vec3{},vr::Vec3{0,-.02f,0},vr::Vec3{0,0,.02f}}) {
+        vr::Tracking t;t.active=t.focused=true;t.head={{},{0,1.65f,0},true};
+        auto& right=t.hands[1];auto& left=t.hands[0];right.grip=right.aim={{},{.18f,1.32f,-.32f},true};
+        left.grip={{},{-.3f,1.1f,-.15f},true};vr::Ammunition ammo{100,300,100};++id;
+        auto tick=[&] {t.display_seconds+=.05;return vr::UpdateWeapon(id,"BG1_P90",t,ammo);};
+        auto first=tick();vr::RigReport rig{first.generation,true,true,true};rig.seat_at={0,.0757f,-.0871f};
+        rig.action_at={0,.0749f,-.0516f};rig.rear_palm={.0219f,-.0330f,.0814f};rig.support_palm={-.0212f,-.0421f,-.0560f};vr::PublishRig(rig);
+        auto f=tick();left.grip={{},vr::Attach(f.aim,{{},f.profile.rail.rest+offset,true}).position,true};tick();left.squeeze=1;f=tick();
+        Require(f.slide_grabbed && !f.magazine_in_hand && ammo.loaded==100,
+            "a P90 bolt grasp with a 2 cm miss does not take the magazine");
+        left.squeeze=0;tick();left.grip={{},vr::Attach(f.aim,{{},f.profile.support_palm,true}).position,true};tick();left.squeeze=1;f=tick();
+        Require(f.two_handed && !f.magazine_in_hand,"the P90 native foregrip stays available");
+    }
     checking="";
 }
 // A magazine that drops free on its button stays in the gun when gripped.
@@ -1302,7 +1372,7 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
-    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazinePickupAngles();CheckTopMagazine();CheckFreshGripHold();CheckSupportHolds();
+    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckFreshGripHold();CheckSupportHolds();
     CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckKick();CheckRevolverFlick();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();

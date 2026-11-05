@@ -234,10 +234,49 @@ class Run:
         if s.flag('breech'): self.breech(weapon, self.p.step(), 'closed', 0)
         return s
 
+    def p90_magazine(self, weapon):
+        """Take the seated magazine by its body, lift freely, and put the same rounds back.
+        Check the drawn wrist and ammunition, not just the reload phase or target poses."""
+        s = self.relax(); gun = s.pose('drawn_aim'); before = int(s['clip']); reserve = int(s['reserve'])
+        # Middle of the measured visible body, behind the drawn front pivot.
+        contact = gun.apply(add(s.vec('drawn_seat'), (0, 0, .145)))
+        rotation = qmul(gun.rotation, qeuler(yaw=30, roll=-90))
+        start = sub(contact, qrot(rotation, (.035, .010, -.080)))
+        self.p.left = Hand(start, rotation, grip=0); self.p.step()
+        self.p.left.grip = 1.0; s = self.p.step()
+        if not self.check(weapon, 'body grab takes the seated magazine', s.get('reload_phase') == 'insert ammunition' and s.get('clip') == '0',
+                          'palm-down hand turned 30 degrees, fist on the visible magazine body'):
+            return
+        worst_wrist = worst_rotation = worst_magazine = 0.0; free = True
+        def measure(s):
+            nonlocal worst_wrist, worst_rotation, worst_magazine, free
+            free = free and not s.flag('captured')
+            worst_wrist = max(worst_wrist, length(s.vec('drawn_left_wrist_error')))
+            actual = frame(s.vec('drawn_left_grip_y'), s.vec('drawn_left_grip_z'))
+            expected = (s.pose('drawn_aim').inverse() * self.p.left.pose).rotation
+            worst_rotation = max(worst_rotation, qangle(actual, expected))
+            error = float(s.get('drawn_held_error', '-1'))
+            worst_magazine = max(worst_magazine, error if error >= 0 else float('inf'))
+        measure(s)
+        for lift in (.04, .08, .12, .11):
+            self.p.left = Hand(add(start, qrot(gun.rotation, (0, lift, 0))), rotation, grip=1.0); s = self.p.step(); measure(s)
+        self.check(weapon, 'extraction stays free of the loading rail', free, 'lifted 4, 8 and 12 cm, then returned 1 cm')
+        self.check(weapon, 'drawn extraction wrist stays on the controller', worst_wrist < .005 and worst_rotation < 2,
+                   f'wrist {worst_wrist*100:.2f} cm and {worst_rotation:.2f} degrees from the controller')
+        self.check(weapon, 'drawn extracted magazine follows its held pose', worst_magazine < .01,
+                   f'up to {worst_magazine*100:.2f} cm apart')
+        s = self.load(weapon, 'same magazine after free extraction')
+        self.check(weapon, 'same magazine keeps its rounds', int(s['clip']) == before and int(s['reserve']) == reserve,
+                   f"{s['clip']}+{s['reserve']} of {before}+{reserve}")
+        self.relax()
+
     def magazine(self, weapon):
+        if weapon == 'BG1_P90': self.p90_magazine(weapon)
         for trial in range(self.trials):
             s = self.relax(); total = int(s['clip']) + int(s['reserve'])
-            self.eject(weapon); self.take(weapon); s = self.load(weapon, f'tactical {trial + 1}')
+            self.eject(weapon); self.take(weapon)
+            if weapon == 'BG1_P90' and trial == 0: self.p.snapshot(self.out / 'BG1_P90-fresh-grasp.bmp')
+            s = self.load(weapon, f'tactical {trial + 1}')
             self.check(weapon, f'rounds {trial + 1}', int(s['clip']) + int(s['reserve']) == total, f"{s['clip']}+{s['reserve']} of {total}")
         self.p.set_clip(0); self.relax(); self.eject(weapon); self.take(weapon); s = self.load(weapon, 'empty')
         if s.flag('can_fire') and not s.flag('breech') and float(s['rail_travel']) > 0 and s.get('reload_phase') == 'ready':

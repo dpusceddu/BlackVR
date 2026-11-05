@@ -92,6 +92,7 @@ Fresh ammunition comes from a pouch at your **left hip**, about 24 cm left of, 5
 
 **Magazine guns**
 1. **Take out the old magazine.** Hold right A for 0.35 s to eject it; it falls out. On the AK, sniper rifle, heavy machine gun, P90, MP5 and G36 you can also grip the seated magazine and pull it out. It keeps its rounds: push it back in to reload with them, or let go of it away from the gun to drop it (its rounds go back to the pouch).
+   On the P90, open the support grip first, then close your hand around the magazine body and lift it freely. Letting go before lifting leaves it seated. Bring an extracted magazine back towards its place to engage the loading guide.
 2. **Take a fresh one** from the hip.
 3. **Bring it to the well, top first.** It is caught when it's near the opening and roughly lined up. Push it in, or let go once it's caught and it seats itself. The P90's magazine sits on top of the gun: lay it on the top a few centimetres behind its place and slide it forward and down, or lower it straight on.
 4. **After an empty reload, work the action:** grip the slide or bolt and pull it back about 8 cm. Racking a loaded gun throws out the chambered round.

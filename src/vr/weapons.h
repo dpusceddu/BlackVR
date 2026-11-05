@@ -2,6 +2,7 @@
 #include "vr/types.h"
 #include "vr/pistol.h"
 #include "vr/spas.h"
+#include "vr/p90.h"
 #include "vr/suppressor.h"
 #include <string>
 
@@ -57,6 +58,7 @@ struct WeaponProfile {
     float kick_turn=.045f,kick_back=.012f;
     PistolGrasp pistol_grasp;
     SpasGrasp spas_grasp;
+    P90Grasp p90_grasp;
     // A telescopic sight, in the gun frame from the muzzle: the eyepiece lens's centre and radius and the objective's
     // centre, on the scope's axis. The scope magnifies at the game's own zoom.
     bool scope=false;

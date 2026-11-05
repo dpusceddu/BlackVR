@@ -129,6 +129,8 @@ struct DrawnRig {
     vr::Vec3 rear_error,support_error;   // drawn palm minus its controller's grip
     bool support_fingers=false;
     vr::Vec3 support_knuckle,support_tip,support_curl; // the Uzi's drawn grasp, in the gun frame
+    bool p90_wrist=false;
+    vr::Vec3 left_wrist_error,left_grip_y,left_grip_z;
     vr::Vec3 held_at,held_y,held_z;      // drawn primary ammunition: origin and axes
     vr::Vec3 hand_at,hand_y,hand_z;      // the same in the left controller's grip frame
     vr::Vec3 seat_at,seat_y,seat_z;      // the same while the native rig draws it inserted
@@ -155,7 +157,10 @@ void VrRig(bool begin) {
     bool suppressor_hand=gun.suppressor==vr::SuppressorPlace::Hand;
     // And the hand closing a sliding breech, on its barrel.
     bool barrel_hand=gun.slide_grabbed && gun.profile.breech && gun.profile.action;
-    bool posed_left=tracked_hand || magazine_hand || suppressor_hand || barrel_hand || (gun.two_handed && !gun.profile.native_support && !spas_hand);
+    // Keep the P90 wrist basis consistent while reaching and carrying; taking a
+    // magazine should close the fingers, not rotate the whole hand into another basis.
+    bool p90_hand=gun.profile.p90_grasp.enabled && !gun.two_handed;
+    bool posed_left=tracked_hand || magazine_hand || suppressor_hand || barrel_hand || p90_hand || (gun.two_handed && !gun.profile.native_support && !spas_hand);
     static vr::Pose last_left;
     if(tracking.hands[0].grip.valid) last_left=tracking.hands[0].grip;
     else if(last_left.valid) tracking.hands[0].grip=last_left;
@@ -555,6 +560,11 @@ void VrRig(bool begin) {
     if(uzi_support && fingers_ready && drawn_bone(knuckle[0]) && drawn_bone(support_tip)) {
         drawn.support_fingers=true;drawn.support_knuckle=local(knuckle[0]);drawn.support_tip=local(support_tip);
         vr::Vec3 y;local_axes(wrist[0],y,drawn.support_curl);
+    }
+    if(gun.profile.p90_grasp.enabled && !gun.two_handed && drawn_bone(wrist[0])) {
+        drawn.p90_wrist=true;drawn.left_wrist_error=local(wrist[0])-in_gun(tracking.hands[0].grip.position);
+        vr::Vec3 y,z;local_axes(wrist[0],y,z);
+        drawn.left_grip_y=y*-1;drawn.left_grip_z=vr::Cross(y,z);
     }
     if(breech_bone>=0) {
         vr::Vec3 y,z;local_axes(breech_bone,y,z);
@@ -1042,6 +1052,10 @@ void VrTick(X86Context& ctx) {
             if(drawn.support_fingers) {
                 vec("drawn_support_knuckle",drawn.support_knuckle);vec("drawn_support_tip",drawn.support_tip);
                 vec("drawn_support_curl",drawn.support_curl);
+            }
+            if(drawn.p90_wrist) {
+                vec("drawn_left_wrist_error",drawn.left_wrist_error);
+                vec("drawn_left_grip_y",drawn.left_grip_y);vec("drawn_left_grip_z",drawn.left_grip_z);
             }
             if(drawn.held) {
                 vec("drawn_held",drawn.held_at);vec("drawn_held_y",drawn.held_y);vec("drawn_held_z",drawn.held_z);

@@ -78,13 +78,11 @@ WeaponProfile Profile(const std::string& name) {
     // the assault rifle (G36) too, though its magazine also drops free on its button.
     p.magazine_by_hand=code=="AK1" || code=="SNR" || code=="HVY" || code=="P90" || code=="MP1" || code=="ASR";
     if(code=="P90") {
-        // Its magazine lies along the top of the gun: it is held under the fist, as a hand on top of it
-        // holds it. It goes on as on the real gun, laid on the top behind its seat and slid forward and down
-        // into it, along a path 30 degrees below level from 7 cm behind and 4 cm above; it is caught within
-        // 6 cm of that path, so one lowered straight onto the seat goes in too. The rig's magazine pivot is at
-        // its front end, about 11 cm ahead of its middle, where the hand holds it.
+        // The magazine is held through its body, with a palm-down grasp laying it flat.
+        // Insertion follows an 8 cm path 30 degrees below level; extraction is free.
         p.feed_axis={0,-.5f,-.8660254f};p.feed_travel=.08f;p.feed.capture_radius=.06f;
-        p.item_from_hand={{},{.022f,-.045f,-.189f},true};
+        p.p90_grasp.enabled=true;p.item_from_hand=p.p90_grasp.magazine_from_hand;
+        p.feed.open.valid=p.feed.seated.valid=true;
     }
     if(code=="AK1") {
         // Measured from BG1_AK1's native rig in the preview; the live rig report refines them.
@@ -204,6 +202,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // A magazine taken out by hand keeps its rounds (-1: the held magazine is a fresh one from the pouch),
     // and is not pushed home again until it has left the well.
     static int held_rounds=-1;static bool leaving=false;
+    // A P90 magazine keeps the attachment at which it was taken, and is free of
+    // insertion guidance until it has cleared the gun and deliberately moved back.
+    static Pose p90_grasp;
+    static float p90_extraction_peak=-1;
     static float support_x=0,support_y=0; // support hand's offset across the barrel from the rear palm
     static float support_along=0;         // and how far along the bore from the support palm it holds
     static float support_span=0;          // and how far from the right grip it was when it took hold
@@ -248,6 +250,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         equipped_name=name;frame={};frame.id=id;frame.generation=++generation;frame.profile=Profile(name);mechanics={};drop={};
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
         empty_reload=racking=pump_back=spent=leaving=suppressor_held=suppressor_leaving=false;held_rounds=-1;barrel_push=0;rehold=false;
+        p90_grasp={};p90_extraction_peak=-1;
         kick=kick_rate=0;steady_known=right_known=false;flick_steps=0;flick_roll=0;flick_age=flick_peak=0;flick_calm=flick_wait=0;cylinder_rounds=0;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=tracking.hands[0].grip.valid;
     }
@@ -342,6 +345,11 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         racking=pump_back=suppressor_held=false;mechanics.rail={};frame.mechanism_pull=0;steady_known=right_known=false;return finish();
     }
     const auto& right=tracking.hands[1];const auto& left=tracking.hands[0];
+    const auto& p90=frame.profile.p90_grasp;
+    if(!p90.enabled || (frame.phase!=ReloadPhase::FreshMagazine && frame.phase!=ReloadPhase::Seating)) {
+        p90_grasp={};p90_extraction_peak=-1;
+    }
+    Pose attachment=p90_grasp.valid ? p90_grasp:frame.profile.item_from_hand;
     frame.aim=right.aim;
     if(right.grip.valid) frame.aim.position=right.grip.position;
     const auto& pistol=frame.profile.pistol_grasp;
@@ -352,14 +360,14 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     frame.magazine_guided=false;
     // Interaction reads the controller itself; the arm's reach limit only shapes what is drawn.
     Pose held=articulated ? PistolMagazine(pistol,left.grip):spas_hand ? SpasShell(spas,SpasWristFromGrip(spas,left.grip)):
-        Attach(left.grip,frame.profile.item_from_hand);
+        Attach(left.grip,attachment);
     frame.held=held;
     if(left.grip.valid) {
         frame.left_hand=articulated ? PistolReach(pistol,tracking.head,left.grip):
             spas.enabled ? TrackedHandReach(tracking.head,SpasWristFromGrip(spas,left.grip)):left.grip;
         frame.magazine=articulated ? PistolMagazine(pistol,frame.left_hand):
             spas_hand ? SpasShell(spas,frame.left_hand):
-            frame.profile.socketed ? Attach(frame.left_hand,frame.profile.item_from_hand):left.grip;
+            frame.profile.socketed ? Attach(frame.left_hand,attachment):left.grip;
     }
     // Reacquiring a held controller is not a new grip/release gesture.
     bool suppress_edges=!left_tracked || !left.grip.valid;left_tracked=left.grip.valid;
@@ -421,6 +429,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     auto magazine_reach=[&] {
         const auto& profile=frame.profile;
         if(!profile.magazine_by_hand || !profile.socketed || frame.phase!=ReloadPhase::Ready) return 1e9f;
+        if(p90.enabled) {
+            float distance=P90MagazineDistance(p90,SocketPose(profile.feed,frame.aim,1),left.grip);
+            return distance<p90.contact_radius ? distance:1e9f;
+        }
         return (held.position-SocketPose(profile.feed,frame.aim,1).position).Length();
     };
     // A hand taking hold nearer a slide or bolt, or the magazine, than the support palm works that instead.
@@ -597,6 +609,12 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
        (!(profile.socketed && profile.action) || magazine_reach()<ReadRail(profile.rail,frame.aim,left.grip.position).distance)) {
         held_rounds=ammo.loaded;empty_reload=ammo.loaded==0;ammo.loaded=0;
         frame.phase=ReloadPhase::FreshMagazine;mechanics.socket={true,1,1};leaving=true;
+        if(p90.enabled) {
+            auto seat=SocketPose(profile.feed,frame.aim,1);
+            p90_grasp=P90MagazineGrasp(left.grip,seat);attachment=p90_grasp;
+            held=seat;frame.held=held;frame.magazine=seat;frame.left_hand=left.grip;
+            p90_extraction_peak=0;mechanics.socket={};mechanics.rail={};racking=false;frame.mechanism_pull=0;
+        }
         frame.sounds|=SoundUnload;RequestHaptic(0,.25f,.035f);
     }
     Vec3 pouch=tracking.head.position+Rotate({0,std::sin(Yaw(tracking.head.rotation)*.5f),0,std::cos(Yaw(tracking.head.rotation)*.5f)},{-.24f,-.53f,.10f});
@@ -611,14 +629,29 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     }
     // Held ammunition and the hand carrying it stay one rigid grasp.
     auto hand_for=[&](const Pose& item) {
-        return articulated ? PistolHand(pistol,item):spas_hand ? SpasHand(spas,item):Detach(item,profile.item_from_hand);
+        return articulated ? PistolHand(pistol,item):spas_hand ? SpasHand(spas,item):Detach(item,attachment);
     };
     bool action=profile.socketed && profile.action;
     // A loaded cylinder stays open until it is flicked shut.
     auto loaded_phase=[&] {
         return (empty_reload && (action || !profile.socketed)) || profile.breech_swing!=0 ? ReloadPhase::NeedsRack:ReloadPhase::Ready;
     };
-    if(profile.socketed && frame.phase==ReloadPhase::FreshMagazine) {
+    bool p90_extracting=p90.enabled && p90_grasp.valid && p90_extraction_peak>=0;
+    if(p90_extracting && frame.phase==ReloadPhase::FreshMagazine) {
+        auto seat=SocketPose(profile.feed,frame.aim,1);
+        float distance=(held.position-seat.position).Length();
+        auto reading=ReadSocket(profile.feed,frame.aim,held);
+        p90_extraction_peak=std::max(p90_extraction_peak,distance);
+        if(p90_extraction_peak>=p90.extraction_clearance && distance<p90_extraction_peak-p90.return_travel) {
+            p90_extracting=false;p90_extraction_peak=-1;leaving=false;
+        } else if(release && p90_extraction_peak<p90.extraction_clearance && distance<.03f &&
+                  reading.alignment>profile.feed.capture_cos && reading.key>profile.feed.key_cos) {
+            // Opening a hand that has not lifted the magazine leaves it seated.
+            ammo.loaded=held_rounds;held_rounds=-1;frame.phase=ReloadPhase::Ready;
+            mechanics.socket={};leaving=false;frame.sounds|=SoundSeat;
+        }
+    }
+    if(profile.socketed && frame.phase==ReloadPhase::FreshMagazine && !p90_extracting) {
         if(TrackSocket(profile.feed,mechanics.socket,frame.aim,held,dt)) RequestHaptic(0,.15f,.02f);
         if(!mechanics.socket.captured || mechanics.socket.depth<.5f) leaving=false;
         if(mechanics.socket.captured) {
