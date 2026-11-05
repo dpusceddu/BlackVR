@@ -1000,6 +1000,41 @@ static void CheckEarlySupportRegistration() {
     Require(!tick(1404,"BG1_MP1").two_handed,"tracking loss cancels a deferred attempt instead of latching on reacquisition");
     left.squeeze=0;tick(1404,"BG1_MP1");checking="";
 }
+static void CheckNativeDrawRegistration() {
+    checking="native draw-pose support registration";
+    Require(vr::RestingRigSamples(9,false,0)==0 && vr::RestingRigSamples(20,true,4)==0,
+        "motion or a non-idle native animation resets the final-grasp sample count");
+    uint32_t id=1450;
+    for(auto name:{"BG1_HVY","BG1_GRL","BG1_SNR","BG1_BNS"}) {
+        vr::Tracking t;t.active=t.focused=true;t.head={{},{0,1.65f,0},true};
+        auto& right=t.hands[1];auto& left=t.hands[0];
+        right.aim=right.grip={{},{.18f,1.32f,-.32f},true};left.grip={{},{-.3f,1.1f,-.15f},true};
+        vr::Ammunition ammo{1,5,1};++id;
+        auto tick=[&] {t.display_seconds+=.05;return vr::UpdateWeapon(id,name,t,ammo);};
+        auto first=tick();vr::RigReport rig{first.generation,false,true,true};
+        rig.rear_palm={.03f,-.06f,.48f};const vr::Vec3 rest{-.015f,-.04f,.20f};
+        rig.support_palm=rest+vr::Vec3{0,.02f,-.04f};rig.action_at={.04f,.04f,.40f};rig.settled=false;
+        vr::PublishRig(rig);auto placed=tick();
+        left.grip={{},vr::Attach(placed.aim,{{},rest,true}).position,true};tick();left.squeeze=1;
+        int stable=0;
+        for(int sample=0;sample<24;sample++) {
+            stable=vr::RestingRigSamples(stable,true,9);rig.settled=stable>=10;vr::PublishRig(rig);
+            auto waiting=tick();
+            Require(waiting.profile.registered && !waiting.profile.support_ready && !waiting.two_handed && !waiting.slide_grabbed,
+                "a still interval during the native draw places the gun but cannot freeze its temporary support pose");
+        }
+        rig.support_palm=rest;
+        for(int sample=0;sample<10;sample++) {
+            stable=vr::RestingRigSamples(stable,true,0);rig.settled=stable>=10;vr::PublishRig(rig);
+            auto ready=tick();
+            Require(ready.two_handed==(sample==9),"a fresh held attempt attaches only after ten matching idle samples");
+            if(sample==9) Require(ready.profile.support_ready && ready.support_shift.Length()<1e-5f &&
+                (ready.profile.support_palm-rest).Length()<1e-5f && ammo.loaded==1,
+                "deferred support uses the final palm without a barrel offset or ammunition change");
+        }
+    }
+    checking="";
+}
 static void CheckFreshGripHold() {
     checking="BG1_SHG fresh grip";
     auto profile=vr::Profile("BG1_SHG");const auto& grasp=profile.spas_grasp;
@@ -1727,7 +1762,7 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
-    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazineByHand("BG1_SNR",1160);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperContacts();CheckEmptyRegistration();CheckSniperEveryShot();CheckUziForearm();CheckEarlySupportRegistration();CheckFreshGripHold();CheckSupportHolds();
+    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazineByHand("BG1_SNR",1160);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperContacts();CheckEmptyRegistration();CheckSniperEveryShot();CheckUziForearm();CheckEarlySupportRegistration();CheckNativeDrawRegistration();CheckFreshGripHold();CheckSupportHolds();
     CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckKick();CheckRevolverFlick();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();

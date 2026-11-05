@@ -79,8 +79,13 @@ struct RigReport {
     uint64_t generation=0;
     bool seat=false,action=false,palms=false;
     Vec3 seat_at,action_at,rear_palm,support_palm;
-    bool settled=true; // false for the initial shooting-palm-only draw/pickup measurement
+    bool settled=true; // false until the native idle pose has 10 matching samples
 };
+// Draw/reload animations can pause on a temporary pose. Matching samples count
+// towards a final grasp only in native weapon state 0 (idle).
+inline int RestingRigSamples(int previous,bool matching,uint32_t native_state) {
+    return matching && native_state==0 ? previous+1:0;
+}
 void PublishRig(const RigReport& report);
 RigReport ReadRig();
 struct Ammunition { int loaded=0,reserve=0,capacity=0; };

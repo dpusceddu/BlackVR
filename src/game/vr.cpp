@@ -305,7 +305,7 @@ void VrRig(bool begin) {
         bool same=same_palms && still(report.seat,previous.seat,report.seat_at,previous.seat_at) &&
             still(report.action,previous.action,report.action_at,previous.action_at);
         rig_palm_steady=same_rear ? rig_palm_steady+1:0;
-        steady=same ? steady+1:0;previous=report;
+        steady=vr::RestingRigSamples(steady,same,G<uint32_t>(gun.id+0xD8));previous=report;
         // Keep correcting a settled report, e.g. if a reused weapon object still drew its old mesh,
         // but not while the gun is braced: a native pose such as the gun pulled back from a wall
         // also holds still, and must not move the support palm out from under the hand.
