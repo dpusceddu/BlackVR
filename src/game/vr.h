@@ -13,7 +13,7 @@ void VrDrawReticle();
 void VrTick(X86Context&);
 void VrRig(bool begin);
 void VrCameraState();
-// The held weapon's zoom this frame, 1 unless aiming, for the scope's picture.
-void VrSetZoom(float zoom);
+// Native aim zoom this frame; a sniper's picture retains its selected scope step.
+void VrSetZoom(uint32_t weapon,float zoom);
 void VrWeaponUpdate(X86Context&,uint8_t* base);
 }

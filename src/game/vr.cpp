@@ -1,6 +1,7 @@
 #include "vr/types.h"
 #include "vr/weapons.h"
 #include "vr/rig.h"
+#include "vr/sniper.h"
 #include "game/vr.h"
 #include "game/debug.h"
 #include "game/layout.h"
@@ -23,8 +24,28 @@ using namespace kernel;
 using namespace layout;
 
 namespace game {
-static float g_zoom=1;
-void VrSetZoom(float zoom) {g_zoom=zoom;}
+static float g_zoom=1,g_native_zoom=1;
+static vr::SniperZoom sniper_zoom;
+void VrSetZoom(uint32_t weapon,float zoom) {
+    g_native_zoom=g_zoom=zoom;
+    auto gun=vr::ReadWeapon();
+    uint32_t data=weapon && gun.id==weapon && gun.profile.scope ? R32(weapon+kWeaponData):0;
+    if(data) g_zoom=sniper_zoom.Magnification(G<float>(data+kDataAimZoom),G<float>(data+0xB8));
+}
+
+// sub_001BB110 clears weapon+0x102 when aim is released. Restore the chosen
+// step before re-entry, so the scope animation and right-stick toggle keep it.
+// Other weapons and flat-screen play retain the native transitions.
+X86_EXTERN_FUNC(__imp__sub_001BB110);
+X86_FUNC(sub_001BB110) {
+    auto gun=vr::ReadWeapon();
+    uint32_t weapon=ctx.ecx;
+    if(vr::ReadTracking().active && weapon && gun.id==weapon && gun.profile.scope) {
+        auto& step=G<uint8_t>(weapon+0x102);
+        step=sniper_zoom.AimStep(G<uint8_t>(weapon+0x105)!=0,step);
+    }
+    __imp__sub_001BB110(ctx,base);
+}
 
 void VrCameraState() {
     auto head=vr::ReadScene().game_head;
@@ -1053,8 +1074,8 @@ void VrTick(X86Context& ctx) {
             magazine,clip,reserve,data ? R32(data+0x60) : 0,magazine ? R32(magazine+0x14) : 0);
         std::fprintf(output,"open_side=%d\n",vr::ReadOpenSide().valid);
         auto scope=vr::ReadScope();const auto& lens=scope.eyepiece;
-        std::fprintf(output,"scope=%d\nscope_at_eye=%.3f\nscope_field=%.4f\nzoom=%.3f\nscope_eyepiece=%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",
-                     scope.valid,scope.at_eye,scope.field,g_zoom,lens.position.x,lens.position.y,lens.position.z,
+        std::fprintf(output,"scope=%d\nscope_at_eye=%.3f\nscope_field=%.4f\nzoom=%.3f\nnative_zoom=%.3f\nscope_eyepiece=%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",
+                     scope.valid,scope.at_eye,scope.field,g_zoom,g_native_zoom,lens.position.x,lens.position.y,lens.position.z,
                      lens.rotation.x,lens.rotation.y,lens.rotation.z,lens.rotation.w);
         if(shot_report.generation==interaction.generation && shot_report.sequence) {
             std::fprintf(output,"shot_sequence=%llu\nshot_scoped=%d\n",(unsigned long long)shot_report.sequence,shot_report.scoped);

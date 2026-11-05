@@ -202,7 +202,7 @@ void FieldOfView(X86Context& ctx, uint8_t*) {
     // zoom's, the eyes lost what lay beside its middle. Detail and draw distance still follow the zoom, which
     // magnifies a scope's own picture instead (vr::Scope).
     if (vr) {
-        game::VrSetZoom(zoom);
+        game::VrSetZoom(ctx.ecx,zoom);
         fov = std::atan(std::tan(kGameFov * kHalf) * view) / kHalf;
     } else if (view != 1) {
         fov = std::atan(std::tan(fov * kHalf) * view) / kHalf;

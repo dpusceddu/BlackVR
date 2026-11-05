@@ -495,6 +495,37 @@ class Run:
             self.take(weapon); s = self.insert(weapon, f'shell {trial + 1}')
             self.check(weapon, f'shell loads {trial + 1}', int(s['clip']) == before + 1, f"{before} -> {s['clip']}")
 
+    def sniper_scope(self, weapon):
+        """Choose zoom through real input, then leave the scope and cycle a shot."""
+        self.relax(); head_pitch = self.p.head_pitch; self.p.head_pitch = 0
+        s = self.p.step(); lens = s.pose('scope_eyepiece')
+        self.p.right.pose.position = add(self.p.right.pose.position, sub(add(self.p.head, (.032, 0, -.07)), lens.position))
+        s = self.p.step(1.8); low = float(s['zoom']); low_field = float(s['scope_field'])
+        self.check(weapon, 'eye enters the scope without aim trigger', float(s['scope_at_eye']) > .9 and float(s['native_zoom']) > 1.5)
+        def toggle():
+            self.p.right.stick_y = .9; self.p.step(.25); self.p.right.stick_y = 0; return self.p.step(1.8)
+        s = toggle(); high = float(s['zoom']); high_field = float(s['scope_field'])
+        self.check(weapon, 'scope stick selects higher zoom', high > low + .1 and high_field < low_field * .9,
+                   f'{low:.2f} -> {high:.2f}')
+        at_eye = self.p.right.pose.position
+        for attempt in range(2):
+            self.p.right.pose.position = add(at_eye, (0, -.25, 0)); s = self.p.step(1.8)
+            self.check(weapon, f'lowered scope keeps zoom {attempt+1}', float(s['scope_at_eye']) == 0 and abs(float(s['scope_field']) - high_field) < .0002)
+            self.p.right.pose.position = at_eye; s = self.p.step(1.8)
+            self.check(weapon, f'looking back restores native high zoom {attempt+1}',
+                       abs(float(s['zoom']) - high) < .01 and abs(float(s['native_zoom']) - high) < .1,
+                       f'picture {s["zoom"]}, native {s["native_zoom"]}')
+        self.p.snapshot(self.out / f'{weapon}-scope-high.bmp')
+        before = int(s['clip']); self.p.right.trigger = .9; self.p.step(.3); self.p.right.trigger = 0; s = self.p.step(1.6)
+        self.check(weapon, 'scoped shot keeps the selected zoom', int(s['clip']) == before-1 and abs(float(s['scope_field']) - high_field) < .0002)
+        self.p.right.pose.position = add(at_eye, (0, -.25, 0)); self.p.step()
+        self.rack(weapon, 'scope zoom bolt cycle')
+        self.p.right.pose.position = at_eye; s = self.p.step(1.8)
+        self.check(weapon, 'scope zoom survives the bolt cycle', s.flag('can_fire') and abs(float(s['zoom']) - high) < .01 and abs(float(s['native_zoom']) - high) < .1)
+        s = toggle()
+        self.check(weapon, 'scope stick returns to low zoom', abs(float(s['zoom']) - low) < .01 and abs(float(s['scope_field']) - low_field) < .0002)
+        self.p.head_pitch = head_pitch; self.relax()
+
     def sniper_shots(self, weapon):
         """Fire real guest shots; waiting or holding the trigger cannot replace the bolt stroke."""
         head = self.p.head
@@ -587,7 +618,7 @@ class Run:
             self.info('loading', 'skipped: this weapon still loads by releasing the grip near the well'); return
         if s.flag('pump'): self.shotgun(weapon)
         else: {'BG1_RPG': self.launcher}.get(weapon, self.magazine)(weapon)
-        if weapon == 'BG1_SNR': self.sniper_shots(weapon)
+        if weapon == 'BG1_SNR': self.sniper_scope(weapon); self.sniper_shots(weapon)
         if self.p.state().flag('registered') and weapon != 'BG1_SHG':
             self.equip_cycle(weapon); self.early_support(weapon)
 

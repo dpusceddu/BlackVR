@@ -71,7 +71,7 @@ Snap turn is 30 degrees by default; `BLACK_VR_SNAP_DEGREES` sets 15–90.
 
 Aiming follows the right controller and is right-handed only. Aim with the gun's own sights; the game's own spread still applies. Aim assist is off.
 
-The sniper rifle's scope works as a real one. Bring an eye 5–10 cm behind its eyepiece and the magnified picture shows in the lens, with a cross. Holding your eye there aims, as the left trigger does, and right stick up steps the zoom from X2 to X5. The game's flat scope screen isn't shown.
+The sniper rifle's scope works as a real one. Bring an eye 5–10 cm behind its eyepiece and the magnified picture shows in the lens, with a cross. Holding your eye there aims, as the left trigger does, and right stick up steps the zoom from X2 to X5. Your selection stays set when you lower the rifle or cycle the bolt between shots. The game's flat scope screen isn't shown.
 
 ## Holding a gun
 

@@ -2,6 +2,17 @@
 #include "vr/interaction.h"
 
 namespace vr {
+// The native aim transition clears its zoom step when the eye leaves the scope.
+// Keep the player's selection independent of that transition and the bolt cycle.
+struct SniperZoom {
+    uint8_t step=1;
+    uint8_t AimStep(bool aiming,uint8_t native) {
+        if(!aiming) return native;
+        if(native==1 || native==2) step=native;
+        return step;
+    }
+    float Magnification(float low,float high) const {return step==2 ? high:low;}
+};
 // BG1_SNR only. The action pivot is inside the receiver; the exposed handle is
 // on its left face. Probe the loosely curled fingertips, not the wrist origin.
 struct SniperGrasp {
