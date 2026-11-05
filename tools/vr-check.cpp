@@ -267,7 +267,22 @@ static void CheckBracedOffNative(const char* name,uint32_t id) {
     float turn=vr::Dot(vr::Rotate(moved.aim.rotation,{0,0,-1}),vr::Rotate(right.aim.rotation,{0,0,-1}));
     Require(moved.two_handed && on_point(moved) && (profile.steer ? turn<.999f:turn>.99999f),
         profile.steer ? "the support hand steers the gun":"a pistol keeps the shooting hand's aim");
-    left.squeeze=0;Require(!tick().two_handed,"releasing grip lets go");
+    if(profile.support_grasp.valid) {
+        // The player can roll the controller while braced without rolling the sparse native fingers
+        // into the receiver. The authored hand follows the gun through the turn above.
+        left.grip.rotation=Turn({0,0,1},2.4f);
+        auto rolled=tick();
+        auto expected=vr::Multiply(rolled.aim.rotation,profile.support_grasp.rotation);
+        Require(rolled.two_handed && on_point(rolled) &&
+            vr::Dot(vr::Rotate(rolled.left_hand.rotation,{0,1,0}),vr::Rotate(expected,{0,1,0}))>.99999f &&
+            vr::Dot(vr::Rotate(rolled.left_hand.rotation,{0,0,-1}),vr::Rotate(expected,{0,0,-1}))>.99999f,
+            "the Uzi support hand stays wrapped under the fore-end through controller roll and steering");
+    }
+    left.squeeze=0;auto released=tick();Require(!released.two_handed,"releasing grip lets go");
+    if(profile.support_grasp.valid)
+        Require((released.left_hand.position-left.grip.position).Length()<1e-5f &&
+            vr::Dot(vr::Rotate(released.left_hand.rotation,{0,1,0}),vr::Rotate(left.grip.rotation,{0,1,0}))>.99999f,
+            "releasing the Uzi restores the freely tracked support hand");
     checking="";
 }
 // A ready gun's action can be worked: it throws out the chambered round and feeds the next.
@@ -640,7 +655,11 @@ static void CheckPalmRegistration() {
     vr::Vec3 rear{.0279f,-.0398f,.0212f};
     auto uzi=vr::Profile("BG1_SMG");vr::RegisterPalms(uzi,rear,{-.2324f,-.4645f,.2983f});
     Require(uzi.registered && uzi.support && !uzi.native_support && uzi.steer &&
-        (uzi.support_palm-vr::Vec3{0,rear.y+.04f,rear.z-.14f}).Length()<1e-6f,"a gun whose native support hand hangs beside it is braced under its barrel");
+        (uzi.support_palm-vr::Vec3{0,-.0348f,-.0788f}).Length()<1e-6f,
+        "the Uzi is braced below its fore-end, behind the generic barrel grasp");
+    vr::RegisterPalms(uzi,rear+vr::Vec3{.01f,0,.02f},{0,0,-.3f});
+    Require(!uzi.native_support && (uzi.support_palm-vr::Vec3{.01f,-.0348f,-.0588f}).Length()<1e-6f,
+        "native rig refinement carries the Uzi fore-end grasp with its shooting palm");
     auto glock=vr::Profile("BG1_GK1");vr::RegisterPalms(glock,rear,{-.2324f,-.4645f,.2983f});
     Require(glock.support && !glock.native_support && !glock.steer,"a pistol is braced beside its grip and aimed with the shooting hand");
     auto rpg=vr::Profile("BG1_RPG");vr::RegisterPalms(rpg,{.026f,-.0544f,-.3881f},{-.0368f,-.0624f,-.5515f});
@@ -671,11 +690,11 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
         Require(profile.registered &&
             (gun.position+vr::Rotate(gun.rotation,rig.rear_palm)-tracking.hands[1].grip.position).Length()<1e-5f,
             "the native rear palm is registered to the right controller grip");
-        // Brace at the measured support palm, steer 20 degrees, then release.
-        left.grip={{},vr::Attach(gun,{{},rig.support_palm,true}).position+vr::Vec3{.03f,0,0},true};left.squeeze=1;
+        // Brace at the registered support palm (authored on the Uzi), steer 20 degrees, then release.
+        left.grip={{},vr::Attach(gun,{{},profile.support_palm,true}).position+vr::Vec3{.03f,0,0},true};left.squeeze=1;
         auto braced=tick();
         Require(braced.two_handed && std::fabs(vr::Dot(vr::Rotate(braced.aim.rotation,{0,0,-1}),vr::Rotate(gun.rotation,{0,0,-1}))-1)<1e-4f,
-            "support attaches at the native support palm without an aim jump");
+            "support attaches at the registered support palm without an aim jump");
         auto span=left.grip.position-tracking.hands[1].grip.position;
         left.grip.position=tracking.hands[1].grip.position+vr::Rotate(Turn({0,1,0},.35f),span);
         auto steered=tick();

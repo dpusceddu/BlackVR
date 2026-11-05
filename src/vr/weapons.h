@@ -39,6 +39,9 @@ struct WeaponProfile {
     // apart for the support hand to steer the aim (not on a pistol).
     bool registered=false,support=true,native_support=false,steer=false;
     Vec3 rear_palm,support_palm;
+    // An authored support palm, relative to the rear palm, with a fixed hand rotation in the gun.
+    // The Uzi has no native fore-end grasp; its sparse finger rig cannot wrap one procedurally.
+    Pose support_grasp;
     float support_capture=.12f;
     // How far ahead of the rear palm a native support palm must lie to count as on the gun.
     float native_reach=.12f;
@@ -62,9 +65,9 @@ struct WeaponProfile {
     int open_part=-1;
 };
 WeaponProfile Profile(const std::string& name);
-// Take registered palms. A native support palm counts only where it lies on the gun, more than
-// `native_reach` ahead of the rear palm; otherwise the gun is braced beside a pistol's grip, where the left
-// hand wraps the right, or under the barrel 14 cm ahead of the shooting hand.
+// Take registered palms. An authored support grasp follows the rear palm; otherwise a native support
+// palm counts only where it lies on the gun, more than `native_reach` ahead of the rear palm. The fallback
+// braces beside a pistol's grip, where the left hand wraps the right, or under the barrel 14 cm ahead.
 void RegisterPalms(WeaponProfile& profile,Vec3 rear_palm,Vec3 support_palm);
 // Rendering reports where the native rig draws the inserted ammunition, the action and both
 // palms, in the tracked gun frame, for the weapon generation it drew.

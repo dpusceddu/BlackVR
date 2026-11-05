@@ -91,6 +91,12 @@ WeaponProfile Profile(const std::string& name) {
         p.magazine={0,-.0507f,.2690f};p.mechanism={0,.0521f,.2859f};
         RegisterPalms(p,{.0217f,-.0507f,.4689f},{.0030f,-.0072f,.2035f});
     }
+    if(code=="SMG") {
+        // Brace the Uzi under its fore-end, 10 cm ahead of the shooting palm and 3.5 cm
+        // below the old generic grasp. Keep the sparse native fingers wrapped under the gun
+        // instead of letting controller roll turn them through the receiver.
+        p.support_grasp={{0,0,-.7071068f,.7071068f},{-.0279f,.005f,-.10f},true};
+    }
     // BG1_SM3's native support hand is under the receiver 11 cm ahead of the grip, just short of a
     // rifle's fore-end.
     if(code=="SM3") p.native_reach=.10f;
@@ -132,6 +138,9 @@ WeaponProfile Profile(const std::string& name) {
 }
 void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm) {
     p.registered=true;p.rear_palm=rear_palm;
+    if(p.support_grasp.valid) {
+        p.native_support=false;p.support_palm=rear_palm+p.support_grasp.position;p.steer=true;return;
+    }
     Vec3 line=support_palm-rear_palm;
     p.native_support=std::sqrt(line.x*line.x+line.y*line.y)<.15f && -line.z>p.native_reach;
     p.support_palm=p.native_support ? support_palm:p.pistol ? rear_palm+Vec3{-.04f,-.025f,-.02f}:
@@ -531,7 +540,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         steady();
         if(frame.two_handed) {
             if(spas.enabled) frame.left_hand=SpasPumpHand(spas,frame.aim);
-            else if(!profile.native_support) frame.left_hand={left.grip.rotation,Attach(frame.aim,{{},profile.support_palm+frame.support_shift,true}).position,true};
+            else if(!profile.native_support) frame.left_hand={profile.support_grasp.valid ? Multiply(frame.aim.rotation,profile.support_grasp.rotation):left.grip.rotation,
+                Attach(frame.aim,{{},profile.support_palm+frame.support_shift,true}).position,true};
         }
     } else {
         // An unregistered gun (the authored pistol) aims with the right hand alone.

@@ -99,7 +99,8 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
   - The AK carries its measured palms as profile defaults.
   - The pistol (`BG1_PST`) and SPAS (`BG1_SHG`) have authored grasps measured in the headset. The pistol's drawn palm sits 5.7 cm from the grip by design.
 - **Support.** Every gun has one support palm. It is the native support palm where that lies on the gun, more than `native_reach` ahead of the rear palm (12 cm by default, 10 cm for the SM3).
-  - Otherwise it is a made-up palm under the barrel 14 cm ahead of the shooting hand (the Uzi), or beside the grip (pistols and the revolver).
+  - The Uzi (`BG1_SMG`) has an authored support grasp under its fore-end, 10 cm ahead of and 0.5 cm above the shooting palm, centred on the gun. Its braced hand has a fixed −90° roll in the gun frame so the sparse native finger rig stays under the receiver as the controller rolls. This moves the palm 4 cm back and 3.5 cm down from the generic barrel grasp. The grasp follows rear-palm refinement; releasing it restores controller tracking.
+  - Otherwise a fallback palm lies under the barrel 14 cm ahead of the shooting hand, or beside the grip (pistols and the revolver).
   - The M9's is 5 cm left of and 5 cm below the grip. Its braced hand is drawn at a fixed angle to the gun, `aim × (−0.383, 0, 0, 0.924)`.
   - A fresh left grip within 12 cm takes hold. A hand still closed from pushing ammunition home must open first.
   - The hold lasts until the grip opens, through any drift.
