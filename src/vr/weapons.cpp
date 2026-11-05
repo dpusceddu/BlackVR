@@ -100,6 +100,9 @@ WeaponProfile Profile(const std::string& name) {
         RegisterPalms(p,{.0217f,-.0507f,.4689f},{.0030f,-.0072f,.2035f});
     }
     if(code=="SMG") {
+        // Native reload poses can park this joint away from its rest, beside the
+        // support grasp. Keep the measured resting bolt target independent of them.
+        p.mechanism={-.0252f,.0545f,-.0757f};
         // Grasp the rear of the handguard, ahead of the trigger guard. Fingers
         // curl up its right side, thumb forward; keep their bases behind z=-.18.
         // The palm sits 2 cm left of the bore so the fingers reach the handguard's side.
@@ -281,7 +284,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             if(profile.rig_seat && seen.seat && !mechanics.socket.captured) {
                 SeatSocket(profile.feed,seen.seat_at+profile.breech_shift,profile.feed_axis,profile.feed_travel);profile.magazine=seen.seat_at;
             }
-            if(profile.rig_seat && seen.action && !mechanics.rail.held) {
+            if(profile.rig_seat && seen.action && !mechanics.rail.held && equipped_name!="BG1_SMG") {
                 profile.mechanism=seen.action_at;profile.rail.rest=seen.action_at+profile.breech_shift;
                 if(profile.p90_grasp.enabled) profile.rail.rest=profile.rail.rest+kP90ChargingWrist;
             }

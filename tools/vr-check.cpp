@@ -526,6 +526,36 @@ static void CheckP90MagazineHandling() {
     }
     checking="";
 }
+static void CheckUziBoltRest() {
+    checking="Uzi bolt rest";uint32_t id=1000;
+    for(auto turn:{vr::Quat{},Turn({0,1,0},.5f)}) {
+        vr::Tracking t;t.active=t.focused=true;t.head={{},{0,1.65f,0},true};
+        auto& right=t.hands[1];auto& left=t.hands[0];right.aim=right.grip={turn,{.18f,1.32f,-.32f},true};
+        left.grip={{},{-.3f,1.1f,-.15f},true};vr::Ammunition ammo{90,270,90};++id;
+        auto tick=[&] {t.display_seconds+=.05;return vr::UpdateWeapon(id,"BG1_SMG",t,ammo);};
+        auto first=tick();vr::RigReport rig{first.generation,false,true,true};
+        rig.rear_palm={.0279f,-.0398f,.0212f};rig.support_palm={-.2324f,-.4645f,.2983f};
+        vr::Vec3 rest{-.0252f,.0545f,-.0757f};
+        // Native action reports during a reload/rack are not resting grasp targets.
+        for(auto shift:{vr::Vec3{0,0,.10f},vr::Vec3{0,-.04f,-.06f}}) {
+            rig.action_at=rest+shift;vr::PublishRig(rig);auto ready=tick();
+            auto before=ammo.loaded;
+            Require((ready.profile.rail.rest-rest).Length()<1e-5f,"transient Uzi action reports do not move its resting bolt target");
+            auto start=vr::Attach(ready.aim,{{},rest+vr::Vec3{.01f,.01f,-.02f},true}).position;
+            left.grip={turn,start,true};left.squeeze=0;tick();left.squeeze=1;auto grabbed=tick();
+            Require(grabbed.slide_grabbed && !grabbed.two_handed,"the Uzi bolt stays available beside the rearward support grasp");
+            left.grip.position=start+vr::Rotate(turn,{0,0,.10f});tick();left.squeeze=0;auto done=tick();
+            Require(done.can_fire && ammo.loaded==before-1 && ammo.reserve==270,
+                "the Uzi completes its rack from the fixed resting target");
+            before=ammo.loaded;
+            left.grip={turn,vr::Attach(done.aim,{{},done.profile.support_palm,true}).position,true};tick();left.squeeze=1;
+            Require(tick().two_handed && ammo.loaded==before,"the Uzi's rear handguard remains a separate support grasp");
+            left.squeeze=0;tick();
+        }
+        Require(ammo.loaded==88,"two Uzi racks eject exactly two rounds despite changing native reports");
+    }
+    checking="";
+}
 static void CheckP90ChargingHandle() {
     checking="P90 exposed charging handle";uint32_t id=980;
     for(auto turn:{vr::Quat{},vr::Multiply(Turn({0,1,0},.4f),Turn({1,0,0},-.3f))})
@@ -873,14 +903,16 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
         Require(ammo.loaded+ammo.reserve==total,"live reloads conserve ammunition");return f;};
     auto first=tick();auto gun=first.aim;
     if(profile.rig_seat) {
-        // Rendering reports the native seat, action and palms; the weapon must follow them.
+        // Rendering reports the native seat, action and palms. The Uzi keeps an
+        // authored resting bolt target instead of following transient action poses.
         vr::RigReport rig{first.generation,true,true,true};
         rig.seat_at=profile.magazine+vr::Vec3{.004f,-.006f,.003f};rig.action_at=profile.mechanism+vr::Vec3{.01f,0,0};
         rig.rear_palm={.01f,-.05f,.33f};rig.support_palm={-.01f,-.03f,-.05f};
+        auto action=std::string(name)=="BG1_SMG" ? profile.rail.rest:rig.action_at+profile.breech_shift;
         vr::PublishRig(rig);
         auto registered=tick();profile=registered.profile;gun=registered.aim;
         Require((profile.feed.seated.position-(rig.seat_at+profile.breech_shift)).Length()<1e-6f &&
-            (profile.rail.rest-(rig.action_at+profile.breech_shift)).Length()<1e-6f,"rig-seated sockets and rails follow the native rig");
+            (profile.rail.rest-action).Length()<1e-6f,"rig seats follow the native rig while authored action targets stay fixed");
         Require(profile.registered &&
             (gun.position+vr::Rotate(gun.rotation,rig.rear_palm)-tracking.hands[1].grip.position).Length()<1e-5f,
             "the native rear palm is registered to the right controller grip");
@@ -1433,7 +1465,7 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
-    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckFreshGripHold();CheckSupportHolds();
+    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckUziBoltRest();CheckFreshGripHold();CheckSupportHolds();
     CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckKick();CheckRevolverFlick();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();
