@@ -41,14 +41,35 @@ class Run:
 
     def equip(self, weapon):
         """Observe the draw animation too; waiting for a settled give would hide bad placement."""
-        (self.p.dir / 'give.txt').write_text(weapon + '\n')
+        s = self.relax(); owned = self.p.inventory()
+        if s.get('weapon_name') == weapon and len(set(owned)) < 2:
+            # A fresh level may have only this gun. Add a distinct switch partner
+            # before returning through the real inventory button.
+            partner = 'BG1_PST' if weapon != 'BG1_PST' else 'BG1_SMG'
+            self.info('equipping', f'add {partner} as a switch partner')
+            (self.p.dir / 'give.txt').write_text(partner + '\n')
+            end = time.monotonic() + 25
+            while time.monotonic() < end:
+                s = self.p.step(.25)
+                if s.get('weapon_name') == partner and int(s.get('rig_steady', 0)) >= 10: break
+            else: raise TimeoutError(f'{partner} switch partner did not equip')
+        already = s.get('weapon_name') == weapon
+        if already:
+            self.info('equipping', f'{weapon} is already held')
+        elif weapon in self.p.inventory():
+            # Giving an already-owned type can duplicate it in both slots; a
+            # later name-based switch test would then never leave that type.
+            self.info('equipping', f'switch to owned {weapon}')
+            self.p.left.secondary = True; self.p.step(.35); self.p.left.secondary = False
+        else:
+            (self.p.dir / 'give.txt').write_text(weapon + '\n')
         end = time.monotonic() + 25; samples = []
         while time.monotonic() < end:
             s = self.p.step(.25)
             if self.visible_grip(s, weapon): samples.append((self.placed(s), s.vec('rear_palm')))
-            if s.get('weapon_name') == weapon and s.flag('registered') and int(s.get('rig_steady', 0)) >= 10: break
+            if s.get('weapon_name') == weapon and (s.flag('registered') or weapon == 'BG1_PST') and int(s.get('rig_steady', 0)) >= 10: break
         else: raise TimeoutError(f'{weapon} did not finish equipping')
-        if weapon != 'BG1_SHG':
+        if not already and weapon not in ('BG1_PST', 'BG1_SHG'):
             drift = max((length(sub(rear, s.vec('rear_palm'))) for _, rear in samples), default=math.inf)
             self.check(weapon, 'grip during pickup animation', bool(samples) and all(ok for ok, _ in samples) and drift < GRIP_TOLERANCE,
                        f'{len(samples)} visible samples; grip differs from settled placement by up to {drift*100:.1f} cm')
@@ -620,7 +641,7 @@ class Run:
 
     def weapon(self, weapon):
         print(weapon, flush=True)
-        if weapon != 'BG1_PST': self.equip(weapon)
+        self.equip(weapon)
         # The first-person gun is not drawn for the first seconds of the level.
         for _ in range(60):
             if 'drawn_rear_distance' in self.relax(): break

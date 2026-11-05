@@ -181,6 +181,22 @@ class Preview:
 
     def guest(self): return Guest(self.pid)
 
+    def inventory(self):
+        """Names in the preview's native weapon slots; read without changing them."""
+        g = self.guest(); player = g.u32(0x2D45D4) + 0x30; inventory = player + 0x278
+        slots = g.u32(inventory + 0x20); count = g.read(inventory + 0x42, 1)[0]
+        table = g.u32(g.u32(0x2D12D0)); entries = g.u32(table + 4)
+        names = []
+        for slot in range(count):
+            weapon = g.u32(slots + slot * 4)
+            if not weapon: continue
+            kind = g.read(weapon, 1)[0]; key = int.from_bytes(g.read(entries + kind * 0x20, 8), 'little')
+            text = ''
+            for _ in range(12):
+                key, digit = divmod(key, 40); text = ' -/0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_'[digit] + text
+            names.append(text.rstrip())
+        return names
+
     def set_clip(self, rounds):
         """Set the held weapon's loaded rounds directly (the game reads them back each tick)."""
         g = self.guest(); player = g.u32(0x2D45D4) + 0x30; weapon = g.u32(player + 0x29C); magazine = g.u32(weapon + 0xF4)
