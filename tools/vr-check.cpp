@@ -526,6 +526,54 @@ static void CheckP90MagazineHandling() {
     }
     checking="";
 }
+static void CheckSniperEveryShot() {
+    checking="sniper bolt after every shot";
+    Require(vr::Profile("BG1_SNR").bolt_action,"the sniper rifle cycles by hand after each shot");
+    for(auto name:{"BG1_AK1","BG1_MP1","BG1_P90","BG1_SMG","BG1_SHG"})
+        Require(!vr::Profile(name).bolt_action,"other weapons keep their existing cycling rules");
+    vr::Tracking t;t.active=t.focused=true;t.head={{},{0,1.65f,0},true};
+    auto& right=t.hands[1];auto& left=t.hands[0];right.grip=right.aim={{},{.18f,1.32f,-.32f},true};
+    left.grip={{},{-.3f,1.1f,-.15f},true};vr::Ammunition ammo{3,9,3};
+    auto tick=[&] {t.display_seconds+=.05;return vr::UpdateWeapon(1100,"BG1_SNR",t,ammo);};
+    auto first=tick();vr::RigReport rig{first.generation,true,true,true};
+    rig.seat_at=first.profile.magazine;rig.action_at=first.profile.mechanism;
+    rig.rear_palm={.02f,-.04f,.60f};rig.support_palm={0,-.02f,.30f};vr::PublishRig(rig);
+    auto ready=tick();auto gun=ready.aim;auto rest=ready.profile.rail.rest;
+    auto hand=[&](float pull) {return vr::Attach(gun,{{},rest+ready.profile.rail.axis*(ready.profile.rail.travel*pull),true});};
+    left.grip=vr::Attach(gun,{{},ready.profile.support_palm,true});tick();left.squeeze=1;
+    Require(tick().two_handed,"the sniper can be braced before firing");
+    ammo.loaded--;right.trigger=1;auto shot=tick();
+    Require(shot.phase==vr::ReloadPhase::NeedsRack && !shot.can_fire && shot.two_handed && !shot.shell_out,
+        "a sniper shot blocks firing, keeps support and leaves its fired case for the bolt");
+    for(int i=0;i<40;i++) Require(!tick().can_fire && ammo.loaded==2,"waiting with the sniper trigger held does not bypass its bolt");
+    left.squeeze=0;left.grip=hand(0);tick();left.squeeze=1;tick();left.grip=hand(.5f);
+    Require(!tick().can_fire && ammo.loaded==2,"a partial sniper pull does not chamber a round or spend another one");
+    left.squeeze=0;tick();t.focused=false;tick();t.focused=true;
+    Require(!tick().can_fire,"pausing or losing tracking does not clear the sniper's pending bolt");
+    auto rack=[&] {
+        left.squeeze=0;left.grip=hand(0);tick();left.squeeze=1;tick();left.grip=hand(1.1f);return tick();
+    };
+    auto cycled=rack();Require(cycled.can_fire && cycled.shell_out && ammo.loaded==2 && ammo.reserve==9,
+        "the sniper rack ejects the spent case and enables firing without losing a second round");
+    Require(!tick().shell_out,"the sniper spent-case event fires exactly once");
+    right.trigger=0;left.squeeze=0;left.grip={{},{-.3f,1.1f,-.15f},true};tick();ammo.loaded--;tick();
+    Require(!vr::ReadWeapon().can_fire,"the next sniper shot requires another rack");
+    Require(rack().can_fire && ammo.loaded==1,"a second sniper cycle preserves the remaining round");
+    left.squeeze=0;left.grip={{},{-.3f,1.1f,-.15f},true};tick();ammo.loaded=0;
+    Require(!tick().can_fire,"the last sniper shot still leaves a pending spent case");
+    right.primary=true;for(int i=0;i<9;i++) tick();right.primary=false;auto removed=tick();
+    Require(removed.phase==vr::ReloadPhase::Removed,"the sniper magazine can be ejected before cycling the last spent case");
+    left.grip={{},{-.24f,1.12f,.10f},true};tick();left.squeeze=1;
+    Require(tick().magazine_in_hand,"a fresh sniper magazine can be taken while its case awaits the bolt");
+    for(float depth:{-.5f,0.f,.5f,1.1f}) {
+        left.grip=vr::Detach(vr::SocketPose(ready.profile.feed,gun,depth),ready.profile.item_from_hand);left.grip.valid=true;tick();
+    }
+    for(int i=0;i<6;i++) tick();
+    Require(vr::ReadWeapon().phase==vr::ReloadPhase::NeedsRack && ammo.loaded==3 && ammo.reserve==6,
+        "replacing the sniper magazine cannot skip the pending bolt or spend rounds twice");
+    Require(rack().can_fire && ammo.loaded==3 && ammo.reserve==6,"cycling after the last-shot reload keeps every fresh round");
+    checking="";
+}
 static void CheckUziBoltRest() {
     checking="Uzi bolt rest";uint32_t id=1000;
     for(auto turn:{vr::Quat{},Turn({0,1,0},.5f)}) {
@@ -1465,7 +1513,7 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
-    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckUziBoltRest();CheckFreshGripHold();CheckSupportHolds();
+    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckUziBoltRest();CheckSniperEveryShot();CheckFreshGripHold();CheckSupportHolds();
     CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckKick();CheckRevolverFlick();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();

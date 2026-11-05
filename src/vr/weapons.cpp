@@ -56,7 +56,7 @@ WeaponProfile Profile(const std::string& name) {
     if(code=="MGN") p.kick_turn=.10f;
     if(p.loader==Loader::Tube) {p.kick_turn=.16f;p.kick_back=.04f;}
     if(p.loader==Loader::Single) {p.kick_turn=.12f;p.kick_back=.03f;}
-    if(code=="SNR") {p.kick_turn=.10f;p.kick_back=.03f;}
+    if(code=="SNR") {p.kick_turn=.10f;p.kick_back=.03f;p.bolt_action=true;}
     // The sniper rifle's scope, measured from its first-person mesh (tools/vr-preview/mesh.py): its axis 6.2 cm
     // above the bore, the eyepiece's rear face 76.5 cm and the objective 50 cm behind the muzzle.
     if(code=="SNR") {p.scope=true;p.eyepiece={0,.062f,.765f};p.objective={0,.062f,.50f};p.eyepiece_radius=.018f;}
@@ -284,7 +284,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             if(profile.rig_seat && seen.seat && !mechanics.socket.captured) {
                 SeatSocket(profile.feed,seen.seat_at+profile.breech_shift,profile.feed_axis,profile.feed_travel);profile.magazine=seen.seat_at;
             }
-            if(profile.rig_seat && seen.action && !mechanics.rail.held && equipped_name!="BG1_SMG") {
+            if(profile.rig_seat && seen.action && !mechanics.rail.held && equipped_name!="BG1_SMG" &&
+               !(profile.bolt_action && profile.registered)) {
                 profile.mechanism=seen.action_at;profile.rail.rest=seen.action_at+profile.breech_shift;
                 if(profile.p90_grasp.enabled) profile.rail.rest=profile.rail.rest+kP90ChargingWrist;
             }
@@ -326,7 +327,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(frame.magazine_dropping) frame.magazine=drop.pose;
         frame.can_fire=frame.phase==ReloadPhase::Ready && !(racking && frame.mechanism_pull>.1f); // out of battery
         // A pump is worked by the supporting hand, which keeps holding through the stroke.
-        frame.two_handed=frame.two_handed && (frame.can_fire || (frame.profile.pump && frame.phase==ReloadPhase::NeedsRack));
+        frame.two_handed=frame.two_handed && (frame.can_fire || ((frame.profile.pump || frame.profile.bolt_action) && frame.phase==ReloadPhase::NeedsRack));
         frame.slide_grabbed=racking;
         bool spas=frame.profile.spas_grasp.enabled;
         frame.left_shape=frame.magazine_in_hand || suppressor_held ? (spas ? HandShape::Shell:HandShape::Magazine):
@@ -440,12 +441,16 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         frame.phase=ReloadPhase::NeedsRack;racking=pump_back=false;mechanics.rail={}; // the stroke starts where the hand is
         spent=true;
     }
+    if(frame.profile.bolt_action && frame.manual && fired && frame.phase==ReloadPhase::Ready) {
+        frame.phase=ReloadPhase::NeedsRack;racking=false;mechanics.rail={};spent=true;
+    }
     bool supported=frame.two_handed;
     // How far the held ammunition is from a ready gun's seated magazine, which a hand there can take out
     // where the gun's magazine comes out by hand.
     auto magazine_reach=[&] {
         const auto& profile=frame.profile;
-        if(!profile.magazine_by_hand || !profile.socketed || frame.phase!=ReloadPhase::Ready) return 1e9f;
+        bool seated=frame.phase==ReloadPhase::Ready || (profile.bolt_action && frame.phase==ReloadPhase::NeedsRack);
+        if(!profile.magazine_by_hand || !profile.socketed || !seated) return 1e9f;
         if(p90.enabled) {
             float distance=P90MagazineDistance(p90,SocketPose(profile.feed,frame.aim,1),left.grip);
             return distance<p90.contact_radius ? distance:1e9f;
@@ -531,7 +536,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         // controller: shouldering the gun or sliding the hand along it never moves the aim.
         const auto& profile=frame.profile;
         auto span=left.grip.position-right.grip.position; // the rear palm sits on the right grip
-        bool phase=frame.phase==ReloadPhase::Ready || (profile.pump && frame.phase==ReloadPhase::NeedsRack);
+        bool phase=frame.phase==ReloadPhase::Ready || ((profile.pump || profile.bolt_action) && frame.phase==ReloadPhase::NeedsRack);
         bool hold=profile.support && left.grip.valid && grip && phase;
         // Only a fresh grip takes hold: a hand still closed from pushing ammunition home must open first.
         if(hold && !supported) {
@@ -593,9 +598,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     const auto& profile=frame.profile;
     float well=(relative-profile.magazine).Length();
     float slide=(relative-profile.mechanism).Length();
-    if(frame.phase==ReloadPhase::Ready && (profile.loader==Loader::Magazine || profile.breech) && eject) {
+    bool sniper_pending=profile.bolt_action && frame.phase==ReloadPhase::NeedsRack;
+    if((frame.phase==ReloadPhase::Ready || sniper_pending) && (profile.loader==Loader::Magazine || profile.breech) && eject) {
         if(ammo.reserve+ammo.loaded<=65535) {
-            empty_reload=ammo.loaded==0 || profile.breech; // an opened breech always needs closing
+            empty_reload=ammo.loaded==0 || profile.breech || (profile.bolt_action && spent); // a spent case still needs the bolt
             // An opened cylinder keeps its speedloader, and an opened launcher its fired grenade's case, until tipped out.
             frame.spent_in=profile.breech_swing!=0 || (profile.sliding_barrel && ammo.loaded==0);
             cylinder_rounds=profile.breech_swing!=0 ? ammo.loaded:0;
@@ -622,9 +628,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     }
     // A fresh grip on the seated magazine, nearer it than the slide or bolt, takes it out along its well
     // with its rounds: the gun is empty until a magazine is pushed home.
-    if(frame.phase==ReloadPhase::Ready && grab && !frame.two_handed && magazine_reach()<.07f &&
+    if((frame.phase==ReloadPhase::Ready || sniper_pending) && grab && !frame.two_handed && magazine_reach()<.07f &&
        (!(profile.socketed && profile.action) || magazine_reach()<ReadRail(profile.rail,frame.aim,left.grip.position).distance)) {
-        held_rounds=ammo.loaded;empty_reload=ammo.loaded==0;ammo.loaded=0;
+        held_rounds=ammo.loaded;empty_reload=ammo.loaded==0 || (profile.bolt_action && spent);ammo.loaded=0;
         frame.phase=ReloadPhase::FreshMagazine;mechanics.socket={true,1,1};leaving=true;
         if(p90.enabled) {
             auto seat=SocketPose(profile.feed,frame.aim,1);
@@ -784,6 +790,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(racking && spas_hand) frame.left_hand=SpasPumpHand(spas,frame.aim,rail.pull);
         if(profile.pump ? pump_back && rail.held && rail.pull<.3f : rail.pull>=1) {
             if(chambered && !profile.pump && ammo.loaded>0) {ammo.loaded--;frame.shell_out=true;} // the chambered round is thrown out
+            if(profile.bolt_action && spent) {frame.shell_out=true;spent=false;} // eject the fired case, not another live round
             frame.phase=ReloadPhase::Ready;rail={};racking=pump_back=false;frame.mechanism_pull=0;empty_reload=false;
             rehold=profile.sliding_barrel && grip; // the hand that closed the barrel braces the gun there
             frame.sounds|=profile.pump ? SoundCockReturn:SoundCock|SoundCockReturn; // a released slide or bolt springs back

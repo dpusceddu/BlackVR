@@ -391,6 +391,29 @@ class Run:
             self.take(weapon); s = self.insert(weapon, f'shell {trial + 1}')
             self.check(weapon, f'shell loads {trial + 1}', int(s['clip']) == before + 1, f"{before} -> {s['clip']}")
 
+    def sniper_shots(self, weapon):
+        """Fire real guest shots; waiting or holding the trigger cannot replace the bolt stroke."""
+        for trial in range(2):
+            s = self.relax(); self.p.step(1.6); before = int(s['clip'])
+            if trial == 1:
+                gun = s.pose('drawn_aim'); self.p.left = Hand(gun.apply(s.vec('support_palm')), gun.rotation, grip=1); self.p.step()
+            self.p.right.trigger = .9
+            for _ in range(10):
+                s = self.p.step(.3)
+                if int(s['clip']) < before: break
+            fired = s.get('reload_phase') == 'operate slide / bolt' and int(s['clip']) == before-1 and not s.flag('can_fire')
+            rest = s.vec('drawn_action'); s = self.p.step(1.8)
+            held = int(s['clip']) == before-1 and not s.flag('can_fire')
+            drawn = length(sub(s.vec('drawn_action'), rest)) < .01
+            self.check(weapon, f'shot {trial+1} needs its bolt', fired and held and drawn,
+                       'trigger held past the native firing wait; bolt stays at rest until worked by hand')
+            self.p.snapshot(self.out / f'{weapon}-shot-needs-bolt.bmp')
+            self.p.right.trigger = 0; self.p.left = Hand(REST); self.p.step()
+            s = self.rack(weapon, f'cycle after shot {trial+1}')
+            self.check(weapon, f'shot {trial+1} cycle keeps ammunition', s.flag('can_fire') and int(s['clip']) == before-1,
+                       f'{before}->{s["clip"]}; the spent case costs no extra live round')
+        self.relax()
+
     def launcher(self, weapon):
         for trial in range(self.trials):
             self.p.set_clip(0); s = self.relax()
@@ -411,6 +434,7 @@ class Run:
             self.info('loading', 'skipped: this weapon still loads by releasing the grip near the well'); return
         if s.flag('pump'): self.shotgun(weapon)
         else: {'BG1_RPG': self.launcher}.get(weapon, self.magazine)(weapon)
+        if weapon == 'BG1_SNR': self.sniper_shots(weapon)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

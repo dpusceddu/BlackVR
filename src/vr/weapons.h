@@ -19,6 +19,7 @@ struct WeaponProfile {
     // Rig-seated sockets take their seat and rail from the native rig while it is drawn.
     // Unsocketed profiles (none of the game's weapons now) keep the older release-near-the-well check.
     bool socketed=false,action=false,pump=false,rig_seat=false;
+    bool bolt_action=false; // the sniper rifle needs its action worked after every shot
     Socket feed;
     Rail rail;
     Vec3 feed_axis{0,1,0};float feed_travel=.05f;

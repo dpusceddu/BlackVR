@@ -285,7 +285,7 @@ void VrRig(bool begin) {
     // (BG1_RM1's pump and bolt, BG1_GRL's barrel) does not show, and only the hand's stroke moves them.
     static uint64_t rest_weapon=0;static std::vector<std::pair<int,vr::Matrix>> slide_rest;
     bool sliding_breech=gun.profile.breech && gun.profile.action && !gun.profile.breech_swing;
-    bool hand_pump=!spas_hand && gun.manual && ((gun.manual_pump && gun.profile.pump) || sliding_breech) && muzzle;
+    bool hand_pump=!spas_hand && gun.manual && ((gun.manual_pump && gun.profile.pump) || sliding_breech || gun.profile.bolt_action) && muzzle;
     if(hand_pump && gun.generation!=rest_weapon && gun.phase==vr::ReloadPhase::Ready && gun.ammo.loaded>0 && rig_steady>=10) {
         slide_rest.clear();
         for(uint32_t i=0;i<count;i++) if(indices[i]<count && slide_bone(bone_names[i])) slide_rest.push_back({int(i),vr::Product(bone(int(i)),muzzle_inverse)});
@@ -578,7 +578,7 @@ void VrRig(bool begin) {
                 vr::Position(vr::Product(bone(support_mid),inverse_wrist)));
         }
     }
-    if(gun.profile.p90_grasp.enabled) for(uint32_t i=0;i<count;i++) if(drawn_bone(int(i)) && slide_bone(bone_names[i])) {
+    if(gun.profile.p90_grasp.enabled || gun.profile.bolt_action) for(uint32_t i=0;i<count;i++) if(drawn_bone(int(i)) && slide_bone(bone_names[i])) {
         drawn.charging_handle=true;drawn.action_at=local(int(i));break;
     }
     if(breech_bone>=0) {
@@ -788,22 +788,22 @@ static void PlayReloadSounds(X86Context& ctx,const std::string& name,uint8_t ste
 
 // A pump worked by hand (BG1_SHG and BG1_RM1, unless --auto-pump) is cycled by the player, not by
 // the shot animation, which still fires its pump sounds and SHELL EJECT after each shot: those
-// play on the hand's strokes instead. So is the grenade launcher's sliding barrel.
-static bool HandPumped() {
+// play on the hand's strokes instead. So are the sniper bolt and grenade launcher's sliding barrel.
+static bool HandCycled() {
     auto gun=vr::ReadWeapon();
-    return gun.id && gun.manual && ((gun.manual_pump && gun.profile.pump) || gun.profile.sliding_barrel) &&
+    return gun.id && gun.manual && ((gun.manual_pump && gun.profile.pump) || gun.profile.sliding_barrel || gun.profile.bolt_action) &&
         vr::ReadGameTracking().active && vr::ReadScene().gameplay;
 }
 X86_EXTERN_FUNC(__imp__sub_001E8830);
 X86_FUNC(sub_001E8830) {
     // First-person animation events (key words at esp+4 and esp+8, the player's at esp+12).
-    if(R32(ctx.esp+4)==0xB22EDCC0u && R32(ctx.esp+8)==0xB76B1021u && HandPumped()) {Return(ctx,ctx.eax,0);return;} // SHELL EJECT
+    if(R32(ctx.esp+4)==0xB22EDCC0u && R32(ctx.esp+8)==0xB76B1021u && HandCycled()) {Return(ctx,ctx.eax,0);return;} // SHELL EJECT
     __imp__sub_001E8830(ctx,base);
 }
 X86_EXTERN_FUNC(__imp__sub_0014D600);
 X86_FUNC(sub_0014D600) {
     // Sound events from the animation dispatcher (return address 0x179884), key low and high words.
-    if(R32(ctx.esp)==0x179884 && HandPumped() && held_sounds) {
+    if(R32(ctx.esp)==0x179884 && HandCycled() && held_sounds) {
         uint64_t key=uint64_t(R32(ctx.esp+8))<<32|R32(ctx.esp+4);
         for(int step=3;step<5;step++)
             if(held_sounds->steps[step] && key==NameKey(held_sounds->steps[step])) {Return(ctx,0,0);return;}
