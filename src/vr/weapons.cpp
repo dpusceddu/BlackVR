@@ -84,6 +84,12 @@ WeaponProfile Profile(const std::string& name) {
         p.p90_grasp.enabled=true;p.item_from_hand=p.p90_grasp.magazine_from_hand;
         p.feed.open.valid=p.feed.seated.valid=true;
     }
+    if(code=="MP1") {
+        // The exposed curved body is 5.5 cm below and 4.5 cm ahead of its rig
+        // pivot. Put that in the fist (.035,.010,-.080), rather than gripping
+        // the pivot with the pistol offset, behind the visible magazine.
+        p.item_from_hand.position={.035f,.065f,-.035f};
+    }
     if(code=="AK1") {
         // Measured from BG1_AK1's native rig in the preview; the live rig report refines them.
         p.magazine={0,-.0507f,.2690f};p.mechanism={0,.0521f,.2859f};

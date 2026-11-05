@@ -324,6 +324,18 @@ class Run:
 
     def magazine(self, weapon):
         if weapon == 'BG1_P90': self.p90_magazine(weapon)
+        if weapon == 'BG1_MP1':
+            s = self.relax(); gun = s.pose('drawn_aim'); before = int(s['clip']); reserve = int(s['reserve'])
+            contact = gun.apply(add(s.vec('drawn_seat'), (0, -.08, -.07)))
+            start = sub(contact, qrot(gun.rotation, (.035, .010, -.080)))
+            self.p.left = Hand(start, gun.rotation); self.p.step(); self.p.left.grip = 1; s = self.p.step()
+            self.check(weapon, 'grab the visible lower magazine body', s.get('reload_phase') == 'insert ammunition' and s.get('clip') == '0' and not s.flag('two_handed'),
+                       'fist on the lower curve, 8 cm below and 7 cm ahead of the seated pivot')
+            self.p.snapshot(self.out / 'BG1_MP1-magazine-grab.bmp')
+            self.p.left = Hand(add(start, qrot(gun.rotation, (0, -.15, 0))), gun.rotation, grip=1); self.p.step()
+            s = self.load(weapon, 'manually removed magazine')
+            self.check(weapon, 'manual MP5 reload keeps its rounds', int(s['clip']) == before and int(s['reserve']) == reserve,
+                       f"{s['clip']}+{s['reserve']} of {before}+{reserve}")
         for trial in range(self.trials):
             s = self.relax(); total = int(s['clip']) + int(s['reserve'])
             self.eject(weapon); self.take(weapon)

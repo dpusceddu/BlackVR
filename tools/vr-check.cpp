@@ -366,10 +366,31 @@ static void CheckMagazineByHand(const char* name,uint32_t id) {
         "dropped clear of the gun, it falls and its rounds go back to the pouch");
     checking="";
 }
-// Preserve the restored pickup region outside the P90-specific body grasp.
+static void CheckMp5MagazineGrasp() {
+    checking="MP5 curved magazine grasp";uint32_t id=950;
+    for(auto gun_turn:{vr::Quat{},vr::Multiply(Turn({0,1,0},.4f),Turn({1,0,0},-.3f))})
+    for(auto hand_turn:{vr::Quat{},Turn({0,1,0},.5235988f),Turn({0,1,0},-.5235988f),Turn({1,0,0},.4363323f)}) {
+        vr::Tracking t;t.active=t.focused=true;t.head={{},{0,1.65f,0},true};
+        auto& right=t.hands[1];auto& left=t.hands[0];right.grip=right.aim={gun_turn,{.18f,1.3f,-.2f},true};
+        left.grip={{},{-.3f,1.1f,-.1f},true};vr::Ammunition ammo{20,40,30};++id;
+        auto tick=[&] {t.display_seconds+=.05;return vr::UpdateWeapon(id,"BG1_MP1",t,ammo);};
+        auto first=tick();vr::RigReport rig{first.generation,true,true,true};
+        rig.seat_at={0,-.0678f,.0061f};rig.action_at={0,.0641f,-.1066f};
+        rig.rear_palm={.0219f,-.0605f,.1653f};rig.support_palm={-.0049f,-.0166f,-.0561f};vr::PublishRig(rig);
+        auto ready=tick();auto seat=vr::SocketPose(ready.profile.feed,ready.aim,1);
+        auto rotation=vr::Multiply(gun_turn,hand_turn);
+        // A fist on the visible lower curve, not a wrist position derived from the attachment.
+        auto contact=seat.position+vr::Rotate(gun_turn,{0,-.08f,-.07f});
+        left.grip={rotation,contact-vr::Rotate(rotation,{.035f,.010f,-.080f}),true};tick();left.squeeze=1;
+        auto taken=tick();Require(taken.magazine_in_hand && !taken.two_handed && ammo.loaded==0 && ammo.reserve==40,
+            "gripping the MP5's lower curved body takes the magazine without reaching behind it");
+    }
+    checking="";
+}
+// Preserve the restored pickup region outside the measured MP5 and P90 grasps.
 static void CheckMagazinePickupAngles() {
     uint32_t id=130;
-    for(auto name:{"BG1_AK1","BG1_MP1","BG1_ASR","BG1_HVY","BG1_SNR"})
+    for(auto name:{"BG1_AK1","BG1_ASR","BG1_HVY","BG1_SNR"})
     for(auto gun_turn:{vr::Quat{},vr::Multiply(Turn({0,1,0},.4f),Turn({1,0,0},-.3f))})
     for(auto hand_turn:{Turn({0,1,0},1.0471976f),Turn({1,0,0},1.0471976f),Turn({0,1,0},-1.5707963f)})
     for(int placement=0;placement<3;placement++) {
@@ -1379,7 +1400,7 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
-    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckFreshGripHold();CheckSupportHolds();
+    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckFreshGripHold();CheckSupportHolds();
     CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckKick();CheckRevolverFlick();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();
