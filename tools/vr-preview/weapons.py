@@ -97,15 +97,22 @@ class Run:
             else: raise TimeoutError(f'{weapon} did not return for early support')
             if delay: s = self.p.step(delay)
             incoming = s.get('weapon_state') != '0'
-            self.p.left.grip = 1; samples = []; end = time.monotonic() + 4
+            self.p.left.grip = 1; samples = []; transitioning = 0; end = time.monotonic() + 4
             while time.monotonic() < end:
                 s = self.p.step(.15)
                 if s.flag('two_handed'):
+                    # Diagnostics publish interaction before drawing. At the
+                    # attachment boundary the cached mesh can still be free.
+                    if not s.flag('drawn_two_handed'):
+                        transitioning += 1; continue
                     palm = add(s.vec('drawn_support_error'), s.pose('drawn_aim').local(s.pose('drawn_left').position))
-                    samples.append(s.flag('support_ready') and length(sub(palm, support)) < SUPPORT_TOLERANCE and
-                                   length(s.vec('support_shift')) < .005 and length(sub(s.vec('rear_palm'), rear)) < GRIP_TOLERANCE)
-            self.check(weapon, f'early support after {delay:.2f}s', bool(samples) and all(samples) and s.flag('two_handed'),
-                       f'{len(samples)} braced samples; request during draw={incoming}; no provisional pose or inherited barrel offset')
+                    samples.append((s.flag('support_ready'), length(sub(palm, support)),
+                                    length(s.vec('support_shift')), length(sub(s.vec('rear_palm'), rear))))
+            worst = [max((v[k] for v in samples), default=math.inf) for k in range(1, 4)]
+            self.check(weapon, f'early support after {delay:.2f}s', bool(samples) and all(v[0] for v in samples) and
+                       worst[0] < SUPPORT_TOLERANCE and worst[1] < .005 and worst[2] < GRIP_TOLERANCE and s.flag('two_handed'),
+                       f'{len(samples)} rendered braced samples; {transitioning} waiting for draw; request during draw={incoming}; '
+                       f'palm/shift/rear errors {worst[0]*100:.2f}/{worst[1]*100:.2f}/{worst[2]*100:.2f} cm')
             self.p.snapshot(self.out / f'{weapon}-early-support.bmp')
             self.p.left.grip = 0; self.p.step()
         self.relax()

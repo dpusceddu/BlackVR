@@ -146,6 +146,7 @@ static vr::RigReport rig_live;static int rig_steady=0,rig_palm_steady=0;
 // the interaction logic shows up as a number instead of in the headset.
 struct DrawnRig {
     uint64_t generation=0;
+    bool two_handed=false;
     bool palms=false,held=false,seat=false;
     vr::Vec3 rear_error,support_error;   // drawn palm minus its controller's grip
     bool support_fingers=false;
@@ -614,7 +615,7 @@ void VrRig(bool begin) {
     }
     if(!muzzle) return;
     // Bones now read as drawn.
-    DrawnRig drawn{gun.generation};
+    DrawnRig drawn{gun.generation};drawn.two_handed=gun.two_handed;
     {std::lock_guard guard(drawn_lock);if(drawn_rig.generation==gun.generation) {
         drawn.seat=drawn_rig.seat;drawn.seat_at=drawn_rig.seat_at;drawn.seat_y=drawn_rig.seat_y;drawn.seat_z=drawn_rig.seat_z;
     }}
@@ -1132,7 +1133,7 @@ void VrTick(X86Context& ctx) {
                 std::fprintf(output,"%s=%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",key,p.position.x,p.position.y,p.position.z,
                              p.rotation.x,p.rotation.y,p.rotation.z,p.rotation.w);
             };
-            std::fprintf(output,"drawn_ammo=%s\n",drawn.ammo.c_str());pose("drawn_aim",drawn.aim);pose("drawn_left",drawn.left);
+            std::fprintf(output,"drawn_ammo=%s\ndrawn_two_handed=%d\n",drawn.ammo.c_str(),drawn.two_handed);pose("drawn_aim",drawn.aim);pose("drawn_left",drawn.left);
             if(drawn.palms) {
                 vec("drawn_rear_error",drawn.rear_error);vec("drawn_support_error",drawn.support_error);
                 std::fprintf(output,"drawn_rear_distance=%.4f\n",drawn.rear_error.Length());
