@@ -2,6 +2,7 @@
 #include "vr/weapons.h"
 #include "vr/rig.h"
 #include "vr/sniper.h"
+#include "vr/equip.h"
 #include "game/vr.h"
 #include "game/debug.h"
 #include "game/layout.h"
@@ -24,6 +25,62 @@ using namespace kernel;
 using namespace layout;
 
 namespace game {
+static vr::EquippedPose equipped_pose;
+static uint32_t equip_wait_weapon=0,equip_wait_frame=0;
+static thread_local uint32_t equip_cut_clip=0;
+constexpr uint32_t kNativeFrame=0x2F4368;
+
+// The native draw/holster request follows inventory streaming and selection.
+// Keep those operations, replace drawing with the selector's actual idle clip,
+// and apply it without blending from the incoming flat-screen pose.
+X86_EXTERN_FUNC(__imp__sub_0017F270);
+X86_FUNC(sub_0017F270) {
+    uint32_t controller=ctx.ecx,request=ctx.eax,world=R32(kWorld),player=world ? world+kWorldPlayer:0;
+    if(!player || !controller || R32(controller)!=player || R32(player+0x328)!=controller ||
+       !vr::ReadTracking().active || !vr::ReadScene().gameplay) {__imp__sub_0017F270(ctx,base);return;}
+    uint32_t inventory=player+0x278,weapon=R32(inventory+0x24),command=R32(request);
+    if(!weapon) {__imp__sub_0017F270(ctx,base);return;}
+    auto action=vr::EquipAnimationFor(command,weapon ? R32(weapon+0xD8):0,R32(inventory+0x38));
+    if(action==vr::EquipAnimation::Holster) {
+        // Native inventory events normally release this latch at the end of
+        // holstering. Assets must still finish loading before the slot changes.
+        G<uint8_t>(inventory+0x45)=G<uint8_t>(inventory+0x46)=0;
+        G<float>(inventory+0x3C)=0;W32(weapon+0xD8,10);
+        equipped_pose={};equip_wait_weapon=0;Return(ctx,1,0);return;
+    }
+    if(action==vr::EquipAnimation::Draw) {
+        uint32_t selector=R32(controller+0x50),clip=R32(controller+0x54);
+        if(selector && clip && R32(clip+4)) {
+            static const uint32_t name=mem::AllocSystem(16);
+            auto saved=ctx;G<uint8_t>(name)=0;
+            ctx.ecx=selector;CallGuest(ctx,R32(R32(selector)+4),{name,player,0x27}); // native default idle
+            if(G<uint8_t>(name)) {
+                ctx.eax=controller;CallGuest(ctx,0x17E130,{name}); // select that clip
+                uint32_t previous=equip_cut_clip;equip_cut_clip=clip;
+                CallGuest(ctx,0x17B130,{controller}); // install it now, through the normal controller update
+                equip_cut_clip=previous;
+                bool idle=ReadCString(controller+0x5C,13)==ReadCString(name,13) && !R32(controller+0x98);
+                ctx=saved;
+                if(idle) {
+                    if(R32(weapon+0xD8)==9) W32(weapon+0xD8,0);
+                    equipped_pose={weapon,controller,clip,R32(clip+0x10),R32(kNativeFrame)};
+                    equip_wait_weapon=weapon;equip_wait_frame=R32(kNativeFrame);
+                    Return(ctx,1,0);return;
+                }
+            } else ctx=saved;
+        }
+    }
+    if(command && equipped_pose.controller==controller) equipped_pose={};
+    __imp__sub_0017F270(ctx,base);
+}
+// A native transition would retain and blend the previous pose. Reject only
+// this one transition so the normal play routine falls back to its direct cut.
+X86_EXTERN_FUNC(__imp__sub_00097240);
+X86_FUNC(sub_00097240) {
+    if(equip_cut_clip && R32(ctx.esp+4)==equip_cut_clip) {Return(ctx,0,0);return;}
+    __imp__sub_00097240(ctx,base);
+}
+
 static float g_zoom=1,g_native_zoom=1;
 static vr::SniperZoom sniper_zoom;
 void VrSetZoom(uint32_t weapon,float zoom) {
@@ -309,22 +366,26 @@ void VrRig(bool begin) {
         // Keep correcting a settled report, e.g. if a reused weapon object still drew its old mesh,
         // but not while the gun is braced: a native pose such as the gun pulled back from a wall
         // also holds still, and must not move the support palm out from under the hand.
+        uint32_t clip=R32(anim+0x54);
+        bool equipped=clip && equipped_pose.Matches(gun.id,anim,clip,R32(clip+0x10),R32(kNativeFrame));
+        int required=equipped ? 1:10; // two matching evaluated idle poses, or the ordinary ten-sample guard
         auto published=vr::ReadRig();
         bool initial=published.generation!=report.generation || !published.palms;
         bool settling=initial || (!gun.two_handed && !gun.slide_grabbed && !gun.magazine_guided);
-        if(resting && steady>=10 && settling && !(published.generation==report.generation && still(report.seat,published.seat,report.seat_at,published.seat_at) &&
+        if(resting && steady>=required && settling && !(published.generation==report.generation && still(report.seat,published.seat,report.seat_at,published.seat_at) &&
            still(report.action,published.action,report.action_at,published.action_at) &&
            still(report.palms,published.palms,report.rear_palm,published.rear_palm) &&
-           still(report.palms,published.palms,report.support_palm,published.support_palm) && published.settled)) vr::PublishRig(report);
-        else if(report.palms && (initial ? rig_palm_steady>=1:steady>=10) && settling &&
+           still(report.palms,published.palms,report.support_palm,published.support_palm) && published.settled)) {
+            vr::PublishRig(report);if(equipped) equipped_pose={};
+        } else if(report.palms && (initial ? rig_palm_steady>=1:steady>=required) && settling &&
                 (initial || !published.settled || !still(true,true,report.rear_palm,published.rear_palm) ||
                  !still(true,true,report.support_palm,published.support_palm))) {
             // Two matching shooting-palm samples place a newly visible gun while
             // its support hand/bolt still animate. Preserve any known sockets.
             auto palms=published.generation==report.generation ? published:vr::RigReport{report.generation};
             palms.palms=true;palms.rear_palm=report.rear_palm;palms.support_palm=report.support_palm;
-            palms.settled=steady>=10;
-            vr::PublishRig(palms);
+            palms.settled=steady>=required;
+            vr::PublishRig(palms);if(equipped && palms.settled) equipped_pose={};
         }
     }
     // A pump worked by hand (other than the SPAS's, drawn from its grasp) or a sliding breech is drawn from
@@ -1019,9 +1080,26 @@ void VrTick(X86Context& ctx) {
     std::string name=weapon ? DecodeWeapon(weapon) : "";
     vr::Ammunition ammo{int(clip),int(reserve),data ? int(R32(data+0x60)) : 0};
     auto tracking=vr::LatchGameTracking();
+    // The level can begin drawing its first gun before immersive play starts.
+    // Finish that one in-progress draw when VR takes over, rather than replaying
+    // it each tick or leaving its original animation running behind the rig.
+    static bool was_vr_scene=false;
+    bool vr_scene=immersive && tracking.active;
+    if(vr_scene && !was_vr_scene && weapon && R32(weapon+0xD8)==9) {
+        static const uint32_t request=mem::AllocSystem(20);
+        std::memset(HostPtr(request),0,20);W32(request,6);
+        auto saved=ctx;ctx.ecx=R32(player+0x328);ctx.eax=request;
+        CallGuest(ctx,0x17F270,{});ctx=saved;
+    }
+    was_vr_scene=vr_scene;
     auto interaction_tracking=tracking;interaction_tracking.focused=tracking.focused && immersive;
     vr::Suppressor suppressor{weapon && TakesSuppressor(player,weapon),weapon && G<uint8_t>(weapon+0x108)!=0};
     auto interaction=vr::UpdateWeapon(weapon,name,interaction_tracking,ammo,suppressor);
+    // Removing the draw must not let a held trigger fire before VR has latched
+    // this weapon's ammo and shooting palm. This is pose readiness, not a timer.
+    if(!playing) {equipped_pose={};equip_wait_weapon=0;}
+    else if(weapon==equip_wait_weapon && R32(kNativeFrame)!=equip_wait_frame &&
+            ((interaction.profile.registered && interaction.profile.support_ready) || interaction.profile.pistol_grasp.enabled)) equip_wait_weapon=0;
     if(immersive && weapon && (suppressor.fit || suppressor.remove)) {
         FitSuppressor(ctx,weapon,suppressor.fit);
         LOGR("VR suppressor %s by hand",suppressor.fit ? "fitted" : "taken off");
@@ -1073,6 +1151,8 @@ void VrTick(X86Context& ctx) {
         std::fprintf(output,"page=%s\nplaying=%d\nworld=%08X\nworld_state=%X\nplayer=%08X\nweapon=%08X\nweapon_name=%s\nweapon_state=%u\nmagazine=%08X\nclip=%u\nreserve=%u\ncapacity=%u\nburst_remaining=%u\n",
             page.c_str(),immersive,world,state,player,weapon,name.c_str(),weapon ? R32(weapon+0xD8) : 0,
             magazine,clip,reserve,data ? R32(data+0x60) : 0,magazine ? R32(magazine+0x14) : 0);
+        uint32_t anim=player ? R32(player+0x328):0;
+        std::fprintf(output,"weapon_animation=%s\nnative_frame=%u\nequip_waiting=%d\n",anim ? ReadCString(anim+0x5C,13).c_str():"",R32(kNativeFrame),weapon && weapon==equip_wait_weapon);
         std::fprintf(output,"open_side=%d\n",vr::ReadOpenSide().valid);
         auto scope=vr::ReadScope();const auto& lens=scope.eyepiece;
         std::fprintf(output,"scope=%d\nscope_at_eye=%.3f\nscope_field=%.4f\nzoom=%.3f\nnative_zoom=%.3f\nscope_eyepiece=%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",
@@ -1268,14 +1348,29 @@ static bool PhysicalWeapon(uint32_t weapon) {
     auto tracking=vr::ReadGameTracking();auto current=vr::ReadWeapon();
     return weapon && current.id==weapon && current.manual && tracking.active && vr::ReadScene().gameplay;
 }
+static bool EquipWaiting(uint32_t weapon) {
+    return weapon && weapon==equip_wait_weapon && vr::ReadGameTracking().active && vr::ReadScene().gameplay;
+}
+// This caller also records the trigger's held edge in weapon+0x109. Masking
+// only the inner fire request would spend a semi-automatic trigger press while
+// the new pose was pending, so preserve that edge at its original input too.
+X86_EXTERN_FUNC(__imp__sub_001F0210);
+X86_FUNC(sub_001F0210) {
+    uint32_t fire=ctx.ebx;
+    if(EquipWaiting(ctx.esi)) ctx.ebx&=0xFFFFFF00u;
+    __imp__sub_001F0210(ctx,base);ctx.ebx=fire;
+}
 X86_EXTERN_FUNC(__imp__sub_001EEFD0);
 void VrWeaponUpdate(X86Context& ctx,uint8_t* base) {
     uint32_t stack=ctx.esp,weapon=R32(stack+4);
-    if(!PhysicalWeapon(weapon)) {__imp__sub_001EEFD0(ctx,base);return;}
+    bool physical=PhysicalWeapon(weapon);
+    bool waiting=EquipWaiting(weapon);
+    if(!physical && !waiting) {__imp__sub_001EEFD0(ctx,base);return;}
     auto interaction=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
     uint32_t fire=R32(stack+8),alternate=R32(stack+12),reload=R32(stack+20);
-    W32(stack+20,0);
-    if(!interaction.can_fire || !tracking.focused || !tracking.hands[1].aim.valid) {W32(stack+8,0);W32(stack+12,0);}
+    if(physical) W32(stack+20,0);
+    if(waiting) ctx.eax&=0xFFFFFF00u; // defer scope entry too, until its eyepiece is placed
+    if(waiting || !interaction.can_fire || !tracking.focused || !tracking.hands[1].aim.valid) {W32(stack+8,0);W32(stack+12,0);}
     __imp__sub_001EEFD0(ctx,base);
     W32(stack+8,fire);W32(stack+12,alternate);W32(stack+20,reload);
 }

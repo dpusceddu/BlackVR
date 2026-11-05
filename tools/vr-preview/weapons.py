@@ -19,6 +19,9 @@ WEAPONS = ['BG1_PST', 'BG1_SHG', 'BG1_AK1', 'BG1_SMG', 'BG1_RPG', 'BG1_SNR', 'BG
            'BG1_SM3', 'BG1_P90', 'BG1_M16', 'BG1_GK1', 'BG1_MP1', 'BG1_GRL', 'BG1_MGN', 'BG1_RM1']
 GRIP_TOLERANCE = .015     # drawn rear palm to the right controller
 SUPPORT_TOLERANCE = .04   # drawn support palm from the gun's support palm
+# Includes the pose file's 100 ms poll and the diagnostic file's 250 ms cadence.
+EARLY_GRIP_RESPONSE = .75
+EQUIP_CLIPS = ('_S_102', '_S_103', '_S_172', '_S_173')
 BASE = (.18, 1.32, -.32)  # right controller for a relaxed aim straight ahead
 REST = (-.30, 1.15, -.15) # left controller out of the way
 
@@ -63,16 +66,21 @@ class Run:
             self.p.left.secondary = True; self.p.step(.35); self.p.left.secondary = False
         else:
             (self.p.dir / 'give.txt').write_text(weapon + '\n')
-        end = time.monotonic() + 25; samples = []
+        end = time.monotonic() + 25; samples = []; animations = []
         while time.monotonic() < end:
             s = self.p.step(.25)
-            if self.visible_grip(s, weapon): samples.append((self.placed(s), s.vec('rear_palm')))
+            if self.visible_grip(s, weapon):
+                samples.append((self.placed(s), s.vec('rear_palm')))
+                animations.append((s.get('weapon_state'), s.get('weapon_animation', '')))
             if s.get('weapon_name') == weapon and (s.flag('registered') or weapon == 'BG1_PST') and int(s.get('rig_steady', 0)) >= 10: break
         else: raise TimeoutError(f'{weapon} did not finish equipping')
         if not already and weapon not in ('BG1_PST', 'BG1_SHG'):
             drift = max((length(sub(rear, s.vec('rear_palm'))) for _, rear in samples), default=math.inf)
             self.check(weapon, 'grip during pickup animation', bool(samples) and all(ok for ok, _ in samples) and drift < GRIP_TOLERANCE,
                        f'{len(samples)} visible samples; grip differs from settled placement by up to {drift*100:.1f} cm')
+        if not already:
+            self.check(weapon, 'pickup shows idle without a draw clip', bool(animations) and
+                       all(state == '0' and name and not name.endswith(EQUIP_CLIPS) for state, name in animations), str(animations))
         return s
 
     def equip_cycle(self, weapon):
@@ -94,6 +102,14 @@ class Run:
         self.check(weapon, 'empty switch-back stays on the hand', bool(samples) and all(samples) and self.placed(s),
                    f'{len(samples)} visible samples; drawn palm {float(s.get("drawn_rear_distance", "inf"))*100:.1f} cm from controller')
         self.check(weapon, 'empty switch-back keeps ammunition', s['clip'] == '0' and int(s['reserve']) == reserve)
+        self.p.left = Hand(s.pose('drawn_aim').apply(s.vec('support_palm')), grip=1)
+        started = time.monotonic(); end = started + EARLY_GRIP_RESPONSE; attached = False
+        while time.monotonic() < end:
+            s = self.p.step(.15)
+            if s.flag('two_handed') and s.flag('drawn_two_handed'):
+                attached = True; break
+        self.check(weapon, 'empty switch-back accepts an immediate support grip', attached and time.monotonic()-started < EARLY_GRIP_RESPONSE and s['clip'] == '0',
+                   f'{time.monotonic()-started:.2f}s including pose/diagnostic transport; {s.get("weapon_animation", "")}')
         self.p.snapshot(self.out / f'{weapon}-empty-switch-back.bmp')
         self.p.set_clip(rounds); self.relax()
 
@@ -118,7 +134,7 @@ class Run:
             else: raise TimeoutError(f'{weapon} did not return for early support')
             if delay: s = self.p.step(delay)
             incoming = s.get('weapon_state') != '0'
-            self.p.left.grip = 1; samples = []; transitioning = 0; end = time.monotonic() + 4
+            self.p.left.grip = 1; samples = []; transitioning = 0; started = time.monotonic(); first_brace = None; end = started + 4
             while time.monotonic() < end:
                 s = self.p.step(.15)
                 if s.flag('two_handed'):
@@ -126,6 +142,7 @@ class Run:
                     # attachment boundary the cached mesh can still be free.
                     if not s.flag('drawn_two_handed'):
                         transitioning += 1; continue
+                    if first_brace is None: first_brace = time.monotonic() - started
                     palm = add(s.vec('drawn_support_error'), s.pose('drawn_aim').local(s.pose('drawn_left').position))
                     samples.append((s.flag('support_ready'), length(sub(palm, support)),
                                     length(s.vec('support_shift')), length(sub(s.vec('rear_palm'), rear))))
@@ -134,6 +151,8 @@ class Run:
                        worst[0] < SUPPORT_TOLERANCE and worst[1] < .005 and worst[2] < GRIP_TOLERANCE and s.flag('two_handed'),
                        f'{len(samples)} rendered braced samples; {transitioning} waiting for draw; request during draw={incoming}; '
                        f'palm/shift/rear errors {worst[0]*100:.2f}/{worst[1]*100:.2f}/{worst[2]*100:.2f} cm')
+            self.check(weapon, f'early support responds after {delay:.2f}s', first_brace is not None and first_brace < EARLY_GRIP_RESPONSE,
+                       f'{first_brace:.2f}s including pose/diagnostic transport' if first_brace is not None else 'no rendered attachment')
             self.p.snapshot(self.out / f'{weapon}-early-support.bmp')
             self.p.left.grip = 0; self.p.step()
         self.relax()
@@ -523,6 +542,33 @@ class Run:
             self.take(weapon); s = self.insert(weapon, f'shell {trial + 1}')
             self.check(weapon, f'shell loads {trial + 1}', int(s['clip']) == before + 1, f"{before} -> {s['clip']}")
 
+    def sniper_immediate_shot(self, weapon):
+        """Hold fire across selection: VR must latch the new gun before its first shot."""
+        s = self.relax(); before = int(s['clip']); reserve = int(s['reserve']); sequence = int(s.get('shot_sequence', 0))
+        self.p.left.secondary = True; self.p.step(.35); self.p.left.secondary = False
+        end = time.monotonic() + 15
+        while time.monotonic() < end:
+            s = self.p.step(.2)
+            if s.get('weapon_name') != weapon and s.get('weapon_state') == '0': break
+        else: raise TimeoutError('sniper immediate-shot switch away')
+        # This is the private preview: an empty partner lets us hold the trigger
+        # before selection without firing it or changing the sniper's ammunition.
+        self.p.set_clip(0); self.p.step(); self.p.right.trigger = .9
+        self.p.left.secondary = True; self.p.step(.35); self.p.left.secondary = False
+        end = time.monotonic() + 8
+        while time.monotonic() < end:
+            s = self.p.step(.2)
+            if s.get('weapon_name') == weapon and int(s['clip']) < before: break
+        else: raise TimeoutError('sniper did not fire after selection')
+        s = self.p.step(1.8)
+        self.check(weapon, 'first equipped shot is latched before firing', int(s['clip']) == before-1 and int(s['reserve']) == reserve and
+                   s.get('reload_phase') == 'operate slide / bolt' and not s.flag('can_fire') and int(s.get('shot_sequence', 0)) > sequence,
+                   f'{before}->{s["clip"]}; {s.get("reload_phase")}; trigger held across selection')
+        self.p.right.trigger = 0; self.p.left = Hand(REST); self.p.step()
+        s = self.rack(weapon, 'cycle the first equipped shot')
+        self.check(weapon, 'first equipped shot costs exactly one round', s.flag('can_fire') and int(s['clip']) == before-1 and int(s['reserve']) == reserve)
+        self.relax()
+
     def sniper_scope(self, weapon):
         """Choose zoom through real input, then leave the scope and cycle a shot."""
         self.relax(); head_pitch = self.p.head_pitch; self.p.head_pitch = 0
@@ -654,7 +700,7 @@ class Run:
             self.info('loading', 'skipped: this weapon still loads by releasing the grip near the well'); return
         if s.flag('pump'): self.shotgun(weapon)
         else: {'BG1_RPG': self.launcher}.get(weapon, self.magazine)(weapon)
-        if weapon == 'BG1_SNR': self.sniper_scope(weapon); self.sniper_shots(weapon)
+        if weapon == 'BG1_SNR': self.sniper_immediate_shot(weapon); self.sniper_scope(weapon); self.sniper_shots(weapon)
         if self.p.state().flag('registered') and weapon != 'BG1_SHG':
             self.equip_cycle(weapon); self.early_support(weapon)
 

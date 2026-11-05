@@ -80,6 +80,8 @@ Your right hand's grip is where the gun's grip is. Each gun has one **support sp
 - under the barrel 14 cm ahead of your right hand on the Uzi;
 - beside the grip on pistols and the revolver, where the left hand cups the right.
 
+Picking up or switching to a weapon cuts directly to its holding pose in VR. Once its assets are loaded, you can take the support grip without waiting for a draw or cocking animation, including when the weapon is empty.
+
 Close the left grip within 12 cm of the spot to take hold. A hand still closed from pushing ammunition home must open first. The hold lasts until you open the grip, however far your hand drifts.
 
 On long guns and the Uzi, the left hand steers: the gun turns about your right hand to point along the line to your left hand. Taking hold never jumps the aim, and shouldering the gun or sliding your hand along it never changes it. Pistols keep the right controller's aim.

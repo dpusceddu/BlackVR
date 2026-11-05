@@ -6,6 +6,7 @@
 #include "core/log.h"
 #include "vr/weapons.h"
 #include "vr/sniper.h"
+#include "vr/equip.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -22,6 +23,27 @@ static void Require(bool condition,const char* message) {
 static int Finish(const char* passed) {
     if(failures) {std::fprintf(stderr,"%d VR checks failed\n",failures);return 1;}
     std::puts(passed);return 0;
+}
+static void CheckImmediateEquip() {
+    checking="VR inventory animation replacement";
+    using Action=vr::EquipAnimation;
+    Require(vr::EquipAnimationFor(6,9,0)==Action::Draw,"the selected weapon draw is replaced even after streaming finishes");
+    Require(vr::EquipAnimationFor(6,0,1)==Action::Draw && vr::EquipAnimationFor(6,0,2)==Action::Draw,
+        "pickup and inventory switch requests cannot start a draw on the outgoing controller");
+    Require(vr::EquipAnimationFor(7,11,1)==Action::Holster && vr::EquipAnimationFor(7,10,2)==Action::Holster,
+        "holster start and wait release their pending inventory transition");
+    Require(vr::EquipAnimationFor(6,0,0)==Action::None && vr::EquipAnimationFor(7,11,0)==Action::None,
+        "unrelated scripted draw or holster commands are left alone");
+    for(uint32_t command:{10u,11u,12u,13u,14u,15u,19u,20u})
+        Require(vr::EquipAnimationFor(command,9,1)==Action::None,"reload, fire, melee, aim and suppressor commands are not equip animations");
+    vr::EquippedPose pose{100,200,300,400,50};
+    Require(!pose.Matches(100,200,300,400,50),"a clip change cannot certify the palette from that same game frame");
+    Require(pose.Matches(100,200,300,400,51),"the installed idle can certify its next evaluated pose");
+    Require(!pose.Matches(101,200,300,400,51) && !pose.Matches(100,201,300,400,51) &&
+        !pose.Matches(100,200,301,400,51) && !pose.Matches(100,200,300,401,51),
+        "an idle stamp cannot certify another weapon, controller, clip node or animation");
+    pose={};Require(!pose.Matches(0,0,0,0,51),"a consumed idle stamp cannot shorten subsequent calibration");
+    checking="";
 }
 static void CheckSniperZoom() {
     checking="BG1_SNR scope zoom";
@@ -1753,7 +1775,7 @@ int main(int argc,char** argv) {
     Require(ml.m[15]>0 && ml.m[12]/ml.m[15]>0 && mr.m[12]/mr.m[15]<0,"weapon reticle has correct stereo depth");
     marker.position.x=2;ml=vr::ObjectClip(marker,left);mr=vr::ObjectClip(marker,right);
     Require(ml.m[12]/ml.m[15]>.1f && mr.m[12]/mr.m[15]>.1f,"weapon reticle moves off the center of both eyes");
-    CheckSniperZoom();CheckSniperEyeRelief();CheckPistolGrasp();
+    CheckImmediateEquip();CheckSniperZoom();CheckSniperEyeRelief();CheckPistolGrasp();
     // The first level's arsenal: pistol, SPAS, AK, Uzi and RPG.
     for(auto name:{"BG1_PST","BG1_SHG","BG1_AK1","BG1_SMG","BG1_RPG","BG1_MGN","BG1_GRL","BG1_RM1"}) CheckSocketForgiveness(name);
     CheckLiveReload("BG1_PST",70,{0,30,15});CheckLiveReload("BG1_SHG",71,{0,12,6});
