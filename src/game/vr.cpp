@@ -129,8 +129,8 @@ struct DrawnRig {
     vr::Vec3 rear_error,support_error;   // drawn palm minus its controller's grip
     bool support_fingers=false;
     vr::Vec3 support_knuckle,support_tip,support_curl; // the Uzi's drawn grasp, in the gun frame
-    bool p90_wrist=false;
-    vr::Vec3 left_wrist_error,left_grip_y,left_grip_z;
+    bool tracked_wrist=false,left_fingers=false;
+    vr::Vec3 left_wrist_error,left_grip_y,left_grip_z,left_middle_direction;
     vr::Vec3 held_at,held_y,held_z;      // drawn primary ammunition: origin and axes
     vr::Vec3 hand_at,hand_y,hand_z;      // the same in the left controller's grip frame
     vr::Vec3 seat_at,seat_y,seat_z;      // the same while the native rig draws it inserted
@@ -160,7 +160,10 @@ void VrRig(bool begin) {
     // Keep the P90 wrist basis consistent while reaching and carrying; taking a
     // magazine should close the fingers, not rotate the whole hand into another basis.
     bool p90_hand=gun.profile.p90_grasp.enabled && !gun.two_handed;
-    bool posed_left=tracked_hand || magazine_hand || suppressor_hand || barrel_hand || p90_hand || (gun.two_handed && !gun.profile.native_support && !spas_hand);
+    // An empty hand follows the controller with relaxed fingers, rather than
+    // carrying the native animation's fore-end grasp away from the weapon.
+    bool free_hand=!gun.two_handed && gun.left_shape==vr::HandShape::Relaxed;
+    bool posed_left=tracked_hand || magazine_hand || suppressor_hand || barrel_hand || p90_hand || free_hand || (gun.two_handed && !gun.profile.native_support && !spas_hand);
     static vr::Pose last_left;
     if(tracking.hands[0].grip.valid) last_left=tracking.hands[0].grip;
     else if(last_left.valid) tracking.hands[0].grip=last_left;
@@ -185,12 +188,13 @@ void VrRig(bool begin) {
     std::vector<std::string> bone_names(count);
     std::vector<uint32_t> indices(count);
     bool has_magazine=false;
-    int shoulder[2]={-1,-1},elbow[2]={-1,-1},wrist[2]={-1,-1},knuckle[2]={-1,-1},pump_bone=-1,support_tip=-1;
+    int shoulder[2]={-1,-1},elbow[2]={-1,-1},wrist[2]={-1,-1},knuckle[2]={-1,-1},pump_bone=-1,support_tip=-1,support_mid=-1;
     for(uint32_t i=0;i<count;i++) {
         bone_names[i]=ReadCString(R32(names+i*4),24);indices[i]=R32(remap+i*4);
         if(bone_names[i].find("Magazine")!=std::string::npos) has_magazine=true;
         if(bone_names[i]=="Shotgun_Pumpgrip") pump_bone=int(i);
         if(bone_names[i]=="Finger2_Tip_lft") support_tip=int(i);
+        if(bone_names[i]=="Finger2_Mid_lft") support_mid=int(i);
         for(int hand=0;hand<2;hand++) {
             const std::string suffix=hand ? "_rt":"_lft";
             if(bone_names[i]=="Shoulder"+suffix) shoulder[hand]=int(i);
@@ -321,8 +325,9 @@ void VrRig(bool begin) {
             finger_mesh=full_finger_rig || uzi_fingers ? mesh:0;finger_instance=instance;finger_weapon=gun.generation;
             finger_shape=vr::HandShape::Support;
         }
-        // Preserve the Uzi's native fingers while free, loading or working the bolt.
-        fingers_ready=finger_mesh==mesh && (full_finger_rig || uzi_support);
+        // The Uzi's sparse rig also supplies a relaxed empty hand. Its native
+        // fingers still handle loading and the bolt.
+        fingers_ready=finger_mesh==mesh && (full_finger_rig || uzi_support || free_hand);
         if(gun.left_shape!=vr::HandShape::Relaxed) finger_shape=gun.left_shape;
     }
     auto finger_pose=fingers_ready ? vr::PoseHandFingers(finger_reference,finger_shape,gun.hand_closure):finger_reference;
@@ -561,10 +566,16 @@ void VrRig(bool begin) {
         drawn.support_fingers=true;drawn.support_knuckle=local(knuckle[0]);drawn.support_tip=local(support_tip);
         vr::Vec3 y;local_axes(wrist[0],y,drawn.support_curl);
     }
-    if(gun.profile.p90_grasp.enabled && !gun.two_handed && drawn_bone(wrist[0])) {
-        drawn.p90_wrist=true;drawn.left_wrist_error=local(wrist[0])-in_gun(tracking.hands[0].grip.position);
+    if(posed_left && !gun.two_handed && drawn_bone(wrist[0])) {
+        drawn.tracked_wrist=true;drawn.left_wrist_error=local(wrist[0])-in_gun(tracking.hands[0].grip.position);
         vr::Vec3 y,z;local_axes(wrist[0],y,z);
         drawn.left_grip_y=y*-1;drawn.left_grip_z=vr::Cross(y,z);
+        vr::Matrix inverse_wrist;
+        if(fingers_ready && drawn_bone(support_mid) && drawn_bone(support_tip) && vr::Inverse(bone(wrist[0]),inverse_wrist)) {
+            drawn.left_fingers=true;
+            drawn.left_middle_direction=vr::Normalized(vr::Position(vr::Product(bone(support_tip),inverse_wrist))-
+                vr::Position(vr::Product(bone(support_mid),inverse_wrist)));
+        }
     }
     if(breech_bone>=0) {
         vr::Vec3 y,z;local_axes(breech_bone,y,z);
@@ -1053,10 +1064,11 @@ void VrTick(X86Context& ctx) {
                 vec("drawn_support_knuckle",drawn.support_knuckle);vec("drawn_support_tip",drawn.support_tip);
                 vec("drawn_support_curl",drawn.support_curl);
             }
-            if(drawn.p90_wrist) {
+            if(drawn.tracked_wrist) {
                 vec("drawn_left_wrist_error",drawn.left_wrist_error);
                 vec("drawn_left_grip_y",drawn.left_grip_y);vec("drawn_left_grip_z",drawn.left_grip_z);
             }
+            if(drawn.left_fingers) vec("drawn_left_middle_direction",drawn.left_middle_direction);
             if(drawn.held) {
                 vec("drawn_held",drawn.held_at);vec("drawn_held_y",drawn.held_y);vec("drawn_held_z",drawn.held_z);
                 vec("drawn_hand",drawn.hand_at);vec("drawn_hand_y",drawn.hand_y);vec("drawn_hand_z",drawn.hand_z);

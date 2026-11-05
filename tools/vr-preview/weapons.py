@@ -78,6 +78,25 @@ class Run:
         else:
             self.info('grip', f'authored grasp, not registered: drawn rear palm up to {worst*100:.1f} cm from the right grip')
 
+    def free_hand(self, weapon):
+        """An empty left hand follows its own controller and opens after releasing a brace."""
+        worst_wrist = worst_turn = worst_curl = 0.0
+        for yaw, pitch, roll in [(0, 0, 0), (25, 15, -90), (-35, -30, 40)]:
+            self.p.right = Hand(BASE, qeuler(yaw=-yaw, pitch=-pitch))
+            self.p.left = Hand((-.20, 1.43, -.42), qeuler(yaw=yaw, pitch=pitch, roll=roll))
+            s = self.p.step()
+            worst_wrist = max(worst_wrist, length(s.vec('drawn_left_wrist_error')))
+            actual = frame(s.vec('drawn_left_grip_y'), s.vec('drawn_left_grip_z'))
+            expected = (s.pose('drawn_aim').inverse() * self.p.left.pose).rotation
+            worst_turn = max(worst_turn, qangle(actual, expected))
+            relaxed = (-math.cos(.45), 0, math.sin(.45))
+            worst_curl = max(worst_curl, length(sub(s.vec('drawn_left_middle_direction'), relaxed)))
+        self.check(weapon, 'free wrist follows the left controller', worst_wrist < .005 and worst_turn < 2,
+                   f'{worst_wrist*100:.2f} cm and {worst_turn:.2f} degrees off while the right hand turns independently')
+        self.check(weapon, 'empty left fingers relax', worst_curl < .01, f'middle-finger direction error {worst_curl:.4f}')
+        self.p.snapshot(self.out / f'{weapon}-free-hand.bmp')
+        self.relax()
+
     def support(self, weapon):
         """Brace near the support palm, then aim around, shoulder the gun and let the closed left hand
         wander well off the support palm: the hold lasts until the grip opens."""
@@ -355,6 +374,7 @@ class Run:
             if 'drawn_rear_distance' in self.relax(): break
         self.grip(weapon)
         self.support(weapon)
+        if weapon != 'BG1_SHG': self.free_hand(weapon)
         s = self.p.state()
         if not s.flag('socketed'):
             self.info('loading', 'skipped: this weapon still loads by releasing the grip near the well'); return
