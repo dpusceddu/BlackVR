@@ -76,6 +76,40 @@ class Run:
         self.p.snapshot(self.out / f'{weapon}-empty-switch-back.bmp')
         self.p.set_clip(rounds); self.relax()
 
+    def early_support(self, weapon):
+        """Close on the fore-end during the incoming animation, then keep holding."""
+        s = self.relax(); rear, support = s.vec('rear_palm'), s.vec('support_palm')
+        span = sub(support, rear)
+        for delay in (0, .25, .6):
+            self.p.left = Hand(REST, secondary=True); self.p.step(.35); self.p.left.secondary = False
+            end = time.monotonic() + 15
+            while time.monotonic() < end:
+                s = self.p.step(.2)
+                if s.get('weapon_name') != weapon and s.get('weapon_state') == '0': break
+            else: raise TimeoutError(f'{weapon} did not switch away for early support')
+            # The hand is open when this weapon becomes active: this is a fresh
+            # attempt during its draw, not a grip carried closed from the old gun.
+            self.p.left = Hand(add(BASE, span), secondary=True); self.p.step(.35); self.p.left.secondary = False
+            end = time.monotonic() + 15
+            while time.monotonic() < end:
+                s = self.p.step(.1)
+                if s.get('weapon_name') == weapon: break
+            else: raise TimeoutError(f'{weapon} did not return for early support')
+            if delay: s = self.p.step(delay)
+            incoming = s.get('weapon_state') != '0'
+            self.p.left.grip = 1; samples = []; end = time.monotonic() + 4
+            while time.monotonic() < end:
+                s = self.p.step(.15)
+                if s.flag('two_handed'):
+                    palm = add(s.vec('drawn_support_error'), s.pose('drawn_aim').local(s.pose('drawn_left').position))
+                    samples.append(s.flag('support_ready') and length(sub(palm, support)) < SUPPORT_TOLERANCE and
+                                   length(s.vec('support_shift')) < .005 and length(sub(s.vec('rear_palm'), rear)) < GRIP_TOLERANCE)
+            self.check(weapon, f'early support after {delay:.2f}s', bool(samples) and all(samples) and s.flag('two_handed'),
+                       f'{len(samples)} braced samples; request during draw={incoming}; no provisional pose or inherited barrel offset')
+            self.p.snapshot(self.out / f'{weapon}-early-support.bmp')
+            self.p.left.grip = 0; self.p.step()
+        self.relax()
+
     # Random misses a player makes.
     def jitter(self, metres):
         v = (self.rng.gauss(0, 1), self.rng.gauss(0, 1), self.rng.gauss(0, 1))
@@ -554,7 +588,8 @@ class Run:
         if s.flag('pump'): self.shotgun(weapon)
         else: {'BG1_RPG': self.launcher}.get(weapon, self.magazine)(weapon)
         if weapon == 'BG1_SNR': self.sniper_shots(weapon)
-        if self.p.state().flag('registered') and weapon != 'BG1_SHG': self.equip_cycle(weapon)
+        if self.p.state().flag('registered') and weapon != 'BG1_SHG':
+            self.equip_cycle(weapon); self.early_support(weapon)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

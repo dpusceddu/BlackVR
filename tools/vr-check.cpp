@@ -922,6 +922,50 @@ static void CheckSupportHolds() {
     checking="";
 }
 // A hand still closed from pushing ammunition home does not take a two-handed hold until it grips again.
+static void CheckEarlySupportRegistration() {
+    checking="support registration during equip";
+    vr::Tracking t;t.active=t.focused=true;t.head={{},{0,1.65f,0},true};
+    auto& right=t.hands[1];auto& left=t.hands[0];
+    right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1,-.1f},true};
+    vr::Ammunition ammo{1,5,1};
+    auto tick=[&](uint32_t id,const char* name) {t.display_seconds+=.05;return vr::UpdateWeapon(id,name,t,ammo);};
+    auto launcher=tick(1400,"BG1_GRL");
+    vr::RigReport rig{launcher.generation,false,false,true};rig.rear_palm={.0319f,-.0221f,.0314f};rig.support_palm={-.0175f,-.0326f,-.1254f};
+    vr::PublishRig(rig);launcher=tick(1400,"BG1_GRL");
+    left.grip={{},vr::Attach(launcher.aim,{{},rig.support_palm+vr::Vec3{0,0,-.20f},true}).position,true};
+    left.squeeze=0;tick(1400,"BG1_GRL");left.squeeze=1;
+    Require(tick(1400,"BG1_GRL").support_shift.z<-.19f,"the preceding launcher has a forward barrel hold");
+    left.squeeze=0;auto uzi=tick(1401,"BG1_SMG");
+    Require(uzi.profile.registered && uzi.profile.support_ready,"the Uzi has its measured authored grasp immediately on equip");
+    left.grip.position=vr::Attach(uzi.aim,{{},uzi.profile.support_palm,true}).position;left.squeeze=1;
+    auto braced=tick(1401,"BG1_SMG");
+    Require(braced.two_handed && braced.support_shift.Length()<1e-5f &&
+            (braced.left_hand.position-vr::Attach(braced.aim,{{},braced.profile.support_palm,true}).position).Length()<1e-5f,
+            "an immediate Uzi hold never inherits the previous gun's barrel offset");
+    rig={uzi.generation,false,false,true};rig.rear_palm={.1f,-.08f,.4f};rig.support_palm={0,0,.3f};rig.settled=false;
+    vr::PublishRig(rig);auto transient=tick(1401,"BG1_SMG");
+    Require((transient.profile.rear_palm-uzi.profile.rear_palm).Length()<1e-5f && transient.profile.support_ready,
+            "a transient draw report cannot move an already known grasp under its held hand");
+    left.squeeze=0;left.grip.position={-.3f,1,-.1f};auto mp5=tick(1402,"BG1_MP1");
+    rig={mp5.generation,false,false,true};rig.rear_palm={.03f,-.05f,.3f};rig.support_palm=vr::Profile("BG1_MP1").mechanism;rig.settled=false;
+    vr::PublishRig(rig);mp5=tick(1402,"BG1_MP1");
+    left.grip.position=vr::Attach(mp5.aim,{{},mp5.profile.support_palm,true}).position;left.squeeze=1;
+    auto waiting=tick(1402,"BG1_MP1");
+    Require(!waiting.two_handed && !waiting.slide_grabbed && !waiting.profile.support_ready && ammo.loaded==1,
+            "an early grip cannot anchor to a provisional support pose or its overlapping placeholder bolt");
+    rig.settled=true;rig.action=true;rig.action_at={.04f,.04f,.28f};vr::PublishRig(rig);auto ready=tick(1402,"BG1_MP1");
+    Require(ready.two_handed && ready.support_shift.Length()<1e-5f &&
+            vr::Dot(vr::Rotate(ready.aim.rotation,{0,0,-1}),vr::Rotate(right.aim.rotation,{0,0,-1}))>.99999f,
+            "a fresh early attempt attaches once settled without regripping or reusing old steering offsets");
+    tick(1403,"BG1_PST");auto returned=tick(1402,"BG1_MP1");rig.generation=returned.generation;vr::PublishRig(rig);
+    Require(!tick(1402,"BG1_MP1").two_handed,"a grip carried closed through switching never creates a deferred support attempt");
+    left.squeeze=0;auto new_mp5=tick(1404,"BG1_MP1");rig.generation=new_mp5.generation;rig.settled=false;rig.action=false;vr::PublishRig(rig);
+    new_mp5=tick(1404,"BG1_MP1");left.grip.position=vr::Attach(new_mp5.aim,{{},new_mp5.profile.support_palm,true}).position;
+    left.squeeze=1;tick(1404,"BG1_MP1");left.grip.valid=false;tick(1404,"BG1_MP1");
+    left.grip.valid=true;rig.settled=true;vr::PublishRig(rig);
+    Require(!tick(1404,"BG1_MP1").two_handed,"tracking loss cancels a deferred attempt instead of latching on reacquisition");
+    left.squeeze=0;tick(1404,"BG1_MP1");checking="";
+}
 static void CheckFreshGripHold() {
     checking="BG1_SHG fresh grip";
     auto profile=vr::Profile("BG1_SHG");const auto& grasp=profile.spas_grasp;
@@ -1649,7 +1693,7 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
-    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazineByHand("BG1_SNR",1160);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperContacts();CheckEmptyRegistration();CheckSniperEveryShot();CheckUziForearm();CheckFreshGripHold();CheckSupportHolds();
+    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazineByHand("BG1_SNR",1160);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperContacts();CheckEmptyRegistration();CheckSniperEveryShot();CheckUziForearm();CheckEarlySupportRegistration();CheckFreshGripHold();CheckSupportHolds();
     CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckKick();CheckRevolverFlick();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();

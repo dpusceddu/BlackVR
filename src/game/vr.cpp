@@ -293,14 +293,15 @@ void VrRig(bool begin) {
         if(resting && steady>=10 && settling && !(published.generation==report.generation && still(report.seat,published.seat,report.seat_at,published.seat_at) &&
            still(report.action,published.action,report.action_at,published.action_at) &&
            still(report.palms,published.palms,report.rear_palm,published.rear_palm) &&
-           still(report.palms,published.palms,report.support_palm,published.support_palm))) vr::PublishRig(report);
+           still(report.palms,published.palms,report.support_palm,published.support_palm) && published.settled)) vr::PublishRig(report);
         else if(report.palms && (initial ? rig_palm_steady>=1:steady>=10) && settling &&
-                (initial || !still(true,true,report.rear_palm,published.rear_palm) ||
+                (initial || !published.settled || !still(true,true,report.rear_palm,published.rear_palm) ||
                  !still(true,true,report.support_palm,published.support_palm))) {
             // Two matching shooting-palm samples place a newly visible gun while
             // its support hand/bolt still animate. Preserve any known sockets.
             auto palms=published.generation==report.generation ? published:vr::RigReport{report.generation};
             palms.palms=true;palms.rear_palm=report.rear_palm;palms.support_palm=report.support_palm;
+            palms.settled=steady>=10;
             vr::PublishRig(palms);
         }
     }
@@ -1083,8 +1084,9 @@ void VrTick(X86Context& ctx) {
         const auto& support=interaction.profile.support_palm;
         std::fprintf(output,"feed_open=%.4f,%.4f,%.4f\nrail_axis=%.4f,%.4f,%.4f\nrail_travel=%.4f\npump=%d\nmanual_pump=%d\n",
                      open.x,open.y,open.z,rail.axis.x,rail.axis.y,rail.axis.z,rail.travel,interaction.profile.pump,interaction.manual_pump);
-        std::fprintf(output,"support=%d\nsupport_palm=%.4f,%.4f,%.4f\nnative_support=%d\nsteer=%d\nsupport_capture=%.3f\nsliding_barrel=%d\ncylinder=%d\n",
-                     interaction.profile.support,support.x,support.y,support.z,interaction.profile.native_support,interaction.profile.steer,
+        std::fprintf(output,"support=%d\nsupport_ready=%d\nsupport_shift=%.4f,%.4f,%.4f\nsupport_palm=%.4f,%.4f,%.4f\nnative_support=%d\nsteer=%d\nsupport_capture=%.3f\nsliding_barrel=%d\ncylinder=%d\n",
+                     interaction.profile.support,interaction.profile.support_ready,interaction.support_shift.x,interaction.support_shift.y,interaction.support_shift.z,
+                     support.x,support.y,support.z,interaction.profile.native_support,interaction.profile.steer,
                      interaction.profile.support_capture,interaction.profile.sliding_barrel,interaction.profile.breech_swing!=0);
         const auto& held=interaction.held;const auto& seated=interaction.profile.feed.seated.rotation;
         if(held.valid) std::fprintf(output,"logic_held=%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",held.position.x,held.position.y,held.position.z,

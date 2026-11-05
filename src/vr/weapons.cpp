@@ -108,6 +108,9 @@ WeaponProfile Profile(const std::string& name) {
         // Fingers and opposing thumb wrap its sides instead of turning the whole
         // hand across the gun. Keep the existing height and fore/aft contact.
         p.support_grasp={{-.2705981f,-.2705981f,.6532815f,.6532815f},{-.0329f,.037f,-.165f},true};
+        // This authored grasp has a measured shooting palm too. An incoming draw
+        // animation must not replace it with a transient hand position.
+        RegisterPalms(p,{.0279f,-.0398f,.0212f},{});
     }
     // BG1_SM3's native support hand is under the receiver 11 cm ahead of the grip, just short of a
     // rifle's fore-end.
@@ -157,7 +160,7 @@ WeaponProfile Profile(const std::string& name) {
     return p;
 }
 void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm) {
-    p.registered=true;p.rear_palm=rear_palm;
+    p.registered=p.support_ready=true;p.rear_palm=rear_palm;
     if(p.support_grasp.valid) {
         p.native_support=false;p.support_palm=rear_palm+p.support_grasp.position;p.steer=true;return;
     }
@@ -219,6 +222,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     static WeaponFrame frame;
     static std::string equipped_name;static uint64_t generation=0;
     static bool action_registered=false;
+    static bool support_pending=false;
     static bool gripped=false,pressed=false,empty_reload=false,racking=false,pump_back=false;
     static Vec3 rack_start;
     static bool spent=false; // a fired shell waits in a hand-worked pump's chamber
@@ -272,6 +276,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     if(id!=frame.id || name!=equipped_name) {
         equipped_name=name;frame={};frame.id=id;frame.generation=++generation;frame.profile=Profile(name);mechanics={};drop={};
         action_registered=false;
+        support_pending=false;support_x=support_y=support_along=support_span=0;
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
         empty_reload=racking=pump_back=spent=leaving=suppressor_held=suppressor_leaving=false;held_rounds=-1;barrel_push=0;rehold=false;
         p90_grasp={};p90_extraction_peak=-1;
@@ -301,7 +306,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
                 if(profile.bolt_action) profile.rail.rest=profile.rail.rest+SniperGrasp{}.handle_offset;
                 action_registered=true;
             }
-            if(seen.palms) RegisterPalms(profile,seen.rear_palm,seen.support_palm);
+            if(seen.palms && (seen.settled || !profile.support_ready)) {
+                RegisterPalms(profile,seen.rear_palm,seen.support_palm);
+                profile.support_ready=seen.settled;
+            }
         }
     }
     auto finish=[&] {
@@ -341,6 +349,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         // A pump is worked by the supporting hand, which keeps holding through the stroke.
         frame.two_handed=frame.two_handed && (frame.can_fire || ((frame.profile.pump || frame.profile.bolt_action) && frame.phase==ReloadPhase::NeedsRack));
         frame.slide_grabbed=racking;
+        if(!gripped || racking || suppressor_held || frame.magazine_in_hand) support_pending=false;
         bool spas=frame.profile.spas_grasp.enabled;
         frame.left_shape=frame.magazine_in_hand || suppressor_held ? (spas ? HandShape::Shell:HandShape::Magazine):
             racking ? (spas ? HandShape::Pump:HandShape::Slide):
@@ -372,7 +381,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(frame.profile.registered) {frame.aim.valid=false;frame.two_handed=false;}
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=false;
-        racking=pump_back=suppressor_held=false;mechanics.rail={};frame.mechanism_pull=0;steady_known=right_known=false;return finish();
+        racking=pump_back=suppressor_held=support_pending=false;mechanics.rail={};frame.mechanism_pull=0;steady_known=right_known=false;return finish();
     }
     const auto& right=tracking.hands[1];const auto& left=tracking.hands[0];
     Vec3 rail_hand=frame.profile.bolt_action ? SniperActionPoint(SniperGrasp{},left.grip):left.grip.position;
@@ -458,6 +467,15 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         frame.phase=ReloadPhase::NeedsRack;racking=false;mechanics.rail={};spent=true;
     }
     bool supported=frame.two_handed;
+    // Remember a fresh attempt made during placement, but never carry a closed
+    // grip from the previous weapon or from another interaction into a hold.
+    if(grab && frame.profile.support && !frame.profile.support_ready && !frame.profile.pistol_grasp.enabled) {
+        support_pending=true;
+        if(frame.profile.registered) grab=false; // a provisional placement cannot classify the attempt either
+    }
+    if(support_pending && frame.profile.support_ready && grip && left.grip.valid) {
+        grab=true;support_pending=false; // replay once against the settled support, magazine and action
+    }
     // How far the held ammunition is from a ready gun's seated magazine, which a hand there can take out
     // where the gun's magazine comes out by hand.
     auto magazine_reach=[&] {
@@ -556,16 +574,17 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         const auto& profile=frame.profile;
         auto span=left.grip.position-right.grip.position; // the rear palm sits on the right grip
         bool phase=frame.phase==ReloadPhase::Ready || ((profile.pump || profile.bolt_action) && frame.phase==ReloadPhase::NeedsRack);
-        bool hold=profile.support && left.grip.valid && grip && phase;
+        bool hold=profile.support && profile.support_ready && left.grip.valid && grip && phase;
         // Only a fresh grip takes hold: a hand still closed from pushing ammunition home must open first.
         if(hold && !supported) {
             auto local=Rotate(Conjugate(frame.aim.rotation),span);
             auto palm=profile.support_palm-profile.rear_palm;
             support_along=std::clamp(local.z-palm.z,-profile.support_ahead,0.f);
             float to_support=(local-(palm+Vec3{0,0,support_along})).Length();
-            hold=(grab || rehold) && to_support<profile.support_capture && !nearer_action(to_support);
+            hold=(grab || rehold || support_pending) && to_support<profile.support_capture && !nearer_action(to_support);
             support_x=local.x;support_y=local.y;support_span=span.Length();
         }
+        if(profile.support_ready) support_pending=false;
         frame.two_handed=hold;rehold=false;
         // A held barrel follows the hand pushing it forward, by how far the hands have moved apart, and
         // opens the breech 80% of the way out. It is locked while loaded, as a pump gun's action is, unless
@@ -599,7 +618,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         // An unregistered gun (the authored pistol) aims with the right hand alone.
         steady();
         const auto& support=frame.profile.support_palm;
-        bool hold=frame.profile.support && left.grip.valid && grip && frame.phase==ReloadPhase::Ready;
+        bool hold=frame.profile.pistol_grasp.enabled && frame.profile.support && left.grip.valid && grip && frame.phase==ReloadPhase::Ready;
         if(hold && !supported) hold=grab && (relative-support).Length()<frame.profile.support_capture && !nearer_action((relative-support).Length());
         frame.two_handed=hold;
         if(hold) {
@@ -609,7 +628,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             frame.left_hand={Multiply(frame.aim.rotation,{-.38268343f,0,0,.92387953f}),Attach(frame.aim,{{},support,true}).position,true};
         }
     }
-    if(!left.grip.valid) {racking=pump_back=false;mechanics.rail={};frame.mechanism_pull=0;return finish();}
+    if(!left.grip.valid) {racking=pump_back=support_pending=false;mechanics.rail={};frame.mechanism_pull=0;return finish();}
     if(!frame.manual || ammo.capacity<1 || ammo.capacity>500) return finish();
     // The release-near-the-well path keeps its offsets relative to the right grip.
     if(frame.profile.registered) relative=Rotate(Conjugate(frame.aim.rotation),
