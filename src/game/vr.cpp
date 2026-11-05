@@ -131,6 +131,7 @@ struct DrawnRig {
     vr::Vec3 support_knuckle,support_tip,support_curl; // the Uzi's drawn grasp, in the gun frame
     bool tracked_wrist=false,left_fingers=false;
     vr::Vec3 left_wrist_error,left_grip_y,left_grip_z,left_middle_direction;
+    bool charging_handle=false;vr::Vec3 action_at;
     vr::Vec3 held_at,held_y,held_z;      // drawn primary ammunition: origin and axes
     vr::Vec3 hand_at,hand_y,hand_z;      // the same in the left controller's grip frame
     vr::Vec3 seat_at,seat_y,seat_z;      // the same while the native rig draws it inserted
@@ -576,6 +577,9 @@ void VrRig(bool begin) {
             drawn.left_middle_direction=vr::Normalized(vr::Position(vr::Product(bone(support_tip),inverse_wrist))-
                 vr::Position(vr::Product(bone(support_mid),inverse_wrist)));
         }
+    }
+    if(gun.profile.p90_grasp.enabled) for(uint32_t i=0;i<count;i++) if(drawn_bone(int(i)) && slide_bone(bone_names[i])) {
+        drawn.charging_handle=true;drawn.action_at=local(int(i));break;
     }
     if(breech_bone>=0) {
         vr::Vec3 y,z;local_axes(breech_bone,y,z);
@@ -1069,6 +1073,7 @@ void VrTick(X86Context& ctx) {
                 vec("drawn_left_grip_y",drawn.left_grip_y);vec("drawn_left_grip_z",drawn.left_grip_z);
             }
             if(drawn.left_fingers) vec("drawn_left_middle_direction",drawn.left_middle_direction);
+            if(drawn.charging_handle) vec("drawn_action",drawn.action_at);
             if(drawn.held) {
                 vec("drawn_held",drawn.held_at);vec("drawn_held_y",drawn.held_y);vec("drawn_held_z",drawn.held_z);
                 vec("drawn_hand",drawn.hand_at);vec("drawn_hand_y",drawn.hand_y);vec("drawn_hand_z",drawn.hand_z);

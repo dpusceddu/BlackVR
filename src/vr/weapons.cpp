@@ -11,6 +11,9 @@ std::mutex weapon_lock;
 std::atomic<bool> aim_smoothing{true};
 WeaponFrame published;
 RigReport rig_report;
+// Put the P90 wrist outside the left face so its fist meets the exposed front
+// of the charging handle, rather than the animation bone's internal pivot.
+constexpr Vec3 kP90ChargingWrist{-.060f,-.045f,.030f};
 Vec3 Unit(Vec3 v) {float length=v.Length();return length>.00001f ? v*(1/length) : Vec3{0,0,-1};}
 Quat FromTo(Vec3 a,Vec3 b) {
     a=Unit(a);b=Unit(b);float dot=a.x*b.x+a.y*b.y+a.z*b.z;
@@ -82,6 +85,7 @@ WeaponProfile Profile(const std::string& name) {
         // Insertion follows an 8 cm path 30 degrees below level; extraction is free.
         p.feed_axis={0,-.5f,-.8660254f};p.feed_travel=.08f;p.feed.capture_radius=.06f;
         p.p90_grasp.enabled=true;p.item_from_hand=p.p90_grasp.magazine_from_hand;
+        p.mechanism={0,.0749f,-.0516f};
         p.feed.open.valid=p.feed.seated.valid=true;
     }
     if(code=="MP1") {
@@ -138,6 +142,7 @@ WeaponProfile Profile(const std::string& name) {
     else if(p.socketed) {p.magazine=SocketEntry(p.feed);p.mechanism=p.rail.rest;}
     // A sliding breech closes the way it opened.
     if(p.breech && p.action) {float length=p.breech_shift.Length();p.rail={p.mechanism+p.breech_shift,p.breech_shift*(-1/length),length};}
+    if(p.p90_grasp.enabled) {p.rail.rest=p.rail.rest+kP90ChargingWrist;p.rail.grab_radius=.14f;p.rail.retention_radius=.20f;}
     return p;
 }
 void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm) {
@@ -276,7 +281,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             if(profile.rig_seat && seen.seat && !mechanics.socket.captured) {
                 SeatSocket(profile.feed,seen.seat_at+profile.breech_shift,profile.feed_axis,profile.feed_travel);profile.magazine=seen.seat_at;
             }
-            if(profile.rig_seat && seen.action && !mechanics.rail.held) {profile.mechanism=seen.action_at;profile.rail.rest=seen.action_at+profile.breech_shift;}
+            if(profile.rig_seat && seen.action && !mechanics.rail.held) {
+                profile.mechanism=seen.action_at;profile.rail.rest=seen.action_at+profile.breech_shift;
+                if(profile.p90_grasp.enabled) profile.rail.rest=profile.rail.rest+kP90ChargingWrist;
+            }
             if(seen.palms) RegisterPalms(profile,seen.rear_palm,seen.support_palm);
         }
     }
