@@ -4201,7 +4201,7 @@ bool VulkanBackend::CompositeScope(const Surface& front, Image* (&eyes)[2]) {
         vr::Vec3 axes[3];
         for (int k = 0; k < 3; k++) axes[k] = vr::Rotate(to_lens, vr::Rotate(eye.pose.rotation, {k == 0 ? 1.f : 0, k == 1 ? 1.f : 0, k == 2 ? 1.f : 0}));
         // A real scope's exit pupil: the picture darkens as the eye leaves the axis or backs away from the lens.
-        float bright = (1 - smooth(.008f, .025f, std::hypot(at.x, at.y))) * (1 - smooth(.10f, .16f, at.z)) * smooth(-.01f, .01f, at.z);
+        float bright = (1 - smooth(.008f, .025f, std::hypot(at.x, at.y))) * vr::ScopeEyeRelief(at.z);
         const float p[20] = {std::tan(eye.left), std::tan(eye.right), std::tan(eye.up), std::tan(eye.down),
                              at.x, at.y, at.z, scope_.radius,
                              axes[0].x, axes[0].y, axes[0].z, scope_.apparent,

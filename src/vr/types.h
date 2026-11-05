@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -65,6 +66,12 @@ struct ScopeView {
     float at_eye=0;     // 0 to 1, how squarely an eye sits behind the eyepiece; the picture is drawn above 0
     bool valid=false;
 };
+// Shared by automatic aim and the lens compositor: full light to 16 cm behind
+// the eyepiece, fading out by 22 cm. Crossing the lens still hides the picture.
+inline float ScopeEyeRelief(float behind) {
+    auto smooth=[](float a,float b,float x) {float t=std::clamp((x-a)/(b-a),0.f,1.f);return t*t*(3-2*t);};
+    return (1-smooth(.16f,.22f,behind))*smooth(-.01f,.01f,behind);
+}
 void SetScope(const ScopeView& view);
 ScopeView ReadScope();
 // A drawn gun's mesh part modelled on its left side only, by the address of its vertex data, and the plane through

@@ -35,6 +35,28 @@ static void CheckSniperZoom() {
     Require(zoom.AimStep(true,1)==1 && zoom.Magnification(2,4)==2,"the native toggle can still select low zoom again");
     Require(zoom.AimStep(false,0)==0 && zoom.AimStep(true,0)==1,"low zoom also survives leaving the scope");
 }
+static void CheckSniperEyeRelief() {
+    checking="BG1_SNR scope eye distance";
+    vr::WeaponFrame rifle;rifle.profile=vr::Profile("BG1_SNR");rifle.aim={{},{.1f,1.4f,-.4f},true};
+    for(float yaw:{0.f,.8f,-1.2f}) {
+        rifle.aim.rotation={0,std::sin(yaw*.5f),0,std::cos(yaw*.5f)};
+        auto lens=vr::Attach(rifle.aim,{{},rifle.profile.muzzle+rifle.profile.eyepiece,true});
+        auto view=[&](vr::Vec3 offset) {
+            vr::Pose head{lens.rotation,lens.position+vr::Rotate(lens.rotation,offset),true};
+            return vr::Scope(rifle,head,5);
+        };
+        Require(view({.032f,0,.07f}).at_eye>.999f && view({.032f,0,.16f}).at_eye>.999f,
+            "the aligned eye has a full picture from 7 to 16 cm");
+        Require(view({.032f,0,.18f}).at_eye>.5f && vr::ScopeEyeRelief(.18f)>.5f,
+            "the picture and automatic aim remain active at 18 cm");
+        Require(view({.032f,0,.20f}).at_eye>0 && view({.032f,0,.20f}).at_eye<.5f,
+            "the extended eye relief fades smoothly towards its limit");
+        Require(view({.032f,0,.23f}).at_eye==0 && vr::ScopeEyeRelief(.23f)==0,
+            "both rendering and automatic aim stop beyond 22 cm");
+        Require(view({.032f,0,-.02f}).at_eye==0 && view({.12f,0,.18f}).at_eye==0,
+            "an eye in front of the lens or away from the axis still cannot see the picture");
+    }
+}
 // Ammunition at a distance in metres along its insertion path (negative: outside the gun).
 static vr::Pose FeedAt(const vr::Socket& feed,const vr::Pose& gun,float metres) {
     return vr::SocketPose(feed,gun,metres/vr::SocketTravel(feed));
@@ -1696,7 +1718,7 @@ int main(int argc,char** argv) {
     Require(ml.m[15]>0 && ml.m[12]/ml.m[15]>0 && mr.m[12]/mr.m[15]<0,"weapon reticle has correct stereo depth");
     marker.position.x=2;ml=vr::ObjectClip(marker,left);mr=vr::ObjectClip(marker,right);
     Require(ml.m[12]/ml.m[15]>.1f && mr.m[12]/mr.m[15]>.1f,"weapon reticle moves off the center of both eyes");
-    CheckSniperZoom();CheckPistolGrasp();
+    CheckSniperZoom();CheckSniperEyeRelief();CheckPistolGrasp();
     // The first level's arsenal: pistol, SPAS, AK, Uzi and RPG.
     for(auto name:{"BG1_PST","BG1_SHG","BG1_AK1","BG1_SMG","BG1_RPG","BG1_MGN","BG1_GRL","BG1_RM1"}) CheckSocketForgiveness(name);
     CheckLiveReload("BG1_PST",70,{0,30,15});CheckLiveReload("BG1_SHG",71,{0,12,6});

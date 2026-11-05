@@ -516,6 +516,14 @@ class Run:
                        abs(float(s['zoom']) - high) < .01 and abs(float(s['native_zoom']) - high) < .1,
                        f'picture {s["zoom"]}, native {s["native_zoom"]}')
         self.p.snapshot(self.out / f'{weapon}-scope-high.bmp')
+        for distance in (.18, .20, .23):
+            self.p.right.pose.position = add(at_eye, (0, 0, .07 - distance)); s = self.p.step(1.8)
+            seen = float(s['scope_at_eye'])
+            self.check(weapon, f'scope eye relief at {distance*100:.0f} cm',
+                       (seen > .5 if distance == .18 else 0 < seen < .5 if distance == .20 else seen == 0),
+                       f'visibility {seen:.3f}, zoom {s["zoom"]}')
+            if distance == .18: self.p.snapshot(self.out / f'{weapon}-scope-18cm.bmp')
+        self.p.right.pose.position = at_eye; s = self.p.step(1.8)
         before = int(s['clip']); self.p.right.trigger = .9; self.p.step(.3); self.p.right.trigger = 0; s = self.p.step(1.6)
         self.check(weapon, 'scoped shot keeps the selected zoom', int(s['clip']) == before-1 and abs(float(s['scope_field']) - high_field) < .0002)
         self.p.right.pose.position = add(at_eye, (0, -.25, 0)); self.p.step()

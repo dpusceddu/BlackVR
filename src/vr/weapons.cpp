@@ -186,7 +186,7 @@ ScopeView Scope(const WeaponFrame& weapon,const Pose& head,float zoom) {
     for(float side:{-.032f,.032f}) {
         auto eye=Rotate(Conjugate(view.eyepiece.rotation),head.position+Rotate(head.rotation,{side,0,0})-view.eyepiece.position);
         float behind=eye.z,off=std::hypot(eye.x,eye.y);
-        view.at_eye=std::max(view.at_eye,(1-smooth(.015f,.045f,off))*(1-smooth(.10f,.16f,behind))*smooth(-.01f,.01f,behind));
+        view.at_eye=std::max(view.at_eye,(1-smooth(.015f,.045f,off))*ScopeEyeRelief(behind));
     }
     view.valid=true;
     return view;
