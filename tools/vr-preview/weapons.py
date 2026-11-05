@@ -345,8 +345,26 @@ class Run:
                        f'grasp miss {miss}; drawn half-stroke {moved}; wrist follows controller; rounds {before}->{s["clip"]}')
         self.relax()
 
+    def p90_grip_choice(self, weapon):
+        """Distinguish optional racks from bracing while both actions are available."""
+        for miss in [(-.025, .025, .005), (-.04, .03, 0), (-.02, .04, .005)]:
+            s = self.relax(); gun = s.pose('drawn_aim'); before = int(s['clip'])
+            start = gun.apply(add(s.vec('support_palm'), miss))
+            self.p.left = Hand(start, gun.rotation); self.p.step(); self.p.left.grip = 1; s = self.p.step()
+            grabbed = s.flag('slide_grabbed') and not s.flag('two_handed') and s['clip'] == str(before)
+            self.p.snapshot(self.out / 'BG1_P90-optional-rack-reach.bmp')
+            self.p.left = Hand(add(start, qrot(gun.rotation, (0, 0, .10))), gun.rotation, grip=1); s = self.p.step()
+            self.check(weapon, f'optional rack above and left {miss}', grabbed and s.flag('can_fire') and int(s['clip']) == before-1,
+                       'the handle wins this reach while the foregrip is enabled; one round ejected')
+        for miss in [(0, 0, 0), (-.03, 0, 0), (0, .03, 0), (-.02, .02, 0)]:
+            s = self.relax(); gun = s.pose('drawn_aim'); start = gun.apply(add(s.vec('support_palm'), miss))
+            self.p.left = Hand(start, gun.rotation); self.p.step(); self.p.left.grip = 1; s = self.p.step()
+            self.check(weapon, f'foregrip centre stays available {miss}', s.flag('two_handed') and not s.flag('slide_grabbed'),
+                       'support wins the centre and reaches up to 3 cm off it')
+        self.relax()
+
     def magazine(self, weapon):
-        if weapon == 'BG1_P90': self.p90_magazine(weapon); self.p90_charging_handle(weapon)
+        if weapon == 'BG1_P90': self.p90_magazine(weapon); self.p90_charging_handle(weapon); self.p90_grip_choice(weapon)
         if weapon == 'BG1_MP1':
             s = self.relax(); gun = s.pose('drawn_aim'); before = int(s['clip']); reserve = int(s['reserve'])
             contact = gun.apply(add(s.vec('drawn_seat'), (0, -.08, -.07)))

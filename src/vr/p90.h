@@ -26,4 +26,14 @@ inline Pose P90MagazineGrasp(const Pose& hand,const Pose& magazine) {
     auto inverse=Conjugate(hand.rotation);
     return {Multiply(inverse,magazine.rotation),Rotate(inverse,magazine.position-hand.position),hand.valid && magazine.valid};
 }
+// Separate the foregrip's centre from the handle above and to its left. Keep a
+// forgiving side reach for the handle even when it is nearer the support palm.
+inline bool P90BoltPriority(const Pose& gun,const Pose& hand,Vec3 support,const Rail& rail,float to_support) {
+    if(to_support<=.035f) return false;
+    float distance=ReadRail(rail,gun,hand.position).distance;
+    if(distance>=rail.grab_radius) return false;
+    auto at=Rotate(Conjugate(gun.rotation),hand.position-gun.position);
+    bool handle_side=at.y>support.y+.02f && at.x<support.x-.01f;
+    return handle_side || distance<to_support;
+}
 } // namespace vr

@@ -604,6 +604,41 @@ static void CheckUziBoltRest() {
     }
     checking="";
 }
+static void CheckP90GripChoice() {
+    checking="P90 bolt and support choice";uint32_t id=1120;
+    const vr::Vec3 reaches[]={{-.025f,.025f,.005f},{-.04f,.03f,0},{-.02f,.04f,.005f},
+        {},{.03f,0,0},{-.03f,0,0},{0,.03f,0},{0,-.03f,0},{0,0,.03f},{0,0,-.03f},{-.02f,.02f,0}};
+    for(auto turn:{vr::Quat{},vr::Multiply(Turn({0,1,0},.7f),Turn({1,0,0},-.4f))})
+    for(int choice=0;choice<11;choice++) {
+        vr::Tracking t;t.active=t.focused=true;t.head={{},{0,1.65f,0},true};
+        auto& right=t.hands[1];auto& left=t.hands[0];right.aim=right.grip={turn,{.18f,1.32f,-.32f},true};
+        left.grip={{},{-.3f,1.1f,-.15f},true};vr::Ammunition ammo{100,300,100};++id;
+        auto tick=[&] {t.display_seconds+=.05;return vr::UpdateWeapon(id,"BG1_P90",t,ammo);};
+        auto first=tick();vr::RigReport rig{first.generation,true,true,true};rig.seat_at={0,.0757f,-.0871f};
+        rig.action_at={0,.0749f,-.0516f};rig.rear_palm={.0219f,-.0330f,.0814f};rig.support_palm={-.0212f,-.0421f,-.0560f};vr::PublishRig(rig);
+        auto ready=tick();auto gun=ready.aim;auto rest=ready.profile.rail.rest;
+        auto start=vr::Attach(gun,{{},ready.profile.support_palm+reaches[choice],true}).position;
+        left.grip={turn,start,true};tick();left.squeeze=1;auto grabbed=tick();
+        if(choice<3) {
+            Require(grabbed.slide_grabbed && !grabbed.two_handed && !grabbed.magazine_in_hand,
+                "an upper-left P90 reach selects optional racking even when closer to the foregrip");
+            left.grip.position=start+vr::Rotate(turn,{0,0,.10f});auto full=tick();
+            Require(full.can_fire && ammo.loaded==99 && ammo.reserve==300,
+                "an assisted optional P90 rack ejects exactly one live round");
+        } else {
+            Require(grabbed.two_handed && !grabbed.slide_grabbed && ammo.loaded==100,
+                "P90 reaches within 3 cm of the support palm reliably brace the gun");
+            left.grip.position=vr::Attach(gun,{{},rest,true}).position;
+            Require(tick().two_handed && ammo.loaded==100,"a held P90 brace does not turn into a rack when the hand drifts");
+            left.squeeze=0;tick();left.squeeze=1;
+            Require(tick().slide_grabbed && !vr::ReadWeapon().two_handed,"opening and closing at the P90 handle deliberately changes grasp");
+        }
+        rig.action_at=rig.action_at+vr::Vec3{0,-.04f,.08f};vr::PublishRig(rig);left.squeeze=0;auto settled=tick();
+        Require((settled.profile.rail.rest-rest).Length()<1e-5f,
+            "native P90 action poses do not drag the calibrated handle target towards the support grip");
+    }
+    checking="";
+}
 static void CheckP90ChargingHandle() {
     checking="P90 exposed charging handle";uint32_t id=980;
     for(auto turn:{vr::Quat{},vr::Multiply(Turn({0,1,0},.4f),Turn({1,0,0},-.3f))})
@@ -1529,7 +1564,7 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
-    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckUziBoltRest();CheckSniperEveryShot();CheckUziForearm();CheckFreshGripHold();CheckSupportHolds();
+    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperEveryShot();CheckUziForearm();CheckFreshGripHold();CheckSupportHolds();
     CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckKick();CheckRevolverFlick();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();

@@ -285,7 +285,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
                 SeatSocket(profile.feed,seen.seat_at+profile.breech_shift,profile.feed_axis,profile.feed_travel);profile.magazine=seen.seat_at;
             }
             if(profile.rig_seat && seen.action && !mechanics.rail.held && equipped_name!="BG1_SMG" &&
-               !(profile.bolt_action && profile.registered)) {
+               !((profile.bolt_action || profile.p90_grasp.enabled) && profile.registered)) {
                 profile.mechanism=seen.action_at;profile.rail.rest=seen.action_at+profile.breech_shift;
                 if(profile.p90_grasp.enabled) profile.rail.rest=profile.rail.rest+kP90ChargingWrist;
             }
@@ -461,8 +461,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     auto nearer_action=[&](float to_support) {
         const auto& profile=frame.profile;
         float magazine=magazine_reach();
+        bool bolt_nearer=p90.enabled ? P90BoltPriority(frame.aim,left.grip,profile.support_palm,profile.rail,to_support):
+            ReadRail(profile.rail,frame.aim,left.grip.position).distance<to_support;
         return (profile.socketed && profile.action && !profile.pump && !profile.breech &&
-                ReadRail(profile.rail,frame.aim,left.grip.position).distance<to_support) ||
+                bolt_nearer) ||
             (magazine<.07f && magazine<to_support);
     };
     // The suppressor: a fresh grip anywhere along the fitted tube, clear of the support palm and nearer the
