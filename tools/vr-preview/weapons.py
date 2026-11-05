@@ -92,6 +92,7 @@ class Run:
             local = sub(s.pose('drawn_aim').local(s.pose('drawn_left').position), rear); return local[0], local[1]
         held_across = across(s)
         worst_aim = worst_grip = worst_drawn = 0.0
+        uzi_grasp = []
         for k in range(12):
             t = k / 11
             rotation = qeuler(25 * math.sin(2 * math.pi * t), 12 * math.sin(4 * math.pi * t), 6 * math.sin(6 * math.pi * t))
@@ -114,6 +115,11 @@ class Run:
             palm = add(s.vec('drawn_support_error'), drawn.local(s.pose('drawn_left').position))
             pump = s.flag('pump') and s.get('reload_phase') != 'ready'
             if not pump: worst_drawn = max(worst_drawn, length(sub(palm, support)))
+            if weapon == 'BG1_SMG':
+                if all(key in s for key in ('drawn_support_knuckle', 'drawn_support_tip', 'drawn_support_curl')):
+                    knuckle, tip, curl = (s.vec(key) for key in ('drawn_support_knuckle', 'drawn_support_tip', 'drawn_support_curl'))
+                    uzi_grasp.append(curl[1] > .95 and tip[1] - knuckle[1] > .025 and .01 < knuckle[0] < .04 and .02 < tip[0] < .05)
+                else: uzi_grasp.append(False)
         self.check(weapon, 'support holds while gripped', True, '12 frames of aiming and shouldering with the left hand up to 15 cm off the support palm')
         if s.flag('registered'):
             self.check(weapon, 'grip stays on the controller while braced', worst_grip < GRIP_TOLERANCE, f'drawn rear palm up to {worst_grip*100:.1f} cm from the right grip')
@@ -122,6 +128,9 @@ class Run:
         else:
             self.check(weapon, 'shooting hand aims alone', worst_aim < 1, f'up to {worst_aim:.1f} degrees from the right controller')
         self.check(weapon, 'drawn support hand stays on the gun', worst_drawn < SUPPORT_TOLERANCE, f'drawn palm up to {worst_drawn*100:.1f} cm from the support palm')
+        if weapon == 'BG1_SMG':
+            self.check(weapon, 'support fingers wrap the fore-end', len(uzi_grasp) == 12 and all(uzi_grasp),
+                       'drawn fingers curl up the right side in all 12 poses; palm faces into the fore-end')
         self.p.left.grip = 0.0; s = self.p.step()
         self.check(weapon, 'opening the grip lets go', not s.flag('two_handed'), s.get('two_handed', ''))
         self.p.left = Hand(REST); self.p.step()

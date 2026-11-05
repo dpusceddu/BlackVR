@@ -655,10 +655,10 @@ static void CheckPalmRegistration() {
     vr::Vec3 rear{.0279f,-.0398f,.0212f};
     auto uzi=vr::Profile("BG1_SMG");vr::RegisterPalms(uzi,rear,{-.2324f,-.4645f,.2983f});
     Require(uzi.registered && uzi.support && !uzi.native_support && uzi.steer &&
-        (uzi.support_palm-vr::Vec3{0,-.0348f,-.0788f}).Length()<1e-6f,
+        (uzi.support_palm-vr::Vec3{-.02f,-.0348f,-.0788f}).Length()<1e-6f,
         "the Uzi is braced below its fore-end, behind the generic barrel grasp");
     vr::RegisterPalms(uzi,rear+vr::Vec3{.01f,0,.02f},{0,0,-.3f});
-    Require(!uzi.native_support && (uzi.support_palm-vr::Vec3{.01f,-.0348f,-.0588f}).Length()<1e-6f,
+    Require(!uzi.native_support && (uzi.support_palm-vr::Vec3{-.01f,-.0348f,-.0588f}).Length()<1e-6f,
         "native rig refinement carries the Uzi fore-end grasp with its shooting palm");
     auto glock=vr::Profile("BG1_GK1");vr::RegisterPalms(glock,rear,{-.2324f,-.4645f,.2983f});
     Require(glock.support && !glock.native_support && !glock.steer,"a pistol is braced beside its grip and aimed with the shooting hand");
@@ -666,6 +666,46 @@ static void CheckPalmRegistration() {
     Require(rpg.native_support && rpg.steer,"a launcher's native support palm steers");
     auto ak=vr::Profile("BG1_AK1");
     Require(ak.native_support && ak.steer,"the rifle fore-end steers");
+    checking="";
+}
+static void CheckUziForeendHand() {
+    checking="Uzi fore-end hand";
+    // Native wrist-space joint positions, including the absent little-finger tip.
+    const vr::Vec3 positions[]={
+        {-.0817f,-.0324f,-.0017f},{-.1025f,-.0326f,.0234f},{-.0996f,-.0326f,.0451f},
+        {-.0854f,-.0112f,-.0015f},{-.1062f,-.0114f,.0236f},{-.1033f,-.0113f,.0453f},
+        {-.0832f,.0085f,.0024f},{-.1030f,.0083f,.0264f},{-.1002f,.0083f,.0471f},
+        {-.0797f,.0263f,.0083f},{-.0945f,.0262f,.0262f},{},
+        {-.0130f,-.0251f,.0086f},{-.0404f,-.0600f,.0135f},{-.0728f,-.0601f,.0165f}};
+    std::array<vr::Matrix,15> reference;
+    for(int i=0;i<15;i++) {reference[i]=vr::Matrix::Identity();vr::Position(reference[i],positions[i]);}
+    auto original=reference;constexpr unsigned all=(1u<<15)-1,missing_tip=all^(1u<<11);
+    Require(vr::CompleteUziFingers(reference,missing_tip),"the Uzi's 14 visible joints can form a grasp");
+    for(int i=0;i<15;i++) if(i!=11)
+        Require(reference[i].m==original[i].m,"completing the reference preserves every visible native joint");
+    Require(!vr::CompleteUziFingers(reference,all) && !vr::CompleteUziFingers(reference,missing_tip^(1u<<4)),
+        "the Uzi completion applies only to its one absent little-finger tip");
+    auto closed=vr::PoseHandFingers(reference,vr::HandShape::Support,1);
+    auto profile=vr::Profile("BG1_SMG");vr::RegisterPalms(profile,{.0279f,-.0398f,.0212f},{});
+    auto wrist=vr::TrackedWristBasis();
+    auto direction=[&](vr::Vec3 v) {
+        auto& m=wrist.m;
+        vr::Vec3 player{v.x*m[0]+v.y*m[4]+v.z*m[8],v.x*m[1]+v.y*m[5]+v.z*m[9],v.x*m[2]+v.y*m[6]+v.z*m[10]};
+        return vr::Rotate(profile.support_grasp.rotation,{-player.x,player.y,-player.z});
+    };
+    Require(direction({-1,0,0}).x>.999f && direction({0,0,1}).y>.999f && direction({0,-1,0}).z<-.999f,
+        "Uzi fingers run across the fore-end and curl up towards it, with the thumb forward");
+    auto palm=vr::Position(closed[3])*.5f;
+    auto placed=[&](int joint) {return profile.support_palm+direction(vr::Position(closed[joint])-palm);};
+    auto knuckle=placed(3),tip=placed(5),middle=placed(4);
+    Require(knuckle.x>.020f && knuckle.x<.026f && tip.x>.023f && tip.x<.043f && tip.y>0 && middle.y>knuckle.y,
+        "the middle finger curls up the measured 2.3 cm fore-end side instead of away from the gun");
+    for(int digit=0;digit<5;digit++) for(int joint=0;joint<2;joint++) {
+        int i=digit*3+joint;
+        Require(std::fabs((vr::Position(closed[i+1])-vr::Position(closed[i])).Length()-
+            (vr::Position(reference[i+1])-vr::Position(reference[i])).Length())<1e-5f,
+            "the Uzi grasp preserves finger lengths, including the sparse little finger");
+    }
     checking="";
 }
 // The full live sequence through UpdateWeapon, with a tilted, offset hand and no exact poses.
@@ -1242,6 +1282,6 @@ int main(int argc,char** argv) {
     CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckTopMagazine();CheckFreshGripHold();CheckSupportHolds();
     CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckKick();CheckRevolverFlick();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
-    CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();
+    CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();
     return Finish("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles, suppressor and rig restoration passed");
 }

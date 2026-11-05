@@ -40,7 +40,7 @@ struct WeaponProfile {
     bool registered=false,support=true,native_support=false,steer=false;
     Vec3 rear_palm,support_palm;
     // An authored support palm, relative to the rear palm, with a fixed hand rotation in the gun.
-    // The Uzi has no native fore-end grasp; its sparse finger rig cannot wrap one procedurally.
+    // The Uzi has no native fore-end grasp; rendering poses its 14 visible finger joints while braced.
     Pose support_grasp;
     float support_capture=.12f;
     // How far ahead of the rear palm a native support palm must lie to count as on the gun.

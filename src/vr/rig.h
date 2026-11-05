@@ -79,6 +79,16 @@ inline int HandFingerSlot(std::string_view name) {
         if(name.starts_with(digits[digit]) && name.substr(digits[digit].size())==joints[joint]) return digit*3+joint;
     return -1;
 }
+// The Uzi omits only Finger4_Tip_lft. Supply its reference length from the adjacent
+// finger so its visible middle joint can be posed; no missing bone is drawn or added.
+inline bool CompleteUziFingers(std::array<Matrix,15>& reference,unsigned present) {
+    constexpr unsigned all=(1u<<15)-1,tip=1u<<11;
+    if(present!=(all^tip)) return false;
+    Vec3 middle=Position(reference[10]),direction=Normalized(middle-Position(reference[9]));
+    float length=(Position(reference[8])-Position(reference[7])).Length();
+    reference[11]=reference[10];Position(reference[11],middle+direction*length);
+    return true;
+}
 // Reference matrices are captured in wrist space, so native animation no longer
 // opens the fingers while carrying a magazine. Preserve each phalanx's length.
 inline std::array<Matrix,15> PoseHandFingers(const std::array<Matrix,15>& reference,HandShape shape,float closure) {
