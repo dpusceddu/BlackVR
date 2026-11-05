@@ -103,10 +103,10 @@ WeaponProfile Profile(const std::string& name) {
         // Native reload poses can park this joint away from its rest, beside the
         // support grasp. Keep the measured resting bolt target independent of them.
         p.mechanism={-.0252f,.0545f,-.0757f};
-        // Grasp the rear of the handguard, ahead of the trigger guard. Fingers
-        // curl up its right side, thumb forward; keep their bases behind z=-.18.
-        // The palm sits 2 cm left of the bore so the fingers reach the handguard's side.
-        p.support_grasp={{-.5f,-.5f,.5f,.5f},{-.0479f,.037f,-.165f},true};
+        // The wrist points diagonally forward into the palm under the handguard.
+        // Fingers and opposing thumb wrap its sides instead of turning the whole
+        // hand across the gun. Keep the existing height and fore/aft contact.
+        p.support_grasp={{-.2705981f,-.2705981f,.6532815f,.6532815f},{-.0329f,.037f,-.165f},true};
     }
     // BG1_SM3's native support hand is under the receiver 11 cm ahead of the grip, just short of a
     // rifle's fore-end.

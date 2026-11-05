@@ -915,10 +915,10 @@ static void CheckPalmRegistration() {
     vr::Vec3 rear{.0279f,-.0398f,.0212f};
     auto uzi=vr::Profile("BG1_SMG");vr::RegisterPalms(uzi,rear,{-.2324f,-.4645f,.2983f});
     Require(uzi.registered && uzi.support && !uzi.native_support && uzi.steer &&
-        (uzi.support_palm-vr::Vec3{-.02f,-.0028f,-.1438f}).Length()<1e-6f,
+        (uzi.support_palm-vr::Vec3{-.005f,-.0028f,-.1438f}).Length()<1e-6f,
         "the Uzi is braced on the handguard, above and ahead of the trigger guard");
     vr::RegisterPalms(uzi,rear+vr::Vec3{.01f,0,.02f},{0,0,-.3f});
-    Require(!uzi.native_support && (uzi.support_palm-vr::Vec3{-.01f,-.0028f,-.1238f}).Length()<1e-6f,
+    Require(!uzi.native_support && (uzi.support_palm-vr::Vec3{.005f,-.0028f,-.1238f}).Length()<1e-6f,
         "native rig refinement carries the Uzi fore-end grasp with its shooting palm");
     auto glock=vr::Profile("BG1_GK1");vr::RegisterPalms(glock,rear,{-.2324f,-.4645f,.2983f});
     Require(glock.support && !glock.native_support && !glock.steer,"a pistol is braced beside its grip and aimed with the shooting hand");
@@ -932,12 +932,12 @@ static void CheckUziForearm() {
     checking="Uzi forward forearm";
     for(auto turn:{vr::Quat{},Turn({0,1,0},.7f),Turn({1,0,0},-.4f)})
     for(auto wrist:{vr::Vec3{-.05f,1.3f,-.25f},vr::Vec3{.15f,1.4f,-.65f}}) {
-        auto approach=vr::Rotate(turn,{.8485281f,.2f,-.4898979f});
+        auto approach=vr::Rotate(turn,{.6f,.18f,-.78f});
         auto arm=vr::SolveGraspArm({-.18f,1.42f,.06f},wrist,approach,.25f,.27f);
         auto actual=vr::Rotate(vr::Conjugate(turn),vr::Normalized(arm.wrist-arm.elbow));
-        float angle=std::atan2(-actual.z,actual.x);
-        Require(angle>.43f && angle<.62f && actual.y>.15f,
-            "the Uzi forearm approaches the palm forwards and slightly upwards instead of perpendicular to the gun");
+        Require(actual.z<-.7f && actual.x>.5f && actual.y>.15f &&
+                vr::Dot(vr::Normalized(arm.elbow-arm.shoulder),vr::Normalized(arm.wrist-arm.elbow))>.42f,
+            "the Uzi forearm points into the angled hand without a right-angle elbow bend");
         Require((arm.wrist-wrist).Length()<1e-6f && std::fabs((arm.elbow-arm.shoulder).Length()-.25f)<1e-5f &&
                 std::fabs((arm.wrist-arm.elbow).Length()-.27f)<1e-5f,
             "the Uzi forearm keeps both bone lengths and the existing wrist/palm attachment");
@@ -961,16 +961,16 @@ static void CheckUziForeendHand() {
         Require(reference[i].m==original[i].m,"completing the reference preserves every visible native joint");
     Require(!vr::CompleteUziFingers(reference,all) && !vr::CompleteUziFingers(reference,missing_tip^(1u<<4)),
         "the Uzi completion applies only to its one absent little-finger tip");
-    auto closed=vr::PoseHandFingers(reference,vr::HandShape::Support,1);
     auto profile=vr::Profile("BG1_SMG");vr::RegisterPalms(profile,{.0279f,-.0398f,.0212f},{});
+    auto closed=vr::PoseUziSupportFingers(reference,profile.support_grasp.rotation,profile.support_palm,1);
     auto wrist=vr::TrackedWristBasis();
     auto direction=[&](vr::Vec3 v) {
         auto& m=wrist.m;
         vr::Vec3 player{v.x*m[0]+v.y*m[4]+v.z*m[8],v.x*m[1]+v.y*m[5]+v.z*m[9],v.x*m[2]+v.y*m[6]+v.z*m[10]};
         return vr::Rotate(profile.support_grasp.rotation,{-player.x,player.y,-player.z});
     };
-    Require(direction({-1,0,0}).x>.999f && direction({0,0,1}).y>.999f && direction({0,-1,0}).z<-.999f,
-        "Uzi fingers run across the fore-end and curl up towards it, with the thumb forward");
+    Require(direction({-1,0,0}).x>.7f && direction({-1,0,0}).z<-.7f && direction({0,0,1}).y>.999f && direction({0,-1,0}).z<-.7f,
+        "the Uzi wrist and hand point diagonally forward instead of crosswise");
     auto palm=vr::Position(closed[3])*.5f;
     auto placed=[&](int joint) {return profile.support_palm+direction(vr::Position(closed[joint])-palm);};
     auto knuckle=placed(3),tip=placed(5),middle=placed(4);
@@ -980,14 +980,27 @@ static void CheckUziForeendHand() {
         "the Uzi palm meets the raised handguard instead of sitting under the trigger guard");
     for(int digit=0;digit<4;digit++) {
         auto at=placed(digit*3);
-        Require(at.z>=-.18f && at.z<=-.105f,
-            "all four Uzi fingers sit on the rear handguard, clear of the trigger guard and barrel");
+        Require(at.z>=-.20f && at.z<=-.13f,
+            "the angled Uzi hand stays on the handguard, clear of the trigger guard and barrel");
+        auto pad=placed(digit*3+2);
+        Require(pad.x>.033f && pad.x<.041f && pad.y>.03f && pad.y<.05f,
+            "each Uzi finger wraps the right side while the wrist points forward");
     }
+    auto thumb=placed(14);Require(thumb.x<-.033f && thumb.x>-.041f && thumb.y>.03f,
+        "the Uzi thumb opposes the fingers on the left side instead of clipping through the handguard");
     for(int digit=0;digit<5;digit++) for(int joint=0;joint<2;joint++) {
         int i=digit*3+joint;
         Require(std::fabs((vr::Position(closed[i+1])-vr::Position(closed[i])).Length()-
             (vr::Position(reference[i+1])-vr::Position(reference[i])).Length())<1e-5f,
             "the Uzi grasp preserves finger lengths, including the sparse little finger");
+    }
+    for(float closure:{.25f,.5f,.75f}) {
+        auto pose=vr::PoseUziSupportFingers(reference,profile.support_grasp.rotation,profile.support_palm,closure);
+        for(int digit=0;digit<5;digit++) for(int joint=0;joint<2;joint++) {
+            int i=digit*3+joint;
+            Require(std::fabs((vr::Position(pose[i+1])-vr::Position(pose[i])).Length()-
+                (vr::Position(reference[i+1])-vr::Position(reference[i])).Length())<1e-5f,"closing the Uzi grasp does not stretch finger bones");
+        }
     }
     checking="";
 }

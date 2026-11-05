@@ -50,8 +50,16 @@ inline ArmJoints SolveAttachedArm(Vec3 shoulder,Vec3 target,Vec3 pole,float uppe
 // neither bone stretches and the wrist/palm attachment remains exact.
 inline ArmJoints SolveGraspArm(Vec3 shoulder,Vec3 wrist,Vec3 approach,float upper,float lower) {
     upper=std::clamp(upper,.15f,.45f);lower=std::clamp(lower,.15f,.45f);
-    auto elbow=wrist-Normalized(approach)*lower;
-    return {elbow-Normalized(elbow-shoulder,{0,-1,0})*upper,elbow,wrist};
+    auto forward=Normalized(approach),elbow=wrist-forward*lower;
+    auto upper_axis=Normalized(elbow-shoulder,{0,-1,0});
+    constexpr float cosine=.4226183f,sine=.9063078f; // at most 65 degrees of elbow bend
+    float alignment=Dot(upper_axis,forward);
+    if(alignment<cosine) {
+        auto fallback=Normalized(Cross(forward,std::fabs(forward.y)<.9f ? Vec3{0,1,0}:Vec3{1,0,0}));
+        auto side=Normalized(upper_axis-forward*alignment,fallback);
+        upper_axis=forward*cosine+side*sine;
+    }
+    return {elbow-upper_axis*upper,elbow,wrist};
 }
 inline Matrix RotationOnly(Matrix m) {
     Position(m,{});m.m[3]=m.m[7]=m.m[11]=0;m.m[15]=1;return m;
@@ -129,6 +137,47 @@ inline std::array<Matrix,15> PoseHandFingers(const std::array<Matrix,15>& refere
             result[slot]=Product(RotationOnly(reference[slot]),RotateFromTo(old_direction,direction));
             Position(result[slot],position);
             if(joint<2) position=position+direction*(Position(reference[slot+1])-Position(reference[slot])).Length();
+        }
+    }
+    return result;
+}
+// An angled wrist needs an opposing grasp, not the same crosswise finger curl.
+// Place the fingers and thumb around the two handguard sides with a two-bone
+// solve, preserving the reference lengths and easing from the unclosed pose.
+inline std::array<Matrix,15> PoseUziSupportFingers(const std::array<Matrix,15>& reference,Quat rotation,Vec3 palm_at,float closure) {
+    auto result=PoseHandFingers(reference,HandShape::Support,closure);
+    float t=std::clamp(closure,0.f,1.f);if(t<=0) return result;
+    auto basis=TrackedWristBasis();
+    auto to_gun=[&](Vec3 v) {
+        const auto& m=basis.m;
+        Vec3 player{v.x*m[0]+v.y*m[4]+v.z*m[8],v.x*m[1]+v.y*m[5]+v.z*m[9],v.x*m[2]+v.y*m[6]+v.z*m[10]};
+        return Rotate(rotation,{-player.x,player.y,-player.z});
+    };
+    auto x=to_gun({1,0,0}),y=to_gun({0,1,0}),z=to_gun({0,0,1});
+    auto from_gun=[&](Vec3 v) {return Vec3{Dot(v,x),Dot(v,y),Dot(v,z)};};
+    auto palm=Position(reference[3])*.5f;
+    for(int digit=0;digit<5;digit++) {
+        int first=digit*3;bool thumb=digit==4;float side=thumb ? -1.f:1.f;
+        auto base=to_gun(Position(result[first])-palm);
+        auto middle=to_gun(Position(result[first+1])-palm),tip=to_gun(Position(result[first+2])-palm);
+        Vec3 target{side*.037f-palm_at.x,.04f,base.z-(thumb ? .04f:0.f)};
+        auto end=tip*(1-t)+target*t;
+        float upper=(Position(reference[first+1])-Position(reference[first])).Length();
+        float lower=(Position(reference[first+2])-Position(reference[first+1])).Length();
+        auto axis=Normalized(end-base);float distance=std::clamp((end-base).Length(),std::fabs(upper-lower)+.00001f,upper+lower-.00001f);
+        end=base+axis*distance;
+        auto pole=middle*(1-t)+(base+Vec3{side*.1f,0,0})*t;
+        auto bend=Normalized(pole-base-axis*Dot(pole-base,axis),Normalized(Cross(axis,{0,0,1})));
+        float along=(upper*upper-lower*lower+distance*distance)/(2*distance);
+        middle=base+axis*along+bend*std::sqrt(std::max(0.f,upper*upper-along*along));
+        auto last=Normalized(end-middle);
+        auto old_tip=to_gun({-result[first+2].m[0],-result[first+2].m[1],-result[first+2].m[2]});
+        Vec3 directions[]={Normalized(middle-base),last,Normalized(old_tip*(1-t)+Normalized(last+Vec3{-side*.8f,0,0})*t)};
+        Vec3 positions[]={base,middle,end};
+        for(int joint=0;joint<3;joint++) {
+            int slot=first+joint;Vec3 old_direction{-reference[slot].m[0],-reference[slot].m[1],-reference[slot].m[2]};
+            result[slot]=Product(RotationOnly(reference[slot]),RotateFromTo(old_direction,from_gun(directions[joint])));
+            Position(result[slot],palm+from_gun(positions[joint]));
         }
     }
     return result;

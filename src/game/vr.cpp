@@ -129,6 +129,7 @@ struct DrawnRig {
     vr::Vec3 rear_error,support_error;   // drawn palm minus its controller's grip
     bool support_fingers=false;
     vr::Vec3 support_knuckle,support_tip,support_curl,support_forearm; // the Uzi's drawn grasp, in the gun frame
+    vr::Vec3 support_hand_axis;float support_elbow_cos=-1;
     bool tracked_wrist=false,left_fingers=false;
     vr::Vec3 left_wrist_error,left_grip_y,left_grip_z,left_middle_direction;
     bool charging_handle=false;vr::Vec3 action_at;
@@ -332,6 +333,8 @@ void VrRig(bool begin) {
         if(gun.left_shape!=vr::HandShape::Relaxed) finger_shape=gun.left_shape;
     }
     auto finger_pose=fingers_ready ? vr::PoseHandFingers(finger_reference,finger_shape,gun.hand_closure):finger_reference;
+    if(uzi_support && fingers_ready)
+        finger_pose=vr::PoseUziSupportFingers(finger_reference,gun.profile.support_grasp.rotation,gun.profile.support_palm,gun.hand_closure);
     vr::Matrix posed_left_wrist;
     vr::Matrix arm_delta[2][3];bool arm_valid[2]={};
     static uint32_t calibrated_mesh=0,calibrated_instance=0;static uint64_t calibrated_weapon=0;
@@ -401,13 +404,14 @@ void VrRig(bool begin) {
         auto joints=solve(vr::Position(shoulder_model),vr::Position(desired_w),vr::Position(pole_model),
             (vr::Position(old_e)-vr::Position(old_s)).Length(),(vr::Position(old_w)-vr::Position(old_e)).Length());
         if(!hand && uzi_support) {
-            // Approach the unchanged palm from behind and a little below it:
-            // 30 degrees forward from a sideways forearm, rather than a crosswise arm.
-            auto end=gun.aim;end.position=end.position+vr::Rotate(end.rotation,{.8485281f,.2f,-.4898979f});
+            // Follow the actual wrist-to-palm axis, so changing the elbow cannot
+            // leave the wrist pointing crosswise. The solver also bounds elbow bend.
+            auto hand_axis=vr::Normalized(vr::Position(vr::Product(finger_pose[3],desired_w))-vr::Position(desired_w));
+            auto end=gun.aim;end.position=end.position+vr::Rotate(end.rotation,{0,1,0});
             vr::Matrix origin_model,end_model;
             if(model_pose(gun.aim,origin_model) && model_pose(end,end_model))
                 joints=vr::SolveGraspArm(vr::Position(shoulder_model),vr::Position(desired_w),
-                    vr::Position(end_model)-vr::Position(origin_model),
+                    hand_axis+vr::Normalized(vr::Position(end_model)-vr::Position(origin_model))*.2f,
                     (vr::Position(old_e)-vr::Position(old_s)).Length(),(vr::Position(old_w)-vr::Position(old_e)).Length());
         }
         auto new_s=vr::Product(vr::RotationOnly(old_s),vr::RotateFromTo(vr::Position(old_e)-vr::Position(old_s),joints.elbow-joints.shoulder));
@@ -576,6 +580,8 @@ void VrRig(bool begin) {
     if(uzi_support && fingers_ready && drawn_bone(knuckle[0]) && drawn_bone(support_tip)) {
         drawn.support_fingers=true;drawn.support_knuckle=local(knuckle[0]);drawn.support_tip=local(support_tip);
         drawn.support_forearm=vr::Normalized(local(wrist[0])-local(elbow[0]));
+        drawn.support_hand_axis=vr::Normalized(local(knuckle[0])-local(wrist[0]));
+        drawn.support_elbow_cos=vr::Dot(drawn.support_forearm,vr::Normalized(local(elbow[0])-local(shoulder[0])));
         vr::Vec3 y;local_axes(wrist[0],y,drawn.support_curl);
     }
     if(posed_left && !gun.two_handed && drawn_bone(wrist[0])) {
@@ -1079,6 +1085,8 @@ void VrTick(X86Context& ctx) {
                 vec("drawn_support_knuckle",drawn.support_knuckle);vec("drawn_support_tip",drawn.support_tip);
                 vec("drawn_support_curl",drawn.support_curl);
                 vec("drawn_support_forearm",drawn.support_forearm);
+                vec("drawn_support_hand_axis",drawn.support_hand_axis);
+                std::fprintf(output,"drawn_support_elbow_cos=%.4f\n",drawn.support_elbow_cos);
             }
             if(drawn.tracked_wrist) {
                 vec("drawn_left_wrist_error",drawn.left_wrist_error);
