@@ -174,7 +174,7 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
 | `BG1_GRL` | M203-style sliding barrel (`Shotgun_Pumpgrip`), one grenade, loaded nose first. `Shotgun_Clip` is not ammunition. |
 | `BG1_RPG` | Rocket enters the tube's front, tail first. The rocket's target follows the tracked launcher. |
 | `BG1_P90` | Magazine along the top (rig seat `0,0.0757,-0.0871`). Body-contact pickup and a recorded hand attachment for free extraction. Fresh magazine held across the curled fingers, feed end left when palm down, body centre at the fist point. Insertion path 30 degrees below level, 8 cm travel, caught within 6 cm. Its socket poses are valid tracked poses for the rendered magazine and hand. |
-| `BG1_MP1` | Curved magazine grasp: the body 5.5 cm below and 4.5 cm ahead of its seated pivot lies in the fist. The attachment moves the hand 4.4 cm forward and 4.7 cm down from the borrowed pistol grasp. Pickup still uses the carried-pivot distance and the existing insertion socket. |
+| `BG1_MP1` | Curved magazine grasp: the rear half of the body, 5.5 cm below and 3.5 cm ahead of its seated pivot, lies in the fist. The attachment places the hand 3.4 cm forward and 4.7 cm down from the borrowed pistol grasp. Pickup still uses the carried-pivot distance and the existing insertion socket. |
 | `BG1_SM3` | Native support hand under the receiver, 11 cm ahead (`native_reach` 10 cm). Comes suppressed. |
 | `BG1_AK1`, `BG1_SNR`, `BG1_HVY`, `BG1_P90`, `BG1_MP1`, `BG1_ASR` | Magazine by hand. The AK's `Bullets` bone travels with its magazine. |
 | Others | Rig-seated socket and bolt rail with no weapon-specific geometry. |

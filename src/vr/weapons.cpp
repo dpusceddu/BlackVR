@@ -89,10 +89,10 @@ WeaponProfile Profile(const std::string& name) {
         p.feed.open.valid=p.feed.seated.valid=true;
     }
     if(code=="MP1") {
-        // The exposed curved body is 5.5 cm below and 4.5 cm ahead of its rig
+        // Grasp the exposed curved body 5.5 cm below and 3.5 cm ahead of its rig
         // pivot. Put that in the fist (.035,.010,-.080), rather than gripping
         // the pivot with the pistol offset, behind the visible magazine.
-        p.item_from_hand.position={.035f,.065f,-.035f};
+        p.item_from_hand.position={.035f,.065f,-.045f};
     }
     if(code=="AK1") {
         // Measured from BG1_AK1's native rig in the preview; the live rig report refines them.
