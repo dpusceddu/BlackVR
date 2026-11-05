@@ -97,6 +97,7 @@ Fresh ammunition comes from a pouch at your **left hip**, about 24 cm left of, 5
 3. **Bring it to the well, top first.** It is caught when it's near the opening and roughly lined up. Push it in, or let go once it's caught and it seats itself. The P90's magazine sits on top of the gun: lay it on the top a few centimetres behind its place and slide it forward and down, or lower it straight on.
 4. **After an empty reload, work the action:** grip the slide or bolt and pull it back about 8 cm. On the P90, reach for the exposed charging handle on the left side. Racking a loaded gun throws out the chambered round.
    The sniper rifle also needs this bolt pull after every shot. It ejects the fired case without discarding another live round. You can replace its magazine before cycling the bolt; insertion does not bypass the required pull.
+   Use the front of your left hand to catch the sniper's exposed left-side handle; your wrist can stay clear of the receiver. Its magazine is grabbed around the body below the receiver.
 
 **Shotguns** (SPAS, RM1)
 - Push shells in, crimp end first, at the loading port under the receiver. You can load several before pumping.

@@ -233,7 +233,9 @@ class Run:
 
     def rack(self, weapon, name='rack'):
         s = self.p.state(); gun = s.pose('drawn_aim'); rest = s.vec('action'); axis = s.vec('rail_axis'); travel = float(s['rail_travel'])
+        if weapon == 'BG1_SNR': rest = add(s.vec('drawn_action'), (-.025, -.001, -.028))
         start = add(rest, self.jitter(.03))
+        if weapon == 'BG1_SNR': start = sub(start, (.045, .010, -.120))
         self.p.left = Hand(gun.apply(start), gun.rotation, grip=0); self.p.step()
         trace = []
         for f in (0, .4, .8, 1.25):
@@ -438,6 +440,37 @@ class Run:
                        f'{before}->{s["clip"]}; the spent case costs no extra live round')
         self.relax()
 
+    def sniper_contacts(self, weapon):
+        s = self.relax(); gun = s.pose('drawn_aim'); before = int(s['clip']); reserve = int(s['reserve'])
+        high = gun.apply(add(s.vec('drawn_seat'), (0, .04, 0)))
+        self.p.left = Hand(sub(high, qrot(gun.rotation, (.035, .010, -.080))), gun.rotation); self.p.step()
+        self.p.left.grip = 1; s = self.p.step()
+        self.check(weapon, 'high receiver reach leaves the magazine seated', s['clip'] == str(before) and s.get('reload_phase') == 'ready')
+        for miss in [(0, 0, 0), (-.03, 0, 0)]:
+            s = self.relax(); gun = s.pose('drawn_aim'); before = int(s['clip'])
+            handle = gun.apply(add(s.vec('drawn_action'), (-.025, -.001, -.028)))
+            start = sub(add(handle, qrot(gun.rotation, miss)), qrot(gun.rotation, (.045, .010, -.120)))
+            self.p.left = Hand(start, gun.rotation); self.p.step(); self.p.left.grip = 1; s = self.p.step()
+            actual = frame(s.vec('drawn_left_grip_y'), s.vec('drawn_left_grip_z'))
+            expected = (s.pose('drawn_aim').inverse() * self.p.left.pose).rotation
+            grabbed = s.flag('slide_grabbed') and not s.flag('two_handed') and s['clip'] == str(before)
+            self.check(weapon, f'fingertip bolt reach {miss}', grabbed and length(s.vec('drawn_left_wrist_error')) < .005 and
+                       qangle(actual, expected) < 2 and length(sub(start, handle)) > .10,
+                       'visible handle reached from outside; wrist follows its controller and magazine stays seated')
+            self.p.snapshot(self.out / f'{weapon}-fingertip-bolt.bmp')
+            self.p.left = Hand(add(start, qrot(gun.rotation, (0, 0, .10))), gun.rotation, grip=1); s = self.p.step()
+            self.check(weapon, f'fingertip rack rounds {miss}', s.flag('can_fire') and int(s['clip']) == before-1)
+        s = self.relax(); gun = s.pose('drawn_aim'); before = int(s['clip'])
+        body = gun.apply(add(s.vec('drawn_seat'), (0, -.028, .004)))
+        start = sub(body, qrot(gun.rotation, (.035, .010, -.080)))
+        self.p.left = Hand(start, gun.rotation); self.p.step(); self.p.left.grip = 1; s = self.p.step()
+        self.check(weapon, 'low magazine body reach takes the magazine', s['clip'] == '0' and s.get('reload_phase') == 'insert ammunition')
+        self.p.snapshot(self.out / f'{weapon}-body-magazine.bmp')
+        self.p.left = Hand(add(start, qrot(gun.rotation, (0, -.15, 0))), gun.rotation, grip=1); self.p.step()
+        s = self.load(weapon, 'same magazine from body grasp')
+        self.check(weapon, 'body grasp preserves ammunition', int(s['clip']) == before and int(s['reserve']) == reserve)
+        self.relax()
+
     def launcher(self, weapon):
         for trial in range(self.trials):
             self.p.set_clip(0); s = self.relax()
@@ -453,6 +486,7 @@ class Run:
         self.grip(weapon)
         self.support(weapon)
         if weapon != 'BG1_SHG': self.free_hand(weapon)
+        if weapon == 'BG1_SNR': self.sniper_contacts(weapon)
         s = self.p.state()
         if not s.flag('socketed'):
             self.info('loading', 'skipped: this weapon still loads by releasing the grip near the well'); return

@@ -1,4 +1,5 @@
 #include "vr/weapons.h"
+#include "vr/sniper.h"
 #include "core/log.h"
 #include <algorithm>
 #include <atomic>
@@ -146,6 +147,13 @@ WeaponProfile Profile(const std::string& name) {
     // A sliding breech closes the way it opened.
     if(p.breech && p.action) {float length=p.breech_shift.Length();p.rail={p.mechanism+p.breech_shift,p.breech_shift*(-1/length),length};}
     if(p.p90_grasp.enabled) {p.rail.rest=p.rail.rest+kP90ChargingWrist;p.rail.grab_radius=.14f;p.rail.retention_radius=.20f;}
+    if(p.bolt_action) {
+        const SniperGrasp grasp;
+        p.mechanism=grasp.action_pivot;p.rail.rest=p.mechanism+grasp.handle_offset;
+        p.rail.grab_radius=.06f;p.rail.retention_radius=.12f;p.item_from_hand=grasp.magazine_from_hand;
+        p.magazine=grasp.magazine_pivot;SeatSocket(p.feed,p.magazine,p.feed_axis,p.feed_travel);
+        p.feed.open.valid=p.feed.seated.valid=true;
+    }
     return p;
 }
 void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm) {
@@ -288,6 +296,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
                !((profile.bolt_action || profile.p90_grasp.enabled) && profile.registered)) {
                 profile.mechanism=seen.action_at;profile.rail.rest=seen.action_at+profile.breech_shift;
                 if(profile.p90_grasp.enabled) profile.rail.rest=profile.rail.rest+kP90ChargingWrist;
+                if(profile.bolt_action) profile.rail.rest=profile.rail.rest+SniperGrasp{}.handle_offset;
             }
             if(seen.palms) RegisterPalms(profile,seen.rear_palm,seen.support_palm);
         }
@@ -363,6 +372,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         racking=pump_back=suppressor_held=false;mechanics.rail={};frame.mechanism_pull=0;steady_known=right_known=false;return finish();
     }
     const auto& right=tracking.hands[1];const auto& left=tracking.hands[0];
+    Vec3 rail_hand=frame.profile.bolt_action ? SniperActionPoint(SniperGrasp{},left.grip):left.grip.position;
     const auto& p90=frame.profile.p90_grasp;
     if(!p90.enabled || (frame.phase!=ReloadPhase::FreshMagazine && frame.phase!=ReloadPhase::Seating)) {
         p90_grasp={};p90_extraction_peak=-1;
@@ -455,6 +465,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             float distance=P90MagazineDistance(p90,SocketPose(profile.feed,frame.aim,1),left.grip);
             return distance<p90.contact_radius ? distance:1e9f;
         }
+        if(profile.bolt_action) {
+            const SniperGrasp grasp;float distance=SniperMagazineDistance(grasp,SocketPose(profile.feed,frame.aim,1),left.grip);
+            return distance<grasp.body_radius ? distance:1e9f;
+        }
         return (held.position-SocketPose(profile.feed,frame.aim,1).position).Length();
     };
     // A hand taking hold nearer a slide or bolt, or the magazine, than the support palm works that instead.
@@ -462,7 +476,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         const auto& profile=frame.profile;
         float magazine=magazine_reach();
         bool bolt_nearer=p90.enabled ? P90BoltPriority(frame.aim,left.grip,profile.support_palm,profile.rail,to_support):
-            ReadRail(profile.rail,frame.aim,left.grip.position).distance<to_support;
+            ReadRail(profile.rail,frame.aim,rail_hand).distance<to_support;
         return (profile.socketed && profile.action && !profile.pump && !profile.breech &&
                 bolt_nearer) ||
             (magazine<.07f && magazine<to_support);
@@ -631,7 +645,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // A fresh grip on the seated magazine, nearer it than the slide or bolt, takes it out along its well
     // with its rounds: the gun is empty until a magazine is pushed home.
     if((frame.phase==ReloadPhase::Ready || sniper_pending) && grab && !frame.two_handed && magazine_reach()<.07f &&
-       (!(profile.socketed && profile.action) || magazine_reach()<ReadRail(profile.rail,frame.aim,left.grip.position).distance)) {
+       (!(profile.socketed && profile.action) || magazine_reach()<ReadRail(profile.rail,frame.aim,rail_hand).distance)) {
         held_rounds=ammo.loaded;empty_reload=ammo.loaded==0 || (profile.bolt_action && spent);ammo.loaded=0;
         frame.phase=ReloadPhase::FreshMagazine;mechanics.socket={true,1,1};leaving=true;
         if(p90.enabled) {
@@ -733,7 +747,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             // A cocked pump gun's action is locked, as on the real gun, until its release (the right A
             // button, which ejects nothing on a tube gun) is held: then a back stroke of the bracing hand
             // throws out the chambered shell, and the pump needs its forward stroke, as after a shot.
-            auto along=ReadRail(profile.rail,frame.aim,left.grip.position).along;
+            auto along=ReadRail(profile.rail,frame.aim,rail_hand).along;
             if(!frame.two_handed || !right.primary) rail={};
             else {
                 if(!rail.held) rail={true,false,along,0};
@@ -752,10 +766,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             // fore-end it holds: the stroke is its travel along the barrel from where it took hold, and
             // pulling past either end only stops the pump there. The back stroke latches once a cycle at
             // 85% of the travel, and holding again after letting go at the back finds the pump there.
-            auto along=ReadRail(profile.rail,frame.aim,left.grip.position).along;
-            bool holding=grip && (frame.two_handed || ReadRail(profile.rail,frame.aim,left.grip.position).distance<profile.rail.retention_radius);
+            auto along=ReadRail(profile.rail,frame.aim,rail_hand).along;
+            bool holding=grip && (frame.two_handed || ReadRail(profile.rail,frame.aim,rail_hand).distance<profile.rail.retention_radius);
             if(!rail.held && holding && (frame.two_handed || grab || pump_back)) {
-                if(frame.two_handed || ReadRail(profile.rail,frame.aim,left.grip.position).distance<profile.rail.grab_radius)
+                if(frame.two_handed || ReadRail(profile.rail,frame.aim,rail_hand).distance<profile.rail.grab_radius)
                     rail={true,pump_back,along-(pump_back ? profile.rail.travel:0.f),pump_back ? 1.f:0.f};
             }
             if(rail.held && !holding) rail={};
@@ -773,11 +787,11 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
                     Vec3 bore{profile.support_palm.x,profile.support_palm.y,std::clamp(hand.z,front,profile.support_palm.z)};
                     barrel=(hand-bore).Length()<profile.support_capture;
                 }
-                if(barrel) rail={true,false,ReadRail(profile.rail,frame.aim,left.grip.position).along,0};
-                else GrabRail(profile.rail,rail,frame.aim,left.grip.position);
+                if(barrel) rail={true,false,ReadRail(profile.rail,frame.aim,rail_hand).along,0};
+                else GrabRail(profile.rail,rail,frame.aim,rail_hand);
                 if(rail.held && profile.breech) {rack_hand=hand;RequestHaptic(0,.2f,.025f);}
             }
-            if(rail.held && (!grip || !TrackRail(profile.rail,rail,frame.aim,left.grip.position))) rail={};
+            if(rail.held && (!grip || !TrackRail(profile.rail,rail,frame.aim,rail_hand))) rail={};
             racking=rail.held;frame.mechanism_pull=rail.pull;
             // The hand closing a breech is drawn holding the barrel, carried along with it.
             if(racking && profile.breech)

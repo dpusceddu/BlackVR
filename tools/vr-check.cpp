@@ -5,6 +5,7 @@
 #include "core/input.h"
 #include "core/log.h"
 #include "vr/weapons.h"
+#include "vr/sniper.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -390,7 +391,7 @@ static void CheckMp5MagazineGrasp() {
 // Preserve the restored pickup region outside the measured MP5 and P90 grasps.
 static void CheckMagazinePickupAngles() {
     uint32_t id=130;
-    for(auto name:{"BG1_AK1","BG1_ASR","BG1_HVY","BG1_SNR"})
+    for(auto name:{"BG1_AK1","BG1_ASR","BG1_HVY"})
     for(auto gun_turn:{vr::Quat{},vr::Multiply(Turn({0,1,0},.4f),Turn({1,0,0},-.3f))})
     for(auto hand_turn:{Turn({0,1,0},1.0471976f),Turn({1,0,0},1.0471976f),Turn({0,1,0},-1.5707963f)})
     for(int placement=0;placement<3;placement++) {
@@ -526,6 +527,42 @@ static void CheckP90MagazineHandling() {
     }
     checking="";
 }
+static void CheckSniperContacts() {
+    checking="sniper magazine and fingertip bolt contact";uint32_t id=1200;const vr::SniperGrasp grasp;
+    for(auto turn:{vr::Quat{},vr::Multiply(Turn({0,1,0},.5f),Turn({1,0,0},-.3f))})
+    for(auto hand_turn:{vr::Quat{},Turn({0,1,0},-.5f),Turn({1,0,0},.4f),Turn({0,0,1},-.5f)}) {
+        vr::Tracking t;t.active=t.focused=true;t.head={{},{0,1.65f,0},true};
+        auto& right=t.hands[1];auto& left=t.hands[0];right.grip=right.aim={turn,{.18f,1.32f,-.32f},true};
+        left.grip={{},{-.3f,1.1f,-.15f},true};vr::Ammunition ammo{5,15,5};++id;
+        auto tick=[&] {t.display_seconds+=.05;return vr::UpdateWeapon(id,"BG1_SNR",t,ammo);};
+        auto first=tick();vr::RigReport rig{first.generation,true,true,true};rig.seat_at={0,-.0198f,.3110f};
+        rig.action_at={0,.0321f,.3764f};rig.rear_palm={.0292f,-.0515f,.4770f};rig.support_palm={-.0167f,-.0383f,.2279f};vr::PublishRig(rig);
+        auto ready=tick();auto gun=ready.aim;auto rotation=vr::Multiply(turn,hand_turn);
+        auto handle=vr::Attach(gun,{{},rig.action_at+vr::Vec3{-.025f,-.001f,-.028f},true}).position;
+        // Fingertips may stay 3 cm outside the visible left face; the wrist stays well clear.
+        auto start=handle+vr::Rotate(turn,{-.03f,0,0})-vr::Rotate(rotation,grasp.fingertip);
+        left.grip={rotation,start,true};tick();left.squeeze=1;auto grabbed=tick();
+        Require(grabbed.slide_grabbed && !grabbed.magazine_in_hand && !grabbed.two_handed && ammo.loaded==5,
+            "a sniper fingertip reach beside the handle takes the bolt instead of the magazine");
+        Require((grabbed.left_hand.position-left.grip.position).Length()<1e-5f && (start-handle).Length()>.10f,
+            "the sniper bolt can be held with the controller wrist outside the receiver");
+        left.grip.position=start+vr::Rotate(turn,{0,0,.10f});auto full=tick();
+        Require(full.can_fire && ammo.loaded==4 && ammo.reserve==15,"optional fingertip racking ejects exactly one sniper round");
+        left.squeeze=0;left.grip.position=start;tick();ammo.loaded--;tick();left.squeeze=1;tick();
+        left.grip.position=start+vr::Rotate(turn,{0,0,.10f});full=tick();
+        Require(full.can_fire && full.shell_out && ammo.loaded==3,"required sniper racking uses the same fingertip reach without a second live-round cost");
+        left.squeeze=0;tick();
+        auto seat=vr::SocketPose(ready.profile.feed,gun,1);
+        auto high=seat.position+vr::Rotate(turn,{0,.04f,0});
+        left.grip={rotation,high-vr::Rotate(rotation,grasp.palm),true};tick();left.squeeze=1;auto missed=tick();
+        Require(!missed.magazine_in_hand && ammo.loaded==3,"a high hand near the sniper receiver cannot grab through the magazine's top");
+        left.squeeze=0;tick();auto body=seat.position+vr::Rotate(turn,{0,-.028f,.004f});
+        left.grip={rotation,body-vr::Rotate(rotation,grasp.palm),true};tick();left.squeeze=1;auto magazine=tick();
+        Require(magazine.magazine_in_hand && !magazine.slide_grabbed && ammo.loaded==0 && ammo.reserve==15,
+            "the exposed sniper magazine body remains easy to take with turned hands");
+    }
+    checking="";
+}
 static void CheckSniperEveryShot() {
     checking="sniper bolt after every shot";
     Require(vr::Profile("BG1_SNR").bolt_action,"the sniper rifle cycles by hand after each shot");
@@ -539,7 +576,10 @@ static void CheckSniperEveryShot() {
     rig.seat_at=first.profile.magazine;rig.action_at=first.profile.mechanism;
     rig.rear_palm={.02f,-.04f,.60f};rig.support_palm={0,-.02f,.30f};vr::PublishRig(rig);
     auto ready=tick();auto gun=ready.aim;auto rest=ready.profile.rail.rest;
-    auto hand=[&](float pull) {return vr::Attach(gun,{{},rest+ready.profile.rail.axis*(ready.profile.rail.travel*pull),true});};
+    auto hand=[&](float pull) {
+        auto pose=vr::Attach(gun,{{},rest+ready.profile.rail.axis*(ready.profile.rail.travel*pull),true});
+        pose.position=pose.position-vr::Rotate(pose.rotation,vr::SniperGrasp{}.fingertip);return pose;
+    };
     left.grip=vr::Attach(gun,{{},ready.profile.support_palm,true});tick();left.squeeze=1;
     Require(tick().two_handed,"the sniper can be braced before firing");
     ammo.loaded--;right.trigger=1;auto shot=tick();
@@ -1577,7 +1617,7 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
-    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperEveryShot();CheckUziForearm();CheckFreshGripHold();CheckSupportHolds();
+    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazineByHand("BG1_SNR",1160);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperContacts();CheckSniperEveryShot();CheckUziForearm();CheckFreshGripHold();CheckSupportHolds();
     CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckKick();CheckRevolverFlick();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();

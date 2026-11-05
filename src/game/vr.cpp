@@ -162,10 +162,11 @@ void VrRig(bool begin) {
     // Keep the P90 wrist basis consistent while reaching and carrying; taking a
     // magazine should close the fingers, not rotate the whole hand into another basis.
     bool p90_hand=gun.profile.p90_grasp.enabled && !gun.two_handed;
+    bool sniper_hand=gun.profile.bolt_action && !gun.two_handed;
     // An empty hand follows the controller with relaxed fingers, rather than
     // carrying the native animation's fore-end grasp away from the weapon.
     bool free_hand=!gun.two_handed && gun.left_shape==vr::HandShape::Relaxed;
-    bool posed_left=tracked_hand || magazine_hand || suppressor_hand || barrel_hand || p90_hand || free_hand || (gun.two_handed && !gun.profile.native_support && !spas_hand);
+    bool posed_left=tracked_hand || magazine_hand || suppressor_hand || barrel_hand || p90_hand || sniper_hand || free_hand || (gun.two_handed && !gun.profile.native_support && !spas_hand);
     static vr::Pose last_left;
     if(tracking.hands[0].grip.valid) last_left=tracking.hands[0].grip;
     else if(last_left.valid) tracking.hands[0].grip=last_left;
@@ -332,7 +333,10 @@ void VrRig(bool begin) {
         fingers_ready=finger_mesh==mesh && (full_finger_rig || uzi_support || free_hand);
         if(gun.left_shape!=vr::HandShape::Relaxed) finger_shape=gun.left_shape;
     }
-    auto finger_pose=fingers_ready ? vr::PoseHandFingers(finger_reference,finger_shape,gun.hand_closure):finger_reference;
+    // A fingertip hook on the sniper handle stays loose; a full fist would curl
+    // through the receiver even though the controller remains outside it.
+    float finger_closure=gun.hand_closure*(sniper_hand && gun.slide_grabbed ? .5f:1.f);
+    auto finger_pose=fingers_ready ? vr::PoseHandFingers(finger_reference,finger_shape,finger_closure):finger_reference;
     if(uzi_support && fingers_ready)
         finger_pose=vr::PoseUziSupportFingers(finger_reference,gun.profile.support_grasp.rotation,gun.profile.support_palm,gun.hand_closure);
     vr::Matrix posed_left_wrist;
