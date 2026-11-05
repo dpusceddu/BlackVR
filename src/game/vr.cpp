@@ -142,6 +142,13 @@ struct DrawnRig {
     vr::Pose aim,left;                   // the gun and left grip these were measured against
 };
 static std::mutex drawn_lock;static DrawnRig drawn_rig;
+// Read on the game thread by the preview diagnostics, after a real guest shot.
+struct ShotReport {
+    uint64_t generation=0,sequence=0;
+    bool scoped=false;
+    vr::Vec3 origin,native_origin,direction,muzzle,forward;
+};
+static ShotReport shot_report;
 void VrRig(bool begin) {
     static thread_local vr::RigPatch patch;
     if(!begin) {patch.Restore();return;}
@@ -1033,6 +1040,12 @@ void VrTick(X86Context& ctx) {
         std::fprintf(output,"scope=%d\nscope_at_eye=%.3f\nscope_field=%.4f\nzoom=%.3f\nscope_eyepiece=%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",
                      scope.valid,scope.at_eye,scope.field,g_zoom,lens.position.x,lens.position.y,lens.position.z,
                      lens.rotation.x,lens.rotation.y,lens.rotation.z,lens.rotation.w);
+        if(shot_report.generation==interaction.generation && shot_report.sequence) {
+            std::fprintf(output,"shot_sequence=%llu\nshot_scoped=%d\n",(unsigned long long)shot_report.sequence,shot_report.scoped);
+            auto vec=[&](const char* key,vr::Vec3 v) {std::fprintf(output,"%s=%.6f,%.6f,%.6f\n",key,v.x,v.y,v.z);};
+            vec("shot_origin",shot_report.origin);vec("shot_native_origin",shot_report.native_origin);
+            vec("shot_direction",shot_report.direction);vec("shot_muzzle",shot_report.muzzle);vec("shot_forward",shot_report.forward);
+        }
         std::fprintf(output,"player_height=%.3f\nplayer_own_height=%.3f\ncrouch=%.3f\ncamera_y=%.3f\nview_origin_y=%.3f\n",
                      VrPlayerHeight(false),VrPlayerHeight(true),vr::ReadScene().crouch,world ? G<float>(player+0xD0+52) : 0.f,
                      vr::ReadScene().game_head.position.y);
@@ -1161,6 +1174,8 @@ X86_FUNC(sub_00122330) {
 }
 
 // Bullet direction uses the weapon's target and the game's original spread calculation.
+// The sniper's scoped path substitutes the player's eye at 0x1DBFED. Replace the
+// caller's scoped origin too, so its collision ray starts at the visible barrel.
 X86_EXTERN_FUNC(__imp__sub_001CEF40);
 X86_FUNC(sub_001CEF40) {
     uint32_t weapon=R32(ctx.esi+4);
@@ -1169,12 +1184,25 @@ X86_FUNC(sub_001CEF40) {
     std::array<float,8> saved;
     std::memcpy(saved.data(),HostPtr(weapon+0x10),32);
     uint32_t origin=R32(ctx.esp+4),direction=ctx.edi;
+    auto gun=vr::ReadWeapon();bool sniper=gun.id==weapon && gun.profile.scope;
+    bool scoped=sniper && G<uint8_t>(weapon+kWeaponScoped)!=0;
+    vr::Vec3 native_origin{G<float>(origin),G<float>(origin+4),G<float>(origin+8)};
+    if(scoped) for(int i=0;i<3;i++) G<float>(origin+i*4)=muzzle.m[12+i]; // keep the vector's W/flags
     for(int i=0;i<3;i++) {
         float target=G<float>(origin+i*4)+muzzle.m[8+i]*1000;
         G<float>(weapon+0x10+i*4)=G<float>(weapon+0x20+i*4)=target;
     }
     __imp__sub_001CEF40(ctx,base);
     static bool debug=std::getenv("BLACK_VR_STATE")!=nullptr;
+    if(debug && sniper) {
+        shot_report.generation=gun.generation;shot_report.sequence++;
+        shot_report.scoped=scoped;
+        shot_report.native_origin=native_origin;
+        shot_report.origin={G<float>(origin),G<float>(origin+4),G<float>(origin+8)};
+        shot_report.direction={G<float>(direction),G<float>(direction+4),G<float>(direction+8)};
+        shot_report.muzzle={muzzle.m[12],muzzle.m[13],muzzle.m[14]};
+        shot_report.forward={muzzle.m[8],muzzle.m[9],muzzle.m[10]};
+    }
     if(debug) LOGR("VR shot: origin %.3f %.3f %.3f; direction %.3f %.3f %.3f",
        G<float>(origin),G<float>(origin+4),G<float>(origin+8),
        G<float>(direction),G<float>(direction+4),G<float>(direction+8));

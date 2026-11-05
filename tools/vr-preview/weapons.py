@@ -419,10 +419,18 @@ class Run:
 
     def sniper_shots(self, weapon):
         """Fire real guest shots; waiting or holding the trigger cannot replace the bolt stroke."""
+        head = self.p.head
         for trial in range(2):
-            s = self.relax(); self.p.step(1.6); before = int(s['clip'])
+            self.relax()
+            # Keep the barrel off the native eye line, on either side, and exercise
+            # the native scoped branch that otherwise starts its ray at the eye.
+            side = 1 if trial == 0 else -1
+            self.p.head = add(head, (.12 * side, 0, 0))
+            self.p.right = Hand((.20 * side, 1.40, -.32), qeuler(yaw=25 * side))
+            self.p.left.trigger = .9 if trial == 1 else 0
+            s = self.p.step(1.6); before = int(s['clip']); sequence = int(s.get('shot_sequence', 0))
             if trial == 1:
-                gun = s.pose('drawn_aim'); self.p.left = Hand(gun.apply(s.vec('support_palm')), gun.rotation, grip=1); self.p.step()
+                gun = s.pose('drawn_aim'); self.p.left = Hand(gun.apply(s.vec('support_palm')), gun.rotation, grip=1, trigger=.9); self.p.step()
             self.p.right.trigger = .9
             for _ in range(10):
                 s = self.p.step(.3)
@@ -433,12 +441,21 @@ class Run:
             drawn = length(sub(s.vec('drawn_action'), rest)) < .01
             self.check(weapon, f'shot {trial+1} needs its bolt', fired and held and drawn,
                        'trigger held past the native firing wait; bolt stays at rest until worked by hand')
+            shot = int(s.get('shot_sequence', 0)) > sequence
+            origin_error = length(sub(s.vec('shot_origin'), s.vec('shot_muzzle'))) if shot else math.inf
+            native_offset = length(sub(s.vec('shot_native_origin'), s.vec('shot_muzzle'))) if shot else 0
+            direction = dot(unit(s.vec('shot_direction')), unit(s.vec('shot_forward'))) if shot else 0
+            self.check(weapon, f'shot {trial+1} starts at the barrel', shot and origin_error < .001 and (trial == 0 or native_offset > .10),
+                       f'origin error {origin_error*100:.2f} cm; native origin was {native_offset*100:.1f} cm away')
+            self.check(weapon, f'shot {trial+1} follows the gun while {"scoped" if trial else "unscoped"}',
+                       shot and s.flag('shot_scoped') == bool(trial) and direction > (.9999 if trial else .98),
+                       f'gun/shot direction cosine {direction:.6f}; native spread retained')
             self.p.snapshot(self.out / f'{weapon}-shot-needs-bolt.bmp')
             self.p.right.trigger = 0; self.p.left = Hand(REST); self.p.step()
             s = self.rack(weapon, f'cycle after shot {trial+1}')
             self.check(weapon, f'shot {trial+1} cycle keeps ammunition', s.flag('can_fire') and int(s['clip']) == before-1,
                        f'{before}->{s["clip"]}; the spent case costs no extra live round')
-        self.relax()
+        self.p.head = head; self.relax()
 
     def sniper_contacts(self, weapon):
         s = self.relax(); gun = s.pose('drawn_aim'); before = int(s['clip']); reserve = int(s['reserve'])
