@@ -78,7 +78,7 @@ WeaponProfile Profile(const std::string& name) {
     // the assault rifle (G36) too, though its magazine also drops free on its button.
     p.magazine_by_hand=code=="AK1" || code=="SNR" || code=="HVY" || code=="P90" || code=="MP1" || code=="ASR";
     if(code=="P90") {
-        // The magazine is held through its body, with a palm-down grasp laying it flat.
+        // The fresh magazine lies across the closed fingers, feed end left when palm down.
         // Insertion follows an 8 cm path 30 degrees below level; extraction is free.
         p.feed_axis={0,-.5f,-.8660254f};p.feed_travel=.08f;p.feed.capture_radius=.06f;
         p.p90_grasp.enabled=true;p.item_from_hand=p.p90_grasp.magazine_from_hand;

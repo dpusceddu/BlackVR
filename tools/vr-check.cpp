@@ -406,6 +406,13 @@ static void CheckTopMagazine() {
     Require(profile.magazine_by_hand && axis.z<-.8f && axis.y<-.4f,"its magazine goes on along the top, forward and down");
     Require(vr::Detach(profile.feed.seated,profile.item_from_hand).position.y>profile.feed.seated.position.y+.03f,
         "the hand holding it seated is above it");
+    vr::Pose palm_down{Turn({0,0,1},-1.5707963f),{-.2f,1.3f,-.4f},true};
+    auto carried=vr::Attach(palm_down,profile.item_from_hand);
+    Require(vr::Rotate(carried.rotation,{0,0,-1}).x<-.999f && vr::Rotate(carried.rotation,{0,1,0}).y>.999f,
+        "a fresh P90 magazine lies flat with its feed end left in a palm-down hand");
+    Require((vr::Attach(carried,{{},{0,0,.145f},true}).position-
+             vr::Attach(palm_down,{{},profile.p90_grasp.fist,true}).position).Length()<1e-5f,
+        "the horizontal P90 grasp keeps the body centre in the fingers");
     // Slid forward along the top, or lowered onto it from above, in a hand rolled 60 degrees, it goes in.
     auto load=[&](uint32_t id,vr::Vec3 from) {
         vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};

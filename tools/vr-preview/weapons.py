@@ -12,7 +12,7 @@ names miss (left floating in the gun) is not caught here.
 """
 import argparse, math, random, sys
 from pathlib import Path
-from preview import Hand, Pose, Preview, POUCH, add, cross, dot, frame, length, qangle, qaxis, qeuler, qmul, qrot, scale, sub, unit
+from preview import Hand, Pose, Preview, POUCH, add, cross, dot, frame, length, qangle, qaxis, qconj, qeuler, qmul, qrot, scale, sub, unit
 
 # Every weapon type. Guns another level carries are streamed from it (see BLACK_VR_GIVE).
 WEAPONS = ['BG1_PST', 'BG1_SHG', 'BG1_AK1', 'BG1_SMG', 'BG1_RPG', 'BG1_SNR', 'BG1_ASR', 'BG1_HVY', 'BG1_BNS',
@@ -270,13 +270,45 @@ class Run:
                    f"{s['clip']}+{s['reserve']} of {before}+{reserve}")
         self.relax()
 
+    def p90_fresh(self, weapon):
+        """Check a fresh grasp before solving an insertion pose from the item itself."""
+        s = self.p.state(); gun = s.pose('drawn_aim')
+        self.p.left = Hand(gun.apply((-.15, .22, .10)), qmul(gun.rotation, qeuler(roll=-90)), grip=1)
+        s = self.p.step()
+        # A palm-down hand holds the magazine across the fingers, feed end to the left.
+        # Remove the native bone basis: its Z points towards the feed end, whereas
+        # the visible body runs backwards from the seated pivot along gun +Z.
+        native = frame(s.vec('drawn_seat_y'), s.vec('drawn_seat_z'))
+        carried = qmul(frame(s.vec('drawn_hand_y'), s.vec('drawn_hand_z')), qconj(native))
+        body = qrot(carried, (0, 0, 1))
+        long_axis = qrot(qeuler(roll=-90), body)
+        up = qrot(qeuler(roll=-90), qrot(carried, (0, 1, 0)))
+        centre = add(s.vec('drawn_hand'), scale(body, .145))
+        self.check(weapon, 'fresh magazine lies flat with its feed end left',
+                   long_axis[0] > .999 and up[1] > .999,
+                   f'body axis {long_axis}, top {up}')
+        self.check(weapon, 'fresh magazine stays centred in the fingers', length(sub(centre, (.035, .010, -.080))) < .005,
+                   f'body centre in hand {centre}')
+        self.p.snapshot(self.out / 'BG1_P90-fresh-grasp.bmp')
+        # Reach across to the gun with the palm down, fingers right and thumb back.
+        # Keep this wrist rotation throughout; translate down onto the top of the gun.
+        rotation = qmul(gun.rotation, qeuler(yaw=-90, roll=-90))
+        centre = gun.apply(add(s.vec('drawn_seat'), (0, 0, .145)))
+        start = sub(centre, qrot(rotation, (.035, .010, -.080)))
+        for lift in (.12, .08, .04, 0):
+            self.p.left = Hand(add(start, qrot(gun.rotation, (0, lift, 0))), rotation, grip=1)
+            s = self.p.step()
+            if s.get('reload_phase') == 'ready': break
+        self.check(weapon, 'fresh magazine inserts with a fixed palm-down wrist', s.get('reload_phase') == 'ready',
+                   'lowered onto the gun without changing wrist rotation')
+        self.p.left = Hand(REST); return self.p.step()
+
     def magazine(self, weapon):
         if weapon == 'BG1_P90': self.p90_magazine(weapon)
         for trial in range(self.trials):
             s = self.relax(); total = int(s['clip']) + int(s['reserve'])
             self.eject(weapon); self.take(weapon)
-            if weapon == 'BG1_P90' and trial == 0: self.p.snapshot(self.out / 'BG1_P90-fresh-grasp.bmp')
-            s = self.load(weapon, f'tactical {trial + 1}')
+            s = self.p90_fresh(weapon) if weapon == 'BG1_P90' and trial == 0 else self.load(weapon, f'tactical {trial + 1}')
             self.check(weapon, f'rounds {trial + 1}', int(s['clip']) + int(s['reserve']) == total, f"{s['clip']}+{s['reserve']} of {total}")
         self.p.set_clip(0); self.relax(); self.eject(weapon); self.take(weapon); s = self.load(weapon, 'empty')
         if s.flag('can_fire') and not s.flag('breech') and float(s['rail_travel']) > 0 and s.get('reload_phase') == 'ready':
