@@ -138,7 +138,7 @@ class Run:
                 if all(key in s for key in ('drawn_support_knuckle', 'drawn_support_tip', 'drawn_support_curl')):
                     knuckle, tip, curl = (s.vec(key) for key in ('drawn_support_knuckle', 'drawn_support_tip', 'drawn_support_curl'))
                     uzi_grasp.append(curl[1] > .95 and tip[1] - knuckle[1] > .025 and .01 < knuckle[0] < .04 and .02 < tip[0] < .05
-                                     and -.21 < knuckle[2] < -.135 and -.012 < knuckle[1] < .008 and .02 < tip[1] < .07)
+                                     and -.17 < knuckle[2] < -.13 and -.012 < knuckle[1] < .008 and .02 < tip[1] < .07)
                 else: uzi_grasp.append(False)
         self.check(weapon, 'support holds while gripped', True, '12 frames of aiming and shouldering with the left hand up to 15 cm off the support palm')
         if s.flag('registered'):

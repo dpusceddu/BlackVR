@@ -769,10 +769,10 @@ static void CheckPalmRegistration() {
     vr::Vec3 rear{.0279f,-.0398f,.0212f};
     auto uzi=vr::Profile("BG1_SMG");vr::RegisterPalms(uzi,rear,{-.2324f,-.4645f,.2983f});
     Require(uzi.registered && uzi.support && !uzi.native_support && uzi.steer &&
-        (uzi.support_palm-vr::Vec3{-.02f,-.0028f,-.1738f}).Length()<1e-6f,
+        (uzi.support_palm-vr::Vec3{-.02f,-.0028f,-.1438f}).Length()<1e-6f,
         "the Uzi is braced on the handguard, above and ahead of the trigger guard");
     vr::RegisterPalms(uzi,rear+vr::Vec3{.01f,0,.02f},{0,0,-.3f});
-    Require(!uzi.native_support && (uzi.support_palm-vr::Vec3{-.01f,-.0028f,-.1538f}).Length()<1e-6f,
+    Require(!uzi.native_support && (uzi.support_palm-vr::Vec3{-.01f,-.0028f,-.1238f}).Length()<1e-6f,
         "native rig refinement carries the Uzi fore-end grasp with its shooting palm");
     auto glock=vr::Profile("BG1_GK1");vr::RegisterPalms(glock,rear,{-.2324f,-.4645f,.2983f});
     Require(glock.support && !glock.native_support && !glock.steer,"a pistol is braced beside its grip and aimed with the shooting hand");
@@ -818,8 +818,8 @@ static void CheckUziForeendHand() {
         "the Uzi palm meets the raised handguard instead of sitting under the trigger guard");
     for(int digit=0;digit<4;digit++) {
         auto at=placed(digit*3);
-        Require(at.z>=-.21f && at.z<=-.135f,
-            "all four Uzi fingers sit on the measured handguard, clear of the trigger guard");
+        Require(at.z>=-.18f && at.z<=-.105f,
+            "all four Uzi fingers sit on the rear handguard, clear of the trigger guard and barrel");
     }
     for(int digit=0;digit<5;digit++) for(int joint=0;joint<2;joint++) {
         int i=digit*3+joint;
