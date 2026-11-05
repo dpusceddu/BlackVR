@@ -45,6 +45,14 @@ inline ArmJoints SolveAttachedArm(Vec3 shoulder,Vec3 target,Vec3 pole,float uppe
     auto correction=target-joints.wrist;
     return {joints.shoulder+correction,joints.elbow+correction,target};
 }
+// Keep a short fore-end grasp in place while the forearm approaches it at an
+// authored angle. Move the virtual shoulder only as far as the upper arm needs;
+// neither bone stretches and the wrist/palm attachment remains exact.
+inline ArmJoints SolveGraspArm(Vec3 shoulder,Vec3 wrist,Vec3 approach,float upper,float lower) {
+    upper=std::clamp(upper,.15f,.45f);lower=std::clamp(lower,.15f,.45f);
+    auto elbow=wrist-Normalized(approach)*lower;
+    return {elbow-Normalized(elbow-shoulder,{0,-1,0})*upper,elbow,wrist};
+}
 inline Matrix RotationOnly(Matrix m) {
     Position(m,{});m.m[3]=m.m[7]=m.m[11]=0;m.m[15]=1;return m;
 }

@@ -104,6 +104,7 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
   - The M9's is 5 cm left of and 5 cm below the grip. Its braced hand is drawn at a fixed angle to the gun, `aim × (−0.383, 0, 0, 0.924)`.
   - A fresh left grip within 12 cm takes hold. A hand still closed from pushing ammunition home must open first.
   - The hold lasts until the grip opens, through any drift.
+  - While bracing the Uzi, the forearm approaches the unchanged wrist/palm from behind, 30 degrees forward from sideways and slightly upwards. The elbow follows that approach; the virtual shoulder yields to preserve both native bone lengths. Other poses use the normal arm solver.
   - The grenade launcher can also be held anywhere along its bore up to 28 cm ahead (`support_ahead`).
 - **Steering.** On long guns and the Uzi, the gun turns about the rear palm so that its support line, at the offset across the barrel captured on taking hold, points at the left controller. Attaching therefore never jumps the aim, and shouldering or sliding the hand along the gun never changes it.
   - Pistols keep the right controller's aim.

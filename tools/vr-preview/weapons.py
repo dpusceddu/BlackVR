@@ -111,7 +111,7 @@ class Run:
             local = sub(s.pose('drawn_aim').local(s.pose('drawn_left').position), rear); return local[0], local[1]
         held_across = across(s)
         worst_aim = worst_grip = worst_drawn = 0.0
-        uzi_grasp = []
+        uzi_grasp = []; uzi_arm = []
         for k in range(12):
             t = k / 11
             rotation = qeuler(25 * math.sin(2 * math.pi * t), 12 * math.sin(4 * math.pi * t), 6 * math.sin(6 * math.pi * t))
@@ -140,6 +140,8 @@ class Run:
                     uzi_grasp.append(curl[1] > .95 and tip[1] - knuckle[1] > .025 and .01 < knuckle[0] < .04 and .02 < tip[0] < .05
                                      and -.17 < knuckle[2] < -.13 and -.012 < knuckle[1] < .008 and .02 < tip[1] < .07)
                 else: uzi_grasp.append(False)
+                forearm = s.vec('drawn_support_forearm')
+                uzi_arm.append(forearm[0] > .8 and .15 < forearm[1] < .25 and -.55 < forearm[2] < -.43)
         self.check(weapon, 'support holds while gripped', True, '12 frames of aiming and shouldering with the left hand up to 15 cm off the support palm')
         if s.flag('registered'):
             self.check(weapon, 'grip stays on the controller while braced', worst_grip < GRIP_TOLERANCE, f'drawn rear palm up to {worst_grip*100:.1f} cm from the right grip')
@@ -151,6 +153,8 @@ class Run:
         if weapon == 'BG1_SMG':
             self.check(weapon, 'support fingers wrap the fore-end', len(uzi_grasp) == 12 and all(uzi_grasp),
                        'drawn fingers curl up the handguard in all 12 poses, above and ahead of the trigger guard')
+            self.check(weapon, 'support forearm leans forward into the palm', len(uzi_arm) == 12 and all(uzi_arm),
+                       'drawn forearm approaches 30 degrees forward from sideways with the handguard grasp unchanged')
         self.p.left.grip = 0.0; s = self.p.step()
         self.check(weapon, 'opening the grip lets go', not s.flag('two_handed'), s.get('two_handed', ''))
         self.p.left = Hand(REST); self.p.step()

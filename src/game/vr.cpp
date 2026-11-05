@@ -128,7 +128,7 @@ struct DrawnRig {
     bool palms=false,held=false,seat=false;
     vr::Vec3 rear_error,support_error;   // drawn palm minus its controller's grip
     bool support_fingers=false;
-    vr::Vec3 support_knuckle,support_tip,support_curl; // the Uzi's drawn grasp, in the gun frame
+    vr::Vec3 support_knuckle,support_tip,support_curl,support_forearm; // the Uzi's drawn grasp, in the gun frame
     bool tracked_wrist=false,left_fingers=false;
     vr::Vec3 left_wrist_error,left_grip_y,left_grip_z,left_middle_direction;
     bool charging_handle=false;vr::Vec3 action_at;
@@ -400,6 +400,16 @@ void VrRig(bool begin) {
         auto solve=(!hand && (posed_left || native_support)) || (hand && gun.profile.registered) ? vr::SolveAttachedArm:vr::SolveArm;
         auto joints=solve(vr::Position(shoulder_model),vr::Position(desired_w),vr::Position(pole_model),
             (vr::Position(old_e)-vr::Position(old_s)).Length(),(vr::Position(old_w)-vr::Position(old_e)).Length());
+        if(!hand && uzi_support) {
+            // Approach the unchanged palm from behind and a little below it:
+            // 30 degrees forward from a sideways forearm, rather than a crosswise arm.
+            auto end=gun.aim;end.position=end.position+vr::Rotate(end.rotation,{.8485281f,.2f,-.4898979f});
+            vr::Matrix origin_model,end_model;
+            if(model_pose(gun.aim,origin_model) && model_pose(end,end_model))
+                joints=vr::SolveGraspArm(vr::Position(shoulder_model),vr::Position(desired_w),
+                    vr::Position(end_model)-vr::Position(origin_model),
+                    (vr::Position(old_e)-vr::Position(old_s)).Length(),(vr::Position(old_w)-vr::Position(old_e)).Length());
+        }
         auto new_s=vr::Product(vr::RotationOnly(old_s),vr::RotateFromTo(vr::Position(old_e)-vr::Position(old_s),joints.elbow-joints.shoulder));
         auto swing=vr::RotateFromTo(vr::Position(old_w)-vr::Position(old_e),joints.wrist-joints.elbow);
         auto new_e=vr::Product(vr::RotationOnly(old_e),swing);
@@ -565,6 +575,7 @@ void VrRig(bool begin) {
     }
     if(uzi_support && fingers_ready && drawn_bone(knuckle[0]) && drawn_bone(support_tip)) {
         drawn.support_fingers=true;drawn.support_knuckle=local(knuckle[0]);drawn.support_tip=local(support_tip);
+        drawn.support_forearm=vr::Normalized(local(wrist[0])-local(elbow[0]));
         vr::Vec3 y;local_axes(wrist[0],y,drawn.support_curl);
     }
     if(posed_left && !gun.two_handed && drawn_bone(wrist[0])) {
@@ -1067,6 +1078,7 @@ void VrTick(X86Context& ctx) {
             if(drawn.support_fingers) {
                 vec("drawn_support_knuckle",drawn.support_knuckle);vec("drawn_support_tip",drawn.support_tip);
                 vec("drawn_support_curl",drawn.support_curl);
+                vec("drawn_support_forearm",drawn.support_forearm);
             }
             if(drawn.tracked_wrist) {
                 vec("drawn_left_wrist_error",drawn.left_wrist_error);

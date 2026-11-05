@@ -893,6 +893,22 @@ static void CheckPalmRegistration() {
     Require(ak.native_support && ak.steer,"the rifle fore-end steers");
     checking="";
 }
+static void CheckUziForearm() {
+    checking="Uzi forward forearm";
+    for(auto turn:{vr::Quat{},Turn({0,1,0},.7f),Turn({1,0,0},-.4f)})
+    for(auto wrist:{vr::Vec3{-.05f,1.3f,-.25f},vr::Vec3{.15f,1.4f,-.65f}}) {
+        auto approach=vr::Rotate(turn,{.8485281f,.2f,-.4898979f});
+        auto arm=vr::SolveGraspArm({-.18f,1.42f,.06f},wrist,approach,.25f,.27f);
+        auto actual=vr::Rotate(vr::Conjugate(turn),vr::Normalized(arm.wrist-arm.elbow));
+        float angle=std::atan2(-actual.z,actual.x);
+        Require(angle>.43f && angle<.62f && actual.y>.15f,
+            "the Uzi forearm approaches the palm forwards and slightly upwards instead of perpendicular to the gun");
+        Require((arm.wrist-wrist).Length()<1e-6f && std::fabs((arm.elbow-arm.shoulder).Length()-.25f)<1e-5f &&
+                std::fabs((arm.wrist-arm.elbow).Length()-.27f)<1e-5f,
+            "the Uzi forearm keeps both bone lengths and the existing wrist/palm attachment");
+    }
+    checking="";
+}
 static void CheckUziForeendHand() {
     checking="Uzi fore-end hand";
     // Native wrist-space joint positions, including the absent little-finger tip.
@@ -1513,7 +1529,7 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
-    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckUziBoltRest();CheckSniperEveryShot();CheckFreshGripHold();CheckSupportHolds();
+    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckUziBoltRest();CheckSniperEveryShot();CheckUziForearm();CheckFreshGripHold();CheckSupportHolds();
     CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckKick();CheckRevolverFlick();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();
