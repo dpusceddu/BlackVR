@@ -119,7 +119,7 @@ bool VrAimMarker(vr::Pose& marker) {
 }
 
 // The latest unsettled rig measurement, for the diagnostics state file.
-static vr::RigReport rig_live;static int rig_steady=0;
+static vr::RigReport rig_live;static int rig_steady=0,rig_palm_steady=0;
 // What the player sees, measured from the drawn rig in the tracked gun frame (metres) for the
 // diagnostics state file. Tests aim at drawn geometry, and drawn geometry that disagrees with
 // the interaction logic shows up as a number instead of in the headset.
@@ -257,9 +257,12 @@ void VrRig(bool begin) {
         auto relative=vr::Product(bone(i),muzzle_inverse);
         y={-relative.m[4],relative.m[5],-relative.m[6]};z={-relative.m[8],relative.m[9],-relative.m[10]};
     };
-    if(gun.phase==vr::ReloadPhase::Ready && gun.ammo.loaded>0 && muzzle) {
+    if(muzzle) {
         vr::RigReport report{gun.generation};
-        for(uint32_t i=0;i<count;i++) {
+        bool resting=gun.phase==vr::ReloadPhase::Ready && gun.ammo.loaded>0;
+        // Empty and equipping guns still need their shooting grip. Their magazine
+        // and action, unlike the palms, are not safe rest-pose measurements yet.
+        for(uint32_t i=0;resting && i<count;i++) {
             if(indices[i]>=count) continue;
             const auto& name=bone_names[i];
             if(int(i)==primary) {report.seat_at=local(int(i));report.seat=report.seat_at.Length()<.8f;}
@@ -274,20 +277,32 @@ void VrRig(bool begin) {
         }
         static vr::RigReport previous;int& steady=rig_steady;rig_live=report;
         auto still=[](bool a,bool b,vr::Vec3 p,vr::Vec3 q) {return a==b && (!a || (p-q).Length()<.001f);};
-        bool same=previous.generation==report.generation && still(report.seat,previous.seat,report.seat_at,previous.seat_at) &&
-            still(report.action,previous.action,report.action_at,previous.action_at) &&
-            still(report.palms,previous.palms,report.rear_palm,previous.rear_palm) &&
-            still(report.palms,previous.palms,report.support_palm,previous.support_palm);
+        bool same_rear=previous.generation==report.generation &&
+            still(report.palms,previous.palms,report.rear_palm,previous.rear_palm);
+        bool same_palms=same_rear && still(report.palms,previous.palms,report.support_palm,previous.support_palm);
+        bool same=same_palms && still(report.seat,previous.seat,report.seat_at,previous.seat_at) &&
+            still(report.action,previous.action,report.action_at,previous.action_at);
+        rig_palm_steady=same_rear ? rig_palm_steady+1:0;
         steady=same ? steady+1:0;previous=report;
         // Keep correcting a settled report, e.g. if a reused weapon object still drew its old mesh,
         // but not while the gun is braced: a native pose such as the gun pulled back from a wall
         // also holds still, and must not move the support palm out from under the hand.
         auto published=vr::ReadRig();
-        bool settling=published.generation!=report.generation || !gun.two_handed;
-        if(steady>=10 && settling && !(published.generation==report.generation && still(report.seat,published.seat,report.seat_at,published.seat_at) &&
+        bool initial=published.generation!=report.generation || !published.palms;
+        bool settling=initial || (!gun.two_handed && !gun.slide_grabbed && !gun.magazine_guided);
+        if(resting && steady>=10 && settling && !(published.generation==report.generation && still(report.seat,published.seat,report.seat_at,published.seat_at) &&
            still(report.action,published.action,report.action_at,published.action_at) &&
            still(report.palms,published.palms,report.rear_palm,published.rear_palm) &&
            still(report.palms,published.palms,report.support_palm,published.support_palm))) vr::PublishRig(report);
+        else if(report.palms && (initial ? rig_palm_steady>=1:steady>=10) && settling &&
+                (initial || !still(true,true,report.rear_palm,published.rear_palm) ||
+                 !still(true,true,report.support_palm,published.support_palm))) {
+            // Two matching shooting-palm samples place a newly visible gun while
+            // its support hand/bolt still animate. Preserve any known sockets.
+            auto palms=published.generation==report.generation ? published:vr::RigReport{report.generation};
+            palms.palms=true;palms.rear_palm=report.rear_palm;palms.support_palm=report.support_palm;
+            vr::PublishRig(palms);
+        }
     }
     // A pump worked by hand (other than the SPAS's, drawn from its grasp) or a sliding breech is drawn from
     // where its parts rest on the gun, measured once the rig holds still: the shot animation's own stroke
@@ -1081,7 +1096,8 @@ void VrTick(X86Context& ctx) {
             auto reading=vr::ReadSocket(interaction.profile.feed,interaction.aim,held);
             std::fprintf(output,"socket_reading=%.3f,%.3f,%.3f,%.4f\n",reading.alignment,reading.key,reading.depth,reading.lateral);
         }
-        std::fprintf(output,"rig_steady=%d\nrig_live_rear=%.4f,%.4f,%.4f\nrig_live_seat=%.4f,%.4f,%.4f\n",rig_steady,
+        std::fprintf(output,"rig_steady=%d\nrig_palm_steady=%d\nweapon_generation=%llu\nrig_generation=%llu\nrig_live_rear=%.4f,%.4f,%.4f\nrig_live_seat=%.4f,%.4f,%.4f\n",
+                     rig_steady,rig_palm_steady,(unsigned long long)interaction.generation,(unsigned long long)rig_live.generation,
                      rig_live.rear_palm.x,rig_live.rear_palm.y,rig_live.rear_palm.z,rig_live.seat_at.x,rig_live.seat_at.y,rig_live.seat_at.z);
         if(rig.generation==interaction.generation && rig.palms)
             std::fprintf(output,"rig_rear_palm=%.4f,%.4f,%.4f\nrig_support_palm=%.4f,%.4f,%.4f\n",rig.rear_palm.x,rig.rear_palm.y,rig.rear_palm.z,

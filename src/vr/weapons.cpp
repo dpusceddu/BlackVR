@@ -218,6 +218,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
 WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tracking,Ammunition& ammo,Suppressor& suppressor) {
     static WeaponFrame frame;
     static std::string equipped_name;static uint64_t generation=0;
+    static bool action_registered=false;
     static bool gripped=false,pressed=false,empty_reload=false,racking=false,pump_back=false;
     static Vec3 rack_start;
     static bool spent=false; // a fired shell waits in a hand-worked pump's chamber
@@ -270,6 +271,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // Native pickups can replace the weapon in the same object. Address alone is not identity.
     if(id!=frame.id || name!=equipped_name) {
         equipped_name=name;frame={};frame.id=id;frame.generation=++generation;frame.profile=Profile(name);mechanics={};drop={};
+        action_registered=false;
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
         empty_reload=racking=pump_back=spent=leaving=suppressor_held=suppressor_leaving=false;held_rounds=-1;barrel_push=0;rehold=false;
         p90_grasp={};p90_extraction_peak=-1;
@@ -293,10 +295,11 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
                 SeatSocket(profile.feed,seen.seat_at+profile.breech_shift,profile.feed_axis,profile.feed_travel);profile.magazine=seen.seat_at;
             }
             if(profile.rig_seat && seen.action && !mechanics.rail.held && equipped_name!="BG1_SMG" &&
-               !((profile.bolt_action || profile.p90_grasp.enabled) && profile.registered)) {
+               !((profile.bolt_action || profile.p90_grasp.enabled) && action_registered)) {
                 profile.mechanism=seen.action_at;profile.rail.rest=seen.action_at+profile.breech_shift;
                 if(profile.p90_grasp.enabled) profile.rail.rest=profile.rail.rest+kP90ChargingWrist;
                 if(profile.bolt_action) profile.rail.rest=profile.rail.rest+SniperGrasp{}.handle_offset;
+                action_registered=true;
             }
             if(seen.palms) RegisterPalms(profile,seen.rear_palm,seen.support_palm);
         }

@@ -10,7 +10,7 @@ names miss (left floating in the gun) is not caught here.
 
     python3 tools/vr-preview/weapons.py [--seed N] [--trials N] [--keep] [BG1_AK1 ...]
 """
-import argparse, math, random, sys
+import argparse, math, random, sys, time
 from pathlib import Path
 from preview import Hand, Pose, Preview, POUCH, add, cross, dot, frame, length, qangle, qaxis, qconj, qeuler, qmul, qrot, scale, sub, unit
 
@@ -31,6 +31,50 @@ class Run:
         if not ok: self.p.snapshot(self.out / f'{weapon}-{name.replace(" ", "-")}.bmp')
         return ok
     def info(self, name, detail): print(f'  info {name}: {detail}', flush=True)
+
+    def placed(self, s):
+        return s.flag('registered') and float(s.get('drawn_rear_distance', 'inf')) < GRIP_TOLERANCE
+
+    def visible_grip(self, s, weapon):
+        return (s.get('weapon_name') == weapon and s.get('rig_generation') == s.get('weapon_generation') and
+                int(s.get('rig_palm_steady', -1)) >= 3 and 'drawn_rear_distance' in s)
+
+    def equip(self, weapon):
+        """Observe the draw animation too; waiting for a settled give would hide bad placement."""
+        (self.p.dir / 'give.txt').write_text(weapon + '\n')
+        end = time.monotonic() + 25; samples = []
+        while time.monotonic() < end:
+            s = self.p.step(.25)
+            if self.visible_grip(s, weapon): samples.append((self.placed(s), s.vec('rear_palm')))
+            if s.get('weapon_name') == weapon and s.flag('registered') and int(s.get('rig_steady', 0)) >= 10: break
+        else: raise TimeoutError(f'{weapon} did not finish equipping')
+        if weapon != 'BG1_SHG':
+            drift = max((length(sub(rear, s.vec('rear_palm'))) for _, rear in samples), default=math.inf)
+            self.check(weapon, 'grip during pickup animation', bool(samples) and all(ok for ok, _ in samples) and drift < GRIP_TOLERANCE,
+                       f'{len(samples)} visible samples; grip differs from settled placement by up to {drift*100:.1f} cm')
+        return s
+
+    def equip_cycle(self, weapon):
+        """Switch away and back with an empty magazine using the actual inventory button."""
+        s = self.relax(); rounds = int(s['clip']); reserve = int(s['reserve']); rear = s.vec('rear_palm')
+        self.p.set_clip(0); self.p.step()
+        def switch(back):
+            self.p.left.secondary = True; self.p.step(.3); self.p.left.secondary = False
+            end = time.monotonic() + 15; samples = []
+            while time.monotonic() < end:
+                s = self.p.step(.25)
+                wanted = (s.get('weapon_name') == weapon) if back else (s.get('weapon_name') != weapon)
+                if back and self.visible_grip(s, weapon):
+                    samples.append(self.placed(s) and length(sub(s.vec('rear_palm'), rear)) < GRIP_TOLERANCE)
+                if wanted and s.get('weapon_state') == '0' and (not back or self.visible_grip(s, weapon)):
+                    return s, samples
+            raise TimeoutError(f'{weapon} did not switch {"back" if back else "away"}')
+        switch(False); s, samples = switch(True)
+        self.check(weapon, 'empty switch-back stays on the hand', bool(samples) and all(samples) and self.placed(s),
+                   f'{len(samples)} visible samples; drawn palm {float(s.get("drawn_rear_distance", "inf"))*100:.1f} cm from controller')
+        self.check(weapon, 'empty switch-back keeps ammunition', s['clip'] == '0' and int(s['reserve']) == reserve)
+        self.p.snapshot(self.out / f'{weapon}-empty-switch-back.bmp')
+        self.p.set_clip(rounds); self.relax()
 
     # Random misses a player makes.
     def jitter(self, metres):
@@ -496,7 +540,7 @@ class Run:
 
     def weapon(self, weapon):
         print(weapon, flush=True)
-        if weapon != 'BG1_PST': self.p.give(weapon)
+        if weapon != 'BG1_PST': self.equip(weapon)
         # The first-person gun is not drawn for the first seconds of the level.
         for _ in range(60):
             if 'drawn_rear_distance' in self.relax(): break
@@ -510,6 +554,7 @@ class Run:
         if s.flag('pump'): self.shotgun(weapon)
         else: {'BG1_RPG': self.launcher}.get(weapon, self.magazine)(weapon)
         if weapon == 'BG1_SNR': self.sniper_shots(weapon)
+        if self.p.state().flag('registered') and weapon != 'BG1_SHG': self.equip_cycle(weapon)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

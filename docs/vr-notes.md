@@ -93,7 +93,7 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
 
 ## Holding a gun
 
-- **Registration.** Every weapon without an authored grasp registers its rear palm (the wrist/middle-knuckle midpoint) to the right controller's grip. The game's rig is measured while it is drawn: rendering converts bone positions relative to the muzzle locator into the gun frame. It publishes them (`PublishRig`) once they have held still for 10 frames.
+- **Registration.** Every weapon without an authored grasp registers its rear palm (the wrist/middle-knuckle midpoint) to the right controller's grip. The game's rig is measured while it is drawn: rendering converts bone positions relative to the muzzle locator into the gun frame. Two matching shooting-palm samples publish the initial grip (`PublishRig`), independently of ammunition and reload phase. This places empty guns and incoming draw/pickup animations on the hand without waiting for their support hand or action to settle. Subsequent palm refinements need 10 stable frames. Loaded, ready magazine and action measurements still need 10 stable frames together; a palm-only report preserves any known socket data. The sniper and P90 freeze their action only after its own measurement, rather than after early palm registration.
   - Refinement stops while the gun is braced, an action is held, or a seat holds captured ammunition.
   - The drawn shooting palm is pinned to the rear palm.
   - The AK carries its measured palms as profile defaults.

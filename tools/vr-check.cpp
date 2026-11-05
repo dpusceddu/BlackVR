@@ -563,6 +563,38 @@ static void CheckSniperContacts() {
     }
     checking="";
 }
+static void CheckEmptyRegistration() {
+    checking="empty weapon registration";
+    vr::Tracking t;t.active=t.focused=true;t.head={{},{0,1.65f,0},true};
+    t.hands[1].aim=t.hands[1].grip={Turn({0,1,0},.4f),{.18f,1.3f,-.2f},true};
+    t.hands[0].grip={{},{-.3f,1,-.1f},true};
+    for(auto name:{"BG1_SNR","BG1_MP1","BG1_P90"}) {
+        vr::Ammunition ammo{0,0,5};
+        auto tick=[&] {t.display_seconds+=.05;return vr::UpdateWeapon(1300,name,t,ammo);};
+        auto first=tick();vr::RigReport palms{first.generation,false,false,true};
+        palms.rear_palm={.03f,-.05f,.45f};palms.support_palm={0,-.03f,.20f};vr::PublishRig(palms);
+        auto empty=tick();
+        Require(empty.profile.registered &&
+                (vr::Attach(empty.aim,{{},palms.rear_palm,true}).position-t.hands[1].grip.position).Length()<1e-5f,
+                "empty guns accept a palm-only report and stay on the shooting hand");
+        Require(ammo.loaded==0 && ammo.reserve==0,"placing an empty gun never supplies ammunition");
+        auto full=palms;full.action=true;full.action_at={-.02f,.05f,.31f};vr::PublishRig(full);
+        auto measured=tick();
+        Require((measured.profile.mechanism-full.action_at).Length()<1e-5f,
+                "early palm registration does not consume the later action calibration");
+        if(name!=std::string("BG1_MP1")) {
+            full.action_at.x+=.1f;vr::PublishRig(full);
+            Require((tick().profile.mechanism-measured.profile.mechanism).Length()<1e-5f,
+                    "sniper and P90 actions still freeze after their own calibration");
+        }
+        vr::Ammunition other{15,30,15};vr::UpdateWeapon(1301,"BG1_PST",t,other);
+        auto returned=tick();
+        Require(!returned.profile.registered,"a switched weapon rejects the previous generation's report");
+        palms.generation=returned.generation;vr::PublishRig(palms);
+        Require(tick().profile.registered && ammo.loaded==0,"an empty switched-back gun can register again");
+    }
+    checking="";
+}
 static void CheckSniperEveryShot() {
     checking="sniper bolt after every shot";
     Require(vr::Profile("BG1_SNR").bolt_action,"the sniper rifle cycles by hand after each shot");
@@ -1617,7 +1649,7 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
-    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazineByHand("BG1_SNR",1160);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperContacts();CheckSniperEveryShot();CheckUziForearm();CheckFreshGripHold();CheckSupportHolds();
+    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazineByHand("BG1_SNR",1160);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperContacts();CheckEmptyRegistration();CheckSniperEveryShot();CheckUziForearm();CheckFreshGripHold();CheckSupportHolds();
     CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckKick();CheckRevolverFlick();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();
