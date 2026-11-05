@@ -92,10 +92,10 @@ WeaponProfile Profile(const std::string& name) {
         RegisterPalms(p,{.0217f,-.0507f,.4689f},{.0030f,-.0072f,.2035f});
     }
     if(code=="SMG") {
-        // Brace under the fore-end with the fingers across it, curling up its right side,
-        // and the thumb forward. The palm sits 2 cm left of the bore so the fingers reach
-        // the fore-end's side rather than closing beside it.
-        p.support_grasp={{-.5f,-.5f,.5f,.5f},{-.0479f,.005f,-.10f},true};
+        // Centre the fingers on the handguard, whose lower faces run from z=-.20 to -.135,
+        // above and ahead of the trigger guard. Fingers curl up its right side, thumb forward.
+        // The palm sits 2 cm left of the bore so the fingers reach the handguard's side.
+        p.support_grasp={{-.5f,-.5f,.5f,.5f},{-.0479f,.037f,-.195f},true};
     }
     // BG1_SM3's native support hand is under the receiver 11 cm ahead of the grip, just short of a
     // rifle's fore-end.
