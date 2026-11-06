@@ -1382,18 +1382,19 @@ void VrWeaponUpdate(X86Context& ctx,uint8_t* base) {
     uint32_t fire=R32(stack+8),alternate=R32(stack+12),reload=R32(stack+20);
     if(physical) W32(stack+20,0);
     if(waiting) ctx.eax&=0xFFFFFF00u; // defer scope entry too, until its eyepiece is placed
-    bool blocked=waiting || !interaction.can_fire || !tracking.focused || !tracking.hands[1].aim.valid;
-    if(blocked) {W32(stack+8,0);W32(stack+12,0);}
-    // A trigger pulled on an empty magazine (0x1EFCB1) plays the dry click (sub_0014C6F0) only with no reserve
-    // (inventory weapon+0xFC, ammunition type at type data weapon+0xEC, +0x64); with rounds left it starts the
-    // timed reload, which is blocked here. On an empty, ready gun the reserve reads as none for this update.
-    uint32_t magazine=R32(weapon+0xF4),type=R32(weapon+0xEC),inventory=R32(weapon+0xFC),dry=0;uint16_t kept=0;
-    if(physical && !blocked && uint8_t(fire) && interaction.phase==vr::ReloadPhase::Ready && magazine && type && inventory && R32(type+0x64)<10 &&
-       !G<uint16_t>(magazine+0x18)) {
-        dry=inventory+R32(type+0x64)*2;kept=G<uint16_t>(dry);G<uint16_t>(dry)=0;
+    bool focused=tracking.focused && tracking.hands[1].aim.valid;
+    if(waiting || !interaction.can_fire || !focused) {W32(stack+8,0);W32(stack+12,0);}
+    // The game clicks a trigger pulled on an empty magazine (0x1EFCB1) only with no reserve left; with rounds left
+    // it starts the timed reload, blocked here, and a gun that can't fire never gets the trigger (game_input.cpp).
+    // So the click (sub_0014C6F0 on [[0x2D0D60]+0xD3C8]+0xC) is played here while the right trigger is past 0.6,
+    // as far as the left one aims, on a dry gun. Like the game it asks on every update: the click's own count
+    // (+0x1320, set to 3 by each call) keeps a held trigger to one click.
+    uint32_t sounds=R32(0x2D0D60),bank=sounds ? R32(sounds+0xD3C8) : 0,owner=bank ? R32(bank+0xC) : 0;
+    if(physical && !waiting && focused && tracking.hands[1].trigger>.6f && interaction.dry && owner) {
+        auto saved=ctx;ctx.ecx=sounds;ctx.edx=bank;ctx.eax=owner;
+        CallGuest(ctx,0x14C6F0,{});ctx=saved;
     }
     __imp__sub_001EEFD0(ctx,base);
-    if(dry) G<uint16_t>(dry)=kept;
     W32(stack+8,fire);W32(stack+12,alternate);W32(stack+20,reload);
 }
 X86_EXTERN_FUNC(__imp__sub_001BB340);

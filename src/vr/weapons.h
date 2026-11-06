@@ -101,6 +101,9 @@ struct WeaponFrame {
     Pose aim, magazine, left_hand;
     Pose held; // the ammunition pose interaction reads, from the tracked controller
     bool manual=false,can_fire=true,two_handed=false,magazine_in_hand=false;
+    // No round for the trigger: an empty magazine, none in the gun, or a fresh one not yet chambered. Not while a
+    // fired case waits for its pump or bolt, or the action is held back.
+    bool dry=false;
     float mechanism_pull=0;
     float breech_open=0; // 0 closed to 1 fully open
     HandShape left_shape=HandShape::Relaxed;

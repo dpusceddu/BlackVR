@@ -346,6 +346,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         frame.magazine_dropping=drop.age>=0;
         if(frame.magazine_dropping) frame.magazine=drop.pose;
         frame.can_fire=frame.phase==ReloadPhase::Ready && !(racking && frame.mechanism_pull>.1f); // out of battery
+        frame.dry=frame.manual && !spent && !racking && (frame.phase!=ReloadPhase::Ready || ammo.loaded==0);
         // A pump is worked by the supporting hand, which keeps holding through the stroke.
         frame.two_handed=frame.two_handed && (frame.can_fire || ((frame.profile.pump || frame.profile.bolt_action) && frame.phase==ReloadPhase::NeedsRack));
         frame.slide_grabbed=racking;

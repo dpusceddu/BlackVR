@@ -291,12 +291,14 @@ static void CheckSupportSliding(const char* name,uint32_t id,vr::Ammunition ammo
         ammo.loaded--;auto fired=tick();
         Require(fired.phase==vr::ReloadPhase::NeedsRack && fired.two_handed && !fired.can_fire,
             "a shot needs the pump while the support hand keeps holding");
+        Require(!fired.dry,"a fired shell waiting for the pump does not click the trigger");
         auto steady=fired.aim;
         left.grip.position=left.grip.position-forward(steady)*.09f;auto back=tick();
         Require(back.two_handed && back.mechanism_pull>.99f && !back.can_fire,"the back stroke keeps two-handed aim");
         left.grip.position=left.grip.position+forward(steady)*.09f;auto home=tick();
         Require(home.can_fire && home.two_handed && vr::Dot(forward(home.aim),forward(steady))>.9999f,
             "the forward stroke readies the gun without dropping the support or moving the aim");
+        Require(!home.dry,"a pumped gun with a shell to fire does not click");
     }
     // A closed grip keeps hold wherever the hand goes, until it opens.
     left.grip.position=left.grip.position+vr::Vec3{.25f,-.2f,.15f};
@@ -677,6 +679,7 @@ static void CheckSniperEveryShot() {
     ammo.loaded--;right.trigger=1;auto shot=tick();
     Require(shot.phase==vr::ReloadPhase::NeedsRack && !shot.can_fire && shot.two_handed && !shot.shell_out,
         "a sniper shot blocks firing, keeps support and leaves its fired case for the bolt");
+    Require(!shot.dry,"a fired case waiting for the sniper bolt does not click the trigger");
     for(int i=0;i<40;i++) Require(!tick().can_fire && ammo.loaded==2,"waiting with the sniper trigger held does not bypass its bolt");
     left.squeeze=0;left.grip=hand(0);tick();left.squeeze=1;tick();left.grip=hand(.5f);
     Require(!tick().can_fire && ammo.loaded==2,"a partial sniper pull does not chamber a round or spend another one");
@@ -692,7 +695,7 @@ static void CheckSniperEveryShot() {
     Require(!vr::ReadWeapon().can_fire,"the next sniper shot requires another rack");
     Require(rack().can_fire && ammo.loaded==1,"a second sniper cycle preserves the remaining round");
     left.squeeze=0;left.grip={{},{-.3f,1.1f,-.15f},true};tick();ammo.loaded=0;
-    Require(!tick().can_fire,"the last sniper shot still leaves a pending spent case");
+    auto last=tick();Require(!last.can_fire && !last.dry,"the last sniper shot still leaves a pending spent case, without a click");
     right.primary=true;for(int i=0;i<9;i++) tick();right.primary=false;auto removed=tick();
     Require(removed.phase==vr::ReloadPhase::Removed,"the sniper magazine can be ejected before cycling the last spent case");
     left.grip={{},{-.24f,1.12f,.10f},true};tick();left.squeeze=1;
@@ -1225,6 +1228,7 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
     auto tick=[&] {tracking.display_seconds+=.05;auto f=vr::UpdateWeapon(id,name,tracking,ammo);heard|=f.sounds;
         Require(ammo.loaded+ammo.reserve==total,"live reloads conserve ammunition");return f;};
     auto first=tick();auto gun=first.aim;
+    Require(first.dry,"an empty gun clicks its trigger");
     if(profile.rig_seat) {
         // Rendering reports the native seat, action and palms. The Uzi keeps an
         // authored resting bolt target instead of following transient action poses.
@@ -1296,10 +1300,12 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
         for(int i=1;i<=2;i++) {right.aim.rotation=right.grip.rotation=Turn({0,0,1},-.45f*i);tick();}
         auto shut=tick();
         Require(shut.phase==vr::ReloadPhase::Ready && shut.can_fire && (heard&vr::SoundClose),"a flick to the right shuts the loaded cylinder");
+        Require(!shut.dry,"a shut loaded cylinder does not click");
         for(int i=1;i<=20;i++) {right.aim.rotation=right.grip.rotation=Turn({0,0,1},-.9f+.045f*i);tick();}
         right.aim.rotation=right.grip.rotation={};for(int i=0;i<12;i++) tick();
     };
     if(ejects) {heard=0;eject();Require(ammo.loaded==0 && heard==vr::SoundUnload,"the magazine ejects, sounding only its removal");}
+    if(ejects) Require(vr::ReadWeapon().dry,"a gun with its ammunition out clicks its trigger");
     int before=ammo.loaded;
     retrieve();
     auto tilted=Turn({1,0,1},.52f);
@@ -1309,6 +1315,7 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
     auto half=tick();
     Require(half.phase==vr::ReloadPhase::FreshMagazine && ammo.loaded==before &&
         (half.magazine.position-FeedAt(feed,gun,.5f*travel).position).Length()<1e-4f,"the ammunition follows the push along its path");
+    Require(half.dry,"a gun with its ammunition on the way in clicks its trigger");
     left.grip=grip_for(Approach(feed,gun,travel+.03f,tilted,.02f,1));
     heard=0;auto home=tick();
     int expected=profile.loader==vr::Loader::Magazine ? ammo.capacity:before+1;
@@ -1316,6 +1323,7 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
     tick();Require(ammo.loaded==expected,"a held grip after loading cannot transfer again");
     Require(home.phase==(profile.action || profile.breech_swing ? vr::ReloadPhase::NeedsRack:vr::ReloadPhase::Ready),
         "an empty load needs the action exactly when the weapon has one, or a cylinder its flick");
+    Require(home.dry==(home.phase==vr::ReloadPhase::NeedsRack),"a fresh load clicks until its action is worked or cylinder shut");
     Require((heard&(vr::SoundLoad|vr::SoundSeat))==(vr::SoundLoad|vr::SoundSeat) && !(heard&(vr::SoundCock|vr::SoundUnload)) &&
         bool(heard&vr::SoundClose)==(profile.breech && !profile.action && !profile.breech_swing),
         "pushing ammunition home sounds its entry and seating, and a breech without an action or cylinder closing");
@@ -1357,6 +1365,7 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
         }
         auto ready=tick();
         Require(ready.can_fire && ammo.loaded==expected && ready.breech_open==0,"operating the action readies the weapon without another transfer");
+        Require(!ready.dry && !pulled.dry,"a readied gun does not click, nor one with its action held back");
         Require(heard==(vr::SoundCock|vr::SoundCockReturn),"operating the action sounds its pull and return");
         Require(!profile.sliding_barrel || ready.two_handed,"the hand that closed the barrel braces the gun there");
     };
