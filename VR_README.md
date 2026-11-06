@@ -65,7 +65,7 @@ Snap turn is 30 degrees by default; `BLACK_VR_SNAP_DEGREES` sets 15–90.
 | Right stick down | Health pack |
 | Right stick click | Melee |
 | Right trigger | Fire |
-| Right A tap | Confirm menus and tutorial notices |
+| Right A tap | Confirm menus and tutorial notices; cock the revolver's hammer after a shot |
 | Right A hold (0.35 s) | Eject the magazine; on a cocked pump gun, release the pump |
 | Right B | Interact; back in menus |
 
@@ -109,6 +109,9 @@ Fresh ammunition comes from a pouch at your **left hip**, about 24 cm left of, 5
 - A cocked pump is locked, as on the real gun. Hold right A to release it.
 
 **Revolver**
+
+After each shot the hammer stays down: tap A to cock it before the next one. Holding A cocks it and swings the cylinder out.
+
 1. Flick it to the left, or hold A, to swing the cylinder out. A flick starts from a still hand and rolls the gun's top over quickly by 40 degrees or more; rolling your hand back afterwards doesn't count.
 2. Tip the muzzle up, past 45 degrees, to let the old speedloader fall out. Until it does, you can't take a new one.
 3. Take a speedloader from the hip and push it into the back of the cylinder. The cylinder stays open.

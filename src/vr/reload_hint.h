@@ -14,6 +14,7 @@ inline const char* ReloadHint(const WeaponFrame& weapon) {
         rocket=p.loader==Loader::Single && !barrel;
     switch(weapon.phase) {
     case ReloadPhase::Ready:
+        if(weapon.hammer_down) return "PRESS A TO COCK THE HAMMER";
         if(weapon.ammo.loaded>0) return nullptr;
         if(cylinder) return "FLICK LEFT TO OPEN THE CYLINDER";
         if(barrel) return "PUSH THE BARREL FORWARD";

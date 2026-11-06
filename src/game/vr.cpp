@@ -926,6 +926,24 @@ static void PlayReloadSounds(X86Context& ctx,const std::string& name,uint8_t ste
     }
 }
 
+// The revolver's shot (native weapon state 1) is one first-person animation, its frame at instance (anim+0x54)
+// +0x14, and +0x18 alongside, counting 60 a second from 2 to 108: the hammer falls and the gun recoils until frame
+// 30, the thumb pulls the hammer back until 73 (the cylinder turning at 70) and returns by 108. The shot's wait
+// (weapon+0xDC) runs down with it. In VR the hammer stays down after a shot: the animation and the wait hold at
+// frame 30 until A cocks it. The whole animation, and its wait, run 20% faster.
+static void RevolverShot(uint32_t player,uint32_t weapon,const vr::WeaponFrame& gun) {
+    constexpr float kHammerDown=30,kFaster=1.2f,kFrames=60;
+    static float last=-1;
+    uint32_t anim=R32(player+0x328),instance=anim ? R32(anim+0x54) : 0;
+    if(!instance || !gun.manual || gun.profile.breech_swing==0 || R32(weapon+0xD8)!=1) {last=-1;return;}
+    float& now=G<float>(instance+0x14);float& wait=G<float>(weapon+0xDC);
+    float step=last>=0 ? now-last : 0; // the game's advance since the last tick
+    if(step<0 || step>12) step=0;       // another animation
+    if(gun.hammer_down && now>=kHammerDown) {wait+=std::min(step,now-kHammerDown)/kFrames;now=kHammerDown;}
+    else {float extra=step*(kFaster-1);now+=extra;wait-=extra/kFrames;}
+    G<float>(instance+0x18)=now;last=now;
+}
+
 // A pump worked by hand (BG1_SHG and BG1_RM1, unless --auto-pump) is cycled by the player, not by
 // the shot animation, which still fires its pump sounds and SHELL EJECT after each shot: those
 // play on the hand's strokes instead. So are the sniper bolt and grenade launcher's sliding barrel.
@@ -1118,6 +1136,7 @@ void VrTick(X86Context& ctx) {
         LOGR("VR suppressor %s by hand",suppressor.fit ? "fitted" : "taken off");
     }
     if(immersive && weapon) PlayReloadSounds(ctx,name,interaction.sounds,R32(player+0x328));
+    if(immersive && weapon) RevolverShot(player,weapon,interaction);
     if(immersive && weapon && interaction.shell_out) ThrowOut(ctx,player,weapon);
     vr::SetScope(immersive && weapon ? vr::Scope(interaction,tracking.head,g_zoom) : vr::ScopeView{});
     {

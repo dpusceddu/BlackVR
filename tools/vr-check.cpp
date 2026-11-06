@@ -1641,6 +1641,40 @@ static void CheckRevolverFlick() {
     swing(-.5f,.16f);Require(open(),"a hand's flick of 29 degrees leaves it open");
     checking="";
 }
+// After a shot the revolver's hammer is down until A cocks it; a tap only cocks it, a hold also opens the cylinder.
+static void CheckRevolverHammer() {
+    checking="BG1_MGN hammer";
+    vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
+    auto& right=tracking.hands[1];auto& left=tracking.hands[0];
+    right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1.0f,-.1f},true};
+    vr::Ammunition ammo{6,18,6};float at=0;vr::WeaponFrame gun;
+    auto tick=[&] {
+        right.aim.rotation=right.grip.rotation=Turn({0,0,1},at);tracking.display_seconds+=1/60.;
+        gun=vr::UpdateWeapon(108,"BG1_MGN",tracking,ammo);
+    };
+    auto hold=[&](float seconds) {for(int i=0;i<int(seconds*60);i++) tick();};
+    auto flick=[&](float by) {hold(.6f);for(int i=0;i<6;i++) {at+=by/6;tick();}hold(.6f);};
+    auto press=[&](float seconds) {right.primary=true;hold(seconds);right.primary=false;tick();};
+    hold(.2f);Require(gun.can_fire && !gun.hammer_down,"a drawn revolver is cocked");
+    ammo.loaded--;tick();
+    Require(gun.hammer_down && !gun.can_fire && !gun.dry && gun.phase==vr::ReloadPhase::Ready,
+        "a shot leaves the hammer down, the trigger blocked and silent");
+    const char* hint=vr::ReloadHint(gun);
+    Require(hint && std::string(hint)=="PRESS A TO COCK THE HAMMER","a revolver with its hammer down has a hint to cock it");
+    hold(1);Require(gun.hammer_down,"the hammer stays down until A");
+    press(.1f);
+    Require(!gun.hammer_down && gun.can_fire && gun.phase==vr::ReloadPhase::Ready && ammo.loaded==5,
+        "a tap of A cocks the hammer without swinging the cylinder out");
+    ammo.loaded--;tick();Require(gun.hammer_down,"another shot leaves the hammer down");
+    right.primary=true;tick();Require(!gun.hammer_down && gun.phase==vr::ReloadPhase::Ready,"A cocks the hammer as it is pressed");
+    hold(.5f);right.primary=false;tick();
+    Require(gun.phase==vr::ReloadPhase::Removed && ammo.loaded==0,"held on, the same press swings the cylinder out");
+    flick(-.9f);
+    Require(gun.phase==vr::ReloadPhase::Ready && gun.can_fire && !gun.hammer_down && ammo.loaded==4,"a revolver shut again is cocked");
+    ammo.loaded--;tick();Require(gun.hammer_down,"the next shot leaves the hammer down again");
+    flick(.9f);Require(gun.phase==vr::ReloadPhase::Removed && !gun.hammer_down,"a flick opens the cylinder with the hammer down");
+    checking="";
+}
 // The gun's turning is smoothed: a tremor of the controller is damped, a deliberate turn followed closely,
 // and the shooting palm stays on the controller.
 static void CheckSteady() {
@@ -1890,7 +1924,7 @@ int main(int argc,char** argv) {
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
     CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazineByHand("BG1_SNR",1160);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperContacts();CheckEmptyRegistration();CheckSniperEveryShot();CheckUziForearm();CheckEarlySupportRegistration();CheckNativeDrawRegistration();CheckFreshGripHold();CheckSupportHolds();
-    CheckReloadHints();CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckScopeSteady();CheckKick();CheckRevolverFlick();
+    CheckReloadHints();CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckScopeSteady();CheckKick();CheckRevolverFlick();CheckRevolverHammer();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();
     return Finish("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles, suppressor and rig restoration passed");

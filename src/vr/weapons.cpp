@@ -226,6 +226,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     static bool gripped=false,pressed=false,empty_reload=false,racking=false,pump_back=false;
     static Vec3 rack_start;
     static bool spent=false; // a fired shell waits in a hand-worked pump's chamber
+    static bool hammer_down=false; // a revolver's hammer fell on its last shot and waits for A to cock it
     // A magazine taken out by hand keeps its rounds (-1: the held magazine is a fresh one from the pouch),
     // and is not pushed home again until it has left the well.
     static int held_rounds=-1;static bool leaving=false;
@@ -278,7 +279,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         action_registered=false;
         support_pending=false;support_x=support_y=support_along=support_span=0;
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
-        empty_reload=racking=pump_back=spent=leaving=suppressor_held=suppressor_leaving=false;held_rounds=-1;barrel_push=0;rehold=false;
+        empty_reload=racking=pump_back=spent=hammer_down=leaving=suppressor_held=suppressor_leaving=false;held_rounds=-1;barrel_push=0;rehold=false;
         p90_grasp={};p90_extraction_peak=-1;
         kick=kick_rate=0;steady_known=right_known=false;flick_steps=0;flick_roll=0;flick_age=flick_peak=0;flick_calm=flick_wait=0;cylinder_rounds=0;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=tracking.hands[0].grip.valid;
@@ -345,8 +346,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(frame.phase!=ReloadPhase::Removed) drop.age=-1;
         frame.magazine_dropping=drop.age>=0;
         if(frame.magazine_dropping) frame.magazine=drop.pose;
-        frame.can_fire=frame.phase==ReloadPhase::Ready && !(racking && frame.mechanism_pull>.1f); // out of battery
-        frame.dry=frame.manual && !spent && !racking && (frame.phase!=ReloadPhase::Ready || ammo.loaded==0);
+        if(frame.phase!=ReloadPhase::Ready) hammer_down=false; // opened, a reloaded revolver is ready
+        frame.hammer_down=hammer_down;
+        frame.can_fire=frame.phase==ReloadPhase::Ready && !(racking && frame.mechanism_pull>.1f) && !hammer_down; // out of battery
+        frame.dry=frame.manual && !spent && !racking && !hammer_down && (frame.phase!=ReloadPhase::Ready || ammo.loaded==0);
         // A pump is worked by the supporting hand, which keeps holding through the stroke.
         frame.two_handed=frame.two_handed && (frame.can_fire || ((frame.profile.pump || frame.profile.bolt_action) && frame.phase==ReloadPhase::NeedsRack));
         frame.slide_grabbed=racking;
@@ -414,7 +417,12 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     bool suppress_edges=!left_tracked || !left.grip.valid;left_tracked=left.grip.valid;
     bool grip=left.squeeze>(gripped ? .35f:.65f),grab=grip && !gripped && !suppress_edges,
         release=!grip && gripped && !suppress_edges;
-    if(right.primary && !pressed) {eject_start=tracking.display_seconds;eject_sent=false;}
+    if(right.primary && !pressed) {
+        eject_start=tracking.display_seconds;eject_sent=false;
+        // A press with the hammer down cocks it at once; held on as for an eject, it also swings the cylinder out,
+        // so an emptied revolver opens with one hold.
+        if(hammer_down && frame.phase==ReloadPhase::Ready) {hammer_down=false;RequestHaptic(1,.2f,.02f);}
+    }
     if(!right.primary) eject_sent=false;
     bool eject=right.primary && !eject_sent && tracking.display_seconds-eject_start>=.35;
     if(eject) eject_sent=true;
@@ -464,6 +472,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         frame.phase=ReloadPhase::NeedsRack;racking=pump_back=false;mechanics.rail={}; // the stroke starts where the hand is
         spent=true;
     }
+    if(frame.profile.breech_swing!=0 && frame.manual && fired && frame.phase==ReloadPhase::Ready) hammer_down=true;
     if(frame.profile.bolt_action && frame.manual && fired && frame.phase==ReloadPhase::Ready) {
         frame.phase=ReloadPhase::NeedsRack;racking=false;mechanics.rail={};spent=true;
     }
