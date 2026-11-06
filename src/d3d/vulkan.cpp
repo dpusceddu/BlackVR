@@ -96,12 +96,20 @@ FILE* OpenFile(const std::filesystem::path& path, const char* mode) {
 }
 
 constexpr int kFrames = 3;
-thread_local uint32_t g_vr_eye = 0; // 0 desktop, 1 left, 2 right, 3 a scope; guest readbacks always use the desktop
+// The view a pass records, in g_vr_eye: the left eye (and the desktop), the right eye, or a scope's own picture.
+// In VR each target the eyes draw holds a layer per eye, the left eye's first; guest read-backs take that one. A
+// scope's targets are its own.
+constexpr uint32_t kEyeLeft = 0;
+constexpr uint32_t kEyeRight = 2;
+constexpr uint32_t kEyeScope = 3;
+thread_local uint32_t g_vr_eye = kEyeLeft;
 struct EyeScope {
     uint32_t old = g_vr_eye;
     explicit EyeScope(uint32_t eye) { g_vr_eye = eye; }
     ~EyeScope() { g_vr_eye = old; }
 };
+// the layer of the eyes' targets the current view draws and reads
+uint32_t EyeLayer() { return g_vr_eye == kEyeRight ? 1 : 0; }
 constexpr uint64_t kUploadSize = 64ull << 20;
 constexpr VkFormat kBgra = VK_FORMAT_B8G8R8A8_UNORM;
 // HDR10 output: back buffers in PQ over BT.2020; SDR white and peak in nits, XBE_HDR_PAPER_NITS and
@@ -698,6 +706,13 @@ uint8_t ShadowDepthKind(uint32_t format) { return format == kFmtD16 || format ==
 // bytes per row of a 32 bit surface in guest memory, rounded to 64
 uint32_t GuestPitch(uint32_t width) { return (width * 4 + 63) & ~63u; }
 
+// an image's views of one layer
+struct LayerViews {
+    VkImageView view = VK_NULL_HANDLE;     // sampled: colour, or a depth format's depth
+    VkImageView attach = VK_NULL_HANDLE;   // as an attachment: colour, or depth and stencil
+    VkImageView stencil = VK_NULL_HANDLE;  // a depth format's stencil
+};
+
 // an image and the views draws, passes and attachments take of it; destroyed once the frame that last used it is
 // done (the backend holds it in that frame's garbage)
 struct Image {
@@ -708,15 +723,27 @@ struct Image {
     VkImageView stencil = VK_NULL_HANDLE;  // a depth format's stencil
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT;
-    VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;  // every layer's
     uint32_t w = 1;
     uint32_t h = 1;
     uint32_t depth = 1;
     uint32_t levels = 1;
     uint32_t layers = 1;
     uint32_t samples = 1;
+    // a target the eyes draw in VR: a layer per eye, each with its own views; layer[0] holds view, attach and stencil
+    bool per_eye = false;
+    LayerViews layer[2];
 };
 using ImageRef = std::shared_ptr<Image>;
+
+// the views of the layer an eye draws and reads; an image without a layer per eye has only its own
+LayerViews ViewsOf(const Image& i, uint32_t layer) {
+    if (i.per_eye) return i.layer[layer];
+    return {i.view, i.attach, i.stencil};
+}
+
+// a layer index for copies and blits: 0 in an image without a layer per eye
+uint32_t LayerOf(const Image& i, uint32_t layer) { return i.per_eye ? layer : 0; }
 
 struct Buffer {
     VkBuffer buffer = VK_NULL_HANDLE;
@@ -865,6 +892,7 @@ struct BlitOptions {
     VkFormat rtv = kBgra;     // the target's format
     bool over = false;        // premultiplied over the target, which keeps its alpha
     uint32_t samples = 1;     // the target's
+    uint32_t layer = 0;       // the source's, when it has a layer per eye
 };
 
 // Shrink's settings past the source and the size
@@ -942,9 +970,14 @@ class VulkanBackend final : public Backend {
     vr::ScopeView scope_;
     ImageRef scope_out_[2];  // each eye's picture with the scope's laid on its eyepiece
     // the views a draw is repeated for, as g_vr_eye numbers them, and how many this frame
-    static constexpr uint32_t kViews[3] = {0, 2, 3};
+    static constexpr uint32_t kViews[3] = {kEyeLeft, kEyeRight, kEyeScope};
     uint32_t Views() const { return !stereo_frame_ ? 1 : scope_frame_ ? 3 : 2; }
-    bool CompositeScope(const Surface& front, Image* (&eyes)[2]);
+    // an eye's picture: its layer of the frame, or the scope's composite
+    struct EyeImage {
+        Image* image = nullptr;
+        uint32_t layer = 0;
+    };
+    bool CompositeScope(const Surface& front, EyeImage (&eyes)[2]);
     // a gun part modelled on one side only, drawn a second time mirrored across its bore to close the other
     vr::OpenSide open_side_;
     bool mirrored_ = false;
@@ -995,7 +1028,7 @@ private:
 
     // resources
     ImageRef CreateImage(VkFormat fmt, uint32_t w, uint32_t h, VkImageUsageFlags usage, uint32_t samples = 1,
-                         uint32_t levels = 1, uint32_t depth = 1, bool cube = false);
+                         uint32_t levels = 1, uint32_t depth = 1, bool cube = false, bool per_eye = false);
     void DestroyImage(Image* img);
     BufferRef CreateBuffer(uint64_t size, VkBufferUsageFlags usage, bool readback);
     void DestroyBuffer(Buffer* b);
@@ -1006,14 +1039,14 @@ private:
     Frame& CurrentFrame() { return frames_[frame_ % kFrames]; }
     // recording: layouts, the attachments drawn to, the pipeline and what it reads
     void Transition(Image& img, VkImageLayout want);
-    void SetAttachments(Image* color, Image* depth);
+    void SetAttachments(Image* color, Image* depth, uint32_t layer = 0);
     void EnsureRendering();
     void EndRendering();
     void HostReadBarrier();
     void SetViewport(float x, float y, float w, float h);
     void SetScissor(const Rect& r);
     void SetFullViewport(uint32_t w, uint32_t h);
-    void SetBlitTarget(Image* rtv, uint32_t w, uint32_t h);
+    void SetBlitTarget(Image* rtv, uint32_t w, uint32_t h, uint32_t layer = 0);
     void PushBindings(const Bindings& b);
     VkDescriptorBufferInfo ConstantBuffer(const void* data, uint64_t bytes);
     void Begin();
@@ -1047,12 +1080,12 @@ private:
     Image* Flat(Target& t);
     uint32_t Samples(uint32_t want);
     bool Pass(const char* hlsl, const char* vs_entry, const char* entry, VkFormat rtv, Image* rh, uint32_t w,
-              uint32_t h, Image* const src[3], const float* p, float blend, uint32_t floats = 8);
+              uint32_t h, Image* const src[3], const float* p, float blend, uint32_t floats = 8, uint32_t layer = 0);
     VkPipeline EnsurePassPipeline(const char* hlsl, const char* vs_entry, const char* entry, VkFormat rtv, float blend);
     VkPipeline CreatePassPipeline(const PassPipe& p);
     bool BindTargets(const State& s);
     bool DepthCopy(const State& s);
-    bool DepthPass(Image* src, Image* dst, uint32_t w, uint32_t h);
+    bool DepthPass(Image* src, Image* dst, uint32_t w, uint32_t h, uint32_t layer);
     VkPipeline EnsureDepthCopyPipeline(bool ms, uint32_t samples);
     // one full screen pass of kAoHlsl
     struct AoPass {
@@ -1066,6 +1099,7 @@ private:
         Image* src = nullptr;  // the pass before
         float step_x = 0;
         float step_y = 0;
+        uint32_t layer = 0;  // of the scene's targets
     };
     void Occlusion(const State& s, const float p[4 * kOcclusionRects]);
     bool OcclusionFits(const Target* rt, const Target* ds) const;
@@ -1232,8 +1266,9 @@ private:
     VkDescriptorPool ui_pool_ = VK_NULL_HANDLE;
     shaderc_compiler_t compiler_ = nullptr;
     PFN_vkCmdPushDescriptorSetKHR push_descriptors_ = nullptr;
-    Image* att_color_ = nullptr;  // the attachments the next draw renders to
+    Image* att_color_ = nullptr;  // the attachments the next draw renders to, and the layer of them
     Image* att_depth_ = nullptr;
+    uint32_t att_layer_ = 0;
     bool rendering_ = false;      // a vkCmdBeginRendering with them is open
     std::unordered_map<uint64_t, VkShaderModule> blobs_;
     std::unordered_map<uint64_t, uint64_t> shader_src_;  // vertex and pixel program keys to source hash
@@ -1272,6 +1307,7 @@ private:
     float scale_x_ = 1.0f;   // what targets of the view's shape are made at across and down: scale_ both ways,
     float scale_y_ = 1.0f;   // but in VR the eye image's shape at the same pixel count
     float eye_aspect_ = 0;   // VR: width over height of the image each eye is copied into, 0 on the desktop
+    bool eye_layers_ = false;  // VR: the targets the eyes draw hold a layer per eye
     uint32_t msaa_ = 1;      // samples in use
     uint32_t msaa_set_ = 0;  // the setting they came from
     // ambient occlusion: the raw pass and its first blur, each with view z beside it
@@ -1376,6 +1412,7 @@ bool VulkanBackend::Init(uint32_t width, uint32_t height) {
     vsync_ = !xr_ && app::Get().vsync;
     if (!CreateSwapchain(px.width, px.height, false)) return false;
     if (!InitUi()) return false;
+    eye_layers_ = xr_ || vr_preview_;
     if (xr_) {
         eye_aspect_ = xr_->EyeAspect();
     } else if (vr_preview_) {
@@ -1681,15 +1718,16 @@ void VulkanBackend::SetScale(float scale) {
 }
 
 ImageRef VulkanBackend::CreateImage(VkFormat fmt, uint32_t w, uint32_t h, VkImageUsageFlags usage, uint32_t samples,
-                                    uint32_t levels, uint32_t depth, bool cube) {
+                                    uint32_t levels, uint32_t depth, bool cube, bool per_eye) {
     ImageRef img(new Image, [this](Image* i) { DestroyImage(i); });
     img->format = fmt;
     img->w = w;
     img->h = h;
     img->depth = depth;
     img->levels = levels;
-    img->layers = cube ? 6 : 1;
+    img->layers = cube ? 6 : per_eye ? 2 : 1;
     img->samples = samples;
+    img->per_eye = per_eye;
     bool ds = IsDepthFormat(fmt);
     img->aspect = !ds ? VK_IMAGE_ASPECT_COLOR_BIT
                       : HasStencil(fmt) ? VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT : VK_IMAGE_ASPECT_DEPTH_BIT;
@@ -1710,28 +1748,45 @@ ImageRef VulkanBackend::CreateImage(VkFormat fmt, uint32_t w, uint32_t h, VkImag
         LOGE("vulkan: no %ux%u image, format %d, %u samples", w, h, int(fmt), samples);
         return nullptr;
     }
-    VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-    vi.image = img->image;
-    vi.viewType = cube ? VK_IMAGE_VIEW_TYPE_CUBE : depth > 1 ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D;
-    vi.format = fmt;
-    vi.subresourceRange = {ds ? VkImageAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT) : img->aspect, 0, levels, 0, img->layers};
-    VK_CHECK(vkCreateImageView(dev_, &vi, nullptr, &img->view));
-    img->attach = img->view;
-    if (ds && (usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) {
-        vi.subresourceRange.aspectMask = img->aspect;
-        VK_CHECK(vkCreateImageView(dev_, &vi, nullptr, &img->attach));
-    }
-    if (HasStencil(fmt) && (usage & VK_IMAGE_USAGE_SAMPLED_BIT)) {
-        vi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT;
-        VK_CHECK(vkCreateImageView(dev_, &vi, nullptr, &img->stencil));
+    auto views = [&](VkImageViewType type, uint32_t first, uint32_t count) {
+        LayerViews v;
+        VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        vi.image = img->image;
+        vi.viewType = type;
+        vi.format = fmt;
+        vi.subresourceRange = {ds ? VkImageAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT) : img->aspect, 0, levels, first, count};
+        VK_CHECK(vkCreateImageView(dev_, &vi, nullptr, &v.view));
+        v.attach = v.view;
+        if (ds && (usage & VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) {
+            vi.subresourceRange.aspectMask = img->aspect;
+            VK_CHECK(vkCreateImageView(dev_, &vi, nullptr, &v.attach));
+        }
+        if (HasStencil(fmt) && (usage & VK_IMAGE_USAGE_SAMPLED_BIT)) {
+            vi.subresourceRange.aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT;
+            VK_CHECK(vkCreateImageView(dev_, &vi, nullptr, &v.stencil));
+        }
+        return v;
+    };
+    VkImageViewType type = cube ? VK_IMAGE_VIEW_TYPE_CUBE : depth > 1 ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D;
+    LayerViews own = views(type, 0, per_eye ? 1 : img->layers);
+    img->view = own.view;
+    img->attach = own.attach;
+    img->stencil = own.stencil;
+    if (per_eye) {
+        img->layer[0] = own;
+        img->layer[1] = views(VK_IMAGE_VIEW_TYPE_2D, 1, 1);
     }
     return img;
 }
 
 void VulkanBackend::DestroyImage(Image* img) {
-    if (img->stencil) vkDestroyImageView(dev_, img->stencil, nullptr);
-    if (img->attach && img->attach != img->view) vkDestroyImageView(dev_, img->attach, nullptr);
-    if (img->view) vkDestroyImageView(dev_, img->view, nullptr);
+    auto destroy = [&](const LayerViews& v) {
+        if (v.stencil) vkDestroyImageView(dev_, v.stencil, nullptr);
+        if (v.attach && v.attach != v.view) vkDestroyImageView(dev_, v.attach, nullptr);
+        if (v.view) vkDestroyImageView(dev_, v.view, nullptr);
+    };
+    destroy({img->view, img->attach, img->stencil});
+    if (img->per_eye) destroy(img->layer[1]);
     if (img->alloc) vmaDestroyImage(vma_, img->image, img->alloc);
     delete img;
 }
@@ -1813,12 +1868,14 @@ void VulkanBackend::HostReadBarrier() {
     vkCmdPipelineBarrier2(cl_, &di);
 }
 
-// the attachments of the next draws; rendering to them starts at the first that needs it
-void VulkanBackend::SetAttachments(Image* color, Image* depth) {
-    if (color == att_color_ && depth == att_depth_) return;
+// the attachments of the next draws, and the layer of them an eye's draws take; rendering to them starts at the
+// first that needs it
+void VulkanBackend::SetAttachments(Image* color, Image* depth, uint32_t layer) {
+    if (color == att_color_ && depth == att_depth_ && layer == att_layer_) return;
     EndRendering();
     att_color_ = color;
     att_depth_ = depth;
+    att_layer_ = layer;
 }
 
 void VulkanBackend::EnsureRendering() {
@@ -1831,7 +1888,7 @@ void VulkanBackend::EnsureRendering() {
     uint32_t w = UINT32_MAX;
     uint32_t h = UINT32_MAX;
     if (att_color_) {
-        ca.imageView = att_color_->attach;
+        ca.imageView = ViewsOf(*att_color_, att_layer_).attach;
         ca.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         ca.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
         ca.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -1841,7 +1898,7 @@ void VulkanBackend::EnsureRendering() {
         h = att_color_->h;
     }
     if (att_depth_) {
-        da.imageView = att_depth_->attach;
+        da.imageView = ViewsOf(*att_depth_, att_layer_).attach;
         da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         da.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
         da.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -1879,9 +1936,9 @@ void VulkanBackend::SetFullViewport(uint32_t w, uint32_t h) {
     SetScissor({0, 0, int32_t(w), int32_t(h)});
 }
 
-// one w x h colour target for a Blit, the draw's bound targets forgotten
-void VulkanBackend::SetBlitTarget(Image* rtv, uint32_t w, uint32_t h) {
-    SetAttachments(rtv, nullptr);
+// one w x h colour target for a Blit, or its layer, the draw's bound targets forgotten
+void VulkanBackend::SetBlitTarget(Image* rtv, uint32_t w, uint32_t h, uint32_t layer) {
+    SetAttachments(rtv, nullptr, layer);
     bound_rt_ = bound_ds_ = nullptr;
     SetFullViewport(w, h);
 }
@@ -1931,6 +1988,7 @@ VkDescriptorBufferInfo VulkanBackend::ConstantBuffer(const void* data, uint64_t 
 void VulkanBackend::Begin() {
     bound_rt_ = bound_ds_ = nullptr;
     att_color_ = att_depth_ = nullptr;
+    att_layer_ = 0;
     rendering_ = false;
 }
 
@@ -1979,9 +2037,10 @@ uint64_t VulkanBackend::CompletedFence() {
 }
 
 
-// targets_ key of a surface's colour or depth target
+// targets_ key of a surface's colour or depth target: the eyes share one, a layer each; a scope has its own
 uint64_t TargetMapKey(uint32_t data, bool depth) {
-    return (uint64_t(g_vr_eye) << 60) | (uint64_t(data) << 1) | (depth ? 1 : 0);
+    uint64_t owner = g_vr_eye == kEyeScope ? kEyeScope : kEyeLeft;
+    return (owner << 60) | (uint64_t(data) << 1) | (depth ? 1 : 0);
 }
 
 // a resized target gives back its resources once the frame is done
@@ -2003,10 +2062,13 @@ bool VulkanBackend::CreateTargetResource(Target& t) {
     uint32_t samples = t.gw == guest_w_ && t.gh == guest_h_ ? msaa_ : 1;
     constexpr VkImageUsageFlags kCommon = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                                           VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    bool per_eye = eye_layers_ && g_vr_eye != kEyeScope;
     if (t.depth) {
-        t.res = CreateImage(depth_fmt_, t.w, t.h, kCommon | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, samples);
+        t.res = CreateImage(depth_fmt_, t.w, t.h, kCommon | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, samples, 1, 1,
+                            false, per_eye);
     } else {
-        t.res = CreateImage(t.fmt, t.w, t.h, kCommon | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, samples);
+        t.res = CreateImage(t.fmt, t.w, t.h, kCommon | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, samples, 1, 1, false,
+                            per_eye);
     }
     if (!t.res) LOGE("vulkan: no %ux%u target with %u samples", t.w, t.h, samples);
     return t.res != nullptr;
@@ -2016,7 +2078,7 @@ bool VulkanBackend::CreateTargetResource(Target& t) {
 void VulkanBackend::ClearNewTarget(Target& t) {
     Image& img = *t.res;
     Transition(img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    VkImageSubresourceRange range{img.aspect, 0, 1, 0, 1};
+    VkImageSubresourceRange range{img.aspect, 0, 1, 0, VK_REMAINING_ARRAY_LAYERS};
     if (t.depth) {
         VkClearDepthStencilValue v{1.0f, 0};
         vkCmdClearDepthStencilImage(cl_, img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &v, 1, &range);
@@ -2096,11 +2158,10 @@ bool VulkanBackend::BindTargets(const State& s) {
         rt->drawn = true;
     }
     if (ds) ds->drawn = true;
-    if (rt != bound_rt_ || ds != bound_ds_) {
-        SetAttachments(rt ? rt->res.get() : nullptr, ds ? ds->res.get() : nullptr);
-        bound_rt_ = rt;
-        bound_ds_ = ds;
-    }
+    // the eyes draw the same targets, each its own layer
+    SetAttachments(rt ? rt->res.get() : nullptr, ds ? ds->res.get() : nullptr, EyeLayer());
+    bound_rt_ = rt;
+    bound_ds_ = ds;
     return true;
 }
 
@@ -2119,7 +2180,7 @@ bool VulkanBackend::DepthCopy(const State& s) {
     Image* from = Flat(src);
     if (!from) return false;
     if (cap_) fprintf(cap_, "%04u depth copy %08X to %08X\n", cap_i_++, src.data, dst.data);
-    if (!DepthPass(from, dst.res.get(), dst.w, dst.h)) return false;
+    if (!DepthPass(from, dst.res.get(), dst.w, dst.h, EyeLayer())) return false;
     dst.drawn = true;
     return true;
 }
@@ -2138,17 +2199,17 @@ VkPipeline VulkanBackend::EnsureDepthCopyPipeline(bool ms, uint32_t samples) {
     return pso;
 }
 
-// src's depth over the w x h depth target dst, a multisampled src's first sample
-bool VulkanBackend::DepthPass(Image* src, Image* dst, uint32_t w, uint32_t h) {
+// src's depth over the w x h depth target dst, a multisampled src's first sample; the layer of both an eye takes
+bool VulkanBackend::DepthPass(Image* src, Image* dst, uint32_t w, uint32_t h, uint32_t layer) {
     VkPipeline pso = EnsureDepthCopyPipeline(src->samples > 1, dst->samples);
     if (!pso) return false;
     Transition(*src, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    SetAttachments(nullptr, dst);
+    SetAttachments(nullptr, dst, layer);
     SetFullViewport(w, h);
     Bindings b;
     float zero[64] = {};
     b.cb[0] = b.cb[1] = ConstantBuffer(zero, sizeof(zero));
-    b.views[0] = src->view;
+    b.views[0] = ViewsOf(*src, layer).view;
     DrawFullScreen(pso, b);
     bound_rt_ = bound_ds_ = nullptr;
     return true;
@@ -2174,10 +2235,11 @@ void VulkanBackend::Occlusion(const State& s, const float p[4 * kOcclusionRects]
     float c[kAoConstants];
     OcclusionConstants(v, rect, p, c);
     const char* entry = p[6] ? "gtao" : "occlusion";
-    AoPass raw{.entry = entry, .rtv = ao_[0].get(), .depth = ds->res.get(), .ms_depth = samples > 1};
-    AoPass across{.entry = "occlusion_blur", .rtv = ao_[1].get(), .src = ao_[0].get(), .step_x = 1};
+    uint32_t layer = EyeLayer();
+    AoPass raw{.entry = entry, .rtv = ao_[0].get(), .depth = ds->res.get(), .ms_depth = samples > 1, .layer = layer};
+    AoPass across{.entry = "occlusion_blur", .rtv = ao_[1].get(), .src = ao_[0].get(), .step_x = 1, .layer = layer};
     AoPass down{.entry = "occlusion_apply", .out = rt->fmt, .samples = Ms(*rt), .blend = true, .rtv = rt->res.get(),
-                .src = ao_[1].get(), .step_y = 1};
+                .src = ao_[1].get(), .step_y = 1, .layer = layer};
     bound_rt_ = bound_ds_ = nullptr;
     Transition(*ds->res, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     bool ok = OcclusionPass(raw, c, rect, rt->w, rt->h);
@@ -2238,10 +2300,10 @@ bool VulkanBackend::OcclusionPass(const AoPass& a, float c[kAoConstants], const 
     c[kAoStepY] = a.step_y;
     Bindings b;
     b.cb[0] = b.cb[1] = ConstantBuffer(c, 256);
-    b.views[0] = a.depth ? a.depth->view : nullptr;
+    b.views[0] = a.depth ? ViewsOf(*a.depth, a.layer).view : nullptr;
     b.views[1] = a.src ? a.src->view : nullptr;
-    b.views[2] = a.depth ? a.depth->stencil : nullptr;
-    SetAttachments(a.rtv, nullptr);
+    b.views[2] = a.depth ? ViewsOf(*a.depth, a.layer).stencil : nullptr;
+    SetAttachments(a.rtv, nullptr, a.layer);
     SetViewport(0, 0, float(w), float(h));
     SetScissor(rect);
     DrawFullScreen(pso, b);
@@ -2301,10 +2363,13 @@ void VulkanBackend::UploadTarget(Target& t, const Surface& s) {
     }
     ImageRef tex = CreatePixelTexture(px, pitch, d.width, d.height);
     if (!tex) return;
-    SetBlitTarget(t.res.get(), t.w, t.h);
     float uv[4] = {0, 0, 1, 1};
     float mul = 1 / t.range;
-    Blit(tex.get(), uv, {.alpha = true, .mul = mul, .rtv = t.fmt, .over = over, .samples = Ms(t)});
+    // the CPU's pixels are every eye's
+    for (uint32_t layer = 0; layer < (t.res->per_eye ? 2u : 1u); layer++) {
+        SetBlitTarget(t.res.get(), t.w, t.h, layer);
+        Blit(tex.get(), uv, {.alpha = true, .mul = mul, .rtv = t.fmt, .over = over, .samples = Ms(t)});
+    }
     Release(tex);
     t.epoch = DirtyEpoch(t.data);
     t.sig = MemSig(t.data, t.bytes);
@@ -2358,7 +2423,7 @@ void VulkanBackend::Blit(Image* src, const float uvrect[4], const BlitOptions& o
                   o.gamma ? 1.0f : 0.0f, o.alpha ? 1.0f : 0.0f, float(o.taps), o.mul};
     Bindings b;
     b.cb[0] = b.cb[1] = ConstantBuffer(c, sizeof(c));
-    b.views[0] = src->view;
+    b.views[0] = ViewsOf(*src, o.layer).view;
     b.views[1] = lut_->view;
     DrawFullScreen(pso, b);
 }
@@ -2543,18 +2608,20 @@ VkPipeline VulkanBackend::EnsurePassPipeline(const char* hlsl, const char* vs_en
     return pso;
 }
 
+// layer: the one of each image with a layer per eye that the pass reads and draws
 bool VulkanBackend::Pass(const char* hlsl, const char* vs_entry, const char* entry, VkFormat rtv, Image* rh,
-                         uint32_t w, uint32_t h, Image* const src[3], const float* p, float blend, uint32_t floats) {
+                         uint32_t w, uint32_t h, Image* const src[3], const float* p, float blend, uint32_t floats,
+                         uint32_t layer) {
     VkPipeline pso = EnsurePassPipeline(hlsl, vs_entry, entry, rtv, blend);
     if (!pso) return false;
     Bindings b;
     for (int i = 0; i < 3; i++) {
         if (!src[i]) continue;
         Transition(*src[i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        b.views[i] = src[i]->view;
+        b.views[i] = ViewsOf(*src[i], layer).view;
     }
     b.cb[0] = b.cb[1] = ConstantBuffer(p, floats * sizeof(float));
-    SetAttachments(rh, nullptr);
+    SetAttachments(rh, nullptr, layer);
     SetFullViewport(w, h);
     if (blend >= 0) {
         float f[4] = {blend, blend, blend, blend};
@@ -2565,7 +2632,7 @@ bool VulkanBackend::Pass(const char* hlsl, const char* vs_entry, const char* ent
     return true;
 }
 
-// a single sample copy of the target to read: while drawing to it, or of a multisampled one
+// a single sample copy of the target to read: while drawing to it, or of a multisampled one; every layer of it
 Image* VulkanBackend::Feedback(Target& t) {
     uint32_t samples = Ms(t);
     // every write takes a multisampled target out of this layout: the last copy still holds
@@ -2579,20 +2646,23 @@ Image* VulkanBackend::Feedback(Target& t) {
                                               VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         t.fb = CreateImage(t.res->format, t.w, t.h,
                            kCommon | (t.depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
-                                              : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT));
+                                              : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT),
+                           1, 1, 1, false, t.res->per_eye);
         if (!t.fb) return nullptr;
     }
     if (t.depth) {
-        if (!DepthPass(t.res.get(), t.fb.get(), t.w, t.h)) {
-            Release(std::move(t.fb));
-            return nullptr;
+        for (uint32_t l = 0; l < t.res->layers; l++) {
+            if (!DepthPass(t.res.get(), t.fb.get(), t.w, t.h, l)) {
+                Release(std::move(t.fb));
+                return nullptr;
+            }
         }
         Transition(*t.fb, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         return t.fb.get();
     }
     Transition(*t.res, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     Transition(*t.fb, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    VkImageSubresourceLayers layer{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    VkImageSubresourceLayers layer{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, t.res->layers};
     if (samples > 1) {
         VkImageResolve r{layer, {0, 0, 0}, layer, {0, 0, 0}, {t.w, t.h, 1}};
         vkCmdResolveImage(cl_, t.res->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, t.fb->image,
@@ -3008,7 +3078,7 @@ bool VulkanBackend::BindStageTexturesAndTargets(const State& s, DrawTextures& st
     for (int i = 0; i < 4; i++) stages.res[i] = BindTexture(s, i, stages);
     g_perf.bind += PerfMs(perf_t);
     if (bound_rt_ != draw_rt_ || bound_ds_ != draw_ds_) return BindTargets(s);
-    SetAttachments(bound_rt_ ? bound_rt_->res.get() : nullptr, bound_ds_ ? bound_ds_->res.get() : nullptr);
+    SetAttachments(bound_rt_ ? bound_rt_->res.get() : nullptr, bound_ds_ ? bound_ds_->res.get() : nullptr, EyeLayer());
     return true;
 }
 
@@ -3382,7 +3452,7 @@ void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const
     if (stereo_frame_ && (s.vr_space==3 || ((world_pass || s.vr_space==2 || s.vr_space==4) && full) || view_copy)) {
         vr::Pose head{{s.vr_game_head[0],s.vr_game_head[1],s.vr_game_head[2],s.vr_game_head[3]},
                       {s.vr_game_head[4],s.vr_game_head[5],s.vr_game_head[6]},s.vr_game_head[7] != 0};
-        const auto& eye = vr_eyes_[g_vr_eye == 3 ? 2 : g_vr_eye == 2 ? 1 : 0];
+        const auto& eye = vr_eyes_[g_vr_eye == kEyeScope ? 2 : g_vr_eye == kEyeRight ? 1 : 0];
         if (s.vr_space == 2) correction = vr::HudClip(vr::ReadTracking().head,eye);
         else if (s.vr_space == 3) correction = vr::ObjectClip(head,eye);
         else if (s.vr_space == 4) correction = vr::FaceHudClip(head,eye,vr::kFaceDistance);
@@ -3490,7 +3560,7 @@ void VulkanBackend::CaptureShaders(const State& s, const Assembled& a, const Dra
 void VulkanBackend::SetTextureViewsAndSamplers(const State& s, const Assembled& a, DrawTextures& stages, Bindings& b) {
     for (int i = 0; i < 4; i++) {
         if (stages.res[i]) {
-            b.views[i] = stages.res[i]->view;
+            b.views[i] = ViewsOf(*stages.res[i], EyeLayer()).view;
             continue;
         }
         uint8_t kind = stages.info[i].kind;
@@ -3622,7 +3692,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
         bool kept = open_side_.kept && count == open_side_.count;
         if (kept) vr_draw_assembled_ = vr_geometry_uploaded_ = false;
         mirrored_ = true;
-        for (uint32_t eye : {0u, 2u}) {
+        for (uint32_t eye : {kEyeLeft, kEyeRight}) {
             EyeScope scope(eye);
             if (kept) DrawOne(s,5,0,uint32_t(open_side_.kept->size()),reinterpret_cast<const uint8_t*>(open_side_.kept->data()));
             else DrawOne(s,prim,start,count,indices);
@@ -3640,7 +3710,7 @@ bool VulkanBackend::OpenSide(const State& s) const {
 void VulkanBackend::DrawOne(const State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) {
     if((s.vr_space==3 || s.vr_space==4) && !stereo_frame_) return;
     // The scope sees the world: not the HUD, VR's own objects, or the first-person gun and arms it is mounted on.
-    if (g_vr_eye == 3 && (s.vr_space >= 2 || NearDepth(s))) return;
+    if (g_vr_eye == kEyeScope && (s.vr_space >= 2 || NearDepth(s))) return;
     PerfScope perf_draw{g_perf.draw};
     g_perf.draws++;
     if (cap_) CapStep(s.rt);
@@ -3728,7 +3798,7 @@ void VulkanBackend::ClearTarget(Target& t, const State& s, const ClearArgs& c, s
         ca.aspectMask = ((c.flags & kClearZ) ? VK_IMAGE_ASPECT_DEPTH_BIT : 0) |
                         ((c.flags & kClearStencil) && HasStencil(t.res->format) ? VK_IMAGE_ASPECT_STENCIL_BIT : 0);
         ca.clearValue.depthStencil = {std::clamp(c.z, 0.0f, 1.0f), c.stencil & 0xFF};
-        SetAttachments(nullptr, t.res.get());
+        SetAttachments(nullptr, t.res.get(), EyeLayer());
     } else {
         // pixels the CPU wrote before this clear go in first, a later upload would paint over the clear
         if (LatchCpuWrite(t)) UploadTarget(t, s.rt);
@@ -3737,7 +3807,7 @@ void VulkanBackend::ClearTarget(Target& t, const State& s, const ClearArgs& c, s
         Color(c.color, col);
         for (int i = 0; t.range != 1 && i < 3; i++) col[i] /= t.range;
         std::memcpy(ca.clearValue.color.float32, col, sizeof(col));
-        SetAttachments(t.res.get(), nullptr);
+        SetAttachments(t.res.get(), nullptr, EyeLayer());
     }
     // the draws' targets are bound again
     bound_rt_ = bound_ds_ = nullptr;
@@ -3857,7 +3927,7 @@ constexpr float kTapsSlack = 1e-3f;
 // one Blit per rect: for formats that differ or a multisampled target
 void VulkanBackend::CopyByDraw(const Target& src_t, Image* src_res, Target& dst_t, const CopyList& l) {
     Transition(*src_res, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    SetAttachments(dst_t.res.get(), nullptr);
+    SetAttachments(dst_t.res.get(), nullptr, EyeLayer());
     float dst_sx = ScaleX(dst_t);
     float dst_sy = ScaleY(dst_t);
     float shrink = std::max(ScaleX(src_t) / dst_sx, ScaleY(src_t) / dst_sy);
@@ -3882,7 +3952,8 @@ void VulkanBackend::CopyByDraw(const Target& src_t, Image* src_res, Target& dst_
         float uv[4] = {r.x0 / src_t.gw, r.y0 / src_t.gh, (r.x1 - r.x0) / src_t.gw, (r.y1 - r.y0) / src_t.gh};
         uint32_t taps = uint32_t(std::ceil(std::max(shrink, 1.0f) - kTapsSlack));
         float mul = 1 / dst_t.range;
-        BlitOptions o{.alpha = true, .taps = taps, .mul = mul, .rtv = dst_t.fmt, .samples = Ms(dst_t)};
+        BlitOptions o{.alpha = true, .taps = taps, .mul = mul, .rtv = dst_t.fmt, .samples = Ms(dst_t),
+                      .layer = EyeLayer()};
         Blit(src_res, uv, o);
     }
     dst_t.drawn = true;
@@ -3921,8 +3992,9 @@ void VulkanBackend::CopyByRegion(const Target& src_t, Image* src_res, Target& ds
         if (right <= left || bottom <= top || dx >= dst_t.w || dy >= dst_t.h) continue;
         right = std::min(right, left + dst_t.w - dx);
         bottom = std::min(bottom, top + dst_t.h - dy);
-        VkImageSubresourceLayers layer{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        VkImageCopy c{layer, {int32_t(left), int32_t(top), 0}, layer, {int32_t(dx), int32_t(dy), 0},
+        VkImageSubresourceLayers from{VK_IMAGE_ASPECT_COLOR_BIT, 0, LayerOf(*src_res, EyeLayer()), 1};
+        VkImageSubresourceLayers to{VK_IMAGE_ASPECT_COLOR_BIT, 0, LayerOf(*dst_t.res, EyeLayer()), 1};
+        VkImageCopy c{from, {int32_t(left), int32_t(top), 0}, to, {int32_t(dx), int32_t(dy), 0},
                       {right - left, bottom - top, 1}};
         vkCmdCopyImage(cl_, src_res->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst_t.res->image,
                        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
@@ -3948,9 +4020,11 @@ void VulkanBackend::CopyOne(const Surface& src, const Surface& dst, uint32_t cou
         if (src_t) from = src_t->drawn ? "target" : "idle target";
         fprintf(cap_, "%04u copy %08X %s to %08X\n", cap_i_++, src.data, from, dst.data);
     }
-    // pixels the CPU made: the copy happens in memory, textures and targets pick it up from there
+    // pixels the CPU made: the copy happens in memory, textures and targets pick it up from there. The left eye's
+    // pass makes it and uploads it into every layer; a scope's own target takes the upload too
     if (!src_t || !src_t->drawn) {
-        if (g_vr_eye) {
+        if (g_vr_eye == kEyeRight) return;
+        if (g_vr_eye == kEyeScope) {
             if (Target* target = FindTarget(dst,false)) UploadTarget(*target,dst);
             return;
         }
@@ -4174,10 +4248,10 @@ void VulkanBackend::DrawFrame(Target* t, uint32_t bi) {
 }
 
 // Each eye's picture with the scope's laid on its eyepiece (kScopeHlsl), in scope_out_; eyes then names those.
-bool VulkanBackend::CompositeScope(const Surface& front, Image* (&eyes)[2]) {
+bool VulkanBackend::CompositeScope(const Surface& front, EyeImage (&eyes)[2]) {
     Image* picture = nullptr;
     {
-        EyeScope scope(3);
+        EyeScope scope(kEyeScope);
         if (Target* t = FindTarget(front, false)) picture = Flat(*t);
     }
     if (!picture) return false;
@@ -4187,7 +4261,7 @@ bool VulkanBackend::CompositeScope(const Surface& front, Image* (&eyes)[2]) {
     };
     vr::Quat to_lens = vr::Conjugate(scope_.eyepiece.rotation);
     for (int i = 0; i < 2; i++) {
-        Image* src = eyes[i];
+        Image* src = eyes[i].image;
         if (!src) continue;
         ImageRef& out = scope_out_[i];
         if (!out || out->w != src->w || out->h != src->h || out->format != src->format) {
@@ -4208,8 +4282,9 @@ bool VulkanBackend::CompositeScope(const Surface& front, Image* (&eyes)[2]) {
                              axes[1].x, axes[1].y, axes[1].z, bright,
                              axes[2].x, axes[2].y, axes[2].z, 0};
         Image* const sources[3] = {src, picture, nullptr};
-        if (!Pass(kScopeHlsl, "vs", "ps", src->format, out.get(), src->w, src->h, sources, p, -1, 20)) return false;
-        eyes[i] = out.get();
+        if (!Pass(kScopeHlsl, "vs", "ps", src->format, out.get(), src->w, src->h, sources, p, -1, 20, eyes[i].layer))
+            return false;
+        eyes[i] = {out.get(), 0};
     }
     return true;
 }
@@ -4558,16 +4633,16 @@ void VulkanBackend::Present(const Surface& front) {
     if (ramp_dirty_) UploadGammaRamp();
     Transition(*lut_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
-    // each eye's finished picture, with the scope's on its eyepiece while an eye is at it
-    Image* eyes[2] = {};
-    if (stereo_frame_) for (uint32_t eye=0;eye<2;eye++) {
-        EyeScope scope(kViews[eye]);
-        if (Target* target = FindTarget(front,false)) eyes[eye] = Flat(*target);
+    // each eye's finished picture, its layer of the frame, with the scope's on its eyepiece while an eye is at it
+    EyeImage eyes[2] = {};
+    if (stereo_frame_) if (Target* target = FindTarget(front,false)) if (Image* image = Flat(*target)) {
+        eyes[0] = {image, 0};
+        eyes[1] = {image, 1};
     }
     if (scope_frame_) CompositeScope(front, eyes);
-    if (xr_ && stereo_frame_) for (uint32_t eye=0;eye<2;eye++) if (Image* image = eyes[eye]) {
+    if (xr_ && stereo_frame_) for (uint32_t eye=0;eye<2;eye++) if (Image* image = eyes[eye].image) {
         Transition(*image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-        xr_->CopyEye(int(eye),cl_,image->image,image->w,image->h);
+        xr_->CopyEye(int(eye),cl_,image->image,LayerOf(*image,eyes[eye].layer),image->w,image->h);
     }
 
     uint32_t bi = 0;
@@ -4578,10 +4653,11 @@ void VulkanBackend::Present(const Surface& front) {
             Image& output = *bb_[bi];
             Transition(output,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
             for (uint32_t eye=1;eye<=2;eye++) {
-                if (Image* image = eyes[eye-1]) {
+                if (Image* image = eyes[eye-1].image) {
                     Transition(*image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
                     VkImageBlit blit{};
-                    blit.srcSubresource=blit.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
+                    blit.srcSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,LayerOf(*image,eyes[eye-1].layer),1};
+                    blit.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
                     blit.srcOffsets[1]={int32_t(image->w),int32_t(image->h),1};
                     blit.dstOffsets[0]={int32_t((eye-1)*output.w/2),0,0};
                     blit.dstOffsets[1]={int32_t(eye*output.w/2),int32_t(output.h),1};

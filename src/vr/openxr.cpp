@@ -286,7 +286,7 @@ bool OpenXR::Acquire(XrSwapchain swapchain,uint32_t& index) {
     XrSwapchainImageWaitInfo wait{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};wait.timeout=XR_INFINITE_DURATION;
     return Check(xrWaitSwapchainImage(swapchain,&wait),"wait image");
 }
-void OpenXR::Blit(VkCommandBuffer command,VkImage source,uint32_t width,uint32_t height,
+void OpenXR::Blit(VkCommandBuffer command,VkImage source,uint32_t layer,uint32_t width,uint32_t height,
                   VkImage image,uint32_t destination_width,uint32_t destination_height) {
     VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
     barrier.srcQueueFamilyIndex=barrier.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
@@ -294,7 +294,7 @@ void OpenXR::Blit(VkCommandBuffer command,VkImage source,uint32_t width,uint32_t
     barrier.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED; barrier.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     barrier.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
     vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&barrier);
-    VkImageBlit blit{}; blit.srcSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1}; blit.dstSubresource=blit.srcSubresource;
+    VkImageBlit blit{}; blit.srcSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,layer,1}; blit.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
     blit.srcOffsets[1]={int32_t(width),int32_t(height),1};
     blit.dstOffsets[1]={int32_t(destination_width),int32_t(destination_height),1};
     vkCmdBlitImage(command,source,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&blit,VK_FILTER_LINEAR);
@@ -304,12 +304,12 @@ void OpenXR::Blit(VkCommandBuffer command,VkImage source,uint32_t width,uint32_t
 }
 void OpenXR::CopyScreen(VkCommandBuffer command,VkImage source,uint32_t width,uint32_t height) {
     if(!frame_open_ || !image_acquired_ || !width || !height) return;
-    Blit(command,source,width,height,images_[acquired_].image,width_,height_);copied_=true;
+    Blit(command,source,0,width,height,images_[acquired_].image,width_,height_);copied_=true;
 }
-void OpenXR::CopyEye(int eye,VkCommandBuffer command,VkImage source,uint32_t width,uint32_t height) {
+void OpenXR::CopyEye(int eye,VkCommandBuffer command,VkImage source,uint32_t layer,uint32_t width,uint32_t height) {
     auto& target=eyes_[eye];
     if(!frame_open_ || !target.acquired || !width || !height) return;
-    Blit(command,source,width,height,target.images[target.index].image,target.width,target.height);target.copied=true;
+    Blit(command,source,layer,width,height,target.images[target.index].image,target.width,target.height);target.copied=true;
 }
 void OpenXR::EndFrame() {
     if(!frame_open_ || quit_requested_) return;

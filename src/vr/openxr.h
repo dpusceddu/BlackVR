@@ -20,7 +20,8 @@ public:
     bool Bind(VkInstance, VkPhysicalDevice, VkDevice, VkQueue, uint32_t family);
     bool BeginFrame();
     void CopyScreen(VkCommandBuffer, VkImage source, uint32_t width, uint32_t height);
-    void CopyEye(int eye, VkCommandBuffer, VkImage source, uint32_t width, uint32_t height);
+    // the eye's picture from one layer of source
+    void CopyEye(int eye, VkCommandBuffer, VkImage source, uint32_t layer, uint32_t width, uint32_t height);
     void EndFrame(); // after commands touching acquired images have been submitted on the bound queue
     bool Ready() const { return session_ != XR_NULL_HANDLE; }
     bool FrameOpen() const { return frame_open_; }
@@ -38,7 +39,7 @@ private:
     Pose Locate(XrSpace space);
     void ClearTracking();
     bool Acquire(XrSwapchain swapchain, uint32_t& index);
-    void Blit(VkCommandBuffer, VkImage source, uint32_t width, uint32_t height,
+    void Blit(VkCommandBuffer, VkImage source, uint32_t layer, uint32_t width, uint32_t height,
               VkImage destination, uint32_t destination_width, uint32_t destination_height);
     XrInstance instance_=XR_NULL_HANDLE;
     XrSystemId system_=XR_NULL_SYSTEM_ID;
