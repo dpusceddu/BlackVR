@@ -133,7 +133,7 @@ void DrawOverlay(X86Context& ctx, uint8_t*) {
     auto weapon=vr::ReadWeapon();
     bool in_vr=vr::ReadTracking().active && vr::ReadScene().gameplay;
     const char* hint=nullptr;
-    if(in_vr && weapon.manual) {
+    if(in_vr && weapon.manual && game::Opt().vr_reload_hints) {
         const auto& profile=weapon.profile;
         bool tube=profile.loader==vr::Loader::Tube,cylinder=profile.breech_swing!=0,barrel=profile.breech && !cylinder,
             rocket=profile.loader==vr::Loader::Single && !barrel;

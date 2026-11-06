@@ -147,6 +147,7 @@ Options → RECOMP SETTINGS → **VR SETTINGS**, in the pause menu, the main men
 | Row | What it does |
 | --- | --- |
 | AIM DOT | Off by default. On, a dot floats 12 m ahead of the gun as an aim guide. It isn't a predicted hit |
+| RELOAD HINTS | Off by default. On, the next step of a physical reload is written below the view, such as PUSH MAGAZINE IN |
 
 ## VR debug
 
