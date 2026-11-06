@@ -256,6 +256,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     static int flick_steps=0;static float flick_roll=0;   // and a flick's roll so far, positive to the left, and its fast updates
     static float flick_age=0,flick_peak=0,flick_pause=0;   // how long it has rolled, its fastest roll, and how long it has paused
     static float flick_span=0;                             // how long it had rolled at its last update above 3 rad/s
+    static Vec3 flick_from,flick_aim,flick_last;static float flick_path=0; // the hand's start, muzzle and last place, and its path
     static float flick_still[2]={},flick_wait=0;           // how long since it last rolled left and right, and before the next flick
     static bool flick_noted=false;                         // a fast roll ignored has been logged, until the hand slows
     // The rounds an opened cylinder still holds with its speedloader: shut again before it is tipped out, they are
@@ -449,8 +450,11 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         bool moving=std::fabs(roll)>3.f,fast=std::fabs(roll)>6.f;
         int side=roll>0 ? 0:1; // 0 to the left, 1 to the right
         auto end=[&](const char* why) {
-            if(flick_peak>6.f) LOGR("VR flick %s: %.0f degrees %s, %d fast updates, %.2f s, peak %.1f rad/s",why,
-                std::fabs(flick_roll)*57.3f,flick_roll>0 ? "left":"right",flick_steps,flick_span,flick_peak);
+            if(flick_peak>6.f) LOGR("VR flick %s: %.0f degrees %s, %d fast updates, %.2f s, peak %.1f rad/s; hand moved %.1f cm "
+                "(%.1f cm from its start), muzzle turned %.0f degrees",why,
+                std::fabs(flick_roll)*57.3f,flick_roll>0 ? "left":"right",flick_steps,flick_span,flick_peak,flick_path*100,
+                (right.grip.position-flick_from).Length()*100,
+                std::acos(std::clamp(Dot(flick_aim,Rotate(right.aim.rotation,{0,0,-1})),-1.f,1.f))*57.3f);
             flick_age=flick_roll=flick_peak=flick_pause=flick_span=0;flick_steps=0;
         };
         // A roll is judged once it has stopped or turned. A flick is over in a moment; turning the gun over to look at
@@ -464,6 +468,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             else {(opens ? eject:close)=true;end("counted");flick_wait=.5f;}
         };
         // A flick goes on through a pause of up to 0.06 s, as a hand's roll to the right often has one halfway.
+        if(flick_age>0) {flick_path+=(right.grip.position-flick_last).Length();flick_last=right.grip.position;}
         if(flick_age>0 && moving && (roll>0)==(flick_roll>0)) {
             flick_age+=dt;flick_roll+=roll*dt;flick_steps+=fast;flick_pause=0;flick_span=flick_age;
         }
@@ -475,7 +480,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             const char* ignored=nullptr;
             if(flick_still[side]<.15f) ignored="the hand was already rolling that way";
             else if(flick_wait>0) ignored="within half a second of the last";
-            else {flick_age=flick_span=dt;flick_roll=roll*dt;flick_steps=fast;}
+            else {
+                flick_age=flick_span=dt;flick_roll=roll*dt;flick_steps=fast;
+                flick_from=flick_last=right.grip.position;flick_aim=Rotate(right.aim.rotation,{0,0,-1});flick_path=0;
+            }
             if(ignored && fast && !flick_noted) {LOGR("VR flick ignored %s: %s",side ? "right":"left",ignored);flick_noted=true;}
         }
         if(!moving) flick_noted=false;
