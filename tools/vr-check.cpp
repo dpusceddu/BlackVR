@@ -1300,6 +1300,7 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
         for(int i=0;i<12;i++) tick();
         heard=0;
         for(int i=1;i<=2;i++) {right.aim.rotation=right.grip.rotation=Turn({0,0,1},-.45f*i);tick();}
+        for(int i=0;i<5;i++) tick(); // judged once it has stopped
         auto shut=tick();
         Require(shut.phase==vr::ReloadPhase::Ready && shut.can_fire && (heard&vr::SoundClose),"a flick to the right shuts the loaded cylinder");
         Require(!shut.dry,"a shut loaded cylinder does not click");
@@ -1589,8 +1590,8 @@ static void CheckForearmTwist() {
 // A flick of the revolver to the left swings its cylinder out, and one to the right swings it back in, empty or
 // not. A flick starts from a hand that hasn't rolled its way for a moment and rolls 30 degrees; a slow roll, a short
 // quick one, one out of a hand rolling that way, the hand rolling back after a flick, or the controller jumping in one
-// update does nothing. A pause of a moment halfway doesn't end a flick. One that has nothing to do, such as the
-// wind-up the other way, doesn't hold off the next.
+// update does nothing, and nor does turning it over slowly enough to look at it. A pause of a moment halfway doesn't
+// end a flick. One that has nothing to do, such as the wind-up the other way, doesn't hold off the next.
 static void CheckRevolverFlick() {
     checking="BG1_MGN flick";
     vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
@@ -1616,8 +1617,9 @@ static void CheckRevolverFlick() {
         int steps=int(seconds*60+.5f);float from=at;
         for(int i=1;i<=steps;i++) {float t=float(i)/steps;at=from+by*(t-std::sin(6.2831853f*t)/6.2831853f);tick();}
     };
-    auto shut=[&] {return gun.phase==vr::ReloadPhase::Ready;};
-    auto open=[&] {return gun.phase==vr::ReloadPhase::Removed;};
+    // a roll is judged once it has stopped, so each look lets the hand rest a moment first
+    auto shut=[&] {hold(.1f);return gun.phase==vr::ReloadPhase::Ready;};
+    auto open=[&] {hold(.1f);return gun.phase==vr::ReloadPhase::Removed;};
     roll(.5f,.5f);Require(shut(),"rolling the revolver slowly leaves it shut");
     roll(.35f,9);Require(shut(),"a quick roll of 20 degrees to the left leaves it shut");
     hold(.6f);for(int i=0;i<10;i++) {at+=4.f/60;tick();}
@@ -1652,6 +1654,9 @@ static void CheckRevolverFlick() {
     roll(-.2f,4);roll(.3f,9,0);roll(-.9f,9,0);Require(shut(),"a flick to the right after a roll right, then left, shuts it");
     roll(.9f,9);Require(open(),"a flick to the left opens it again");
     roll(-.45f,9);tick();tick();tick();roll(-.45f,9,0);Require(shut(),"a flick to the right that pauses 0.05 s halfway shuts it");
+    // Turning the revolver over to look at it opened the cylinder in the headset.
+    swing(1.57f,.4f);Require(shut(),"turning it 90 degrees to the left over 0.4 s to look at it leaves it shut");
+    swing(-1.57f,.4f);Require(shut(),"turning it back leaves it shut");
     checking="";
 }
 // After a shot the revolver's hammer is down until A cocks it; a tap only cocks it, a hold also opens the cylinder.
