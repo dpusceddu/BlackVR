@@ -350,8 +350,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         frame.hammer_down=hammer_down;
         frame.can_fire=frame.phase==ReloadPhase::Ready && !(racking && frame.mechanism_pull>.1f) && !hammer_down; // out of battery
         frame.dry=frame.manual && !spent && !racking && !hammer_down && (frame.phase!=ReloadPhase::Ready || ammo.loaded==0);
-        // A pump is worked by the supporting hand, which keeps holding through the stroke.
-        frame.two_handed=frame.two_handed && (frame.can_fire || ((frame.profile.pump || frame.profile.bolt_action) && frame.phase==ReloadPhase::NeedsRack));
+        // A pump is worked by the supporting hand, which keeps holding through the stroke, as it does while a
+        // revolver's hammer is down.
+        frame.two_handed=frame.two_handed && (frame.can_fire || hammer_down ||
+            ((frame.profile.pump || frame.profile.bolt_action) && frame.phase==ReloadPhase::NeedsRack));
         frame.slide_grabbed=racking;
         if(!gripped || racking || suppressor_held || frame.magazine_in_hand) support_pending=false;
         bool spas=frame.profile.spas_grasp.enabled;

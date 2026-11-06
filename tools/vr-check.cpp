@@ -1673,6 +1673,17 @@ static void CheckRevolverHammer() {
     Require(gun.phase==vr::ReloadPhase::Ready && gun.can_fire && !gun.hammer_down && ammo.loaded==4,"a revolver shut again is cocked");
     ammo.loaded--;tick();Require(gun.hammer_down,"the next shot leaves the hammer down again");
     flick(.9f);Require(gun.phase==vr::ReloadPhase::Removed && !gun.hammer_down,"a flick opens the cylinder with the hammer down");
+    // Braced with both hands, the support hand keeps hold through a shot and the cocking.
+    flick(-.9f);
+    vr::RigReport rig{gun.generation,false,false,true};rig.rear_palm={.01f,-.05f,.12f};rig.support_palm={-.01f,-.04f,.02f};
+    vr::PublishRig(rig);hold(.2f);
+    Require(gun.profile.registered && gun.profile.support_ready,"the revolver registers its palms");
+    left.grip={{},vr::Attach(gun.aim,{{},gun.profile.support_palm,true}).position,true};left.squeeze=1;hold(.2f);
+    Require(gun.two_handed && gun.can_fire,"the revolver can be braced with both hands");
+    ammo.loaded--;tick();Require(gun.hammer_down && gun.two_handed,"a braced shot keeps the support hand on the gun");
+    hold(.5f);Require(gun.two_handed,"the support hand stays on while the hammer is down");
+    press(.1f);hold(.2f);Require(!gun.hammer_down && gun.two_handed && gun.can_fire,"cocking keeps the support hand on the gun");
+    left.squeeze=0;tick();
     checking="";
 }
 // The gun's turning is smoothed: a tremor of the controller is damped, a deliberate turn followed closely,
