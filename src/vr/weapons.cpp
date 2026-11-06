@@ -254,7 +254,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     static Quat steady_rotation;static float steady_speed=0;static bool steady_known=false;
     static Quat last_right;static bool right_known=false; // the right controller's last turn, for a flick
     static int flick_steps=0;static float flick_roll=0;   // and a flick's roll so far, positive to the left, and its fast updates
-    static float flick_age=0,flick_peak=0;                 // how long it has rolled, and its fastest roll
+    static float flick_age=0,flick_peak=0,flick_pause=0;   // how long it has rolled, its fastest roll, and how long it has paused
     static float flick_still[2]={},flick_wait=0;           // how long since it last rolled left and right, and before the next flick
     static bool flick_noted=false;                         // a fast roll ignored has been logged, until the hand slows
     // The rounds an opened cylinder still holds with its speedloader: shut again before it is tipped out, they are
@@ -282,7 +282,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
         empty_reload=racking=pump_back=spent=hammer_down=leaving=suppressor_held=suppressor_leaving=false;held_rounds=-1;barrel_push=0;rehold=false;
         p90_grasp={};p90_extraction_peak=-1;
-        kick=kick_rate=0;steady_known=right_known=false;flick_steps=0;flick_roll=0;flick_age=flick_peak=0;flick_still[0]=flick_still[1]=flick_wait=0;flick_noted=false;cylinder_rounds=0;
+        kick=kick_rate=0;steady_known=right_known=false;flick_steps=0;flick_roll=0;flick_age=flick_peak=flick_pause=0;flick_still[0]=flick_still[1]=flick_wait=0;flick_noted=false;cylinder_rounds=0;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=tracking.hands[0].grip.valid;
     }
     {
@@ -450,12 +450,14 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         auto end=[&](const char* why) {
             if(flick_peak>6.f) LOGR("VR flick %s: %.0f degrees %s, %d fast updates, %.2f s, peak %.1f rad/s",why,
                 std::fabs(flick_roll)*57.3f,flick_roll>0 ? "left":"right",flick_steps,flick_age,flick_peak);
-            flick_age=flick_roll=flick_peak=0;flick_steps=0;
+            flick_age=flick_roll=flick_peak=flick_pause=0;flick_steps=0;
         };
-        if(flick_age>0 && moving && (roll>0)==(flick_roll>0)) {flick_age+=dt;flick_roll+=roll*dt;flick_steps+=fast;}
+        // A flick goes on through a pause of up to 0.06 s, as a hand's roll to the right often has one halfway.
+        if(flick_age>0 && moving && (roll>0)==(flick_roll>0)) {flick_age+=dt;flick_roll+=roll*dt;flick_steps+=fast;flick_pause=0;}
+        else if(flick_age>0 && !moving && (flick_pause+=dt)<=.06f) {flick_age+=dt;flick_roll+=roll*dt;}
         else if(flick_age>0) end("not counted");
-        // A flick starts from a hand that hasn't rolled its way for a moment, so a wind-up the other way doesn't
-        // stop it: it starts as the roll turns.
+        // A flick starts from a hand that hasn't rolled its way for a moment, or has rolled the other way since, so a
+        // wind-up doesn't stop it: it starts as the roll turns.
         if(flick_age==0 && moving) {
             const char* ignored=nullptr;
             if(flick_still[side]<.15f) ignored="the hand was already rolling that way";
@@ -466,7 +468,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(!moving) flick_noted=false;
         flick_peak=flick_age>0 ? std::max(flick_peak,std::fabs(roll)):0;
         if(flick_age>.08f && flick_steps==0) end("not counted, wound up slowly");
-        flick_still[side]=moving ? 0:flick_still[side]+dt;flick_still[1-side]+=dt;
+        flick_still[side]=moving ? 0:flick_still[side]+dt;
+        flick_still[1-side]=moving ? std::max(flick_still[1-side]+dt,.15f):flick_still[1-side]+dt;
         // Only a flick that does something now counts: to the left a shut cylinder, to the right an open one. One the
         // other way, often the wind-up, neither counts nor holds off the next.
         if(flick_steps>=2 && std::fabs(flick_roll)>=.52f) {
@@ -474,7 +477,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             if(!wanted) {end("not counted, nothing to do that way");flick_noted=true;}
             else {(opens ? eject:close)=true;end("counted");flick_wait=.5f;}
         }
-    } else flick_age=flick_roll=flick_peak=0,flick_steps=0,flick_still[0]=flick_still[1]=0;
+    } else flick_age=flick_roll=flick_peak=flick_pause=0,flick_steps=0,flick_still[0]=flick_still[1]=0;
     last_right=right.aim.rotation;right_known=true;
     // A barrel that slides open (BG1_GRL) is opened by hand, not by the button, which only releases its lock.
     if(frame.profile.sliding_barrel) eject=false;
