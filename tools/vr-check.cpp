@@ -1673,6 +1673,16 @@ static void CheckRevolverFlick() {
     swing(-1.54f,.19f,false);Require(open(),"a quick turn of 88 degrees to the right in place leaves it open");
     hold(.6f);for(int i=1;i<=11;i++) {at-=1.76f/11;yaw+=1.22f/11;tick();}
     Require(open(),"a quick roll of 101 degrees to the right, its muzzle swinging 70, leaves it open");
+    // Left flicks failed in the headset as 24 and 22 degrees either side of a 10 degree counter-roll, each half short.
+    roll(-.9f,9);Require(shut(),"a flick to the right shuts it");
+    hold(.6f);for(int i=0;i<3;i++) {at+=.14f;yaw+=.3f;tick();}
+    hold(.5f);for(int i=0;i<2;i++) {at+=.19f;yaw+=.3f;tick();}
+    Require(shut(),"two short rolls to the left half a second apart leave it shut");
+    hold(.6f);sounds=0;
+    for(int i=0;i<3;i++) {at+=.14f;yaw+=.3f;tick();}
+    for(int i=0;i<2;i++) {at-=.09f;tick();}
+    for(int i=0;i<2;i++) {at+=.19f;yaw+=.3f;tick();}
+    Require(open(),"a flick to the left split by a moment's counter-roll opens it");
     checking="";
 }
 // After a shot the revolver's hammer is down until A cocks it; a tap only cocks it, a hold also opens the cylinder.
