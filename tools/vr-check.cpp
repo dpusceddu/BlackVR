@@ -1587,8 +1587,9 @@ static void CheckForearmTwist() {
 }
 
 // A flick of the revolver to the left swings its cylinder out, and one to the right swings it back in, empty or
-// not. A flick starts from a still hand and rolls 30 degrees; a slow roll, a short quick one, one out of a moving
-// hand, the hand rolling back after a flick, or the controller jumping in one update does nothing.
+// not. A flick starts from a hand that hasn't rolled its way for a moment and rolls 30 degrees; a slow roll, a short
+// quick one, one out of a hand rolling that way, the hand rolling back after a flick, or the controller jumping in one
+// update does nothing. A flick that has nothing to do, such as the wind-up the other way, doesn't hold off the next.
 static void CheckRevolverFlick() {
     checking="BG1_MGN flick";
     vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
@@ -1642,6 +1643,9 @@ static void CheckRevolverFlick() {
     // Flicks of 33 to 39 degrees in about 0.1 s failed at a 40 degree threshold in the headset.
     swing(-.61f,.1f);Require(shut(),"a hand's flick of 35 degrees in 0.1 s shuts it");
     swing(.61f,.1f);Require(open(),"a hand's flick of 35 degrees in 0.1 s opens it");
+    // A wind-up the other way, 30 degrees or more in the headset, once counted and held off the flick after it.
+    roll(.6f,9);roll(-.9f,9,0);Require(shut(),"a flick to the right straight after a wind-up to the left shuts it");
+    roll(-.6f,9);roll(.9f,9,0);Require(open(),"a flick to the left straight after a wind-up to the right opens it");
     checking="";
 }
 // After a shot the revolver's hammer is down until A cocks it; a tap only cocks it, a hold also opens the cylinder.

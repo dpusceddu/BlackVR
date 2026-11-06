@@ -112,7 +112,7 @@ Fresh ammunition comes from a pouch at your **left hip**, about 24 cm left of, 5
 
 After each shot the hammer stays down: tap A to cock it before the next one. Holding A cocks it and swings the cylinder out.
 
-1. Flick it to the left, or hold A, to swing the cylinder out. A flick starts from a still hand and rolls the gun's top over quickly by 30 degrees or more; rolling your hand back afterwards doesn't count.
+1. Flick it to the left, or hold A, to swing the cylinder out. A flick rolls the gun's top over quickly by 30 degrees or more, from a hand that wasn't already rolling that way; a small wind-up the other way is fine, and rolling your hand back afterwards doesn't count.
 2. Tip the muzzle up, past 45 degrees, to let the old speedloader fall out. Until it does, you can't take a new one.
 3. Take a speedloader from the hip and push it into the back of the cylinder. The cylinder stays open.
 4. Flick it to the right to swing the cylinder shut. Only then can it fire.
