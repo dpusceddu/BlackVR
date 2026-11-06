@@ -1299,12 +1299,14 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
         auto& right=tracking.hands[1];
         for(int i=0;i<12;i++) tick();
         heard=0;
-        for(int i=1;i<=2;i++) {right.aim.rotation=right.grip.rotation=Turn({0,0,1},-.45f*i);tick();}
+        // a flick swings the muzzle further than it rolls
+        auto turned=[&](float swing,float roll) {return vr::Multiply(Turn({0,1,0},swing),Turn({0,0,1},roll));};
+        for(int i=1;i<=2;i++) {right.aim.rotation=right.grip.rotation=turned(.9f*i,-.45f*i);tick();}
         for(int i=0;i<5;i++) tick(); // judged once it has stopped
         auto shut=tick();
         Require(shut.phase==vr::ReloadPhase::Ready && shut.can_fire && (heard&vr::SoundClose),"a flick to the right shuts the loaded cylinder");
         Require(!shut.dry,"a shut loaded cylinder does not click");
-        for(int i=1;i<=20;i++) {right.aim.rotation=right.grip.rotation=Turn({0,0,1},-.9f+.045f*i);tick();}
+        for(int i=1;i<=20;i++) {right.aim.rotation=right.grip.rotation=turned(1.8f-.09f*i,-.9f+.045f*i);tick();}
         right.aim.rotation=right.grip.rotation={};for(int i=0;i<12;i++) tick();
     };
     if(ejects) {heard=0;eject();Require(ammo.loaded==0 && heard==vr::SoundUnload,"the magazine ejects, sounding only its removal");}
@@ -1588,7 +1590,8 @@ static void CheckForearmTwist() {
 }
 
 // A flick of the revolver to the left swings its cylinder out, and one to the right swings it back in, empty or
-// not. A flick starts from a hand that hasn't rolled its way for a moment and rolls 30 degrees; a slow roll, a short
+// not. A flick starts from a hand that hasn't rolled its way for a moment, rolls 30 degrees and swings the muzzle
+// further, at least 60 degrees; a slow roll, a short
 // quick one, one out of a hand rolling that way, the hand rolling back after a flick, or the controller jumping in one
 // update does nothing, and nor does turning it over slowly enough to look at it. A pause of a moment halfway doesn't
 // end a flick. One that has nothing to do, such as the wind-up the other way, doesn't hold off the next.
@@ -1598,24 +1601,31 @@ static void CheckRevolverFlick() {
     auto& right=tracking.hands[1];auto& left=tracking.hands[0];
     right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1.0f,-.1f},true};
     vr::Ammunition ammo{6,18,6};
-    float at=0,up=0;uint8_t sounds=0; // the hand's roll, positive to the left, its muzzle's tip up, and the steps heard since the last move
+    // the hand's roll, positive to the left, its muzzle's tip up and swing, and the steps heard since the last move
+    float at=0,up=0,yaw=0;uint8_t sounds=0;
     vr::WeaponFrame gun;
     auto tick=[&] {
-        right.aim.rotation=right.grip.rotation=vr::Multiply(Turn({1,0,0},up),Turn({0,0,1},at));tracking.display_seconds+=1/60.;
+        right.aim.rotation=right.grip.rotation=vr::Multiply(Turn({0,1,0},yaw),vr::Multiply(Turn({1,0,0},up),Turn({0,0,1},at)));
+        tracking.display_seconds+=1/60.;
         gun=vr::UpdateWeapon(107,"BG1_MGN",tracking,ammo);sounds|=gun.sounds;
     };
     auto hold=[&](float seconds) {for(int i=0;i<int(seconds*60);i++) tick();};
-    // roll `by` radians at `rate` radians a second, after the hand has rested
+    // roll `by` radians at `rate` radians a second, after the hand has rested, the muzzle swinging twice as far as a
+    // flick swings it (flicks in the headset swung it 1.5 to 2.8 times their roll)
     auto roll=[&](float by,float rate,float rest=.6f) {
         hold(rest);sounds=0;
         int steps=std::max(1,int(std::fabs(by)/rate*60+.5f));
-        for(int i=0;i<steps;i++) {at+=by/steps;tick();}
+        for(int i=0;i<steps;i++) {at+=by/steps;yaw+=2*std::fabs(by)/steps;tick();}
     };
-    // roll `by` radians over `seconds` as a hand does, speeding up and slowing down, after the hand has rested
-    auto swing=[&](float by,float seconds) {
+    // roll `by` radians over `seconds` as a hand does, speeding up and slowing down, after the hand has rested; a flick
+    // swings the muzzle twice as far, a look turns the gun in place
+    auto swing=[&](float by,float seconds,bool flick=true) {
         hold(.6f);sounds=0;
-        int steps=int(seconds*60+.5f);float from=at;
-        for(int i=1;i<=steps;i++) {float t=float(i)/steps;at=from+by*(t-std::sin(6.2831853f*t)/6.2831853f);tick();}
+        int steps=int(seconds*60+.5f);float from=at,swing_from=yaw;
+        for(int i=1;i<=steps;i++) {
+            float t=float(i)/steps,eased=t-std::sin(6.2831853f*t)/6.2831853f;
+            at=from+by*eased;if(flick) yaw=swing_from+2*std::fabs(by)*eased;tick();
+        }
     };
     // a roll is judged once it has stopped, so each look lets the hand rest a moment first
     auto shut=[&] {hold(.1f);return gun.phase==vr::ReloadPhase::Ready;};
@@ -1624,14 +1634,14 @@ static void CheckRevolverFlick() {
     roll(.35f,9);Require(shut(),"a quick roll of 20 degrees to the left leaves it shut");
     hold(.6f);for(int i=0;i<10;i++) {at+=4.f/60;tick();}
     roll(.9f,9,0);Require(shut(),"a flick out of a hand already rolling leaves it shut");
-    hold(.6f);at+=.6f;tick();Require(shut(),"the controller jumping in one update leaves it shut");
+    hold(.6f);at+=.6f;yaw+=1.2f;tick();Require(shut(),"the controller jumping in one update leaves it shut");
     roll(-.9f,9);Require(shut(),"flicking it to the right leaves it shut");
     roll(.9f,9);Require(open() && ammo.loaded==0 && ammo.reserve==24,"flicking it to the left swings the cylinder out");
     roll(-.9f,9,0);Require(open(),"the hand rolling straight back leaves it open");
     roll(-.9f,9,.2f);Require(open(),"a flick to the right within half a second of the last leaves it open");
     roll(.9f,9);Require(open(),"flicking the open cylinder further left leaves it open");
     roll(-1.f,1.f);Require(open(),"rolling it back slowly leaves the cylinder open");
-    hold(.6f);at-=.6f;tick();Require(open(),"the controller jumping right in one update leaves it open");
+    hold(.6f);at-=.6f;yaw+=1.2f;tick();Require(open(),"the controller jumping right in one update leaves it open");
     roll(-.9f,9);
     Require(shut() && ammo.loaded==6 && ammo.reserve==18 && (sounds&vr::SoundClose),
         "flicked shut before its speedloader is tipped out, the cylinder keeps its rounds");
@@ -1655,8 +1665,14 @@ static void CheckRevolverFlick() {
     roll(.9f,9);Require(open(),"a flick to the left opens it again");
     roll(-.45f,9);tick();tick();tick();roll(-.45f,9,0);Require(shut(),"a flick to the right that pauses 0.05 s halfway shuts it");
     // Turning the revolver over to look at it opened the cylinder in the headset.
-    swing(1.57f,.4f);Require(shut(),"turning it 90 degrees to the left over 0.4 s to look at it leaves it shut");
-    swing(-1.57f,.4f);Require(shut(),"turning it back leaves it shut");
+    swing(1.57f,.4f,false);Require(shut(),"turning it 90 degrees to the left over 0.4 s to look at it leaves it shut");
+    swing(-1.57f,.4f,false);Require(shut(),"turning it back leaves it shut");
+    // Quick looks counted in the headset: 101 degrees in 0.18 s, the muzzle swinging 70, and 88 in 0.19 s, 5.
+    swing(1.54f,.19f,false);Require(shut(),"a quick turn of 88 degrees to the left in place leaves it shut");
+    roll(.9f,9);Require(open(),"a flick to the left opens it");
+    swing(-1.54f,.19f,false);Require(open(),"a quick turn of 88 degrees to the right in place leaves it open");
+    hold(.6f);for(int i=1;i<=11;i++) {at-=1.76f/11;yaw+=1.22f/11;tick();}
+    Require(open(),"a quick roll of 101 degrees to the right, its muzzle swinging 70, leaves it open");
     checking="";
 }
 // After a shot the revolver's hammer is down until A cocks it; a tap only cocks it, a hold also opens the cylinder.
@@ -1665,13 +1681,13 @@ static void CheckRevolverHammer() {
     vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
     auto& right=tracking.hands[1];auto& left=tracking.hands[0];
     right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1.0f,-.1f},true};
-    vr::Ammunition ammo{6,18,6};float at=0;vr::WeaponFrame gun;
+    vr::Ammunition ammo{6,18,6};float at=0,yaw=0;vr::WeaponFrame gun; // the hand's roll and its muzzle's swing
     auto tick=[&] {
-        right.aim.rotation=right.grip.rotation=Turn({0,0,1},at);tracking.display_seconds+=1/60.;
+        right.aim.rotation=right.grip.rotation=vr::Multiply(Turn({0,1,0},yaw),Turn({0,0,1},at));tracking.display_seconds+=1/60.;
         gun=vr::UpdateWeapon(108,"BG1_MGN",tracking,ammo);
     };
     auto hold=[&](float seconds) {for(int i=0;i<int(seconds*60);i++) tick();};
-    auto flick=[&](float by) {hold(.6f);for(int i=0;i<6;i++) {at+=by/6;tick();}hold(.6f);};
+    auto flick=[&](float by) {hold(.6f);for(int i=0;i<6;i++) {at+=by/6;yaw+=std::fabs(by)/3;tick();}hold(.6f);};
     auto press=[&](float seconds) {right.primary=true;hold(seconds);right.primary=false;tick();};
     hold(.2f);Require(gun.can_fire && !gun.hammer_down,"a drawn revolver is cocked");
     ammo.loaded--;tick();

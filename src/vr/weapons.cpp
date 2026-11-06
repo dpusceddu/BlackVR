@@ -457,13 +457,16 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
                 std::acos(std::clamp(Dot(flick_aim,Rotate(right.aim.rotation,{0,0,-1})),-1.f,1.f))*57.3f);
             flick_age=flick_roll=flick_peak=flick_pause=flick_span=0;flick_steps=0;
         };
-        // A roll is judged once it has stopped or turned. A flick is over in a moment; turning the gun over to look at
-        // it goes on longer. Only a flick that does something counts: to the left a shut cylinder, to the right an
+        // A roll is judged once it has stopped or turned. A flick is over in a moment and swings the gun, its muzzle
+        // turning 60 degrees or more and further than the gun rolls; turning the gun over to look at it goes on longer
+        // or turns it in place. Only a flick that does something counts: to the left a shut cylinder, to the right an
         // open one. One the other way, often the wind-up, neither counts nor holds off the next.
         auto judge=[&] {
             bool opens=flick_roll>0,wanted=opens==(frame.phase==ReloadPhase::Ready);
+            float swung=std::acos(std::clamp(Dot(flick_aim,Rotate(right.aim.rotation,{0,0,-1})),-1.f,1.f));
             if(flick_steps<2 || std::fabs(flick_roll)<.52f) end("not counted");
             else if(flick_span>.2f) end("not counted, too long for a flick");
+            else if(swung<1.05f || swung<std::fabs(flick_roll)) end("not counted, the gun turned in place");
             else if(!wanted) {end("not counted, nothing to do that way");flick_noted=true;}
             else {(opens ? eject:close)=true;end("counted");flick_wait=.5f;}
         };
@@ -482,7 +485,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             else if(flick_wait>0) ignored="within half a second of the last";
             else {
                 flick_age=flick_span=dt;flick_roll=roll*dt;flick_steps=fast;
-                flick_from=flick_last=right.grip.position;flick_aim=Rotate(right.aim.rotation,{0,0,-1});flick_path=0;
+                flick_from=flick_last=right.grip.position;flick_aim=Rotate(last_right,{0,0,-1});flick_path=0; // from before it moved
             }
             if(ignored && fast && !flick_noted) {LOGR("VR flick ignored %s: %s",side ? "right":"left",ignored);flick_noted=true;}
         }
