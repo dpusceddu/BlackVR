@@ -1000,6 +1000,16 @@ class VulkanBackend final : public Backend {
     // a gun part modelled on one side only, drawn a second time mirrored across its bore to close the other
     vr::OpenSide open_side_;
     bool mirrored_ = false;
+    // this frame's game-camera corrections by eye, projection and game head: most draws share one of a few, and each
+    // costs two matrix inversions
+    struct EyeCorrection {
+        uint32_t eye = 0;
+        bool mirrored = false;
+        std::array<float,16> projection{};
+        std::array<float,8> head{};
+        vr::Matrix correction;
+    };
+    std::vector<EyeCorrection> eye_corrections_;
     bool OpenSide(const State& s) const;
     bool vr_preview_ = false;
     bool vr_draw_assembled_ = false, vr_geometry_uploaded_ = false;
@@ -3509,11 +3519,19 @@ void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const
         else if (s.vr_space == 3) correction = vr::ObjectClip(head,eye);
         else if (s.vr_space == 4) correction = vr::FaceHudClip(head,eye,vr::kFaceDistance);
         else if (head.valid) {
-            correction=vr::EyeClip(s.transforms[kTsProjection],head,eye);
+            uint32_t index = uint32_t(&eye - vr_eyes_.data());
+            for (const auto& e : eye_corrections_) {
+                if (e.eye == index && e.mirrored == mirrored_ && e.projection == projection && e.head == s.vr_game_head)
+                    return e.correction;
+            }
+            correction=vr::EyeClip(projection,head,eye);
             vr::Matrix inverse;
             if (mirrored_ && vr::Inverse(vr::Matrix{projection},inverse))
                 correction=vr::Product(vr::Product(vr::Product(inverse,
                     vr::GameViewReflection(head,open_side_.point,open_side_.normal)),vr::Matrix{projection}),correction);
+            constexpr size_t kMaxCorrections = 32;
+            if (eye_corrections_.size() < kMaxCorrections)
+                eye_corrections_.push_back({index, mirrored_, projection, s.vr_game_head, correction});
         }
         return correction;
     };
@@ -3714,6 +3732,7 @@ bool VulkanBackend::AssembleDraw(const State& s, uint32_t prim, uint32_t start, 
 void VulkanBackend::StartVrFrame() {
     if (vr_frame_started_) return;
     vr_frame_started_ = true;
+    eye_corrections_.clear();
     if (xr_) xr_->BeginFrame();
     stereo_frame_ = xr_ && xr_->FrameOpen() && xr_->Immersive();
     if (vr_preview_) {
