@@ -1,5 +1,6 @@
 #include "vr/types.h"
 #include "vr/weapons.h"
+#include "vr/reload_hint.h"
 #include "vr/rig.h"
 #include "vr/sniper.h"
 #include "vr/equip.h"
@@ -1386,11 +1387,11 @@ void VrWeaponUpdate(X86Context& ctx,uint8_t* base) {
     if(waiting || !interaction.can_fire || !focused) {W32(stack+8,0);W32(stack+12,0);}
     // The game clicks a trigger pulled on an empty magazine (0x1EFCB1) only with no reserve left; with rounds left
     // it starts the timed reload, blocked here, and a gun that can't fire never gets the trigger (game_input.cpp).
-    // So the click (sub_0014C6F0 on [[0x2D0D60]+0xD3C8]+0xC) is played here while the right trigger is past 0.6,
-    // as far as the left one aims, on a dry gun. Like the game it asks on every update: the click's own count
+    // So the click (sub_0014C6F0 on [[0x2D0D60]+0xD3C8]+0xC) is played here while the right trigger is pulled
+    // (kTriggerPulled) on a dry gun. Like the game it asks on every update: the click's own count
     // (+0x1320, set to 3 by each call) keeps a held trigger to one click.
     uint32_t sounds=R32(0x2D0D60),bank=sounds ? R32(sounds+0xD3C8) : 0,owner=bank ? R32(bank+0xC) : 0;
-    if(physical && !waiting && focused && tracking.hands[1].trigger>.6f && interaction.dry && owner) {
+    if(physical && !waiting && focused && tracking.hands[1].trigger>vr::kTriggerPulled && interaction.dry && owner) {
         auto saved=ctx;ctx.ecx=sounds;ctx.edx=bank;ctx.eax=owner;
         CallGuest(ctx,0x14C6F0,{});ctx=saved;
     }

@@ -10,7 +10,6 @@
 #include <unordered_map>
 
 #include "common/mouse_keyboard.h"
-#include "common/options.h"
 #include "common/translations.h"
 #include "game/flash.h"
 #include "xdk/hle.h"
@@ -31,7 +30,7 @@ constexpr uint32_t kResetTexts = 0xECA90;  // every text on screen is made again
 constexpr uint32_t kConfirm = 0xE0CA7C5F;
 constexpr uint32_t kBack = 0x64199B75;
 constexpr uint32_t kBackspace = 0x32D594BD;
-// "(X) to reload your weapon", shown when the gun runs dry; in VR, empty unless RELOAD HINTS is on
+// "(X) to reload your weapon", shown when the gun runs dry; empty in VR, where the reload hints take its place
 constexpr uint32_t kReloadNotice = 0x31FF1522;
 constexpr uint32_t kPressStart[] = {0x2FCCE936, 0x905E4EE0, 0x661A3A37};
 // a hint's "PRESS (A) :" strings, in the order the keyboard numbers the pad: A B X Y black white, the triggers,
@@ -147,7 +146,7 @@ X86_FUNC(sub_001F3A80) {
     bool keyboard = input::KeyboardActive();
     bool vr=vr::ReadTracking().active;
     std::lock_guard lock(g_lock);
-    if(vr && id==kReloadNotice && !game::Opt().vr_reload_hints) {
+    if(vr && id==kReloadNotice) {
         static uint32_t empty=mem::AllocSystem(1);
         if(empty) { *static_cast<char*>(HostPtr(empty))=0;ctx.eax=empty; }
         return;

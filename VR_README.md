@@ -149,7 +149,7 @@ Options → RECOMP SETTINGS → **VR SETTINGS**, in the pause menu, the main men
 | Row | What it does |
 | --- | --- |
 | AIM DOT | Off by default. On, a dot floats 12 m ahead of the gun as an aim guide. It isn't a predicted hit |
-| RELOAD HINTS | Off by default. On, the next step of a physical reload is written below the view, such as PUSH MAGAZINE IN, and the game's own PRESS A TO RELOAD YOUR WEAPON notice shows when the gun runs dry |
+| RELOAD HINTS | On by default. If you stay on a step of a physical reload for 5 seconds, the next thing to do is written below the view, such as TAKE A MAGAZINE FROM YOUR LEFT HIP. With an empty gun, the 5 seconds start when you pull the trigger. Off, no hints are shown |
 
 ## VR debug
 

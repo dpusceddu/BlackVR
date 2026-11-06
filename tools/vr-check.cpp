@@ -7,7 +7,9 @@
 #include "vr/weapons.h"
 #include "vr/sniper.h"
 #include "vr/equip.h"
+#include "vr/reload_hint.h"
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 
 // The input regression uses the actual pad mapper without a window or a guest process.
@@ -1228,7 +1230,7 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
     auto tick=[&] {tracking.display_seconds+=.05;auto f=vr::UpdateWeapon(id,name,tracking,ammo);heard|=f.sounds;
         Require(ammo.loaded+ammo.reserve==total,"live reloads conserve ammunition");return f;};
     auto first=tick();auto gun=first.aim;
-    Require(first.dry,"an empty gun clicks its trigger");
+    Require(first.dry && vr::ReloadHint(first),"an empty gun clicks its trigger and has a hint");
     if(profile.rig_seat) {
         // Rendering reports the native seat, action and palms. The Uzi keeps an
         // authored resting bolt target instead of following transient action poses.
@@ -1305,7 +1307,7 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
         right.aim.rotation=right.grip.rotation={};for(int i=0;i<12;i++) tick();
     };
     if(ejects) {heard=0;eject();Require(ammo.loaded==0 && heard==vr::SoundUnload,"the magazine ejects, sounding only its removal");}
-    if(ejects) Require(vr::ReadWeapon().dry,"a gun with its ammunition out clicks its trigger");
+    if(ejects) Require(vr::ReadWeapon().dry && vr::ReloadHint(vr::ReadWeapon()),"a gun with its ammunition out clicks its trigger and has a hint");
     int before=ammo.loaded;
     retrieve();
     auto tilted=Turn({1,0,1},.52f);
@@ -1315,7 +1317,7 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
     auto half=tick();
     Require(half.phase==vr::ReloadPhase::FreshMagazine && ammo.loaded==before &&
         (half.magazine.position-FeedAt(feed,gun,.5f*travel).position).Length()<1e-4f,"the ammunition follows the push along its path");
-    Require(half.dry,"a gun with its ammunition on the way in clicks its trigger");
+    Require(half.dry && vr::ReloadHint(half),"a gun with its ammunition on the way in clicks its trigger and has a hint");
     left.grip=grip_for(Approach(feed,gun,travel+.03f,tilted,.02f,1));
     heard=0;auto home=tick();
     int expected=profile.loader==vr::Loader::Magazine ? ammo.capacity:before+1;
@@ -1324,6 +1326,7 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
     Require(home.phase==(profile.action || profile.breech_swing ? vr::ReloadPhase::NeedsRack:vr::ReloadPhase::Ready),
         "an empty load needs the action exactly when the weapon has one, or a cylinder its flick");
     Require(home.dry==(home.phase==vr::ReloadPhase::NeedsRack),"a fresh load clicks until its action is worked or cylinder shut");
+    Require(bool(vr::ReloadHint(home))==(home.phase==vr::ReloadPhase::NeedsRack),"a fresh load has a hint until it can fire");
     Require((heard&(vr::SoundLoad|vr::SoundSeat))==(vr::SoundLoad|vr::SoundSeat) && !(heard&(vr::SoundCock|vr::SoundUnload)) &&
         bool(heard&vr::SoundClose)==(profile.breech && !profile.action && !profile.breech_swing),
         "pushing ammunition home sounds its entry and seating, and a breech without an action or cylinder closing");
@@ -1389,6 +1392,52 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
     retrieve();left.grip=grip_for(Approach(feed,gun,-.02f,{},.12f,0));left.squeeze=0;auto dropped=tick();
     Require(ammo.loaded==0 && ammo.reserve==total && !vr::ReadWeapon().magazine_in_hand,"an uncaptured release drops the ammunition");
     Require(!profile.breech || (dropped.phase==vr::ReloadPhase::Removed && dropped.breech_open>.999f),"a dropped round leaves the breech open");
+}
+// Each step's hint is worded for the gun by what it loads, and shows once the step has lasted 5 s; an empty gun's
+// step only from its first trigger pull.
+static void CheckReloadHints() {
+    checking="reload hints";
+    auto frame=[](const char* name,vr::ReloadPhase phase,int loaded) {
+        vr::WeaponFrame f;f.manual=true;f.generation=1;f.profile=vr::Profile(name);f.phase=phase;f.ammo.loaded=loaded;return f;
+    };
+    auto says=[&](const char* name,vr::ReloadPhase phase,const char* text) {
+        const char* hint=vr::ReloadHint(frame(name,phase,0));
+        return hint && std::strcmp(hint,text)==0;
+    };
+    using P=vr::ReloadPhase;
+    Require(says("BG1_AK1",P::Ready,"PULL OUT THE MAGAZINE") && says("BG1_P90",P::Ready,"PULL OUT THE MAGAZINE"),
+        "a magazine taken out by hand is pulled out");
+    Require(says("BG1_PST",P::Ready,"HOLD A TO EJECT THE MAGAZINE") && says("BG1_SMG",P::Ready,"HOLD A TO EJECT THE MAGAZINE"),
+        "a magazine that drops free is ejected with A");
+    Require(says("BG1_MGN",P::Ready,"FLICK LEFT TO OPEN THE CYLINDER") && says("BG1_GRL",P::Ready,"PUSH THE BARREL FORWARD") &&
+        says("BG1_SHG",P::Ready,"TAKE A SHELL FROM YOUR LEFT HIP") && says("BG1_RPG",P::Ready,"TAKE A ROCKET FROM YOUR LEFT HIP"),
+        "an empty cylinder, barrel, tube or launcher says how it is opened or loaded");
+    Require(says("BG1_AK1",P::Removed,"TAKE A MAGAZINE FROM YOUR LEFT HIP") && says("BG1_MGN",P::Removed,"TAKE A SPEEDLOADER FROM YOUR LEFT HIP"),
+        "ammunition out is taken from the hip");
+    Require(says("BG1_P90",P::FreshMagazine,"BRING THE MAGAZINE TO THE WELL") && says("BG1_SHG",P::FreshMagazine,"BRING THE SHELL TO THE LOADING PORT") &&
+        says("BG1_GRL",P::FreshMagazine,"BRING THE GRENADE TO THE BARREL"),"fresh ammunition is brought to where it goes");
+    Require(says("BG1_PST",P::NeedsRack,"PULL THE SLIDE BACK") && says("BG1_SNR",P::NeedsRack,"PULL THE BOLT BACK") &&
+        says("BG1_SHG",P::NeedsRack,"PUMP BACK, THEN FORWARD") && says("BG1_MGN",P::NeedsRack,"FLICK RIGHT TO CLOSE THE CYLINDER") &&
+        says("BG1_GRL",P::NeedsRack,"PULL THE BARREL BACK"),"an action still to work says how");
+    auto spent=frame("BG1_MGN",P::Removed,0);spent.spent_in=true;
+    auto guided=frame("BG1_AK1",P::FreshMagazine,0);guided.magazine_guided=true;
+    Require(std::strcmp(vr::ReloadHint(spent),"TIP THE MUZZLE UP")==0 && std::strcmp(vr::ReloadHint(guided),"PUSH IT IN")==0,
+        "spent ammunition is tipped out and caught ammunition pushed in");
+    Require(!vr::ReloadHint(frame("BG1_AK1",P::Ready,5)) && !vr::ReloadHint(frame("BG1_AK1",P::Seating,0)),
+        "a loaded gun and seating ammunition have no hint");
+    auto button=frame("BG1_AK1",P::Ready,0);button.manual=false;
+    Require(!vr::ReloadHint(button),"button reloads have no hint");
+    vr::HintClock clock;auto empty=frame("BG1_AK1",P::Ready,0);
+    Require(!vr::ShownReloadHint(clock,empty,false,0) && !vr::ShownReloadHint(clock,empty,false,30),"carrying an empty gun shows no hint");
+    vr::ShownReloadHint(clock,empty,true,30);
+    Require(!vr::ShownReloadHint(clock,empty,false,34.9),"an empty gun's hint waits 5 s after its first trigger pull");
+    Require(vr::ShownReloadHint(clock,empty,false,35),"an empty gun's hint shows 5 s after its first trigger pull");
+    auto out=frame("BG1_AK1",P::Removed,0);
+    Require(!vr::ShownReloadHint(clock,out,false,36) && !vr::ShownReloadHint(clock,out,false,40.9),"a new step starts its own 5 s");
+    Require(vr::ShownReloadHint(clock,out,false,41),"a step after the first needs no trigger pull");
+    Require(!vr::ShownReloadHint(clock,vr::WeaponFrame{},false,42) && !vr::ShownReloadHint(clock,out,false,46.9),
+        "leaving play starts the step's 5 s again");
+    checking="";
 }
 static void CheckPistolGrasp() {
     auto profile=vr::Profile("BG1_PST");const auto& grasp=profile.pistol_grasp;
@@ -1841,7 +1890,7 @@ int main(int argc,char** argv) {
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
     CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazineByHand("BG1_SNR",1160);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperContacts();CheckEmptyRegistration();CheckSniperEveryShot();CheckUziForearm();CheckEarlySupportRegistration();CheckNativeDrawRegistration();CheckFreshGripHold();CheckSupportHolds();
-    CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckScopeSteady();CheckKick();CheckRevolverFlick();
+    CheckReloadHints();CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckScopeSteady();CheckKick();CheckRevolverFlick();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();
     return Finish("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles, suppressor and rig restoration passed");

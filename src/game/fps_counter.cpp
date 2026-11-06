@@ -14,6 +14,7 @@
 #include "xdk/hle.h"
 #include "xdk/layout.h"
 #include "xdk/d3d8.h"
+#include "vr/reload_hint.h"
 #include "vr/weapons.h"
 
 using namespace kernel;
@@ -73,10 +74,11 @@ float TextWidth(uint32_t font, const char* text) {
 
 // x and y in lines of a 480 frame from the output's top left
 void DrawText(X86Context& ctx, uint32_t font, const View& view, const char* text, float x, float y, bool shadow) {
-    static const uint32_t block = mem::AllocSystem(0x60);
+    constexpr int kMaxChars = 63;  // the longest reload hint has 37
+    static const uint32_t block = mem::AllocSystem(0x10 + (kMaxChars + 1) * 2);
     uint32_t colour = block;
     uint32_t chars = block + 0x10;
-    int n = std::min(int(std::strlen(text)), 31);
+    int n = std::min(int(std::strlen(text)), kMaxChars);
     for (int i = 0; i <= n; i++) G<uint16_t>(chars + i * 2) = i < n ? uint8_t(text[i]) : 0;
     for (int s = shadow; s >= 0; s--) {
         float rgb = s ? 0.0f : kGrey;  // the shadow black
@@ -132,32 +134,11 @@ constexpr uint32_t kViewportHeight = 12;
 void DrawOverlay(X86Context& ctx, uint8_t*) {
     auto weapon=vr::ReadWeapon();
     bool in_vr=vr::ReadTracking().active && vr::ReadScene().gameplay;
-    const char* hint=nullptr;
-    if(in_vr && weapon.manual && game::Opt().vr_reload_hints) {
-        const auto& profile=weapon.profile;
-        bool tube=profile.loader==vr::Loader::Tube,cylinder=profile.breech_swing!=0,barrel=profile.breech && !cylinder,
-            rocket=profile.loader==vr::Loader::Single && !barrel;
-        switch(weapon.phase) {
-        case vr::ReloadPhase::Removed:
-            hint=!weapon.spent_in ? "GRIP AMMUNITION AT LEFT HIP":cylinder ? "TIP MUZZLE UP TO EMPTY CYLINDER":"TIP MUZZLE UP TO DROP SHELL";
-            break;
-        case vr::ReloadPhase::FreshMagazine:
-            if(!profile.socketed) hint=tube ? "INSERT SHELL AND RELEASE GRIP":"RELEASE GRIP AT MAGAZINE WELL";
-            else if(weapon.magazine_guided) hint=tube ? "PUSH SHELL INTO LOADING GATE":rocket ? "PUSH ROCKET INTO TUBE":
-                cylinder ? "PUSH SPEEDLOADER IN":barrel ? "PUSH GRENADE INTO BARREL":"PUSH MAGAZINE IN";
-            else hint=tube ? "ALIGN SHELL WITH LOADING PORT":rocket ? "ALIGN ROCKET WITH TUBE FRONT":
-                cylinder ? "ALIGN SPEEDLOADER WITH CYLINDER":barrel ? "ALIGN GRENADE WITH BARREL":
-                profile.pistol_grasp.enabled ? "ALIGN MAGAZINE WITH GRIP BASE":"ALIGN MAGAZINE WITH WELL";
-            break;
-        case vr::ReloadPhase::Seating:hint=tube ? "LOADING SHELL":rocket ? "LOADING ROCKET":cylinder ? "LOADING CYLINDER":
-            barrel ? "LOADING GRENADE":"SEATING MAGAZINE";break;
-        case vr::ReloadPhase::NeedsRack:hint=cylinder ? "FLICK RIGHT TO CLOSE CYLINDER":tube ? "RACK PUMP BACK AND FORWARD":barrel ? "GRIP BARREL AND PULL BACK":"GRIP SLIDE / BOLT AND PULL BACK";break;
-        case vr::ReloadPhase::Ready:
-            if(!weapon.ammo.loaded) hint=profile.sliding_barrel ? "GRIP BARREL AND PUSH FORWARD":
-                profile.loader==vr::Loader::Magazine || profile.breech ? "RELOAD: HOLD A":"GRIP AMMUNITION AT LEFT HIP";
-            break;
-        }
-    }
+    // the next reload step, once it has lasted 5 s
+    static vr::HintClock hint_clock;
+    auto tracking=vr::ReadGameTracking();
+    const char* hint=vr::ShownReloadHint(hint_clock,in_vr && game::Opt().vr_reload_hints ? weapon:vr::WeaponFrame{},
+        tracking.hands[1].trigger>vr::kTriggerPulled,tracking.display_seconds);
     uint32_t font = R32(kFont);
     uint32_t viewport = SYM(D3D_Device) + XDK_CDevice_Viewport;
     float w = float(R32(viewport + kViewportWidth));
