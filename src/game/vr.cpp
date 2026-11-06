@@ -1154,6 +1154,16 @@ void VrTick(X86Context& ctx) {
     }
     if(immersive && weapon) PlayReloadSounds(ctx,name,interaction.sounds,R32(player+0x328));
     if(immersive && weapon) RevolverShot(player,weapon,interaction);
+    // Each first-person clip the gun starts, so one that shouldn't play can be named from the log.
+    if(immersive && weapon) {
+        static std::string last_clip;uint32_t anim=R32(player+0x328);
+        std::string clip=anim ? ReadCString(anim+0x5C,13):"";
+        if(clip!=last_clip) {
+            LOGR("VR clip: %s (%s, weapon state %u, %s, %d loaded, trigger %.2f, A %d)",clip.c_str(),name.c_str(),R32(weapon+0xD8),
+                vr::PhaseName(interaction.phase),interaction.ammo.loaded,tracking.hands[1].trigger,int(tracking.hands[1].primary));
+            last_clip=clip;
+        }
+    }
     if(immersive && weapon && interaction.shell_out) ThrowOut(ctx,player,weapon);
     vr::SetScope(immersive && weapon ? vr::Scope(interaction,tracking.head,g_zoom) : vr::ScopeView{});
     {
