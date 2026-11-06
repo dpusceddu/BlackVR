@@ -7,7 +7,6 @@ These rules apply to anyone changing this repository, human or agent.
 - Before coding, restate the request's scope in one line, for example "AK only; other guns unchanged".
 - Build the option that was described first. Don't widen a change to more cases, or add a flag or an opt-in, unless asked.
 - Take one request at a time: commit it before starting the next. Several requests in one working tree end in splitting diffs afterwards.
-- Parallel sessions each get their own git worktree and their own build folder on the test PC. Never edit or build in a folder another session is using.
 
 ## Commits
 
@@ -39,7 +38,7 @@ These rules apply to anyone changing this repository, human or agent.
 
 The preview is a second copy of the game, in its own folder with its own `black.toml` and `hdd`.
 
-- Never write to the player's installed game, its saves or its running process. Only read them.
+- Never write to the player's saves or the running game's process. Only read them.
 - Don't rebuild while a harness run is using the build.
 - Stop every preview you start once you are done. `Preview.stop()` does this, and the weapon harness does it itself unless `--keep` is given. Check with `pgrep -af preview/black` that none is left.
 - Previews left running overnight once filled a disk with screenshots. `XBE_SNAPSHOT` now keeps only the last 32, but an idle preview still holds the GPU.
