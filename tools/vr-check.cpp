@@ -1608,6 +1608,49 @@ static void CheckSteady() {
     Require(angle(gun.aim.rotation,right.grip.rotation)<1e-5f,"switched off, the gun turns with the controller");
     checking="";
 }
+// With an eye at the sniper's scope its turning is smoothed by the magnification: the tremor seen through the scope
+// is about what the bare gun shows, a deliberate turn still followed. Away from the eye it is the bare gun's.
+static void CheckScopeSteady() {
+    checking="BG1_SNR scope smoothing";vr::SetAimSmoothing(true);
+    vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
+    auto& right=tracking.hands[1];auto& left=tracking.hands[0];
+    right.aim=right.grip={{},{.18f,1.32f,-.32f},true};left.grip={{},{-.3f,1.1f,-.15f},true};
+    vr::Ammunition ammo{5,10,5};
+    auto tick=[&] {tracking.display_seconds+=1/60.;return vr::UpdateWeapon(1170,"BG1_SNR",tracking,ammo);};
+    auto first=tick();
+    vr::RigReport rig{first.generation,false,false,true};rig.rear_palm={.02f,-.04f,.60f};rig.support_palm={0,-.02f,.30f};
+    vr::PublishRig(rig);tick();
+    // From the vector part of the rotation between them: an acos of their dot product can't resolve these small turns.
+    auto angle=[](vr::Quat a,vr::Quat b) {
+        auto d=vr::Multiply(vr::Conjugate(a),b);return 2*std::asin(std::min(1.f,std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z)));
+    };
+    auto scope=[](float zoom,float at_eye) {
+        vr::ScopeView view;view.valid=true;view.apparent=std::tan(.4189f);view.field=view.apparent/zoom;view.at_eye=at_eye;
+        vr::SetScope(view);
+    };
+    // The worst turn of the gun under an 8 Hz tremor of a quarter of a degree.
+    auto tremor=[&] {
+        float worst=0;
+        for(int i=0;i<120;i++) {
+            right.aim.rotation=right.grip.rotation=Turn({1,0,0},.004f*std::sin(2*3.14159265f*8*i/60.f));
+            auto gun=tick();if(i>=60) worst=std::max(worst,angle(gun.aim.rotation,{0,0,0,1}));
+        }
+        return worst;
+    };
+    scope(5,0);float bare=tremor();
+    scope(5,1);float x5=tremor();
+    scope(2,1);float x2=tremor();
+    Require(x5*5<bare*1.5f && x2*2<bare*1.5f,"through the scope, a tremor shows about as much as on the bare gun");
+    Require(bare<.002f,"away from the eye, the scope's gun is smoothed as any other");
+    // A deliberate turn at 2 radians a second, for half a second, with the eye at X5.
+    scope(5,1);
+    vr::WeaponFrame gun;
+    for(int i=1;i<=30;i++) {right.aim.rotation=right.grip.rotation=Turn({0,1,0},2.f*i/60.f);gun=tick();}
+    Require(angle(gun.aim.rotation,right.grip.rotation)<.05f,"a deliberate turn at X5 is followed within 3 degrees");
+    std::printf("  scope smoothing: tremor %.2f deg bare, %.2f deg seen at X2, %.2f deg seen at X5; X5 turn lag %.2f deg\n",
+        bare*57.2958f,x2*2*57.2958f,x5*5*57.2958f,angle(gun.aim.rotation,right.grip.rotation)*57.2958f);
+    vr::SetScope({});checking="";vr::SetAimSmoothing(false);
+}
 // A shot kicks the drawn gun, not the aim, about the shooting hand, and settles.
 static void CheckKick() {
     checking="BG1_AK1 kick";vr::SetAimSmoothing(true);
@@ -1785,7 +1828,7 @@ int main(int argc,char** argv) {
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
     CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazineByHand("BG1_SNR",1160);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperContacts();CheckEmptyRegistration();CheckSniperEveryShot();CheckUziForearm();CheckEarlySupportRegistration();CheckNativeDrawRegistration();CheckFreshGripHold();CheckSupportHolds();
-    CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckKick();CheckRevolverFlick();
+    CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckScopeSteady();CheckKick();CheckRevolverFlick();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();
     return Finish("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles, suppressor and rig restoration passed");

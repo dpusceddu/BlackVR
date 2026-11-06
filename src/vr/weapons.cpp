@@ -552,15 +552,22 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     Vec3 relative=Rotate(Conjugate(right.aim.rotation),left.grip.position-frame.aim.position);
     // A small controller's tremor turns a long gun: its turning is filtered (a One Euro filter on the rotation),
     // heavily while the hand is nearly still and hardly at all once it turns deliberately. The shooting palm
-    // stays on the controller.
+    // stays on the controller. With an eye at a scope, whose picture magnifies what tremor is left, both of the
+    // cutoff's terms are divided by the magnification, faded in with the eye's place (the last tick's view), so the
+    // picture shakes about as much as the bare gun does.
     auto steady=[&] {
         if(!aim_smoothing || !steady_known) {steady_rotation=frame.aim.rotation;steady_speed=0;steady_known=true;return;}
         if(dt>0) {
             auto smoothing=[&](float cutoff) {return 1/(1+1/(2*3.14159265f*cutoff*dt));};
             auto q=frame.aim.rotation;const auto& p=steady_rotation;
             float dot=std::min(1.f,std::fabs(p.x*q.x+p.y*q.y+p.z*q.z+p.w*q.w)),speed=2*std::acos(dot)/dt;
+            float steadier=1;
+            if(frame.profile.scope) {
+                auto scope=ReadScope();
+                if(scope.valid && scope.field>0) steadier+=(scope.apparent/scope.field-1)*scope.at_eye;
+            }
             steady_speed+=(speed-steady_speed)*smoothing(4.f);
-            steady_rotation=BlendRotation(p,q,smoothing(2.f+8.f*steady_speed));
+            steady_rotation=BlendRotation(p,q,smoothing((2.f+8.f*steady_speed)/steadier));
         }
         frame.aim.rotation=steady_rotation;
         if(frame.profile.registered) frame.aim=GunFromGrip(frame.profile.rear_palm,right.grip,frame.aim);

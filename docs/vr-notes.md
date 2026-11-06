@@ -115,6 +115,7 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
 - **Smoothing.** The gun's rotation goes through a One Euro filter. The cutoff is 2 Hz plus 8 Hz per rad/s of filtered turning speed, and that speed is itself filtered at 4 Hz.
   - An 8 Hz tremor of a quarter degree is cut to under half.
   - A 2 rad/s turn trails by under 2 degrees.
+  - With an eye at a scope, both terms are divided by `1 + (zoom − 1) × at_eye`, taking the view from the tick before. At X5 the same tremor shows 0.10 degrees in the scope, against 0.08 on the bare gun and 0.40 without the division. A 2 rad/s turn then trails by 2.4 degrees.
   - The palm stays on the controller.
   - It is on by default; the AIM SMOOTHING debug row switches it off.
 - **Recoil.** Each shot strikes a critically damped spring (rate 30) that peaks about 1/30 s later and settles within 0.2 s. It turns the drawn gun muzzle-up about the rear palm and moves it back.

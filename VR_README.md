@@ -86,7 +86,7 @@ Close the left grip within 12 cm of the spot to take hold. A hand still closed f
 
 On long guns and the Uzi, the left hand steers: the gun turns about your right hand to point along the line to your left hand. Taking hold never jumps the aim, and shouldering the gun or sliding your hand along it never changes it. Pistols keep the right controller's aim.
 
-While your hand is nearly still, the controller's small tremor is smoothed out of the gun's turning. Deliberate turns pass straight through. Each shot kicks the drawn gun muzzle-up and back a little, half as much with two hands. The kick is only drawn, so shots keep going where you point.
+While your hand is nearly still, the controller's small tremor is smoothed out of the gun's turning. Deliberate turns pass straight through. Looking through the sniper scope, the smoothing grows with the zoom, so at X5 the picture shakes about as much as the bare gun does; the gun follows a quick turn a little later there. Each shot kicks the drawn gun muzzle-up and back a little, half as much with two hands. The kick is only drawn, so shots keep going where you point.
 
 ## Reloading
 
