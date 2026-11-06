@@ -83,6 +83,15 @@ class Run:
                        all(state == '0' and name and not name.endswith(EQUIP_CLIPS) for state, name in animations), str(animations))
         return s
 
+    def level_start(self):
+        """A fresh level draws its first gun about half a second into play: it must show the idle instead."""
+        s = self.relax(); weapon = s.get('weapon_name'); animations = set(); end = time.monotonic() + 4
+        while time.monotonic() < end:
+            s = self.p.step(.2)
+            if s.get('weapon_name') == weapon: animations.add(s.get('weapon_animation', ''))
+        self.check(weapon, 'level start shows idle without a draw clip', bool(animations) and
+                   not any(name.endswith(EQUIP_CLIPS) for name in animations), str(sorted(animations)))
+
     def equip_cycle(self, weapon):
         """Switch away and back with an empty magazine using the actual inventory button."""
         s = self.relax(); rounds = int(s['clip']); reserve = int(s['reserve']); rear = s.vec('rear_palm')
@@ -715,6 +724,7 @@ def main():
     try:
         p.advance()
         run = Run(p, random.Random(args.seed), out); run.trials = args.trials
+        if not args.keep: run.level_start()
         for weapon in args.weapons:
             try: run.weapon(weapon)
             except Exception as error: run.check(weapon, 'completed', False, f'{type(error).__name__}: {error}')

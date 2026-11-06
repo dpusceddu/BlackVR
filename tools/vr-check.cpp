@@ -34,6 +34,10 @@ static void CheckImmediateEquip() {
         "holster start and wait release their pending inventory transition");
     Require(vr::EquipAnimationFor(6,0,0)==Action::None && vr::EquipAnimationFor(7,11,0)==Action::None,
         "unrelated scripted draw or holster commands are left alone");
+    Require(vr::EquipAnimationFor(6,0,0,true)==Action::Draw,
+        "a level's draw of its first gun, the first command after loading, is replaced in weapon state 0");
+    Require(vr::EquipAnimationFor(7,0,0,true)==Action::None && vr::EquipAnimationFor(12,0,0,true)==Action::None,
+        "a first command after loading that is not a draw keeps its native animation");
     for(uint32_t command:{10u,11u,12u,13u,14u,15u,19u,20u})
         Require(vr::EquipAnimationFor(command,9,1)==Action::None,"reload, fire, melee, aim and suppressor commands are not equip animations");
     vr::EquippedPose pose{100,200,300,400,50};

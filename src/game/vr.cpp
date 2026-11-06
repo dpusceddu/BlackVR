@@ -28,6 +28,8 @@ namespace game {
 static vr::EquippedPose equipped_pose;
 static uint32_t equip_wait_weapon=0,equip_wait_frame=0;
 static thread_local uint32_t equip_cut_clip=0;
+// Set while a level loads; the first animation command after it is the level's own.
+static bool level_first_command=false;
 constexpr uint32_t kNativeFrame=0x2F4368;
 
 // The native draw/holster request follows inventory streaming and selection.
@@ -36,11 +38,17 @@ constexpr uint32_t kNativeFrame=0x2F4368;
 X86_EXTERN_FUNC(__imp__sub_0017F270);
 X86_FUNC(sub_0017F270) {
     uint32_t controller=ctx.ecx,request=ctx.eax,world=R32(kWorld),player=world ? world+kWorldPlayer:0;
-    if(!player || !controller || R32(controller)!=player || R32(player+0x328)!=controller ||
-       !vr::ReadTracking().active || !vr::ReadScene().gameplay) {__imp__sub_0017F270(ctx,base);return;}
+    bool own=player && controller && R32(controller)==player && R32(player+0x328)==controller;
+    // A level starts by drawing its first gun (command 6, about half a second
+    // into immersive play) in native weapon state 0, outside any inventory
+    // transition. Any first command consumes the chance, so later scripted
+    // draws keep their native animation.
+    bool first_after_load=false;
+    if(own && R32(request)) {first_after_load=level_first_command;level_first_command=false;}
+    if(!own || !vr::ReadTracking().active || !vr::ReadScene().gameplay) {__imp__sub_0017F270(ctx,base);return;}
     uint32_t inventory=player+0x278,weapon=R32(inventory+0x24),command=R32(request);
     if(!weapon) {__imp__sub_0017F270(ctx,base);return;}
-    auto action=vr::EquipAnimationFor(command,weapon ? R32(weapon+0xD8):0,R32(inventory+0x38));
+    auto action=vr::EquipAnimationFor(command,weapon ? R32(weapon+0xD8):0,R32(inventory+0x38),first_after_load);
     if(action==vr::EquipAnimation::Holster) {
         // Native inventory events normally release this latch at the end of
         // holstering. Assets must still finish loading before the slot changes.
@@ -1069,7 +1077,7 @@ void VrTick(X86Context& ctx) {
     }
     vr::SetGameplay(immersive,weapon);
     // A restart or a death loads the level again, as a start from the menu does: the head is forgotten there too.
-    if(state!=0x1C) vr::ResetGameHead();
+    if(state!=0x1C) {vr::ResetGameHead();level_first_command=true;}
     if(immersive && weapon) GiveWeapon(player);
     if(playing) ApplyDebug(ctx,player,weapon,immersive);
     uint32_t magazine=weapon ? R32(weapon+0xF4) : 0;
