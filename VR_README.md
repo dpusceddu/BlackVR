@@ -90,6 +90,8 @@ While your hand is nearly still, the controller's small tremor is smoothed out o
 
 ## Reloading
 
+An empty gun clicks when you pull the trigger, as it does with no ammunition left.
+
 Fresh ammunition comes from a pouch at your **left hip**, about 24 cm left of, 53 cm below and 10 cm behind your recentred head. Grip there to take a magazine, shell, rocket, grenade or speedloader.
 
 **Magazine guns**

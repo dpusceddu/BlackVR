@@ -1382,8 +1382,18 @@ void VrWeaponUpdate(X86Context& ctx,uint8_t* base) {
     uint32_t fire=R32(stack+8),alternate=R32(stack+12),reload=R32(stack+20);
     if(physical) W32(stack+20,0);
     if(waiting) ctx.eax&=0xFFFFFF00u; // defer scope entry too, until its eyepiece is placed
-    if(waiting || !interaction.can_fire || !tracking.focused || !tracking.hands[1].aim.valid) {W32(stack+8,0);W32(stack+12,0);}
+    bool blocked=waiting || !interaction.can_fire || !tracking.focused || !tracking.hands[1].aim.valid;
+    if(blocked) {W32(stack+8,0);W32(stack+12,0);}
+    // A trigger pulled on an empty magazine (0x1EFCB1) plays the dry click (sub_0014C6F0) only with no reserve
+    // (inventory weapon+0xFC, ammunition type at type data weapon+0xEC, +0x64); with rounds left it starts the
+    // timed reload, which is blocked here. On an empty, ready gun the reserve reads as none for this update.
+    uint32_t magazine=R32(weapon+0xF4),type=R32(weapon+0xEC),inventory=R32(weapon+0xFC),dry=0;uint16_t kept=0;
+    if(physical && !blocked && uint8_t(fire) && interaction.phase==vr::ReloadPhase::Ready && magazine && type && inventory && R32(type+0x64)<10 &&
+       !G<uint16_t>(magazine+0x18)) {
+        dry=inventory+R32(type+0x64)*2;kept=G<uint16_t>(dry);G<uint16_t>(dry)=0;
+    }
     __imp__sub_001EEFD0(ctx,base);
+    if(dry) G<uint16_t>(dry)=kept;
     W32(stack+8,fire);W32(stack+12,alternate);W32(stack+20,reload);
 }
 X86_EXTERN_FUNC(__imp__sub_001BB340);
