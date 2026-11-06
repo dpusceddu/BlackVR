@@ -770,6 +770,13 @@ struct Buffer {
 };
 using BufferRef = std::shared_ptr<Buffer>;
 
+// a P8 texture's palette: its colours, their address (part of the texture's key) and their hash, all 0 without one
+struct StagePalette {
+    uint32_t colours[256] = {};
+    uint32_t va = 0;
+    uint64_t hash = 0;
+};
+
 // a console surface the renderer draws into
 struct Target {
     ImageRef res;
@@ -1305,6 +1312,12 @@ private:
     std::unordered_map<uint64_t, VkSampler> samplers_;
     std::unordered_map<uint64_t, Target> targets_;
     std::unordered_map<uint64_t, Tex> textures_;  // by data address, a P8 texture's with its palette's above
+    struct FramePalette {
+        uint64_t frame = 0, epoch = 0;  // read in that frame, after that lock
+        StagePalette palette;
+    };
+    std::unordered_map<uint64_t, FramePalette> palettes_;  // by colours' address, their size code above
+    const StagePalette& ReadStagePalette(const State& s, int stage, const TextureDesc& d);
     std::unordered_map<uint64_t, VkPipeline> blit_psos_;
     ImageRef dummy_[3];  // what a stage without a texture reads: 2D, 3D, cube
     // one frame capture: every draw in a text file, each target as the frame leaves it, the textures it read
@@ -2921,34 +2934,38 @@ void VulkanBackend::UploadTexture(Tex& tx, const TextureDesc& d, const uint8_t* 
     Transition(*tx.res, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
-// a P8 texture's palette: its colours, their address (part of the texture's key) and their hash, all 0 without one
-struct StagePalette {
-    uint32_t colours[256] = {};
-    uint32_t va = 0;
-    uint64_t hash = 0;
-};
-
-// a P8 texture is decoded with the stage's palette: 256 colours, fewer by the size code in the top two bits
-void ReadStagePalette(const State& s, int stage, const TextureDesc& d, StagePalette& palette) {
+// a P8 texture is decoded with the stage's palette: 256 colours, fewer by the size code in the top two bits. Its
+// colours are read and hashed once a frame, as the texture's bytes are checked, and again after a lock on them.
+const StagePalette& VulkanBackend::ReadStagePalette(const State& s, int stage, const TextureDesc& d) {
     constexpr uint32_t kFmtP8 = 0x0B;          // D3DFMT_P8
     constexpr uint32_t kPaletteCommon = 0;     // D3DPalette: Common, its top two bits the size code
     constexpr uint32_t kPaletteData = 4;       // D3DPalette: Data, physical address of the colours
     constexpr uint32_t kPaletteSizeShift = 30;
-    if (d.format != kFmtP8 || !s.palettes[size_t(stage)]) return;
+    static const StagePalette kNone;
+    if (d.format != kFmtP8 || !s.palettes[size_t(stage)]) return kNone;
     uint32_t header = s.palettes[size_t(stage)];
-    palette.va = mem::VirtualFromPhysical(kernel::R32(header + kPaletteData));
+    uint32_t va = mem::VirtualFromPhysical(kernel::R32(header + kPaletteData));
     uint32_t size_code = kernel::R32(header + kPaletteCommon) >> kPaletteSizeShift;
-    size_t bytes = (std::size(palette.colours) >> size_code) * sizeof(uint32_t);
-    std::memcpy(palette.colours, kernel::HostPtr(palette.va), bytes);
-    palette.hash = Hash(palette.colours, sizeof(palette.colours));
+    FramePalette& f = palettes_[uint64_t(size_code) << 32 | va];
+    uint64_t epoch = DirtyEpoch(va);
+    if (f.frame != presents_ + 1 || f.epoch != epoch) {
+        f.frame = presents_ + 1;
+        f.epoch = epoch;
+        StagePalette& palette = f.palette;
+        palette = {};
+        palette.va = va;
+        size_t bytes = (std::size(palette.colours) >> size_code) * sizeof(uint32_t);
+        std::memcpy(palette.colours, kernel::HostPtr(va), bytes);
+        palette.hash = Hash(palette.colours, sizeof(palette.colours));
+    }
+    return f.palette;
 }
 
 // a texture in guest memory: made again when its layout changed, uploaded again when its bytes did
 Image* VulkanBackend::BindGuestTexture(const State& s, int stage, const TextureDesc& d, const FormatInfo& fi,
                                        DrawTextures& stages) {
     TexInfo& info = stages.info[stage];
-    StagePalette palette;
-    ReadStagePalette(s, stage, d, palette);
+    const StagePalette& palette = ReadStagePalette(s, stage, d);
     const uint64_t key = uint64_t(palette.va) << 32 | d.data;
     Tex& tx = textures_[key];
     uint32_t total = TotalSize(d);
