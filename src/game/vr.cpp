@@ -823,6 +823,7 @@ static std::atomic<bool> debug_refill{false},debug_no_damage{false};
 // its contents change. It queues the inventory's own pickup (player+0x278): the player's tick streams
 // the weapon's first-person assets, then builds it in a free slot (or drops the current gun) and equips it.
 static bool give_pending=false;
+static bool given_type[256]{}; // every type given this run, which may have no world model in the level
 static std::string GiveSetting() {
     static const char* setting=std::getenv("BLACK_VR_GIVE");
     if(!setting) return {};
@@ -857,19 +858,35 @@ static void GiveWeapon(uint32_t player) {
     // The pickup reads the type's name key (+0x30), type (+0x44) and rounds (+0x40) once its timer (+0x3C) is spent.
     W32(inventory+0x30,R32(entries+type*0x20));W32(inventory+0x34,R32(entries+type*0x20+4));
     G<uint8_t>(inventory+0x44)=uint8_t(type);G<uint16_t>(inventory+0x40)=uint16_t(capacity);
-    G<float>(inventory+0x3C)=0;W32(inventory+0x38,1);give_pending=true;
+    G<float>(inventory+0x3C)=0;W32(inventory+0x38,1);give_pending=true;given_type[type&0xFF]=true;
     if(ammo<10) G<uint16_t>(inventory+ammo*2)=uint16_t(std::max<uint32_t>(G<uint16_t>(inventory+ammo*2),std::min(capacity*3,999u)));
     LOGR("VR give: %s",wanted.c_str());
 }
 
 // With both slots full the pickup drops the gun it replaces into the world, which needs that gun's
 // world model; a given gun may come from another level that has none here. A given weapon's pickup
-// releases the replaced gun without the drop.
+// releases the replaced gun without the drop, and so does any drop of a given gun whose world model the
+// level hasn't loaded: the drop (sub_001E0EB0: world in eax, type the first argument) looks the type up in
+// the level's list (world+0x5844: count byte, 24-byte entries at +8, type at +0x10, the first entry if
+// unlisted), loads its model by name into world+0x5800 if absent (sub_001F83E0) and uses it unchecked. A
+// level lists every type but loads only its own guns', so the load comes back null and the drop crashes.
+static bool WorldModelMissing(uint32_t world,uint8_t type) {
+    uint32_t list=world ? R32(world+0x5844):0,models=world ? R32(world+0x5800):0;
+    if(!list || !models) return false;
+    uint32_t count=G<uint8_t>(list),entries=R32(list+8),index=0;
+    for(uint32_t i=0;i<count;i++) if(G<uint8_t>(entries+i*24+0x10)==type) {index=i;break;}
+    return !R32(models+index*4);
+}
 X86_EXTERN_FUNC(__imp__sub_001E0EB0);
 X86_FUNC(sub_001E0EB0) {
-    // Only the drop the inventory pickup (sub_001E2920) makes, identified by its return address.
+    uint8_t type=G<uint8_t>(ctx.esp+4);
+    // The give's drop is the one the inventory pickup (sub_001E2920) makes, identified by its return address.
     if(give_pending && R32(ctx.esp)==0x1E2A4A) {
         give_pending=false;LOGR("VR give: replaced gun released without a world drop");Return(ctx,0,5);return;
+    }
+    if(given_type[type] && WorldModelMissing(ctx.eax,type)) {
+        LOGR("VR give: given gun %u released without a world drop, the level has no model for it",type);
+        Return(ctx,0,5);return;
     }
     __imp__sub_001E0EB0(ctx,base);
 }

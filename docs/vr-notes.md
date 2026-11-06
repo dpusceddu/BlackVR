@@ -190,6 +190,7 @@ Every first-person gun is kept in each level folder that uses it (`levels/level_
 
 - `BLACK_VR_GIVE` queues the inventory's own pickup: the type key, type and rounds at `player+0x278` +0x30/+0x44/+0x40, and state 1 at +0x38.
 - While a give is pending, the drop of the replaced gun (`sub_001E0EB0` returning to `0x1E2A4A`) is skipped.
+- A given gun is never dropped into a level that hasn't loaded its world model. The drop (`sub_001E0EB0`: world in eax, type as its first argument) finds the type in the level's list (`world+0x5844`: a count byte, then 24-byte entries at `+8` with the type at `+0x10`). Every level lists all 17 types but loads only its own guns' models (`world+0x5800`). A missing model is loaded by name (`sub_001F83E0`) and then used without a check. Picking up the SPAS on level 1 while holding a revolver given from level 3 crashed the game: the model came back null, read at `0x48`.
 
 ## Suppressor
 
