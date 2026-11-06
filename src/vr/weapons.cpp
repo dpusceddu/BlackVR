@@ -430,9 +430,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     if(eject) eject_sent=true;
     // A revolver's cylinder also swings out on a flick of the gun to the left, and in on a flick to the right,
     // loaded or not. A flick starts from a hand that has rolled slower than 3 radians a second for 0.15 s, its top
-    // rolling faster than that and passing 6 radians a second within 0.08 s, and counts once it has rolled 40 degrees
+    // rolling faster than that and passing 6 radians a second within 0.08 s, and counts once it has rolled 30 degrees
     // one way with two updates or more above 6. The whole roll counts, not only its fastest part: a hand speeds up
-    // and slows down, and its fast middle alone was short of 40 degrees. The hand rolling back after a flick,
+    // and slows down, and its fast middle alone was short of 40 degrees; at 40, flicks of 33 to 39 failed in the headset,
+    // while handling rolled 27 or less. The hand rolling back after a flick,
     // ordinary handling, a slow wind-up and a controller that jumps in one update (a tracking glitch) are not
     // flicks, and none counts for half a second after one. Each fast roll is logged, counted or not.
     bool close=false;
@@ -456,7 +457,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         flick_peak=flick_age>0 ? std::max(flick_peak,std::fabs(roll)):0;
         if(flick_age>.08f && flick_steps==0) end("not counted, wound up slowly");
         flick_calm=moving ? 0:flick_calm+dt;
-        if(flick_steps>=2 && std::fabs(flick_roll)>=.7f) {
+        if(flick_steps>=2 && std::fabs(flick_roll)>=.52f) {
             (flick_roll>0 ? eject:close)=true;end("counted");flick_wait=.5f;
         }
     } else flick_age=flick_roll=flick_peak=0,flick_steps=0,flick_calm=0;

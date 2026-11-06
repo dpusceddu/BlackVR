@@ -1587,7 +1587,7 @@ static void CheckForearmTwist() {
 }
 
 // A flick of the revolver to the left swings its cylinder out, and one to the right swings it back in, empty or
-// not. A flick starts from a still hand and rolls 40 degrees; a slow roll, a short quick one, one out of a moving
+// not. A flick starts from a still hand and rolls 30 degrees; a slow roll, a short quick one, one out of a moving
 // hand, the hand rolling back after a flick, or the controller jumping in one update does nothing.
 static void CheckRevolverFlick() {
     checking="BG1_MGN flick";
@@ -1639,6 +1639,9 @@ static void CheckRevolverFlick() {
     swing(-.785f,.16f);Require(shut(),"a hand's flick of 45 degrees to the right shuts it");
     swing(.785f,.16f);Require(open(),"a hand's flick of 45 degrees to the left opens it");
     swing(-.5f,.16f);Require(open(),"a hand's flick of 29 degrees leaves it open");
+    // Flicks of 33 to 39 degrees in about 0.1 s failed at a 40 degree threshold in the headset.
+    swing(-.61f,.1f);Require(shut(),"a hand's flick of 35 degrees in 0.1 s shuts it");
+    swing(.61f,.1f);Require(open(),"a hand's flick of 35 degrees in 0.1 s opens it");
     checking="";
 }
 // After a shot the revolver's hammer is down until A cocks it; a tap only cocks it, a hold also opens the cylinder.
