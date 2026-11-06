@@ -14,11 +14,12 @@ struct TexInfo {
     uint8_t kind = kTexNone;
     uint8_t rect = 0;    // linear texture, coordinates in texels
     uint8_t shadow = 0;  // depth texture: 1 D24, 2 D16
-    uint8_t flags = 0;   // kTexWide, kTexTarget; bits 0 and 1 are a backend extension's
+    uint8_t flags = 0;   // kTexWide, kTexTarget, kTexLayers; bits 0 and 1 are a backend extension's
 };
 enum : uint8_t {
-    kTexWide = 4,    // an upscaled target shrunk by the pass: each tap averaged over console texels
-    kTexTarget = 8,  // a render target, read where the console's pixel offset puts it (DrawConstants::rtshift)
+    kTexWide = 4,     // an upscaled target shrunk by the pass: each tap averaged over console texels
+    kTexTarget = 8,   // a render target, read where the console's pixel offset puts it (DrawConstants::rtshift)
+    kTexLayers = 16,  // a render target with a layer per eye, read at the drawing view's (DrawConstants::vr_layer)
 };
 
 struct PixelKey {
@@ -107,6 +108,8 @@ struct DrawConstants {
     float zparams[4];    // ReversedDepthHlsl: a w buffer's scale (0 for a z buffer), its far w, the polygon offset
     float vr_clip[16];   // optional backend correction from the game's clip space to an XR eye
     float rtshifty[4];   // per kTexTarget stage: host pixels its reads move along y, negative up
+    float vr_clip2[16];  // the second view's correction, when a draw renders both eyes at once (multiview)
+    float vr_layer[4];   // x: the layer of a kTexLayers target the draw's first view reads
 };
 
 }  // namespace gpu

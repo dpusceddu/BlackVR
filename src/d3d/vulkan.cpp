@@ -730,9 +730,11 @@ struct Image {
     uint32_t levels = 1;
     uint32_t layers = 1;
     uint32_t samples = 1;
-    // a target the eyes draw in VR: a layer per eye, each with its own views; layer[0] holds view, attach and stencil
+    // a target the eyes draw in VR: a layer per eye, each with its own views (layer[0] holds view, attach and
+    // stencil), and views of both layers, which a draw's shaders read at the layer of the view they draw (kTexLayers)
     bool per_eye = false;
     LayerViews layer[2];
+    LayerViews both;
 };
 using ImageRef = std::shared_ptr<Image>;
 
@@ -1542,6 +1544,9 @@ bool VulkanBackend::CreateDevice() {
     f2.features.depthBiasClamp = have.depthBiasClamp;
     if (!have.textureCompressionBC) LOGW("vulkan: the GPU has no BC textures, DXT textures will be missing");
     max_aniso_ = have.samplerAnisotropy ? props_.limits.maxSamplerAnisotropy : 1.0f;
+    // VR's shaders read the view they draw (SV_ViewID); every Vulkan 1.1 device has multiview
+    VkPhysicalDeviceVulkan11Features v11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
+    v11.multiview = VK_TRUE;
     VkPhysicalDeviceVulkan12Features v12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     v12.timelineSemaphore = VK_TRUE;
     VkPhysicalDeviceVulkan13Features v13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
@@ -1552,7 +1557,8 @@ bool VulkanBackend::CreateDevice() {
     border.customBorderColorWithoutFormat = VK_TRUE;
     VkPhysicalDeviceMaintenance5FeaturesKHR m5{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR};
     m5.maintenance5 = VK_TRUE;
-    f2.pNext = &v12;
+    f2.pNext = &v11;
+    v11.pNext = &v12;
     v12.pNext = &v13;
     void** tail = &v13.pNext;
     std::vector<const char*> ext = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME};
@@ -1775,6 +1781,7 @@ ImageRef VulkanBackend::CreateImage(VkFormat fmt, uint32_t w, uint32_t h, VkImag
     if (per_eye) {
         img->layer[0] = own;
         img->layer[1] = views(VK_IMAGE_VIEW_TYPE_2D, 1, 1);
+        img->both = views(VK_IMAGE_VIEW_TYPE_2D_ARRAY, 0, 2);
     }
     return img;
 }
@@ -1786,7 +1793,10 @@ void VulkanBackend::DestroyImage(Image* img) {
         if (v.view) vkDestroyImageView(dev_, v.view, nullptr);
     };
     destroy({img->view, img->attach, img->stencil});
-    if (img->per_eye) destroy(img->layer[1]);
+    if (img->per_eye) {
+        destroy(img->layer[1]);
+        destroy(img->both);
+    }
     if (img->alloc) vmaDestroyImage(vma_, img->image, img->alloc);
     delete img;
 }
@@ -2774,6 +2784,7 @@ Image* VulkanBackend::BindTargetTexture(const State& s, int stage, const Texture
     bool feedback = &t == draw_rt_;
     stages.rt[stage] = true;
     info.flags |= kTexTarget;
+    if (t.res->per_eye) info.flags |= kTexLayers;
     if (!t.depth && LatchCpuWrite(t)) {
         Surface su;
         su.header = s.textures[size_t(stage)];
@@ -3050,11 +3061,20 @@ uint64_t VertexKey(const State& s, const Assembled& a, const DrawShaders& sh) {
     return vkey;
 }
 
-std::string VertexHlsl(const State& s, const Assembled& a, const DrawShaders& sh) {
+// views: VR, where the correction is the view's: vr_clip for the first view a draw renders, vr_clip2 for the second
+std::string VertexHlsl(const State& s, const Assembled& a, const DrawShaders& sh, bool views) {
     std::string source = sh.prog ? VertexProgram(*s.vs, a.regs, a.decode)
                                  : FixedVertexHlsl(a.regs, a.pretransformed, a.decode, sh.fk);
     size_t end = source.rfind("return o;");
-    if (end != std::string::npos) source.insert(end, "o.pos = mul(o.pos, vr_clip);\n    ");
+    if (end == std::string::npos) return source;
+    if (!views) {
+        source.insert(end, "o.pos = mul(o.pos, vr_clip);\n    ");
+        return source;
+    }
+    source.insert(end, "o.pos = mul(o.pos, vr_view_id ? vr_clip2 : vr_clip);\n    ");
+    size_t head = source.find("VOut main(");
+    size_t close = head == std::string::npos ? head : source.find(')', head);
+    if (close != std::string::npos) source.insert(close, ", uint vr_view_id : SV_ViewID");
     return source;
 }
 
@@ -3066,7 +3086,7 @@ void VulkanBackend::EnsureVertexShader(const State& s, const Assembled& a, DrawS
         sh.vs_code = blobs_[sh.vh];
         return;
     }
-    sh.vs_code = Compile(VertexHlsl(s, a, sh), "main", "vs_5_0", sh.vh);
+    sh.vs_code = Compile(VertexHlsl(s, a, sh, eye_layers_), "main", "vs_5_0", sh.vh);
     shader_src_[sh.vkey] = sh.vh;
 }
 
@@ -3094,16 +3114,18 @@ bool NearDepth(const State& s) { return s.vsc[kViewportScaleRow][3] > 0; }
 // of the range; nearer, the parts the plane would clip fill that share linearly in view depth (pos.w, which a
 // Vulkan fragment position holds as its reciprocal), in order
 std::string NearDepthHlsl(std::string src) {
-    const std::string head = "float4 main(VOut i, bool front : SV_IsFrontFace) : SV_Target {\n";
-    const std::string with_depth =
-        "float4 main(VOut i, bool front : SV_IsFrontFace, out float depth : SV_Depth) : SV_Target {\n"
+    const std::string head = "float4 main(VOut i, bool front : SV_IsFrontFace";
+    const std::string depth =
         "    const float front_share = 1.0 / 4096;\n"
         "    float plane = c[" + std::to_string(kViewportScaleRow) + "].w;\n"
         "    float past = front_share + (1 - front_share) * i.pos.z;\n"
         "    float view_w = 1.0 / i.pos.w;\n"
         "    depth = view_w < plane ? front_share * view_w / plane : past;\n";
     size_t at = src.find(head);
-    if (at != std::string::npos) src.replace(at, head.size(), with_depth);
+    if (at == std::string::npos) return src;
+    src.insert(at + head.size(), ", out float depth : SV_Depth");
+    size_t body = src.find("{\n", at);
+    if (body != std::string::npos) src.insert(body + 2, depth);
     return src;
 }
 
@@ -3433,7 +3455,6 @@ void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const
         FillTransformConstants(s, size, c);
         FillLightConstants(s, sh.fk, c);
     }
-    vr::Matrix correction = vr::Matrix::Identity();
     // Light/shadow cameras and compositing passes retain their own transforms.
     // Level geometry and light volumes also draw directly, outside the model lists.
     // Their depth-tested perspective passes must share the models' eye transform.
@@ -3449,10 +3470,12 @@ void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const
     bool view_copy = world_pass && size.w * guest_h_ == size.h * guest_w_ && size.w < guest_w_ &&
         same(projection[0], view_projection_[0]) && same(projection[5], view_projection_[5]) &&
         same(projection[10], view_projection_[10]) && same(projection[14], view_projection_[14]);
-    if (stereo_frame_ && (s.vr_space==3 || ((world_pass || s.vr_space==2 || s.vr_space==4) && full) || view_copy)) {
-        vr::Pose head{{s.vr_game_head[0],s.vr_game_head[1],s.vr_game_head[2],s.vr_game_head[3]},
-                      {s.vr_game_head[4],s.vr_game_head[5],s.vr_game_head[6]},s.vr_game_head[7] != 0};
-        const auto& eye = vr_eyes_[g_vr_eye == kEyeScope ? 2 : g_vr_eye == kEyeRight ? 1 : 0];
+    bool eye_space = s.vr_space==3 || ((world_pass || s.vr_space==2 || s.vr_space==4) && full) || view_copy;
+    vr::Pose head{{s.vr_game_head[0],s.vr_game_head[1],s.vr_game_head[2],s.vr_game_head[3]},
+                  {s.vr_game_head[4],s.vr_game_head[5],s.vr_game_head[6]},s.vr_game_head[7] != 0};
+    auto correct = [&](const vr::Eye& eye) {
+        vr::Matrix correction = vr::Matrix::Identity();
+        if (!stereo_frame_ || !eye_space) return correction;
         if (s.vr_space == 2) correction = vr::HudClip(vr::ReadTracking().head,eye);
         else if (s.vr_space == 3) correction = vr::ObjectClip(head,eye);
         else if (s.vr_space == 4) correction = vr::FaceHudClip(head,eye,vr::kFaceDistance);
@@ -3463,8 +3486,13 @@ void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const
                 correction=vr::Product(vr::Product(vr::Product(inverse,
                     vr::GameViewReflection(head,open_side_.point,open_side_.normal)),vr::Matrix{projection}),correction);
         }
-    }
+        return correction;
+    };
+    // the view's correction, and the layer of the eyes' targets it reads
+    vr::Matrix correction = correct(vr_eyes_[g_vr_eye == kEyeScope ? 2 : g_vr_eye == kEyeRight ? 1 : 0]);
     Transpose(correction.m.data(), c.vr_clip);
+    std::memcpy(c.vr_clip2, c.vr_clip, sizeof(c.vr_clip));
+    c.vr_layer[0] = float(EyeLayer());
     (void)k;
     b.cb[1] = ConstantBuffer(&c, sizeof(c));
 }
@@ -3552,7 +3580,7 @@ void VulkanBackend::CaptureShader(const char* kind, uint64_t key, const std::str
 }
 
 void VulkanBackend::CaptureShaders(const State& s, const Assembled& a, const DrawShaders& sh, const PixelKey& pk) {
-    CaptureShader("vs", sh.vkey, VertexHlsl(s, a, sh));
+    CaptureShader("vs", sh.vkey, VertexHlsl(s, a, sh, eye_layers_));
     CaptureShader("ps", sh.pkey, PixelHlsl(pk));
 }
 
@@ -3560,7 +3588,8 @@ void VulkanBackend::CaptureShaders(const State& s, const Assembled& a, const Dra
 void VulkanBackend::SetTextureViewsAndSamplers(const State& s, const Assembled& a, DrawTextures& stages, Bindings& b) {
     for (int i = 0; i < 4; i++) {
         if (stages.res[i]) {
-            b.views[i] = ViewsOf(*stages.res[i], EyeLayer()).view;
+            // a target with a layer per eye is read as both, at the layer of the view drawing
+            b.views[i] = stages.res[i]->per_eye ? stages.res[i]->both.view : stages.res[i]->view;
             continue;
         }
         uint8_t kind = stages.info[i].kind;

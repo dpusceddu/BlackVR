@@ -57,6 +57,8 @@ const char* kCommonTail = R"(    float4 spread[4];
     float4 zparams;
     float4x4 vr_clip;
     float4 rtshifty;
+    float4x4 vr_clip2;
+    float4 vr_layer;
 };
 )";
 
@@ -391,6 +393,13 @@ std::string TexUv(const TexInfo& t, int i, const std::string& uv) {
     return n + F(" + rtshift[%d] * ddx(", i) + n + F(") + rtshifty[%d] * ddy(", i) + n + ")";
 }
 
+// a 2D stage's helpers and its plain sample: a target with a layer per eye is read at the drawing view's layer
+const char* Layers(const TexInfo& t) { return (t.flags & kTexLayers) ? "_layers" : ""; }
+std::string Sample2D(const TexInfo& t, int i, const std::string& uv) {
+    if (t.flags & kTexLayers) return F("tex%d.Sample(smp%d, float3(%s, vr_view))", i, i, uv.c_str());
+    return F("tex%d.Sample(smp%d, %s)", i, i, uv.c_str());
+}
+
 // texture shader stage i, per its mode
 std::string TexFetch(const PixelKey& k, int i) {
     uint32_t mode = (k.tex_modes >> (i * 5)) & 0x1F;
@@ -405,8 +414,9 @@ std::string TexFetch(const PixelKey& k, int i) {
         return F("float dp%d%s = dot(tc%d.xyz, %s);\n", n, coord == n ? "" : "n", coord, DotInput(map, src).c_str());
     };
     auto tex2d = [&](const std::string& uv) {
-        if (t.flags & kTexWide) return F("spreadtap(tex%d, smp%d, %s, spread[%d], %s)", i, i, uv.c_str(), i, Hooks().ReadScale(t).c_str());
-        return F("tex%d.Sample(smp%d, %s)", i, i, uv.c_str());
+        if (t.flags & kTexWide)
+            return F("spreadtap%s(tex%d, smp%d, %s, spread[%d], %s)", Layers(t), i, i, uv.c_str(), i, Hooks().ReadScale(t).c_str());
+        return Sample2D(t, i, uv);
     };
     auto cube = [&](const std::string& dir) {
         std::string c = Hooks().Cube(t, i, dir);
@@ -427,7 +437,7 @@ std::string TexFetch(const PixelKey& k, int i) {
     auto depth = [&](const std::string& ref) {
         std::string uv = TexUv(t, i, F("%s.xy / %s.w", q, q));
         std::string rest = F(", %s, %d, i.pos.xy, texsize[%d].xy)", ref.c_str(), t.shadow, i);
-        return put(F("shadow(tex%d, smp%d, ", i, i) + uv + rest);
+        return put(F("shadow%s(tex%d, smp%d, ", Layers(t), i, i) + uv + rest);
     };
     std::string s;
     switch (mode) {
@@ -489,7 +499,32 @@ void alphatest(float a) {
 }
 )";
 
-std::string PsHelpers() { return kPsSbyte + Hooks().Shadow() + kPsTail; }
+// for a shader that reads a target with a layer per eye: the drawing view's layer, set first in main, and the shadow
+// and spreadtap helpers over such a target, as the plain ones
+const char* kPsLayers = R"(static uint vr_view;
+float4 shadow_layers(Texture2DArray<float> t, SamplerComparisonState s, float2 uv, float z, int fmt, float2 px, float2 size) {
+    float mx = fmt == 2 ? 65535.0 : 16777215.0;
+    return t.SampleCmpLevelZero(s, float3(uv, vr_view), REF).xxxx;
+}
+float4 spreadtap_layers(Texture2DArray t, SamplerState s, float2 uv, float4 w, float m) {
+    float4 c = 0;
+    int n = (int)w.z;
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++) {
+            float4 v = t.SampleLevel(s, float3(uv + w.xy * (float2(x, y) - (n - 1) * 0.5), vr_view), 0);
+            c += float4(saturate(v.rgb * m), v.a);
+        }
+    return c / (n * n);
+}
+)";
+
+std::string PsHelpers(bool layers) {
+    std::string s = kPsSbyte + Hooks().Shadow() + kPsTail;
+    if (!layers) return s;
+    std::string l = kPsLayers;
+    l.replace(l.find("REF"), 3, g_reversed_depth ? "1 - clamp(z, 0, mx) / mx" : "clamp(z, 0, mx) / mx");
+    return s + l;
+}
 
 // fixed function texture stage arguments, D3DTA
 std::string FfArg(uint32_t a, int stage, bool alpha) {
@@ -865,14 +900,25 @@ std::string FixedVertexHlsl(uint16_t regs, bool pretransformed, uint64_t decode,
 }
 
 std::string PixelHlsl(const PixelKey& k) {
+    bool layers = false;
+    for (const TexInfo& t : k.tex) layers |= (t.flags & kTexLayers) != 0;
     std::string s = Common();
-    s += PsHelpers();
+    s += PsHelpers(layers);
     for (int i = 0; i < 4; i++) {
         const TexInfo& t = k.tex[i];
-        const char* type = t.shadow ? "Texture2D<float>" : t.kind == kTex3D ? "Texture3D" : t.kind == kTexCube ? "TextureCube" : "Texture2D";
+        bool l = t.flags & kTexLayers;
+        const char* type = t.shadow ? (l ? "Texture2DArray<float>" : "Texture2D<float>")
+                           : t.kind == kTex3D ? "Texture3D" : t.kind == kTexCube ? "TextureCube"
+                           : l ? "Texture2DArray" : "Texture2D";
         s += F("%s tex%d : register(t%d);\n%s smp%d : register(s%d);\n", type, i, i, t.shadow ? "SamplerComparisonState" : "SamplerState", i, i);
     }
-    s += F("float4 main(VOut i, bool front : SV_IsFrontFace) : SV_Target {\n");
+    if (layers) {
+        // the view the draw renders: the layer is vr_layer.x for the first view, one more for the second
+        s += "float4 main(VOut i, bool front : SV_IsFrontFace, uint view_id : SV_ViewID) : SV_Target {\n";
+        s += "    vr_view = view_id + (uint)vr_layer.x;\n";
+    } else {
+        s += F("float4 main(VOut i, bool front : SV_IsFrontFace) : SV_Target {\n");
+    }
     s += "    float4 tc0 = i.tc0, tc1 = i.tc1, tc2 = i.tc2, tc3 = i.tc3;\n";
     s += k.two_sided ? "    float4 v0 = front ? i.d0 : i.b0, v1 = front ? i.d1 : i.b1;\n" : "    float4 v0 = i.d0, v1 = i.d1;\n";
     s += "    if (misc.w == 0) v1 = float4(0, 0, 0, 1);\n";
@@ -926,11 +972,11 @@ std::string PixelHlsl(const PixelKey& k) {
             std::string uv = TexUv(t, i, (k.proj >> i) & 1 ? F("tc%d.xy / tc%d.w", i, i) : F("tc%d.xy", i));
             std::string cube;
             if (t.shadow)
-                body += F("float4 t%d = shadow(tex%d, smp%d, ", i, i, i) + TexUv(t, i, F("tc%d.xy / tc%d.w", i, i)) +
+                body += F("float4 t%d = shadow%s(tex%d, smp%d, ", i, Layers(t), i, i) + TexUv(t, i, F("tc%d.xy / tc%d.w", i, i)) +
                         F(", tc%d.z / tc%d.w, %d, i.pos.xy, texsize[%d].xy);\n", i, i, t.shadow, i);
             else if (t.kind == kTex2D && (t.flags & kTexWide))
-                body += F("float4 t%d = spreadtap(tex%d, smp%d, %s, spread[%d], %s);\n", i, i, i, uv.c_str(), i, Hooks().ReadScale(t).c_str());
-            else if (t.kind == kTex2D) body += F("float4 t%d = tex%d.Sample(smp%d, %s);\n", i, i, i, uv.c_str());
+                body += F("float4 t%d = spreadtap%s(tex%d, smp%d, %s, spread[%d], %s);\n", i, Layers(t), i, i, uv.c_str(), i, Hooks().ReadScale(t).c_str());
+            else if (t.kind == kTex2D) body += F("float4 t%d = %s;\n", i, Sample2D(t, i, uv).c_str());
             else if (t.kind == kTexCube && !(cube = Hooks().Cube(t, i, F("tc%d.xyz", i))).empty()) body += F("float4 t%d = %s;\n", i, cube.c_str());
             else if (t.kind) body += F("float4 t%d = tex%d.Sample(smp%d, tc%d.xyz);\n", i, i, i, i);
             else body += F("float4 t%d = float4(1,1,1,1);\n", i);
