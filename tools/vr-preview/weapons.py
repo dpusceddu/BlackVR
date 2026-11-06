@@ -371,10 +371,22 @@ class Run:
         start = add(rest, self.jitter(.03))
         if weapon == 'BG1_SNR': start = sub(start, (.045, .010, -.120))
         self.p.left = Hand(gun.apply(start), gun.rotation, grip=0); self.p.step()
-        trace = []
+        trace = []; wrist = None
         for f in (0, .4, .8, 1.25):
-            self.p.left = Hand(gun.apply(add(start, scale(axis, f * travel), self.jitter(.008))), gun.rotation, grip=1.0); s = self.p.step()
+            # The Uzi's bolt hand follows its controller whatever the wrist's roll when it took hold.
+            rotation = qmul(gun.rotation, qeuler(roll=-60)) if weapon == 'BG1_SMG' and f == 0 else gun.rotation
+            self.p.left = Hand(gun.apply(add(start, scale(axis, f * travel), self.jitter(.008))), rotation, grip=1.0); s = self.p.step()
             trace.append(f"{s.get('reload_phase')}/{s.get('two_handed')}/{s.get('slide_grabbed')}/{s.get('mechanism_pull')}/{s.get('clip')}")
+            if weapon == 'BG1_SMG' and f == .4:
+                if s.flag('slide_grabbed') and 'drawn_left_grip_y' in s:
+                    actual = frame(s.vec('drawn_left_grip_y'), s.vec('drawn_left_grip_z'))
+                    expected = (s.pose('drawn_aim').inverse() * self.p.left.pose).rotation
+                    wrist = (length(s.vec('drawn_left_wrist_error')), qangle(actual, expected))
+                self.p.snapshot(self.out / f'{weapon}-bolt-hand.bmp')
+        if weapon == 'BG1_SMG':
+            self.check(weapon, f'{name}: bolt hand follows its controller', wrist is not None and wrist[0] < .005 and wrist[1] < 2,
+                       'no tracked wrist drawn while racking' if wrist is None else
+                       f'drawn wrist {wrist[0]*100:.2f} cm and {wrist[1]:.1f} degrees from the controller after a 60-degree rolled grab')
         self.racked = trace
         self.check(weapon, name, s.flag('can_fire'), f'pulled from 3 cm off the drawn rest; ended {s.get("reload_phase")}')
         self.p.left = Hand(REST); return self.p.step()

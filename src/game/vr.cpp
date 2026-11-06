@@ -257,10 +257,14 @@ void VrRig(bool begin) {
     // magazine should close the fingers, not rotate the whole hand into another basis.
     bool p90_hand=gun.profile.p90_grasp.enabled && !gun.two_handed;
     bool sniper_hand=gun.profile.bolt_action && !gun.two_handed;
+    // The Uzi's bolt hand follows its controller too, fingers closed on the handle.
+    // The calibrated native wrist below depends on how both hands were turned at
+    // the grab, and its idle left hand hangs off the gun.
+    bool uzi_bolt_hand=gun.profile.support_grasp.valid && gun.slide_grabbed && !gun.two_handed;
     // An empty hand follows the controller with relaxed fingers, rather than
     // carrying the native animation's fore-end grasp away from the weapon.
     bool free_hand=!gun.two_handed && gun.left_shape==vr::HandShape::Relaxed;
-    bool posed_left=tracked_hand || magazine_hand || suppressor_hand || barrel_hand || p90_hand || sniper_hand || free_hand || (gun.two_handed && !gun.profile.native_support && !spas_hand);
+    bool posed_left=tracked_hand || magazine_hand || suppressor_hand || barrel_hand || p90_hand || sniper_hand || uzi_bolt_hand || free_hand || (gun.two_handed && !gun.profile.native_support && !spas_hand);
     static vr::Pose last_left;
     if(tracking.hands[0].grip.valid) last_left=tracking.hands[0].grip;
     else if(last_left.valid) tracking.hands[0].grip=last_left;
@@ -442,9 +446,9 @@ void VrRig(bool begin) {
             finger_mesh=full_finger_rig || uzi_fingers ? mesh:0;finger_instance=instance;finger_weapon=gun.generation;
             finger_shape=vr::HandShape::Support;
         }
-        // The Uzi's sparse rig also supplies a relaxed empty hand. Its native
-        // fingers still handle loading and the bolt.
-        fingers_ready=finger_mesh==mesh && (full_finger_rig || uzi_support || free_hand);
+        // The Uzi's sparse rig also supplies a relaxed empty hand and its bolt
+        // grasp. Its native fingers still handle loading.
+        fingers_ready=finger_mesh==mesh && (full_finger_rig || uzi_support || uzi_bolt_hand || free_hand);
         if(gun.left_shape!=vr::HandShape::Relaxed) finger_shape=gun.left_shape;
     }
     // A fingertip hook on the sniper handle stays loose; a full fist would curl
