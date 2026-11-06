@@ -1080,6 +1080,26 @@ private:
     void EndRendering();
     void HostReadBarrier();
     void SetViewport(float x, float y, float w, float h);
+    // State recorded into cl_ since Begin: a call that would set it again unchanged is skipped. Every pipeline has
+    // these states dynamic, so binding one leaves them as they were.
+    struct Recorded {
+        VkPipeline pipeline = VK_NULL_HANDLE;
+        bool viewport_set = false, scissor_set = false, blend_set = false;
+        VkViewport viewport{};
+        VkRect2D scissor{};
+        float blend[4] = {};
+        uint32_t stencil_ref = ~0u;
+        int topology = -1;
+        VkBuffer index = VK_NULL_HANDLE;
+        VkDeviceSize index_offset = 0;
+        VkIndexType index_type = VK_INDEX_TYPE_UINT16;
+    };
+    Recorded recorded_;
+    void BindPipeline(VkPipeline pso);
+    void SetTopology(VkPrimitiveTopology topology);
+    void SetBlendConstants(const float (&f)[4]);
+    void SetStencilReference(uint32_t ref);
+    void BindIndexBuffer(VkBuffer buffer, VkDeviceSize offset, VkIndexType type);
     void SetScissor(const Rect& r);
     void SetFullViewport(uint32_t w, uint32_t h);
     void SetBlitTarget(Image* rtv, uint32_t w, uint32_t h, uint32_t layer = 0);
@@ -1973,13 +1993,56 @@ void VulkanBackend::EndRendering() {
 // the HLSL's clip space has y up: the viewport is flipped, as D3D's maps it
 void VulkanBackend::SetViewport(float x, float y, float w, float h) {
     VkViewport vp{x, y + h, w, -h, 0, 1};
+    Recorded& r = recorded_;
+    if (r.viewport_set && !std::memcmp(&r.viewport, &vp, sizeof(vp))) return;
+    r.viewport_set = true;
+    r.viewport = vp;
     vkCmdSetViewport(cl_, 0, 1, &vp);
 }
 
 void VulkanBackend::SetScissor(const Rect& r) {
     VkRect2D sc{{std::max(r.left, 0), std::max(r.top, 0)},
                 {uint32_t(std::max(r.right - std::max(r.left, 0), 0)), uint32_t(std::max(r.bottom - std::max(r.top, 0), 0))}};
+    Recorded& rec = recorded_;
+    if (rec.scissor_set && !std::memcmp(&rec.scissor, &sc, sizeof(sc))) return;
+    rec.scissor_set = true;
+    rec.scissor = sc;
     vkCmdSetScissor(cl_, 0, 1, &sc);
+}
+
+void VulkanBackend::BindPipeline(VkPipeline pso) {
+    if (recorded_.pipeline == pso) return;
+    recorded_.pipeline = pso;
+    vkCmdBindPipeline(cl_, VK_PIPELINE_BIND_POINT_GRAPHICS, pso);
+}
+
+void VulkanBackend::SetTopology(VkPrimitiveTopology topology) {
+    if (recorded_.topology == int(topology)) return;
+    recorded_.topology = int(topology);
+    vkCmdSetPrimitiveTopology(cl_, topology);
+}
+
+void VulkanBackend::SetBlendConstants(const float (&f)[4]) {
+    Recorded& r = recorded_;
+    if (r.blend_set && !std::memcmp(r.blend, f, sizeof(r.blend))) return;
+    r.blend_set = true;
+    std::memcpy(r.blend, f, sizeof(r.blend));
+    vkCmdSetBlendConstants(cl_, f);
+}
+
+void VulkanBackend::SetStencilReference(uint32_t ref) {
+    if (recorded_.stencil_ref == ref) return;
+    recorded_.stencil_ref = ref;
+    vkCmdSetStencilReference(cl_, VK_STENCIL_FACE_FRONT_AND_BACK, ref);
+}
+
+void VulkanBackend::BindIndexBuffer(VkBuffer buffer, VkDeviceSize offset, VkIndexType type) {
+    Recorded& r = recorded_;
+    if (r.index == buffer && r.index_offset == offset && r.index_type == type) return;
+    r.index = buffer;
+    r.index_offset = offset;
+    r.index_type = type;
+    vkCmdBindIndexBuffer(cl_, buffer, offset, type);
 }
 
 void VulkanBackend::SetFullViewport(uint32_t w, uint32_t h) {
@@ -2037,6 +2100,7 @@ VkDescriptorBufferInfo VulkanBackend::ConstantBuffer(const void* data, uint64_t 
 }
 
 void VulkanBackend::Begin() {
+    recorded_ = {};
     bound_rt_ = bound_ds_ = nullptr;
     att_color_ = att_depth_ = nullptr;
     att_layer_ = 0;
@@ -2466,9 +2530,9 @@ void VulkanBackend::BlitSamplers(VkSampler (&out)[4]) {
 // the full screen triangle with b's resources; without samplers set the passes take the blit samplers
 void VulkanBackend::DrawFullScreen(VkPipeline pso, Bindings& b, bool samplers_set) {
     if (!samplers_set) BlitSamplers(b.samplers);
-    vkCmdBindPipeline(cl_, VK_PIPELINE_BIND_POINT_GRAPHICS, pso);
+    BindPipeline(pso);
     PushBindings(b);
-    vkCmdSetPrimitiveTopology(cl_, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+    SetTopology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
     EnsureRendering();
     vkCmdDraw(cl_, 3, 1, 0, 0);
 }
@@ -2684,7 +2748,7 @@ bool VulkanBackend::Pass(const char* hlsl, const char* vs_entry, const char* ent
     SetFullViewport(w, h);
     if (blend >= 0) {
         float f[4] = {blend, blend, blend, blend};
-        vkCmdSetBlendConstants(cl_, f);
+        SetBlendConstants(f);
     }
     DrawFullScreen(pso, b);
     bound_rt_ = bound_ds_ = nullptr;
@@ -3692,10 +3756,10 @@ void VulkanBackend::SetViewportScissor(const State& s, uint32_t gw, uint32_t gh)
 void VulkanBackend::SetBlendFactorStencilRef(const State& s, const PsoKey& k) {
     float bf[4];
     Color(SimpleState(s, kMBlendColor), bf);
-    vkCmdSetBlendConstants(cl_, bf);
+    SetBlendConstants(bf);
     uint32_t ref = SimpleState(s, kMStencilRef) & 0xFF;
     if (k.ao_mark) ref = Translucent(s, k) ? kAoStencilBit : 0;
-    vkCmdSetStencilReference(cl_, VK_STENCIL_FACE_FRONT_AND_BACK, ref);
+    SetStencilReference(ref);
 }
 
 VkPrimitiveTopology PrimitiveTopology(const Assembled& a) {
@@ -3717,7 +3781,7 @@ void VulkanBackend::DrawGeometry(const Assembled& a) {
         strides[i] = b.stride;
     }
     if (a.buffer_count) vkCmdBindVertexBuffers2(cl_, 0, a.buffer_count, buffers.data(), offsets.data(), sizes.data(), strides.data());
-    vkCmdSetPrimitiveTopology(cl_, PrimitiveTopology(a));
+    SetTopology(PrimitiveTopology(a));
     if (a.index_count) {
         uint32_t ibytes = a.index_count * (a.index16 ? 2 : 4);
         if (!vr_geometry_uploaded_) {
@@ -3725,7 +3789,7 @@ void VulkanBackend::DrawGeometry(const Assembled& a) {
             std::memcpy(ib.cpu, a.index_src, ibytes);
             vr_index_buffer_=ib.buffer;vr_index_offset_=ib.off;
         }
-        vkCmdBindIndexBuffer(cl_, vr_index_buffer_, vr_index_offset_, a.index16 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
+        BindIndexBuffer(vr_index_buffer_, vr_index_offset_, a.index16 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
         EnsureRendering();
         vkCmdDrawIndexed(cl_, a.index_count, 1, 0, a.base_vertex, 0);
     } else {
@@ -3837,7 +3901,7 @@ void VulkanBackend::DrawOne(const State& s, uint32_t prim, uint32_t start, uint3
     BuildPipelineKey(s, a, sh.vh, sh.ph, k);
     VkPipeline pso = EnsurePipeline(k, sh.vs_code, sh.ps_code);
     if (!pso) return;
-    vkCmdBindPipeline(cl_, VK_PIPELINE_BIND_POINT_GRAPHICS, pso);
+    BindPipeline(pso);
 
     // constants
     GuestExtent size;
