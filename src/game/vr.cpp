@@ -930,9 +930,9 @@ static void PlayReloadSounds(X86Context& ctx,const std::string& name,uint8_t ste
 // +0x14, and +0x18 alongside, counting 60 a second from 2 to 108: the hammer falls and the gun recoils until frame
 // 30, the thumb pulls the hammer back until 73 (the cylinder turning at 70) and returns by 108. The shot's wait
 // (weapon+0xDC) runs down with it. In VR the hammer stays down after a shot: the animation and the wait hold at
-// frame 30 until A cocks it. The whole animation, and its wait, run 20% faster.
+// frame 30 until A cocks it. The whole animation, and its wait, run 50% faster.
 static void RevolverShot(uint32_t player,uint32_t weapon,const vr::WeaponFrame& gun) {
-    constexpr float kHammerDown=30,kFaster=1.2f,kFrames=60;
+    constexpr float kHammerDown=30,kFaster=1.5f,kFrames=60;
     static float last=-1;
     uint32_t anim=R32(player+0x328),instance=anim ? R32(anim+0x54) : 0;
     if(!instance || !gun.manual || gun.profile.breech_swing==0 || R32(weapon+0xD8)!=1) {last=-1;return;}
