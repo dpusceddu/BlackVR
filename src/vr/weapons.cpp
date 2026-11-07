@@ -488,7 +488,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         // A roll that resumes within 0.1 s of stopping short, often split by a moment's counter-roll as the gun
         // swings, carries on from where it stopped.
         for(auto& stopped:flick_short) stopped.age+=dt;
-        if(flick_age==0 && moving && flick_short[side].age<=.1f) {
+        if(flick_age==0 && moving && flick_short[side].age<=.1f && flick_wait<=0) {
             const auto& stopped=flick_short[side];
             flick_age=flick_span=stopped.span+dt;flick_roll=stopped.roll+roll*dt;flick_steps=stopped.steps+fast;
             flick_peak=stopped.peak;flick_path=stopped.path;flick_from=stopped.from;flick_aim=stopped.aim;
