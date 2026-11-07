@@ -553,14 +553,18 @@ void VrRig(bool begin) {
             // twist joint, which follows it), and half of it to the upper arm about its own length, so no part of the
             // sleeve is wrung: given only to the twist joint the sleeve pinched between it and the elbow, and only to
             // the forearm it folded at the elbow. The native left hand rests palm up under the gun, so the roll is
-            // taken from -90 to 270 degrees, thumb up in the middle, and palm down is half a turn without flipping.
+            // centred on 90 degrees, thumb up, and palm down is half a turn without flipping. It is taken on the
+            // turn nearest the last frame's (vr::ContinuousRoll): read from -90 to 270, it jumped a whole turn at
+            // either end, which the forearm hides but the upper arm, given half, showed as a half-turn flip.
             // The right wrist keeps the native animation's, which already matches its forearm.
             vr::Matrix carried_inverse;
+            static float last_roll=0;static bool roll_known=false;static uint64_t roll_weapon=0;static uint32_t roll_mesh=0;
+            if(gun.generation!=roll_weapon || mesh!=roll_mesh) {roll_known=false;roll_weapon=gun.generation;roll_mesh=mesh;}
             if(vr::Inverse(vr::Product(vr::RotationOnly(old_w),swing),carried_inverse)) {
                 auto axis=joints.wrist-joints.elbow;
                 constexpr float quarter=1.5707963f;
                 float roll=vr::TwistAbout(vr::Product(carried_inverse,vr::RotationOnly(desired_w)),axis);
-                roll=quarter+std::remainder(roll-quarter,4*quarter);
+                roll=vr::ContinuousRoll(roll,quarter,last_roll,roll_known);last_roll=roll;roll_known=true;
                 new_e=vr::Product(new_e,vr::TurnAbout(axis,roll));
                 new_s=vr::Product(new_s,vr::TurnAbout(joints.elbow-joints.shoulder,roll*.5f));
             }

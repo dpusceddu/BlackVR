@@ -1646,6 +1646,28 @@ static void CheckForearmTwist() {
         Require(std::fabs(vr::TwistAbout(about_other,other)-roll)<1e-3f,"the roll is read about the axis it is taken about");
     }
     Require(std::fabs(vr::TwistAbout(vr::RotateFromTo(axis,{.5f,.1f,.8f}),axis))<1e-4f,"a bend across the forearm reads no roll");
+    // The drawn roll, centred on a quarter turn, follows a wrist turning a degree at a time through and past the ends
+    // of the old -90 to 270 range without a jump, and wraps only 225 degrees from the centre.
+    constexpr float degree=.017453293f,quarter=1.5707963f;
+    auto read=[&](float roll) {return vr::TwistAbout(vr::TurnAbout(axis,roll),axis);};
+    float last=vr::ContinuousRoll(read(0),quarter,0,false);bool smooth=true,followed=true;
+    for(int step=0;step>=-130;step--) {
+        float roll=vr::ContinuousRoll(read(step*degree),quarter,last,true);
+        smooth&=std::fabs(roll-last)<1.5f*degree;followed&=std::fabs(roll-step*degree)<1e-3f;last=roll;
+    }
+    Require(smooth && followed,"turning the wrist on past -90 degrees, to -130, keeps the roll continuous");
+    for(int step=-130;step<=310;step++) {
+        float roll=vr::ContinuousRoll(read(step*degree),quarter,last,true);
+        smooth&=std::fabs(roll-last)<1.5f*degree;followed&=std::fabs(roll-step*degree)<1e-3f;last=roll;
+    }
+    Require(smooth && followed,"turning it back through 270 degrees, to 310, keeps the roll continuous");
+    float wrapped=vr::ContinuousRoll(read(320*degree),quarter,vr::ContinuousRoll(read(316*degree),quarter,last,true),true);
+    Require(std::fabs(wrapped-(320-360)*degree)<1e-3f,"past 315 degrees, 225 from the centre, the roll wraps a turn");
+    Require(std::fabs(vr::ContinuousRoll(read(300*degree),quarter,wrapped,true)-(300-360)*degree)<1e-3f,
+        "once wrapped it stays wrapped coming back, until 225 degrees the other way");
+    Require(std::fabs(vr::ContinuousRoll(read(-80*degree),quarter,0,false)-(-80*degree))<1e-3f &&
+        std::fabs(vr::ContinuousRoll(read(-100*degree),quarter,0,false)-260*degree)<1e-3f,
+        "without a last roll, the roll is taken from -90 to 270 degrees as before");
 }
 
 // A flick of the revolver to the left swings its cylinder out, and one to the right swings it back in, empty or

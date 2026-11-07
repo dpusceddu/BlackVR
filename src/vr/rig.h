@@ -73,6 +73,18 @@ inline float TwistAbout(const Matrix& rotation,Vec3 axis) {
     if(q.w<0) q={-q.x,-q.y,-q.z,-q.w};
     return 2*std::atan2(q.x*axis.x+q.y*axis.y+q.z*axis.z,q.w);
 }
+// A roll read from -pi to pi, taken on the whole turn nearest the last one, so it never jumps by a turn as it passes
+// half a turn from `centre`. It wraps only once it is 225 degrees from `centre`, and must then pass 225 degrees the
+// other way to wrap back, so a hand held near the limit doesn't flip back and forth.
+// Without a last roll it is taken within half a turn of `centre`.
+inline float ContinuousRoll(float roll,float centre,float last,bool known) {
+    constexpr float turn=6.2831853f,limit=3.9269908f;
+    if(!known) return centre+std::remainder(roll-centre,turn);
+    roll=last+std::remainder(roll-last,turn);
+    if(roll>centre+limit) roll-=turn;
+    if(roll<centre-limit) roll+=turn;
+    return roll;
+}
 inline Matrix TurnAbout(Vec3 axis,float angle) {
     axis=Normalized(axis);float s=std::sin(angle/2);
     return Rigid({{axis.x*s,axis.y*s,axis.z*s,std::cos(angle/2)},{},true});
