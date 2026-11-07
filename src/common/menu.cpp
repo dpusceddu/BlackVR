@@ -267,7 +267,7 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kGyroAiming, kGyroSensitivity, kAimAssist, kGyroAxis, kGyroButton, kGyroButtonMode, kGyroRecenter,
              kGyroCalibrate, kColourBlind, kSensitivityVertical, kAimHorizontal, kAimVertical, kInvertMouseX,
              kControllerVertical, kPadAimHorizontal, kPadAimVertical, kInvertPadX, kTextureReplacement,
-             kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing,
+             kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing, kDebugFlourishes,
              kVrAimDot, kVrReloadHints };
 
 using rows::Kind;
@@ -313,6 +313,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kDebugRefill, "REFILL AMMO"},
     {Kind::Value, kDebugNoDamage, "NO DAMAGE"},
     {Kind::Value, kDebugSmoothing, "AIM SMOOTHING"},
+    {Kind::Value, kDebugFlourishes, "DISABLE FLOURISHES"},
 };
 
 const std::vector<Row>& InputRows() {
@@ -663,6 +664,7 @@ bool DebugRow(int id, int step, std::string& text) {
         case kDebugRefill: text = game::debug::Refill(step); return true;
         case kDebugNoDamage: text = game::debug::NoDamage(step); return true;
         case kDebugSmoothing: text = game::debug::Smoothing(step); return true;
+        case kDebugFlourishes: text = game::debug::Flourishes(step); return true;
         default: return false;
     }
 }

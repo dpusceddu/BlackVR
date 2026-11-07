@@ -8,6 +8,7 @@
 #include "vr/sniper.h"
 #include "vr/equip.h"
 #include "vr/reload_hint.h"
+#include "vr/idle.h"
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -1856,6 +1857,22 @@ static void CheckKick() {
     Require(angle(vr::DrawnAim(gun).rotation,gun.aim.rotation)<.002f,"the kick settles within a third of a second");
     checking="";vr::SetAimSmoothing(false);
 }
+// An idle loops its breathing: it jumps back from its cut, carrying on by what it passed it, in whichever loop it
+// is; deep in a flourish it starts again at the jump's frame. Other clips, and frames before the cut, are untouched.
+static void CheckIdleCut() {
+    checking="idle flourishes";
+    constexpr float L=908;  // FP_mgn_S_001: cut at 716, back to 4
+    Require(vr::IdleFrame("FP_mgn_S_001",700,L)==700,"the revolver's idle plays up to its cut");
+    Require(std::fabs(vr::IdleFrame("FP_mgn_S_001",717.5f,L)-5.5f)<1e-3f,"the revolver's idle carries on from its start");
+    Require(std::fabs(vr::IdleFrame("FP_mgn_S_001",3*L+716.5f,L)-(3*L+4.5f))<1e-2f,"a later loop jumps within itself");
+    Require(vr::IdleFrame("FP_mgn_S_001",800,L)==4,"an idle in its flourish starts again");
+    Require(vr::IdleFrame("FP_mgn_S_100",800,108)==800 && vr::IdleFrame("FP_mgn_S_050",800,L)==800,"other clips play on");
+    Require(vr::IdleFrame("FP_bns_S_001",230,240)==230,"BG1_BNS's idle has no flourish");
+    Require(vr::IdleFrame("FP_GL_S_001",721,977)==5,"BG1_GRL's idle, which plays once, loops before its flourish");
+    // Every cut leaves at least the loop's first part, before the cut and the flourish after it.
+    for(const auto& idle:vr::kIdleCuts) Require(idle.back>=0 && idle.cut-idle.back>200,idle.clip);
+    checking="";
+}
 int main(int argc,char** argv) {
     // The other checks place the gun exactly where the controller is; smoothing is checked on its own.
     vr::SetAimSmoothing(false);
@@ -1870,6 +1887,7 @@ int main(int argc,char** argv) {
     setenv("BLACK_VR_MANUAL_PUMP","1",1);
     CheckWristFace();
     CheckForearmTwist();
+    CheckIdleCut();
     vr::Matrix p;p.m={1.3f,0,0,0,0,1.7f,0,0,0,0,1.001f,1,0,0,-.08008f,0};
     vr::Matrix inverse;Require(vr::Inverse(p,inverse),"projection is invertible");
     auto identity=vr::Product(p,inverse);

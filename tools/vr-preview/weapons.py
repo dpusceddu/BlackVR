@@ -10,7 +10,7 @@ names miss (left floating in the gun) is not caught here.
 
     python3 tools/vr-preview/weapons.py [--seed N] [--trials N] [--keep] [BG1_AK1 ...]
 """
-import argparse, math, random, sys, time
+import argparse, math, random, struct, sys, time
 from pathlib import Path
 from preview import Hand, Pose, Preview, POUCH, add, cross, dot, frame, length, qangle, qaxis, qconj, qeuler, qmul, qrot, scale, sub, unit
 
@@ -22,6 +22,9 @@ SUPPORT_TOLERANCE = .04   # drawn support palm from the gun's support palm
 # Includes the pose file's 100 ms poll and the diagnostic file's 250 ms cadence.
 EARLY_GRIP_RESPONSE = .75
 EQUIP_CLIPS = ('_S_102', '_S_103', '_S_172', '_S_173')
+# Guns whose idle flourish moves the parts the hands work: the revolver's speedloader and cylinder, a slide.
+IDLE_CHECKS = ('BG1_MGN', 'BG1_ASR')
+IDLE_TOLERANCE = .01      # a gun part's furthest from where it rests, against the gun, through its idle
 BASE = (.18, 1.32, -.32)  # right controller for a relaxed aim straight ahead
 REST = (-.30, 1.15, -.15) # left controller out of the way
 
@@ -701,6 +704,42 @@ class Run:
         self.check(weapon, 'body grasp preserves ammunition', int(s['clip']) == before and int(s['reserve']) == reserve)
         self.relax()
 
+    def idle(self, weapon):
+        """Held still through a whole loop of the idle, the gun's own parts stay where they rest: the idle's flourish,
+        which would rack a slide or spin a cylinder by itself, is skipped. Read from the native palette in the muzzle
+        locator's frame, as the animation leaves it, before VR's draw."""
+        s = self.relax(); g = self.p.guest()
+        player = g.u32(0x2D45D4) + 0x30; anim = g.u32(player + 0x328); instance = g.u32(anim + 0x54)
+        mesh = g.u32(g.u32(player + 0x320)); names = g.u32(mesh + 0x60)
+        bones = [g.read(g.u32(names + i * 4), 32).split(b'\0')[0].decode() for i in range(g.u32(mesh + 0x5C))]
+        parts = [i for i, n in enumerate(bones) if not ('_lft' in n or '_rt' in n or n in ('Joint_wrist_twist', 'World', 'Extra', 'Root'))]
+        loop = struct.unpack('<f', g.read(instance + 0x1C, 4))[0] / 60
+        def matrix(address): return struct.unpack('<16f', g.read(address, 64))
+        def sample():
+            palette, remap = g.u32(instance + 0x50), g.u32(g.u32(anim + 0x50) + 0x34)
+            ref = matrix(g.u32(anim + 0x44)); out = []
+            for i in parts:
+                slot = g.u32(remap + i * 4)
+                if slot == 0xFFFFFFFF: out.append(None); continue
+                m = matrix(palette + slot * 64)
+                d = [m[12 + k] - ref[12 + k] for k in range(3)]
+                out.append(tuple(sum(d[j] * ref[k * 4 + j] for j in range(3)) for k in range(3)))
+            return out
+        samples, clips, end = [], set(), time.monotonic() + loop + 1
+        while time.monotonic() < end:
+            clips.add(g.read(anim + 0x5C, 16).split(b'\0')[0].decode()); samples.append(sample()); time.sleep(.05)
+        # A torn read (the palette written while it is read) is one sample: the median of three removes it.
+        worst, who = 0.0, ''
+        for j, i in enumerate(parts):
+            track = [x[j] for x in samples]
+            if track[0] is None: continue
+            median = lambda k: tuple(sorted((track[k - 1][c], track[k][c], track[k + 1][c]))[1] for c in range(3))
+            rest = median(1)
+            for k in range(1, len(track) - 1):
+                if length(sub(median(k), rest)) > worst: worst, who = length(sub(median(k), rest)), bones[i]
+        self.check(weapon, 'idle keeps its parts still', worst < IDLE_TOLERANCE and len(clips) == 1,
+                   f'{who} {worst * 100:.1f} cm over {loop:.1f} s, clips {sorted(clips)}')
+
     def launcher(self, weapon):
         for trial in range(self.trials):
             self.p.set_clip(0); s = self.relax()
@@ -717,6 +756,7 @@ class Run:
         self.support(weapon)
         if weapon != 'BG1_SHG': self.free_hand(weapon)
         if weapon == 'BG1_SNR': self.sniper_contacts(weapon)
+        if weapon in IDLE_CHECKS: self.idle(weapon)
         s = self.p.state()
         if not s.flag('socketed'):
             self.info('loading', 'skipped: this weapon still loads by releasing the grip near the well'); return

@@ -165,6 +165,7 @@ Options → RECOMP SETTINGS → **VR DEBUG**, in the pause menu, the main menu o
 | REFILL AMMO | Fills the held gun's magazine and reserve |
 | NO DAMAGE | Keeps your health full until the game closes |
 | AIM SMOOTHING | Switches the gun's smoothing off to compare, until the game closes |
+| DISABLE FLOURISHES | On by default. Standing still, a gun's idle breathes and then, every 9 to 37 seconds, plays a flourish: the hands rack the slide, check the magazine or spin the revolver's cylinder. In VR your hands don't do it, so the parts would move by themselves; on, the idle skips it. Off plays them, until the game closes |
 
 ## Support
 

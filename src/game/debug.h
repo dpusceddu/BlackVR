@@ -9,6 +9,7 @@ std::string Gun(int step);         // the gun put in the hands once play resumes
 std::string Suppressor(int step);  // whether the held gun has a suppressor, as if picked up
 std::string Refill(int step);      // fills the held gun's magazine and its ammunition
 std::string NoDamage(int step);    // health held at full
+std::string Flourishes(int step);  // whether the guns' idles skip their flourishes (on at start)
 std::string Smoothing(int step);   // the held gun's turning smoothed while the hand is nearly still (on at start)
 
 }  // namespace game::debug

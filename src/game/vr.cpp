@@ -4,6 +4,7 @@
 #include "vr/rig.h"
 #include "vr/sniper.h"
 #include "vr/equip.h"
+#include "vr/idle.h"
 #include "game/vr.h"
 #include "game/debug.h"
 #include "game/layout.h"
@@ -817,6 +818,7 @@ static const bool gun_fallback=[] {kernel::SetDiscFallback(GunFromAnyLevel);retu
 static std::atomic<int> debug_gun{-1};         // a type to give, -1 none
 static std::atomic<int> debug_suppressor{-1};  // a type's suppressor to set, type*2 + 0 or 1, -1 none
 static std::atomic<bool> debug_refill{false},debug_no_damage{false};
+static std::atomic<bool> debug_no_flourishes{true};  // the idles loop their breathing (vr/idle.h)
 
 // The debug row's gun, or BLACK_VR_GIVE, is handed to the player without walking to its pickup.
 // BLACK_VR_GIVE is either a weapon name (BG1_AK1), given once, or a file naming one, given whenever
@@ -961,6 +963,16 @@ static void RevolverShot(uint32_t player,uint32_t weapon,const vr::WeaponFrame& 
     G<float>(instance+0x18)=now;last=now;
 }
 
+// With flourishes disabled, the gun's idle loops its breathing and never reaches its flourish (vr/idle.h). The frame
+// is the instance's +0x14 and +0x18, as for the revolver's shot, its loop's length +0x1C.
+static void CutFlourish(uint32_t player) {
+    uint32_t anim=R32(player+0x328),instance=anim ? R32(anim+0x54) : 0;
+    if(!instance || !debug_no_flourishes) return;
+    float& now=G<float>(instance+0x14);
+    float next=vr::IdleFrame(ReadCString(anim+0x5C,13).c_str(),now,G<float>(instance+0x1C));
+    if(next!=now) {now=next;G<float>(instance+0x18)=next;}
+}
+
 // A pump worked by hand (BG1_SHG and BG1_RM1, unless --auto-pump) is cycled by the player, not by
 // the shot animation, which still fires its pump sounds and SHELL EJECT after each shot: those
 // play on the hand's strokes instead. So are the sniper bolt and grenade launcher's sliding barrel.
@@ -1093,6 +1105,10 @@ std::string debug::NoDamage(int step) {
     if(step) debug_no_damage=!debug_no_damage;
     return debug_no_damage ? "ON" : "OFF";
 }
+std::string debug::Flourishes(int step) {
+    if(step) debug_no_flourishes=!debug_no_flourishes;
+    return debug_no_flourishes ? "ON" : "OFF";
+}
 std::string debug::Smoothing(int step) {
     if(step) vr::SetAimSmoothing(!vr::AimSmoothing());
     return vr::AimSmoothing() ? "ON" : "OFF";
@@ -1154,6 +1170,7 @@ void VrTick(X86Context& ctx) {
     }
     if(immersive && weapon) PlayReloadSounds(ctx,name,interaction.sounds,R32(player+0x328));
     if(immersive && weapon) RevolverShot(player,weapon,interaction);
+    if(immersive && weapon && tracking.active) CutFlourish(player);
     // Each first-person clip the gun starts, so one that shouldn't play can be named from the log.
     if(immersive && weapon) {
         static std::string last_clip;uint32_t anim=R32(player+0x328);

@@ -46,6 +46,7 @@ Needs the headset:
 - Eye height on WiVRn's stage floor.
 - Physical crouching behind cover: whether enemies stop hitting.
 - The sniper scope: the picture, where the eye has to be, and the aim it holds.
+- The idles without their flourishes: standing still with a gun through its loop, whether the jump back shows.
 - The title card after a restart or a death, on the flat screen as on a first start (a death not reached in the preview).
 
 Gameplay:
@@ -58,6 +59,7 @@ Gameplay:
 - The suppressor's twist when fitted.
 - Free-object physics for dropped magazines and ammunition.
 - Authored grasps for ammunition other than the pistol magazine and SPAS shell.
+- Flourishes by hand, in place of the idles' skipped ones: spinning the revolver's open cylinder, racking a slide with nothing to clear, pulling a magazine out to look at it.
 
 Rendering:
 - 72 Hz in combat, and adjustable resolution.
