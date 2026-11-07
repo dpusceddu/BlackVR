@@ -222,7 +222,6 @@ struct DrawnRig {
     bool tracked_wrist=false,left_fingers=false;
     vr::Vec3 left_wrist_error,left_grip_y,left_grip_z,left_middle_direction;
     float left_bend=-1;                      // degrees between the left forearm and the wrist-to-knuckle line
-    float left_hinge=-1;                     // degrees between the elbow's hinge as the upper arm and the forearm carry it
     bool charging_handle=false;vr::Vec3 action_at;
     vr::Vec3 held_at,held_y,held_z;      // drawn primary ammunition: origin and axes
     vr::Vec3 hand_at,hand_y,hand_z;      // the same in the left controller's grip frame
@@ -240,10 +239,6 @@ struct ShotReport {
     vr::Vec3 origin,native_origin,direction,muzzle,forward;
 };
 static ShotReport shot_report;
-// A direction turned by a rotation matrix (row vectors, as the rig's matrices).
-static vr::Vec3 CarryVector(vr::Vec3 v,const vr::Matrix& r) {
-    vr::Matrix m=vr::Matrix::Identity();vr::Position(m,v);return vr::Position(vr::Product(m,vr::RotationOnly(r)));
-}
 void VrRig(bool begin) {
     static thread_local vr::RigPatch patch;
     if(!begin) {patch.Restore();return;}
@@ -472,7 +467,6 @@ void VrRig(bool begin) {
         finger_pose=vr::PoseUziSupportFingers(finger_reference,gun.profile.support_grasp.rotation,gun.profile.support_palm,gun.hand_closure);
     vr::Matrix posed_left_wrist;
     vr::Matrix arm_delta[2][3];bool arm_valid[2]={};
-    float left_hinge=-1;
     static uint32_t calibrated_mesh=0,calibrated_instance=0;static uint64_t calibrated_weapon=0;
     static vr::Matrix left_alignment;
     if(mesh!=calibrated_mesh || instance!=calibrated_instance || gun.generation!=calibrated_weapon) {
@@ -539,18 +533,6 @@ void VrRig(bool begin) {
         auto solve=(!hand && (posed_left || native_support)) || (hand && gun.profile.registered) ? vr::SolveAttachedArm:vr::SolveArm;
         auto joints=solve(vr::Position(shoulder_model),vr::Position(desired_w),vr::Position(pole_model),
             (vr::Position(old_e)-vr::Position(old_s)).Length(),(vr::Position(old_w)-vr::Position(old_e)).Length());
-        if(!hand && native_support && gun.profile.keep_elbow_hinge) {
-            // The elbow bends the way the forearm's sleeve creases: about the native bend's axis as the forearm's
-            // turn onto its new direction carries it, rather than towards the fixed pole below and outside.
-            auto hinge=vr::Cross(vr::Position(old_e)-vr::Position(old_s),vr::Position(old_w)-vr::Position(old_e));
-            for(int pass=0;pass<2;pass++) {
-                auto crease=CarryVector(hinge,vr::RotateFromTo(vr::Position(old_w)-vr::Position(old_e),joints.wrist-joints.elbow));
-                auto out=vr::Cross(vr::Normalized(joints.wrist-joints.shoulder),crease);
-                if(out.Length()<1e-6f) break;
-                joints=solve(vr::Position(shoulder_model),vr::Position(desired_w),(joints.shoulder+joints.wrist)*.5f+vr::Normalized(out)*.3f,
-                    (vr::Position(old_e)-vr::Position(old_s)).Length(),(vr::Position(old_w)-vr::Position(old_e)).Length());
-            }
-        }
         if(!hand && uzi_support) {
             // Follow the actual wrist-to-palm axis, so changing the elbow cannot
             // leave the wrist pointing crosswise. The solver also bounds elbow bend.
@@ -582,29 +564,6 @@ void VrRig(bool begin) {
                 new_e=vr::Product(new_e,vr::TurnAbout(axis,roll));
                 new_s=vr::Product(new_s,vr::TurnAbout(joints.elbow-joints.shoulder,roll*.5f));
             }
-        }
-        vr::Matrix upper_inverse,fore_inverse;
-        if(!hand && vr::Inverse(vr::RotationOnly(old_s),upper_inverse) && vr::Inverse(vr::RotationOnly(old_e),fore_inverse)) {
-            // The elbow's hinge, carried by each bone's turn: the native bend's axis, as the upper arm and the forearm
-            // each carry it to where they are drawn.
-            auto carry=CarryVector;
-            auto hinge=vr::Cross(vr::Position(old_e)-vr::Position(old_s),vr::Position(old_w)-vr::Position(old_e));
-            auto upper_axis=vr::Normalized(joints.elbow-joints.shoulder);
-            auto across=[&](vr::Vec3 v) {return v-upper_axis*vr::Dot(v,upper_axis);};
-            auto upper_hinge=across(carry(hinge,vr::Product(upper_inverse,new_s)));
-            auto fore_hinge=across(carry(hinge,vr::Product(fore_inverse,new_e)));
-            if(native_support && gun.profile.keep_elbow_hinge && upper_hinge.Length()>1e-6f && fore_hinge.Length()>1e-6f) {
-                float turn=std::atan2(vr::Dot(upper_axis,vr::Cross(upper_hinge,fore_hinge)),vr::Dot(upper_hinge,fore_hinge));
-                new_s=vr::Product(new_s,vr::TurnAbout(upper_axis,turn));
-                upper_hinge=across(carry(hinge,vr::Product(upper_inverse,new_s)));
-            }
-            auto angle=[](vr::Vec3 a,vr::Vec3 b) {
-                return std::acos(std::clamp(vr::Dot(vr::Normalized(a),vr::Normalized(b)),-1.f,1.f))*57.29578f;
-            };
-            // The worse of the two bones' hinges apart and the forearm's hinge against the axis the elbow is bent about.
-            left_hinge=angle(upper_hinge,fore_hinge);
-            auto bent=vr::Cross(joints.elbow-joints.shoulder,joints.wrist-joints.elbow);
-            if(bent.Length()>1e-6f) left_hinge=std::max(left_hinge,angle(bent,carry(hinge,vr::Product(fore_inverse,new_e))));
         }
         vr::Position(new_s,joints.shoulder);vr::Position(new_e,joints.elbow);
         vr::Position(desired_w,joints.wrist);
@@ -737,7 +696,7 @@ void VrRig(bool begin) {
     }
     if(!muzzle) return;
     // Bones now read as drawn.
-    DrawnRig drawn{gun.generation};drawn.two_handed=gun.two_handed;drawn.left_hinge=left_hinge;
+    DrawnRig drawn{gun.generation};drawn.two_handed=gun.two_handed;
     {std::lock_guard guard(drawn_lock);if(drawn_rig.generation==gun.generation) {
         drawn.seat=drawn_rig.seat;drawn.seat_at=drawn_rig.seat_at;drawn.seat_y=drawn_rig.seat_y;drawn.seat_z=drawn_rig.seat_z;
     }}
@@ -1358,7 +1317,6 @@ void VrTick(X86Context& ctx) {
             }
             if(drawn.left_fingers) vec("drawn_left_middle_direction",drawn.left_middle_direction);
             if(drawn.left_bend>=0) std::fprintf(output,"drawn_left_bend=%.4f\n",drawn.left_bend);
-            if(drawn.left_hinge>=0) std::fprintf(output,"drawn_left_hinge=%.4f\n",drawn.left_hinge);
             if(drawn.charging_handle) vec("drawn_action",drawn.action_at);
             if(drawn.held) {
                 vec("drawn_held",drawn.held_at);vec("drawn_held_y",drawn.held_y);vec("drawn_held_z",drawn.held_z);

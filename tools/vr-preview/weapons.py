@@ -27,8 +27,6 @@ IDLE_CHECKS = ('BG1_MGN', 'BG1_ASR')
 IDLE_TOLERANCE = .01      # a gun part's furthest from where it rests, against the gun, through its idle
 HOLD_CHECKS = ('BG1_MGN', 'BG1_RM1') # guns whose left wrist must not turn when the hand closes on their ammunition
 HOLD_TOLERANCE = 1.0      # degrees the wrist's bend from its forearm may change as it does
-HINGE_CHECKS = ('BG1_RM1',) # guns whose braced elbow keeps one hinge for the upper arm and the forearm
-HINGE_TOLERANCE = 2.0     # degrees the two may disagree
 BASE = (.18, 1.32, -.32)  # right controller for a relaxed aim straight ahead
 REST = (-.30, 1.15, -.15) # left controller out of the way
 
@@ -560,9 +558,6 @@ class Run:
         # Fired and pumped within the shot's own wait (1.37 s on BG1_RM1): poses are sent without waiting for state.
         self.p.left = brace; self.p.step(); self.p.right.trigger = .9; self.p.send(.15); self.p.right.trigger = 0; self.p.send(.05); s = self.p.state()
         self.check(weapon, 'shot needs pumping', s.get('reload_phase') == 'operate slide / bolt' and s.flag('two_handed'), s.get('reload_phase', ''))
-        if weapon in HINGE_CHECKS:
-            hinge = float(s.get('drawn_left_hinge', 180))
-            self.check(weapon, 'braced elbow keeps its hinge', hinge < HINGE_TOLERANCE, f'elbow hinge {hinge:.1f} degrees off')
         axis = s.vec('rail_axis'); travel = float(s['rail_travel'])
         # Short of the end, then 40% past it, then most of the way forward (within a hand's 1 cm miss of
         # the 30% that counts as home).
