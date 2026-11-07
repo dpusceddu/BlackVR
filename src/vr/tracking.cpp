@@ -47,6 +47,7 @@ void ResetGameHead() {std::lock_guard guard(lock);scene.game_head={};scene.crouc
 bool HeadLook(float& yaw_degrees,float& pitch_degrees,float current_pitch_degrees) {
     auto tracking=ReadGameTracking();
     static bool initialized=false,turned=false,recentered=false,lifted=false;
+    static uint32_t recenters=0;
     static float standing=0;
     static float last_yaw=0;
     static auto last_time=std::chrono::steady_clock::now();
@@ -60,7 +61,10 @@ bool HeadLook(float& yaw_degrees,float& pitch_degrees,float current_pitch_degree
     const Vec3 forward=Rotate(head.rotation,{0,0,-1});
     float yaw=std::atan2(-forward.x,-forward.z),pitch=std::asin(std::clamp(forward.y,-1.f,1.f));
     bool recenter=tracking.hands[0].secondary && tracking.hands[0].squeeze>0.8f;
-    if(!initialized || (recenter && !recentered)) {
+    // A recentre by the runtime moves the tracking space under the head: the head's yaw jumps, which would turn the
+    // game camera, and the origin no longer stands under it. It is taken as left grip + Y is.
+    bool moved=tracking.recenters!=recenters;recenters=tracking.recenters;
+    if(!initialized || (recenter && !recentered) || moved) {
         origin=head.position;last_yaw=yaw;initialized=true;lifted=false;standing=head.position.y;
     }
     // The crouch is measured from the highest the head has stood since recentring, which also corrects a start

@@ -54,6 +54,11 @@ private:
     // Since when the session has not been shown in the headset: unset while it is visible or focused.
     std::chrono::steady_clock::time_point hidden_since_=std::chrono::steady_clock::now();
     bool shown_=false;
+    // A recentre of the local space by the runtime takes effect at `recenter_time_`; poses from then on are in the
+    // new space.
+    bool recenter_pending_=false;
+    XrTime recenter_time_=0;
+    uint32_t recenters_=0;
     struct EyeSwapchain {
         XrSwapchain handle=XR_NULL_HANDLE;
         std::vector<XrSwapchainImageVulkanKHR> images;

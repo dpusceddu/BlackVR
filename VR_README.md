@@ -44,7 +44,7 @@ To build the release zip on Linux, run `tools/build-windows.sh --accept-microsof
 
 Snap turn is 30 degrees by default; `BLACK_VR_SNAP_DEGREES` sets 15–90.
 
-**Recentring.** Recentre (left grip + Y) standing up. Recentring also matches your height: the game's eyes are 1.45 m above its floor, so the view and hands are raised by the difference to your eye height above the real floor. Seated, or below 1.45 m, the game's height is kept.
+**Recentring.** Recentre (left grip + Y, or hold the Meta button) standing up. Recentring also matches your height: the game's eyes are 1.45 m above its floor, so the view and hands are raised by the difference to your eye height above the real floor. Seated, or below 1.45 m, the game's height is kept.
 
 ## Controls
 
@@ -56,7 +56,7 @@ Snap turn is 30 degrees by default; `BLACK_VR_SNAP_DEGREES` sets 15–90.
 | Left X | Grenade |
 | Left Y | Change weapon |
 | Left menu | Start, pause |
-| Left grip + Y | Recentre |
+| Left grip + Y, or hold Meta | Recentre |
 | Left grip + X | Fit or remove the suppressor with the game's own animation |
 | Left grip + menu | Objectives |
 | Left grip near the gun | Hold the gun with two hands, until you open the grip |

@@ -1904,6 +1904,16 @@ int main(int argc,char** argv) {
     auto recentred=vr::ReadScene().game_head;
     Require(recentred.valid && std::fabs(recentred.position.x-tracking.head.position.x)<.001f &&
         std::fabs(recentred.position.z-tracking.head.position.z)<.001f,"the next look recentres on the head");
+    // Holding the Meta button recentres the tracking space: the head's yaw and place jump although the player
+    // hasn't moved. The game camera doesn't turn, and the origin moves under the head.
+    tracking.head.rotation={0,std::sin(.7853982f),0,std::cos(.7853982f)};tracking.head.position=stood+vr::Vec3{1,0,-2};
+    tracking.recenters++;vr::PublishTracking(tracking);vr::LatchGameTracking();
+    Require(vr::HeadLook(yaw,pitch,0) && std::fabs(yaw)<.001f,"a recentre by the runtime doesn't turn the game camera");
+    recentred=vr::ReadScene().game_head;
+    Require(std::fabs(recentred.position.x-tracking.head.position.x)<.001f &&
+        std::fabs(recentred.position.z-tracking.head.position.z)<.001f,"a recentre by the runtime moves the origin under the head");
+    tracking.head.rotation={0,std::sin(1.5707963f),0,std::cos(1.5707963f)};vr::PublishTracking(tracking);vr::LatchGameTracking();
+    Require(vr::HeadLook(yaw,pitch,0) && std::fabs(yaw-90)<.01f,"the head turns the game camera again after a recentre");
     tracking.head.position=stood;
     tracking.head.rotation={};tracking.hands[1].primary=false;hand.squeeze=0;
     vr::Ammunition shells{6,24,6};auto shotgun=vr::Profile("BG1_SHG");

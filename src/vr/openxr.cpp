@@ -189,7 +189,7 @@ void OpenXR::ClearTracking() { PublishTracking({}); }
 void OpenXR::PollInput() {
     Tracking tracking;
     static uint64_t serial=0;
-    tracking.serial=++serial; tracking.active=running_; tracking.focused=focused_;
+    tracking.serial=++serial; tracking.active=running_; tracking.focused=focused_; tracking.recenters=recenters_;
     tracking.external_pacing=running_;
     tracking.display_seconds=double(frame_.predictedDisplayTime)*1e-9; tracking.head=Locate(view_);
     if(stage_) {
@@ -247,6 +247,14 @@ bool OpenXR::BeginFrame() {
             }
             if(state==XR_SESSION_STATE_EXITING) RequestQuit("quit requested from VR");
             if(state==XR_SESSION_STATE_LOSS_PENDING) RequestQuit("VR session lost");
+        } else if(event.type==XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) {
+            // Holding the Meta button recentres the local space: WiVRn passes the headset's recentre to Monado,
+            // which moves the local space onto the head and tells the game.
+            auto& change=*reinterpret_cast<XrEventDataReferenceSpaceChangePending*>(&event);
+            LOGR("VR: reference space %d recentred by the runtime",int(change.referenceSpaceType));
+            if(change.referenceSpaceType==XR_REFERENCE_SPACE_TYPE_LOCAL) {
+                recenter_pending_=true;recenter_time_=change.changeTime;
+            }
         } else if(event.type==XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) RequestQuit("VR runtime lost");
         if(quit_requested_) return false;
         event={XR_TYPE_EVENT_DATA_BUFFER};
@@ -265,6 +273,7 @@ bool OpenXR::BeginFrame() {
     XrFrameBeginInfo begin{XR_TYPE_FRAME_BEGIN_INFO};
     if(!Check(xrBeginFrame(session_,&begin),"begin frame")) {RequestQuit("could not begin VR frame");return false;}
     frame_open_=true; copied_=false;
+    if(recenter_pending_ && frame_.predictedDisplayTime>=recenter_time_) {recenter_pending_=false;recenters_++;}
     XrViewLocateInfo locate{XR_TYPE_VIEW_LOCATE_INFO}; locate.viewConfigurationType=XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
     locate.displayTime=frame_.predictedDisplayTime; locate.space=local_;
     XrViewState state{XR_TYPE_VIEW_STATE}; uint32_t count=0;

@@ -41,6 +41,7 @@ struct Tracking {
     bool active=false, focused=false, external_pacing=false;
     bool preview_stereo=true;
     float eye_height=-1; // the head's height above the floor, below zero when the runtime has no floor
+    uint32_t recenters=0; // how many times the runtime has recentred the tracking space (holding the Meta button)
 };
 // A complete snapshot is handed between XR/render and game threads.
 Tracking ReadTracking();
