@@ -327,6 +327,45 @@ static void CheckSupportSliding(const char* name,uint32_t id,vr::Ammunition ammo
     Require(tick().two_handed,"a closed grip keeps hold however far the hand drifts");
     left.squeeze=0;Require(!tick().two_handed,"releasing grip detaches the support");
 }
+// A braced long gun follows the left hand as it swings around the right one, up to 60 degrees off the right
+// controller's aim; further, the gun stays there to 90 degrees, and then fades to the right hand's aim by 150, the hands
+// folded back. It never jumps between them: steering that stopped at once past 60 degrees snapped the gun back.
+static void CheckSteerLimit() {
+    checking="BG1_AK1 steering limit";
+    bool smoothing=vr::AimSmoothing();vr::SetAimSmoothing(false);
+    vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
+    auto& right=tracking.hands[1];auto& left=tracking.hands[0];
+    right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.25f,1.3f,-.4f},true};
+    vr::Ammunition ammo{30,60,30};
+    auto tick=[&] {tracking.display_seconds+=1/60.;return vr::UpdateWeapon(106,"BG1_AK1",tracking,ammo);};
+    auto first=tick();const auto& profile=first.profile;
+    auto forward=[](const vr::Pose& g) {return vr::Rotate(g.rotation,{0,0,-1});};
+    auto degrees=[](vr::Vec3 a,vr::Vec3 b) {return std::acos(std::clamp(vr::Dot(a,b),-1.f,1.f))*57.29578f;};
+    left.grip={{},vr::Attach(first.aim,{{},profile.support_palm,true}).position,true};tick();left.squeeze=1;
+    Require(tick().two_handed,"bracing at the support palm attaches");
+    auto span=left.grip.position-right.grip.position;
+    for(vr::Vec3 axis:{vr::Vec3{0,1,0},vr::Normalized({1,.3f,0})}) {
+        vr::Vec3 last=forward(first.aim);float worst=0;bool held=true,followed=true,stayed=true,alone=true;
+        for(int step=0;step<=175;step++) {
+            float angle=step*.017453293f;
+            left.grip.position=right.grip.position+vr::Rotate(Turn(axis,angle),span);
+            auto f=tick();held&=f.two_handed;
+            auto now=forward(f.aim);worst=std::max(worst,degrees(now,last));last=now;
+            float off=degrees(now,forward(first.aim));
+            if(step<=55) followed&=std::fabs(off-step)<1.5f;
+            if(step>=62 && step<=88) stayed&=std::fabs(off-60)<1.5f;
+            if(step>=160) alone&=off<.01f;
+        }
+        Require(held,"the closed grip keeps hold all the way round");
+        Require(followed,"up to 55 degrees the gun follows the left hand");
+        Require(stayed,"from 62 to 88 degrees the gun stays 60 degrees off the right hand's aim");
+        Require(alone,"folded back past 160 degrees the right hand aims alone");
+        Require(worst<2.f,"swinging the left hand a degree at a time never turns the gun more than 2");
+        for(int step=175;step>=0;step--) {left.grip.position=right.grip.position+vr::Rotate(Turn(axis,step*.017453293f),span);tick();}
+    }
+    left.squeeze=0;tick();vr::SetAimSmoothing(smoothing);
+    checking="";
+}
 // Guns whose native support hand is off them are braced too: the hand is drawn on the support
 // point, the Uzi steers and a pistol keeps the shooting hand's aim.
 static void CheckBracedOffNative(const char* name,uint32_t id) {
@@ -2035,7 +2074,7 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_AK1",72,{0,90,30});CheckLiveReload("BG1_SMG",73,{0,64,32});
     CheckLiveReload("BG1_RPG",74,{0,3,1});
     CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
-    CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});
+    CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});CheckSteerLimit();
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
     CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazineByHand("BG1_SNR",1160);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperContacts();CheckEmptyRegistration();CheckSniperEveryShot();CheckUziForearm();CheckEarlySupportRegistration();CheckNativeDrawRegistration();CheckFreshGripHold();CheckSupportHolds();
     CheckReloadHints();CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckScopeSteady();CheckKick();CheckRevolverFlick();CheckRevolverHammer();

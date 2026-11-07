@@ -23,6 +23,19 @@ Quat FromTo(Vec3 a,Vec3 b) {
     float n=std::sqrt(q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w);
     return {q.x/n,q.y/n,q.z/n,q.w/n};
 }
+// The turn that points a braced gun's support line (`from`) at the left hand (`to`). It is at most 60 degrees, so a
+// hand that goes further holds the gun there instead of letting go of it, and it fades out between 90 and 150
+// degrees, as the hands cross or fold back and the right hand aims alone. Both ends are gradual: steering
+// that stopped at once past 60 degrees snapped the gun, and the arm on it, back to the right controller's aim.
+Quat SteerTurn(Vec3 from,Vec3 to) {
+    from=Unit(from);to=Unit(to);
+    Vec3 axis{from.y*to.z-from.z*to.y,from.z*to.x-from.x*to.z,from.x*to.y-from.y*to.x};
+    float sine=axis.Length(),cosine=std::clamp(from.x*to.x+from.y*to.y+from.z*to.z,-1.f,1.f);
+    if(sine<1e-6f) return {0,0,0,1};
+    float fade=std::clamp((cosine+.8660254f)/.8660254f,0.f,1.f);fade=fade*fade*(3-2*fade);
+    float turn=std::min(std::atan2(sine,cosine),1.0471976f)*fade,s=std::sin(turn*.5f)/sine;
+    return {axis.x*s,axis.y*s,axis.z*s,std::cos(turn*.5f)};
+}
 // A rotation turned further about a unit axis.
 Quat Turned(Quat q,Vec3 axis,float angle) {
     float s=std::sin(angle*.5f);q=Multiply({axis.x*s,axis.y*s,axis.z*s,std::cos(angle*.5f)},q);
@@ -681,11 +694,11 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             float length=span.Length(),forward=length*length-support_x*support_x-support_y*support_y;
             if(profile.steer && forward>.0025f) {
                 auto from=Rotate(right.aim.rotation,Vec3{support_x,support_y,-std::sqrt(forward)}*(1/length));
-                // Hands crossed or folded back would turn the gun around; the right hand aims alone then.
-                if(Dot(from,span*(1/length))>.5f) {
-                    auto steered=frame.aim;steered.rotation=Multiply(FromTo(from,span),right.aim.rotation);
-                    frame.aim=GunFromGrip(profile.rear_palm,right.grip,steered);
-                }
+                // Hands closer along the gun than 5 cm leave no support line; steering fades in by 10 cm.
+                float near=std::clamp((forward-.0025f)/(.01f-.0025f),0.f,1.f);near=near*near*(3-2*near);
+                auto steered=frame.aim;
+                steered.rotation=Multiply(BlendRotation({0,0,0,1},SteerTurn(from,span),near),right.aim.rotation);
+                frame.aim=GunFromGrip(profile.rear_palm,right.grip,steered);
             }
         }
         steady();

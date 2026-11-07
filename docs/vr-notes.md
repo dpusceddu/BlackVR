@@ -119,7 +119,7 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
   - The grenade launcher can also be held anywhere along its bore up to 28 cm ahead (`support_ahead`).
 - **Steering.** On long guns and the Uzi, the gun turns about the rear palm so that its support line, at the offset across the barrel captured on taking hold, points at the left controller. Attaching therefore never jumps the aim, and shouldering or sliding the hand along the gun never changes it.
   - Pistols keep the right controller's aim.
-  - Hands crossed behind the shooting hand stop steering.
+  - The turn is at most 60 degrees from the right controller's aim: a left hand that goes further holds the gun there. From 90 to 150 degrees, as the hands cross or fold back, it fades out, and beyond that the right hand aims alone. Hands nearer each other along the gun than 5 cm leave no support line, and steering fades in from there to 10 cm. Steering used to stop at once past 60 degrees, which snapped the gun and the arm braced on it back to the right controller's aim.
 - **Smoothing.** The gun's rotation goes through a One Euro filter. The cutoff is 2 Hz plus 8 Hz per rad/s of filtered turning speed, and that speed is itself filtered at 4 Hz.
   - An 8 Hz tremor of a quarter degree is cut to under half.
   - A 2 rad/s turn trails by under 2 degrees.
