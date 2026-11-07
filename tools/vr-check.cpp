@@ -718,6 +718,34 @@ static void CheckEmptyRegistration() {
     }
     checking="";
 }
+// The rig measures a gun's well and action only while it is loaded and at rest, so one switched back to empty
+// keeps what its last draw measured instead of the profile's guess.
+static void CheckEmptySwitchKeepsSeat() {
+    checking="empty switch-back keeps the measured well";
+    vr::Tracking t;t.active=t.focused=true;t.head={{},{0,1.65f,0},true};
+    t.hands[1].aim=t.hands[1].grip={{},{.18f,1.3f,-.2f},true};
+    t.hands[0].grip={{},{-.3f,1,-.1f},true};
+    vr::Ammunition ammo{30,60,30};
+    auto tick=[&] {t.display_seconds+=.05;return vr::UpdateWeapon(1400,"BG1_ASR",t,ammo);};
+    auto loaded=tick();
+    vr::RigReport rig{loaded.generation,true,true,true};
+    rig.seat_at={.004f,-.071f,-.152f};rig.action_at={.031f,.046f,.019f};
+    rig.rear_palm={.022f,-.079f,.248f};rig.support_palm={.003f,-.035f,0};vr::PublishRig(rig);
+    auto measured=tick();
+    Require((measured.profile.magazine-rig.seat_at).Length()<1e-5f,"a loaded gun takes its well from the rig");
+    vr::Ammunition other{15,30,15};vr::UpdateWeapon(1401,"BG1_PST",t,other);
+    ammo.loaded=0;
+    auto returned=tick();
+    vr::RigReport palms{returned.generation,false,false,true};palms.rear_palm=rig.rear_palm;palms.support_palm=rig.support_palm;
+    vr::PublishRig(palms);
+    auto empty=tick();
+    Require(empty.generation!=measured.generation,"switching back draws the gun again");
+    Require((empty.profile.magazine-rig.seat_at).Length()<1e-5f &&
+            (empty.profile.feed.seated.position-measured.profile.feed.seated.position).Length()<1e-5f,
+            "an empty switched-back gun keeps its measured well");
+    Require((empty.profile.mechanism-rig.action_at).Length()<1e-5f,"and its measured action");
+    checking="";
+}
 static void CheckSniperEveryShot() {
     checking="sniper bolt after every shot";
     Require(vr::Profile("BG1_SNR").bolt_action,"the sniper rifle cycles by hand after each shot");
@@ -2098,7 +2126,7 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});CheckSteerLimit();
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
-    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazineByHand("BG1_SNR",1160);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperContacts();CheckEmptyRegistration();CheckSniperEveryShot();CheckUziForearm();CheckEarlySupportRegistration();CheckNativeDrawRegistration();CheckFreshGripHold();CheckSupportHolds();
+    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazineByHand("BG1_SNR",1160);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperContacts();CheckEmptyRegistration();CheckEmptySwitchKeepsSeat();CheckSniperEveryShot();CheckUziForearm();CheckEarlySupportRegistration();CheckNativeDrawRegistration();CheckFreshGripHold();CheckSupportHolds();
     CheckReloadHints();CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckScopeSteady();CheckKick();CheckRevolverFlick();CheckRevolverHammer();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();

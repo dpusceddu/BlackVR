@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
+#include <map>
 #include <mutex>
 
 namespace vr {
@@ -322,19 +323,27 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     if(!frame.profile.pistol_grasp.enabled && !frame.profile.spas_grasp.enabled) {
         RigReport seen;{std::lock_guard guard(weapon_lock);seen=rig_report;}
         auto& profile=frame.profile;
+        // The rig measures the ammunition and action only on a loaded gun at rest (VrRig), so a gun drawn
+        // again empty keeps where its last draw measured them; without, its well stayed at the profile's guess.
+        static std::map<std::string,RigReport> measured;
+        auto& known=measured[equipped_name];
         if(seen.generation==frame.generation) {
-            // Nothing moves under the hand: a seat holding captured ammunition, or an action being worked,
-            // keeps its place until let go.
-            if(profile.rig_seat && seen.seat && !mechanics.socket.captured) {
-                SeatSocket(profile.feed,seen.seat_at+profile.breech_shift,profile.feed_axis,profile.feed_travel);profile.magazine=seen.seat_at;
-            }
-            if(profile.rig_seat && seen.action && !mechanics.rail.held && equipped_name!="BG1_SMG" &&
-               !((profile.bolt_action || profile.p90_grasp.enabled) && action_registered)) {
-                profile.mechanism=seen.action_at;profile.rail.rest=seen.action_at+profile.breech_shift;
-                if(profile.p90_grasp.enabled) profile.rail.rest=profile.rail.rest+kP90ChargingWrist;
-                if(profile.bolt_action) profile.rail.rest=profile.rail.rest+SniperGrasp{}.handle_offset;
-                action_registered=true;
-            }
+            if(seen.seat) {known.seat=true;known.seat_at=seen.seat_at;}
+            if(seen.action) {known.action=true;known.action_at=seen.action_at;}
+        }
+        // Nothing moves under the hand: a seat holding captured ammunition, or an action being worked,
+        // keeps its place until let go.
+        if(profile.rig_seat && known.seat && !mechanics.socket.captured) {
+            SeatSocket(profile.feed,known.seat_at+profile.breech_shift,profile.feed_axis,profile.feed_travel);profile.magazine=known.seat_at;
+        }
+        if(profile.rig_seat && known.action && !mechanics.rail.held && equipped_name!="BG1_SMG" &&
+           !((profile.bolt_action || profile.p90_grasp.enabled) && action_registered)) {
+            profile.mechanism=known.action_at;profile.rail.rest=known.action_at+profile.breech_shift;
+            if(profile.p90_grasp.enabled) profile.rail.rest=profile.rail.rest+kP90ChargingWrist;
+            if(profile.bolt_action) profile.rail.rest=profile.rail.rest+SniperGrasp{}.handle_offset;
+            action_registered=seen.generation==frame.generation && seen.action; // the carried place is not this draw's calibration
+        }
+        if(seen.generation==frame.generation) {
             if(seen.palms && (seen.settled || !profile.support_ready)) {
                 RegisterPalms(profile,seen.rear_palm,seen.support_palm);
                 profile.support_ready=seen.settled;
