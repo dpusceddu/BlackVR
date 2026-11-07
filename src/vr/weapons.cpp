@@ -148,6 +148,8 @@ WeaponProfile Profile(const std::string& name) {
         p.feed.seated={{.3007f,0,0,.9537f},{.0049f,-.0022f,.0294f},true};
         p.feed.capture_cos=.42f;
         p.rail={{0,-.0103f,-.1987f},{0,0,1},.07f};
+        // Shells are pinched near the rim as the SPAS's are, at the same place against the drawn wrist.
+        p.item_from_hand=SpasGrasp{}.shell_from_hand;
     }
     if(p.rig_seat) {SeatSocket(p.feed,p.magazine+p.breech_shift,p.feed_axis,p.feed_travel);p.rail={p.mechanism,{0,0,1}};}
     else if(p.socketed) {p.magazine=SocketEntry(p.feed);p.mechanism=p.rail.rest;}
@@ -367,7 +369,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         frame.slide_grabbed=racking;
         if(!gripped || racking || suppressor_held || frame.magazine_in_hand) support_pending=false;
         bool spas=frame.profile.spas_grasp.enabled;
-        frame.left_shape=frame.magazine_in_hand || suppressor_held ? (spas ? HandShape::Shell:HandShape::Magazine):
+        bool shell=spas || (frame.magazine_in_hand && frame.profile.loader==Loader::Tube);
+        frame.left_shape=frame.magazine_in_hand || suppressor_held ? (shell ? HandShape::Shell:HandShape::Magazine):
             racking ? (spas ? HandShape::Pump:HandShape::Slide):
             frame.two_handed ? (spas ? HandShape::Pump:HandShape::Support):HandShape::Relaxed;
         float target=frame.left_shape==HandShape::Relaxed ? 0.f:1.f;

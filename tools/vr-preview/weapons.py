@@ -25,7 +25,7 @@ EQUIP_CLIPS = ('_S_102', '_S_103', '_S_172', '_S_173')
 # Guns whose idle flourish moves the parts the hands work: the revolver's speedloader and cylinder, a slide.
 IDLE_CHECKS = ('BG1_MGN', 'BG1_ASR')
 IDLE_TOLERANCE = .01      # a gun part's furthest from where it rests, against the gun, through its idle
-HOLD_CHECKS = ('BG1_MGN',) # guns whose left wrist must not turn when the hand closes on their ammunition
+HOLD_CHECKS = ('BG1_MGN', 'BG1_RM1') # guns whose left wrist must not turn when the hand closes on their ammunition
 HOLD_TOLERANCE = 1.0      # degrees the wrist's bend from its forearm may change as it does
 BASE = (.18, 1.32, -.32)  # right controller for a relaxed aim straight ahead
 REST = (-.30, 1.15, -.15) # left controller out of the way

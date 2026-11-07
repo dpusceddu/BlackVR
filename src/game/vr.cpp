@@ -251,9 +251,11 @@ void VrRig(bool begin) {
     // Other magazines are held in the pistol's grasp: the left hand is posed from the controller,
     // fingers closed on the magazine, while it holds one.
     bool magazine_hand=gun.manual && !tracked_hand && gun.profile.rig_seat && gun.profile.loader==vr::Loader::Magazine && gun.magazine_in_hand;
-    // So is the revolver's speedloader. Left to the native support hand's alignment, which is taken from the right
-    // hand at the grab, the wrist bent back from its forearm by 45 degrees more than the empty fist at the same pose.
-    bool speedloader_hand=gun.manual && !tracked_hand && gun.profile.breech_swing!=0 && gun.magazine_in_hand;
+    // So are the revolver's speedloader and the Remington's shell. Left to the native support hand's alignment, which
+    // is taken from the right hand at the grab, the wrist bent back from its forearm by 45 degrees more than the empty
+    // fist at the same pose.
+    bool loader_hand=gun.manual && !tracked_hand && gun.magazine_in_hand &&
+        (gun.profile.breech_swing!=0 || gun.profile.loader==vr::Loader::Tube);
     // So is the hand bracing a gun whose native support hand is not on it (a pistol, the Uzi).
     // And the hand holding the suppressor.
     bool suppressor_hand=gun.suppressor==vr::SuppressorPlace::Hand;
@@ -270,7 +272,7 @@ void VrRig(bool begin) {
     // An empty hand follows the controller with relaxed fingers, rather than
     // carrying the native animation's fore-end grasp away from the weapon.
     bool free_hand=!gun.two_handed && gun.left_shape==vr::HandShape::Relaxed;
-    bool posed_left=tracked_hand || magazine_hand || speedloader_hand || suppressor_hand || barrel_hand || p90_hand || sniper_hand || uzi_bolt_hand || free_hand || (gun.two_handed && !gun.profile.native_support && !spas_hand);
+    bool posed_left=tracked_hand || magazine_hand || loader_hand || suppressor_hand || barrel_hand || p90_hand || sniper_hand || uzi_bolt_hand || free_hand || (gun.two_handed && !gun.profile.native_support && !spas_hand);
     static vr::Pose last_left;
     if(tracking.hands[0].grip.valid) last_left=tracking.hands[0].grip;
     else if(last_left.valid) tracking.hands[0].grip=last_left;
