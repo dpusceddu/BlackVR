@@ -8,6 +8,7 @@
 
 namespace vr {
 std::array<float,2> TakeHaptic(int hand);
+namespace {constexpr float kScreenDistance=2.5f;} // metres; the screen is 3.2 by 1.8, about 65 degrees across
 
 void OpenXR::RequestQuit(const char* reason) {
     if(quit_requested_) return;
@@ -283,11 +284,21 @@ bool OpenXR::BeginFrame() {
     auto scene=ReadScene();
     immersive_=!screen_only && scene.gameplay && scene.game_head.valid && located && count==2 && (state.viewStateFlags&valid)==valid;
     PollInput();
+    PlaceScreen(ReadTracking());
     if(!frame_.shouldRender) return true;
     if(immersive_) {
         for(auto& eye:eyes_) {eye.copied=false;eye.acquired=Acquire(eye.handle,eye.index);}
     } else image_acquired_=Acquire(screen_,acquired_);
     return true;
+}
+void OpenXR::PlaceScreen(const Tracking& tracking) {
+    bool held=tracking.hands[0].secondary && tracking.hands[0].squeeze>0.8f;
+    if((was_immersive_ && !immersive_) || recenters_!=screen_recenters_ || (!immersive_ && held && !screen_held_))
+        screen_placed_=false;
+    screen_recenters_=recenters_;screen_held_=held;was_immersive_=immersive_;
+    if(screen_placed_ || !tracking.head.valid) return;
+    screen_pose_=ScreenPose(tracking.head,kScreenDistance);screen_placed_=true;
+    LOGR("VR: screen placed at yaw %.0f degrees",Yaw(screen_pose_.rotation)*57.29578f);
 }
 bool OpenXR::Acquire(XrSwapchain swapchain,uint32_t& index) {
     XrSwapchainImageAcquireInfo acquire{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
@@ -339,8 +350,13 @@ void OpenXR::EndFrame() {
     }
     XrCompositionLayerProjection projection{XR_TYPE_COMPOSITION_LAYER_PROJECTION};
     projection.space=local_;projection.viewCount=2;projection.views=projected.data();
-    XrCompositionLayerQuad quad{XR_TYPE_COMPOSITION_LAYER_QUAD}; quad.space=view_;
-    quad.eyeVisibility=XR_EYE_VISIBILITY_BOTH; quad.pose.orientation.w=1; quad.pose.position.z=-2.5f;
+    XrCompositionLayerQuad quad{XR_TYPE_COMPOSITION_LAYER_QUAD};
+    quad.eyeVisibility=XR_EYE_VISIBILITY_BOTH; quad.pose.orientation.w=1;
+    // Until the head has been seen once the screen goes in front of the eyes, wherever they look.
+    if(screen_placed_) {
+        const auto& r=screen_pose_.rotation;const auto& p=screen_pose_.position;
+        quad.space=local_;quad.pose={{r.x,r.y,r.z,r.w},{p.x,p.y,p.z}};
+    } else {quad.space=view_;quad.pose.position.z=-kScreenDistance;}
     quad.size={3.2f,1.8f}; quad.subImage.swapchain=screen_;
     quad.subImage.imageRect.extent={int32_t(width_),int32_t(height_)};
     const auto* layer=immersive_ ? reinterpret_cast<const XrCompositionLayerBaseHeader*>(&projection)

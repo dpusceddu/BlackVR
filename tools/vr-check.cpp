@@ -26,6 +26,25 @@ static int Finish(const char* passed) {
     if(failures) {std::fprintf(stderr,"%d VR checks failed\n",failures);return 1;}
     std::puts(passed);return 0;
 }
+// The virtual screen goes ahead of the head, turned with its yaw alone: upright, at the eyes' height, facing back.
+static void CheckScreenPose() {
+    checking="virtual screen placement";
+    auto about=[](vr::Vec3 axis,float angle) {return vr::Quat{axis.x*std::sin(angle*.5f),axis.y*std::sin(angle*.5f),axis.z*std::sin(angle*.5f),std::cos(angle*.5f)};};
+    auto near=[](vr::Vec3 a,vr::Vec3 b) {return (a-b).Length()<1e-3f;};
+    const float quarter=1.5707963f;
+    vr::Pose head{vr::Multiply(about({0,1,0},quarter),vr::Multiply(about({1,0,0},.5f),about({0,0,1},.3f))),{1,1.6f,2},true};
+    auto screen=vr::ScreenPose(head,2.5f);
+    Require(screen.valid,"a tracked head places the screen");
+    Require(near(screen.position,{-1.5f,1.6f,2}),"2.5 m ahead along the head's yaw, at the eyes' height");
+    Require(near(vr::Rotate(screen.rotation,{0,1,0}),{0,1,0}),"upright whatever the head's pitch and roll");
+    Require(near(vr::Rotate(screen.rotation,{0,0,1}),{1,0,0}),"facing back at the head");
+    head.rotation=vr::Multiply(about({0,1,0},quarter),about({1,0,0},-quarter));
+    Require(near(vr::ScreenPose(head,2.5f).position,{-1.5f,1.6f,2}),"a head looking straight down keeps its yaw");
+    head.rotation=vr::Multiply(about({0,1,0},quarter),about({1,0,0},quarter));
+    Require(near(vr::ScreenPose(head,2.5f).position,{-1.5f,1.6f,2}),"a head looking straight up keeps its yaw");
+    Require(!vr::ScreenPose(vr::Pose{},2.5f).valid,"an untracked head places nothing");
+    checking="";
+}
 static void CheckImmediateEquip() {
     checking="VR inventory animation replacement";
     using Action=vr::EquipAnimation;
@@ -1991,7 +2010,7 @@ int main(int argc,char** argv) {
     Require(ml.m[15]>0 && ml.m[12]/ml.m[15]>0 && mr.m[12]/mr.m[15]<0,"weapon reticle has correct stereo depth");
     marker.position.x=2;ml=vr::ObjectClip(marker,left);mr=vr::ObjectClip(marker,right);
     Require(ml.m[12]/ml.m[15]>.1f && mr.m[12]/mr.m[15]>.1f,"weapon reticle moves off the center of both eyes");
-    CheckImmediateEquip();CheckSniperZoom();CheckSniperEyeRelief();CheckPistolGrasp();
+    CheckScreenPose();CheckImmediateEquip();CheckSniperZoom();CheckSniperEyeRelief();CheckPistolGrasp();
     // The first level's arsenal: pistol, SPAS, AK, Uzi and RPG.
     for(auto name:{"BG1_PST","BG1_SHG","BG1_AK1","BG1_SMG","BG1_RPG","BG1_MGN","BG1_GRL","BG1_RM1"}) CheckSocketForgiveness(name);
     CheckLiveReload("BG1_PST",70,{0,30,15});CheckLiveReload("BG1_SHG",71,{0,12,6});

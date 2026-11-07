@@ -38,6 +38,7 @@ private:
     XrAction Action(const char* name, XrActionType type);
     Pose Locate(XrSpace space);
     void ClearTracking();
+    void PlaceScreen(const Tracking& tracking);
     bool Acquire(XrSwapchain swapchain, uint32_t& index);
     void Blit(VkCommandBuffer, VkImage source, uint32_t layer, uint32_t width, uint32_t height,
               VkImage destination, uint32_t destination_width, uint32_t destination_height);
@@ -59,6 +60,11 @@ private:
     bool recenter_pending_=false;
     XrTime recenter_time_=0;
     uint32_t recenters_=0;
+    // The virtual screen stands still in the room. It is placed in front of the head when a screen scene follows
+    // immersive play, at the first head pose, at a recentre by the runtime and on left grip + Y in a screen scene.
+    Pose screen_pose_;
+    bool screen_placed_=false, was_immersive_=false, screen_held_=false;
+    uint32_t screen_recenters_=0;
     struct EyeSwapchain {
         XrSwapchain handle=XR_NULL_HANDLE;
         std::vector<XrSwapchainImageVulkanKHR> images;

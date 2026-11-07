@@ -18,7 +18,7 @@ What is planned and unfinished is in [VR_PLAN.md](VR_PLAN.md), and how it works 
 
 Sound goes to the headset's WiVRn playback device, whatever the PC's default output is. Black switches to it if it appears or reconnects after the game starts. Quitting from WiVRn closes the game. Closing WiVRn on the headset, or leaving the headset off, closes it after 10 minutes: WiVRn can't tell the game which of the two happened. Only one copy runs at a time, and a relaunch waits up to 3 s for the last one to exit. If OpenXR doesn't start, the game closes instead of staying open on the desktop. GameMode is used when installed; `BLACK_VR_GAMEMODE=0` turns it off.
 
-Menus and films appear on a floating screen, and gameplay is in immersive stereo. The desktop mirrors the left eye.
+Menus and films appear on a large screen that stays where it is in the room, and gameplay is in immersive stereo. The screen comes up in front of you whenever play gives way to a menu, a film or loading. To bring it in front of you again, hold the Meta button or press left grip + Y. The desktop mirrors the left eye.
 
 ## Windows (untested in a headset)
 

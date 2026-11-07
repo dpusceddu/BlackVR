@@ -28,6 +28,16 @@ inline Quat Multiply(Quat a, Quat b) {
             a.w*b.w-a.x*b.x-a.y*b.y-a.z*b.z};
 }
 inline float Yaw(Quat q) { auto v=Rotate(q,{0,0,-1}); return std::atan2(-v.x,-v.z); }
+// Where the virtual screen for menus and films stands in tracking space: `distance` ahead of the head, centred at the
+// eyes' height, upright and facing back at it, turned with the head's yaw alone. A head looking almost straight up or
+// down takes its yaw from the top of the head, which then points forward or back.
+inline Pose ScreenPose(const Pose& head,float distance) {
+    Vec3 ahead=Rotate(head.rotation,{0,0,-1});
+    if(std::hypot(ahead.x,ahead.z)<.2f) ahead=Rotate(head.rotation,{0,ahead.y<0 ? 1.f : -1.f,0});
+    float yaw=std::atan2(-ahead.x,-ahead.z);
+    Quat turn{0,std::sin(yaw*.5f),0,std::cos(yaw*.5f)};
+    return {turn,head.position+Rotate(turn,{0,0,-distance}),head.valid};
+}
 struct Hand {
     Pose grip, aim;
     float trigger=0, squeeze=0, stick_x=0, stick_y=0;
