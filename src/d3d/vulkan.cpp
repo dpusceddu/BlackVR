@@ -4810,7 +4810,7 @@ void VulkanBackend::Present(const Surface& front) {
     if (scope_frame_) CompositeScope(front, eyes);
     if (xr_ && stereo_frame_) for (uint32_t eye=0;eye<2;eye++) if (Image* image = eyes[eye].image) {
         Transition(*image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-        xr_->CopyEye(int(eye),cl_,image->image,LayerOf(*image,eyes[eye].layer),image->w,image->h);
+        xr_->CopyEye(int(eye),cl_,image->image,image->format,LayerOf(*image,eyes[eye].layer),image->w,image->h);
     }
 
     uint32_t bi = 0;
@@ -4837,7 +4837,7 @@ void VulkanBackend::Present(const Surface& front) {
         }
         if (xr_ && xr_->FrameOpen() && !stereo_frame_) {
             Transition(*bb_[bi], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-            xr_->CopyScreen(cl_, bb_[bi]->image, bb_[bi]->w, bb_[bi]->h);
+            xr_->CopyScreen(cl_, bb_[bi]->image, bb_[bi]->format, bb_[bi]->w, bb_[bi]->h);
             Transition(*bb_[bi], VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
         }
     }

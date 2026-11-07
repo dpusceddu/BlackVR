@@ -19,9 +19,11 @@ public:
     VkResult CreateDevice(VkPhysicalDevice, const VkDeviceCreateInfo&, VkDevice*);
     bool Bind(VkInstance, VkPhysicalDevice, VkDevice, VkQueue, uint32_t family);
     bool BeginFrame();
-    void CopyScreen(VkCommandBuffer, VkImage source, uint32_t width, uint32_t height);
+    // source holds the game's picture, gamma-encoded, in TRANSFER_SRC_OPTIMAL
+    void CopyScreen(VkCommandBuffer, VkImage source, VkFormat format, uint32_t width, uint32_t height);
     // the eye's picture from one layer of source
-    void CopyEye(int eye, VkCommandBuffer, VkImage source, uint32_t layer, uint32_t width, uint32_t height);
+    void CopyEye(int eye, VkCommandBuffer, VkImage source, VkFormat format, uint32_t layer, uint32_t width,
+                 uint32_t height);
     void EndFrame(); // after commands touching acquired images have been submitted on the bound queue
     bool Ready() const { return session_ != XR_NULL_HANDLE; }
     bool FrameOpen() const { return frame_open_; }
@@ -40,8 +42,19 @@ private:
     void ClearTracking();
     void PlaceScreen(const Tracking& tracking);
     bool Acquire(XrSwapchain swapchain, uint32_t& index);
-    void Blit(VkCommandBuffer, VkImage source, uint32_t layer, uint32_t width, uint32_t height,
-              VkImage destination, uint32_t destination_width, uint32_t destination_height);
+    // The game's picture is gamma-encoded in a UNORM image, and the swapchain is sRGB, so the compositor decodes
+    // it. A raw copy into an sRGB staging image labels the bytes as encoded; the blit from there decodes, scales and
+    // encodes them again.
+    struct Staging {
+        VkImage image=VK_NULL_HANDLE;
+        VkDeviceMemory memory=VK_NULL_HANDLE;
+        VkFormat format=VK_FORMAT_UNDEFINED;
+        uint32_t width=0,height=0;
+    };
+    bool EnsureStaging(Staging&, VkFormat format, uint32_t width, uint32_t height);
+    void DestroyStaging(Staging&);
+    void Blit(VkCommandBuffer, Staging&, VkImage source, VkFormat format, uint32_t layer, uint32_t width,
+              uint32_t height, VkImage destination, uint32_t destination_width, uint32_t destination_height);
     XrInstance instance_=XR_NULL_HANDLE;
     XrSystemId system_=XR_NULL_SYSTEM_ID;
     XrSession session_=XR_NULL_HANDLE;
@@ -51,6 +64,8 @@ private:
     uint32_t width_=0, height_=0, acquired_=0;
     bool running_=false, focused_=false, frame_open_=false, image_acquired_=false, copied_=false;
     bool immersive_=false;
+    bool srgb_=false; // the swapchains have an sRGB format
+    Staging screen_staging_;
     bool quit_requested_=false;
     // Since when the session has not been shown in the headset: unset while it is visible or focused.
     std::chrono::steady_clock::time_point hidden_since_=std::chrono::steady_clock::now();
@@ -70,6 +85,7 @@ private:
         std::vector<XrSwapchainImageVulkanKHR> images;
         uint32_t width=0,height=0,index=0;
         bool acquired=false,copied=false;
+        Staging staging;
     };
     std::array<EyeSwapchain,2> eyes_;
     XrFrameState frame_{XR_TYPE_FRAME_STATE};
@@ -80,6 +96,7 @@ private:
     XrAction click_=XR_NULL_HANDLE, menu_=XR_NULL_HANDLE, haptic_=XR_NULL_HANDLE;
     std::array<XrPath,2> hands_{};
     std::array<XrSpace,2> grip_spaces_{}, aim_spaces_{};
+    VkPhysicalDevice physical_=VK_NULL_HANDLE;
     VkDevice device_=VK_NULL_HANDLE;
     VkQueue queue_=VK_NULL_HANDLE;
     PFN_xrCreateVulkanInstanceKHR create_instance_=nullptr;

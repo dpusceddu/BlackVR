@@ -126,7 +126,7 @@ bool OpenXR::CreateInput() {
 }
 
 bool OpenXR::Bind(VkInstance instance,VkPhysicalDevice physical,VkDevice device,VkQueue queue,uint32_t family) {
-    device_=device; queue_=queue;
+    physical_=physical; device_=device; queue_=queue;
     XrGraphicsBindingVulkan2KHR binding{XR_TYPE_GRAPHICS_BINDING_VULKAN2_KHR};
     binding.instance=instance; binding.physicalDevice=physical; binding.device=device;
     binding.queueFamilyIndex=family; binding.queueIndex=0;
@@ -148,10 +148,15 @@ bool OpenXR::Bind(VkInstance instance,VkPhysicalDevice physical,VkDevice device,
     if(!CreateInput()) return false;
     uint32_t count=0; if(!Check(xrEnumerateSwapchainFormats(session_,0,&count,nullptr),"query image formats")) return false;
     std::vector<int64_t> formats(count); xrEnumerateSwapchainFormats(session_,count,&count,formats.data());
+    // The runtime takes a UNORM swapchain's values as linear light and encodes them for the display; the game's
+    // picture is already encoded, so it would be encoded twice, its darks lifted grey. An sRGB swapchain says the
+    // values are encoded.
     int64_t chosen=0;
-    for(auto format:{VK_FORMAT_B8G8R8A8_UNORM,VK_FORMAT_R8G8B8A8_UNORM})
+    for(auto format:{VK_FORMAT_B8G8R8A8_SRGB,VK_FORMAT_R8G8B8A8_SRGB,VK_FORMAT_B8G8R8A8_UNORM,VK_FORMAT_R8G8B8A8_UNORM})
         if(std::find(formats.begin(),formats.end(),int64_t(format))!=formats.end()) { chosen=format; break; }
     if(!chosen) { LOGR("VR: runtime has no supported SDR swapchain format"); return false; }
+    srgb_=chosen==VK_FORMAT_B8G8R8A8_SRGB || chosen==VK_FORMAT_R8G8B8A8_SRGB;
+    LOGR("VR: %s swapchains",srgb_ ? "sRGB":"UNORM (no sRGB format offered: colours will look washed out)");
     width_=1600; height_=900;
     XrSwapchainCreateInfo swap{XR_TYPE_SWAPCHAIN_CREATE_INFO};
     swap.usageFlags=XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT|XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
@@ -306,30 +311,87 @@ bool OpenXR::Acquire(XrSwapchain swapchain,uint32_t& index) {
     XrSwapchainImageWaitInfo wait{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};wait.timeout=XR_INFINITE_DURATION;
     return Check(xrWaitSwapchainImage(swapchain,&wait),"wait image");
 }
-void OpenXR::Blit(VkCommandBuffer command,VkImage source,uint32_t layer,uint32_t width,uint32_t height,
-                  VkImage image,uint32_t destination_width,uint32_t destination_height) {
+namespace {
+VkFormat SrgbOf(VkFormat format) {
+    switch(format) {
+        case VK_FORMAT_B8G8R8A8_UNORM: return VK_FORMAT_B8G8R8A8_SRGB;
+        case VK_FORMAT_R8G8B8A8_UNORM: return VK_FORMAT_R8G8B8A8_SRGB;
+        default: return VK_FORMAT_UNDEFINED;
+    }
+}
+} // namespace
+void OpenXR::DestroyStaging(Staging& staging) {
+    if(staging.image) vkDestroyImage(device_,staging.image,nullptr);
+    if(staging.memory) vkFreeMemory(device_,staging.memory,nullptr);
+    staging={};
+}
+bool OpenXR::EnsureStaging(Staging& staging,VkFormat format,uint32_t width,uint32_t height) {
+    if(staging.image && staging.format==format && staging.width>=width && staging.height>=height) return true;
+    if(staging.image) { vkDeviceWaitIdle(device_); width=std::max(width,staging.width); height=std::max(height,staging.height); }
+    DestroyStaging(staging);
+    VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    info.imageType=VK_IMAGE_TYPE_2D; info.format=format; info.extent={width,height,1};
+    info.mipLevels=1; info.arrayLayers=1; info.samples=VK_SAMPLE_COUNT_1_BIT; info.tiling=VK_IMAGE_TILING_OPTIMAL;
+    info.usage=VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    info.sharingMode=VK_SHARING_MODE_EXCLUSIVE; info.initialLayout=VK_IMAGE_LAYOUT_UNDEFINED;
+    if(vkCreateImage(device_,&info,nullptr,&staging.image)!=VK_SUCCESS) { staging={}; return false; }
+    VkMemoryRequirements need; vkGetImageMemoryRequirements(device_,staging.image,&need);
+    VkPhysicalDeviceMemoryProperties memory; vkGetPhysicalDeviceMemoryProperties(physical_,&memory);
+    uint32_t type=memory.memoryTypeCount;
+    for(uint32_t i=0;i<memory.memoryTypeCount && type==memory.memoryTypeCount;i++)
+        if(need.memoryTypeBits>>i&1 && memory.memoryTypes[i].propertyFlags&VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) type=i;
+    VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO}; allocate.allocationSize=need.size;
+    allocate.memoryTypeIndex=type;
+    if(type==memory.memoryTypeCount || vkAllocateMemory(device_,&allocate,nullptr,&staging.memory)!=VK_SUCCESS ||
+       vkBindImageMemory(device_,staging.image,staging.memory,0)!=VK_SUCCESS) { DestroyStaging(staging); return false; }
+    staging.format=format; staging.width=width; staging.height=height;
+    return true;
+}
+void OpenXR::Blit(VkCommandBuffer command,Staging& staging,VkImage source,VkFormat format,uint32_t layer,
+                  uint32_t width,uint32_t height,VkImage image,uint32_t destination_width,uint32_t destination_height) {
     VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
     barrier.srcQueueFamilyIndex=barrier.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
     barrier.image=image; barrier.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
     barrier.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED; barrier.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     barrier.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
     vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&barrier);
-    VkImageBlit blit{}; blit.srcSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,layer,1}; blit.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
+    VkImage from=source; uint32_t from_layer=layer;
+    const VkFormat srgb=SrgbOf(format);
+    if(srgb_ && srgb && EnsureStaging(staging,srgb,width,height)) {
+        // after the last frame's blit has read it
+        VkImageMemoryBarrier stage=barrier; stage.image=staging.image;
+        vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&stage);
+        VkImageCopy copy{}; copy.srcSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,layer,1};
+        copy.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1}; copy.extent={width,height,1};
+        vkCmdCopyImage(command,source,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,staging.image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&copy);
+        stage.oldLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; stage.newLayout=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        stage.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT; stage.dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
+        vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&stage);
+        from=staging.image; from_layer=0;
+    } else if(srgb_) {
+        static bool logged=false;
+        if(!logged) LOGR("VR: no sRGB staging for source format %d; colours will look washed out",int(format));
+        logged=true;
+    }
+    VkImageBlit blit{}; blit.srcSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,from_layer,1}; blit.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
     blit.srcOffsets[1]={int32_t(width),int32_t(height),1};
     blit.dstOffsets[1]={int32_t(destination_width),int32_t(destination_height),1};
-    vkCmdBlitImage(command,source,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&blit,VK_FILTER_LINEAR);
+    vkCmdBlitImage(command,from,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,image,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&blit,VK_FILTER_LINEAR);
     barrier.oldLayout=barrier.newLayout; barrier.newLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     barrier.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT; barrier.dstAccessMask=VK_ACCESS_COLOR_ATTACHMENT_READ_BIT|VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
     vkCmdPipelineBarrier(command,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,0,0,nullptr,0,nullptr,1,&barrier);
 }
-void OpenXR::CopyScreen(VkCommandBuffer command,VkImage source,uint32_t width,uint32_t height) {
+void OpenXR::CopyScreen(VkCommandBuffer command,VkImage source,VkFormat format,uint32_t width,uint32_t height) {
     if(!frame_open_ || !image_acquired_ || !width || !height) return;
-    Blit(command,source,0,width,height,images_[acquired_].image,width_,height_);copied_=true;
+    Blit(command,screen_staging_,source,format,0,width,height,images_[acquired_].image,width_,height_);copied_=true;
 }
-void OpenXR::CopyEye(int eye,VkCommandBuffer command,VkImage source,uint32_t layer,uint32_t width,uint32_t height) {
+void OpenXR::CopyEye(int eye,VkCommandBuffer command,VkImage source,VkFormat format,uint32_t layer,uint32_t width,
+                     uint32_t height) {
     auto& target=eyes_[eye];
     if(!frame_open_ || !target.acquired || !width || !height) return;
-    Blit(command,source,layer,width,height,target.images[target.index].image,target.width,target.height);target.copied=true;
+    Blit(command,target.staging,source,format,layer,width,height,target.images[target.index].image,target.width,
+         target.height);
+    target.copied=true;
 }
 void OpenXR::EndFrame() {
     if(!frame_open_ || quit_requested_) return;
@@ -371,6 +433,7 @@ OpenXR::~OpenXR() {
     ClearTracking();
     if(device_) vkDeviceWaitIdle(device_);
     if(frame_open_) EndFrame();
+    if(device_) { DestroyStaging(screen_staging_); for(auto& eye:eyes_) DestroyStaging(eye.staging); }
     if(screen_) xrDestroySwapchain(screen_);
     for(auto& eye:eyes_) if(eye.handle) xrDestroySwapchain(eye.handle);
     for(auto space:grip_spaces_) if(space) xrDestroySpace(space);
