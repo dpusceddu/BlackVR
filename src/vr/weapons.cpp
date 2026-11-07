@@ -135,9 +135,10 @@ WeaponProfile Profile(const std::string& name) {
         p.socketed=p.breech=p.pistol=true;p.breech_swing=1.5707963f; // braced like a pistol
         p.feed.seated={{0,0,.2300f,.9732f},{-.0305f,.0118f,-.0617f},true};
         p.feed.open=p.feed.seated;p.feed.open.position.z+=.04f;
-        // The speedloader's body sits in the front of the fist, its rounds under the knuckles. Carried onto the
-        // cylinder from here, the wrist bends 6 to 7 degrees less than from the default 7.5 cm ahead.
-        p.item_from_hand.position={.02f,-.02f,-.04f};
+        // The speedloader is pinched between the thumb and the index, at the top front of the fist, its rounds out
+        // ahead. The drawn index knuckles are 3.2 cm above the grip and the pinky's 2.6 cm below; the thumb tip is
+        // 7.7 cm ahead, 2.6 cm up and 3 cm toward the palm. At 2 cm below it was held in the pinky.
+        p.item_from_hand.position={.025f,.03f,-.085f};
     }
     if(code=="RM1") {
         // A shell rises into the gate under the receiver, tipping towards level as it goes in
