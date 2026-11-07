@@ -150,6 +150,9 @@ WeaponProfile Profile(const std::string& name) {
         p.rail={{0,-.0103f,-.1987f},{0,0,1},.07f};
         // Shells are pinched near the rim as the SPAS's are, at the same place against the drawn wrist.
         p.item_from_hand=SpasGrasp{}.shell_from_hand;
+        // Reaching for the pump straightens the native elbow, and the sleeve's forearm then meets the upper arm's
+        // in a ledge. Turned 80 degrees the two join smoothly at headset poses replayed in the preview; 60 still shows it.
+        p.support_forearm_roll=80/57.29578f;
     }
     if(p.rig_seat) {SeatSocket(p.feed,p.magazine+p.breech_shift,p.feed_axis,p.feed_travel);p.rail={p.mechanism,{0,0,1}};}
     else if(p.socketed) {p.magazine=SocketEntry(p.feed);p.mechanism=p.rail.rest;}

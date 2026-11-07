@@ -40,6 +40,8 @@ struct WeaponProfile {
     // drawn there; otherwise the controller's posed hand is. `steer`: the hands are far enough
     // apart for the support hand to steer the aim (not on a pistol).
     bool registered=false,support=true,native_support=false,steer=false;
+    // Radians the braced native support arm's forearm, with its twist joint, turns about its length, right-handed.
+    float support_forearm_roll=0;
     bool support_ready=false; // a settled grasp; early draw-pose placement alone cannot anchor a support hand
     Vec3 rear_palm,support_palm;
     // An authored support palm, relative to the rear palm, with a fixed hand rotation in the gun.

@@ -564,6 +564,9 @@ void VrRig(bool begin) {
                 new_e=vr::Product(new_e,vr::TurnAbout(axis,roll));
                 new_s=vr::Product(new_s,vr::TurnAbout(joints.elbow-joints.shoulder,roll*.5f));
             }
+            // A native support forearm the solve straightens can show its sleeve twisted against the upper arm's.
+            if(native_support && gun.profile.support_forearm_roll)
+                new_e=vr::Product(new_e,vr::TurnAbout(joints.wrist-joints.elbow,gun.profile.support_forearm_roll));
         }
         vr::Position(new_s,joints.shoulder);vr::Position(new_e,joints.elbow);
         vr::Position(desired_w,joints.wrist);
