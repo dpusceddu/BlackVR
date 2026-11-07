@@ -240,6 +240,10 @@ struct ShotReport {
     vr::Vec3 origin,native_origin,direction,muzzle,forward;
 };
 static ShotReport shot_report;
+// A direction turned by a rotation matrix (row vectors, as the rig's matrices).
+static vr::Vec3 CarryVector(vr::Vec3 v,const vr::Matrix& r) {
+    vr::Matrix m=vr::Matrix::Identity();vr::Position(m,v);return vr::Position(vr::Product(m,vr::RotationOnly(r)));
+}
 void VrRig(bool begin) {
     static thread_local vr::RigPatch patch;
     if(!begin) {patch.Restore();return;}
@@ -535,6 +539,18 @@ void VrRig(bool begin) {
         auto solve=(!hand && (posed_left || native_support)) || (hand && gun.profile.registered) ? vr::SolveAttachedArm:vr::SolveArm;
         auto joints=solve(vr::Position(shoulder_model),vr::Position(desired_w),vr::Position(pole_model),
             (vr::Position(old_e)-vr::Position(old_s)).Length(),(vr::Position(old_w)-vr::Position(old_e)).Length());
+        if(!hand && native_support && gun.profile.keep_elbow_hinge) {
+            // The elbow bends the way the forearm's sleeve creases: about the native bend's axis as the forearm's
+            // turn onto its new direction carries it, rather than towards the fixed pole below and outside.
+            auto hinge=vr::Cross(vr::Position(old_e)-vr::Position(old_s),vr::Position(old_w)-vr::Position(old_e));
+            for(int pass=0;pass<2;pass++) {
+                auto crease=CarryVector(hinge,vr::RotateFromTo(vr::Position(old_w)-vr::Position(old_e),joints.wrist-joints.elbow));
+                auto out=vr::Cross(vr::Normalized(joints.wrist-joints.shoulder),crease);
+                if(out.Length()<1e-6f) break;
+                joints=solve(vr::Position(shoulder_model),vr::Position(desired_w),(joints.shoulder+joints.wrist)*.5f+vr::Normalized(out)*.3f,
+                    (vr::Position(old_e)-vr::Position(old_s)).Length(),(vr::Position(old_w)-vr::Position(old_e)).Length());
+            }
+        }
         if(!hand && uzi_support) {
             // Follow the actual wrist-to-palm axis, so changing the elbow cannot
             // leave the wrist pointing crosswise. The solver also bounds elbow bend.
@@ -571,9 +587,7 @@ void VrRig(bool begin) {
         if(!hand && vr::Inverse(vr::RotationOnly(old_s),upper_inverse) && vr::Inverse(vr::RotationOnly(old_e),fore_inverse)) {
             // The elbow's hinge, carried by each bone's turn: the native bend's axis, as the upper arm and the forearm
             // each carry it to where they are drawn.
-            auto carry=[](vr::Vec3 v,const vr::Matrix& r) {
-                vr::Matrix m=vr::Matrix::Identity();vr::Position(m,v);return vr::Position(vr::Product(m,vr::RotationOnly(r)));
-            };
+            auto carry=CarryVector;
             auto hinge=vr::Cross(vr::Position(old_e)-vr::Position(old_s),vr::Position(old_w)-vr::Position(old_e));
             auto upper_axis=vr::Normalized(joints.elbow-joints.shoulder);
             auto across=[&](vr::Vec3 v) {return v-upper_axis*vr::Dot(v,upper_axis);};
@@ -584,7 +598,13 @@ void VrRig(bool begin) {
                 new_s=vr::Product(new_s,vr::TurnAbout(upper_axis,turn));
                 upper_hinge=across(carry(hinge,vr::Product(upper_inverse,new_s)));
             }
-            left_hinge=std::acos(std::clamp(vr::Dot(vr::Normalized(upper_hinge),vr::Normalized(fore_hinge)),-1.f,1.f))*57.29578f;
+            auto angle=[](vr::Vec3 a,vr::Vec3 b) {
+                return std::acos(std::clamp(vr::Dot(vr::Normalized(a),vr::Normalized(b)),-1.f,1.f))*57.29578f;
+            };
+            // The worse of the two bones' hinges apart and the forearm's hinge against the axis the elbow is bent about.
+            left_hinge=angle(upper_hinge,fore_hinge);
+            auto bent=vr::Cross(joints.elbow-joints.shoulder,joints.wrist-joints.elbow);
+            if(bent.Length()>1e-6f) left_hinge=std::max(left_hinge,angle(bent,carry(hinge,vr::Product(fore_inverse,new_e))));
         }
         vr::Position(new_s,joints.shoulder);vr::Position(new_e,joints.elbow);
         vr::Position(desired_w,joints.wrist);

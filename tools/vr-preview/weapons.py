@@ -562,7 +562,7 @@ class Run:
         self.check(weapon, 'shot needs pumping', s.get('reload_phase') == 'operate slide / bolt' and s.flag('two_handed'), s.get('reload_phase', ''))
         if weapon in HINGE_CHECKS:
             hinge = float(s.get('drawn_left_hinge', 180))
-            self.check(weapon, 'braced elbow keeps its hinge', hinge < HINGE_TOLERANCE, f'upper arm and forearm {hinge:.1f} degrees apart')
+            self.check(weapon, 'braced elbow keeps its hinge', hinge < HINGE_TOLERANCE, f'elbow hinge {hinge:.1f} degrees off')
         axis = s.vec('rail_axis'); travel = float(s['rail_travel'])
         # Short of the end, then 40% past it, then most of the way forward (within a hand's 1 cm miss of
         # the 30% that counts as home).
