@@ -25,6 +25,8 @@ EQUIP_CLIPS = ('_S_102', '_S_103', '_S_172', '_S_173')
 # Guns whose idle flourish moves the parts the hands work: the revolver's speedloader and cylinder, a slide.
 IDLE_CHECKS = ('BG1_MGN', 'BG1_ASR')
 IDLE_TOLERANCE = .01      # a gun part's furthest from where it rests, against the gun, through its idle
+HOLD_CHECKS = ('BG1_MGN',) # guns whose left wrist must not turn when the hand closes on their ammunition
+HOLD_TOLERANCE = 1.0      # degrees the wrist's bend from its forearm may change as it does
 BASE = (.18, 1.32, -.32)  # right controller for a relaxed aim straight ahead
 REST = (-.30, 1.15, -.15) # left controller out of the way
 
@@ -299,9 +301,14 @@ class Run:
         self.p.left = Hand(REST); self.p.step()
 
     def take(self, weapon):
-        self.p.left = Hand(POUCH, grip=0); self.p.step()
+        self.p.left = Hand(POUCH, grip=0); empty = self.p.step()
         self.p.left.grip = 1.0; s = self.p.step()
         self.check(weapon, 'take ammunition', s.get('reload_phase') == 'insert ammunition', s.get('reload_phase', ''))
+        if weapon in HOLD_CHECKS:
+            # The hand holding the ammunition follows its controller like the empty hand did.
+            before, after = float(empty.get('drawn_left_bend', -99)), float(s.get('drawn_left_bend', 99))
+            self.check(weapon, 'holding keeps the wrist', abs(after - before) < HOLD_TOLERANCE,
+                       f'bent {before:.1f} degrees empty, {after:.1f} holding')
         return s
 
     def eject(self, weapon):

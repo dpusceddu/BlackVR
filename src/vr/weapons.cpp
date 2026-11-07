@@ -135,8 +135,8 @@ WeaponProfile Profile(const std::string& name) {
         p.socketed=p.breech=p.pistol=true;p.breech_swing=1.5707963f; // braced like a pistol
         p.feed.seated={{0,0,.2300f,.9732f},{-.0305f,.0118f,-.0617f},true};
         p.feed.open=p.feed.seated;p.feed.open.position.z+=.04f;
-        // The speedloader's body sits in the front of the fist, its rounds out ahead. At the default 7.5 cm ahead it
-        // floated in front of the knuckles, and the hand carried onto the cylinder trailed behind it.
+        // The speedloader's body sits in the front of the fist, its rounds under the knuckles. Carried onto the
+        // cylinder from here, the wrist bends 6 to 7 degrees less than from the default 7.5 cm ahead.
         p.item_from_hand.position={.02f,-.02f,-.04f};
     }
     if(code=="RM1") {
