@@ -150,6 +150,7 @@ WeaponProfile Profile(const std::string& name) {
         p.rail={{0,-.0103f,-.1987f},{0,0,1},.07f};
         // Shells are pinched near the rim as the SPAS's are, at the same place against the drawn wrist.
         p.item_from_hand=SpasGrasp{}.shell_from_hand;
+        p.keep_elbow_hinge=true;
     }
     if(p.rig_seat) {SeatSocket(p.feed,p.magazine+p.breech_shift,p.feed_axis,p.feed_travel);p.rail={p.mechanism,{0,0,1}};}
     else if(p.socketed) {p.magazine=SocketEntry(p.feed);p.mechanism=p.rail.rest;}

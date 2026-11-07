@@ -222,6 +222,7 @@ struct DrawnRig {
     bool tracked_wrist=false,left_fingers=false;
     vr::Vec3 left_wrist_error,left_grip_y,left_grip_z,left_middle_direction;
     float left_bend=-1;                      // degrees between the left forearm and the wrist-to-knuckle line
+    float left_hinge=-1;                     // degrees between the elbow's hinge as the upper arm and the forearm carry it
     bool charging_handle=false;vr::Vec3 action_at;
     vr::Vec3 held_at,held_y,held_z;      // drawn primary ammunition: origin and axes
     vr::Vec3 hand_at,hand_y,hand_z;      // the same in the left controller's grip frame
@@ -467,6 +468,7 @@ void VrRig(bool begin) {
         finger_pose=vr::PoseUziSupportFingers(finger_reference,gun.profile.support_grasp.rotation,gun.profile.support_palm,gun.hand_closure);
     vr::Matrix posed_left_wrist;
     vr::Matrix arm_delta[2][3];bool arm_valid[2]={};
+    float left_hinge=-1;
     static uint32_t calibrated_mesh=0,calibrated_instance=0;static uint64_t calibrated_weapon=0;
     static vr::Matrix left_alignment;
     if(mesh!=calibrated_mesh || instance!=calibrated_instance || gun.generation!=calibrated_weapon) {
@@ -564,6 +566,25 @@ void VrRig(bool begin) {
                 new_e=vr::Product(new_e,vr::TurnAbout(axis,roll));
                 new_s=vr::Product(new_s,vr::TurnAbout(joints.elbow-joints.shoulder,roll*.5f));
             }
+        }
+        vr::Matrix upper_inverse,fore_inverse;
+        if(!hand && vr::Inverse(vr::RotationOnly(old_s),upper_inverse) && vr::Inverse(vr::RotationOnly(old_e),fore_inverse)) {
+            // The elbow's hinge, carried by each bone's turn: the native bend's axis, as the upper arm and the forearm
+            // each carry it to where they are drawn.
+            auto carry=[](vr::Vec3 v,const vr::Matrix& r) {
+                vr::Matrix m=vr::Matrix::Identity();vr::Position(m,v);return vr::Position(vr::Product(m,vr::RotationOnly(r)));
+            };
+            auto hinge=vr::Cross(vr::Position(old_e)-vr::Position(old_s),vr::Position(old_w)-vr::Position(old_e));
+            auto upper_axis=vr::Normalized(joints.elbow-joints.shoulder);
+            auto across=[&](vr::Vec3 v) {return v-upper_axis*vr::Dot(v,upper_axis);};
+            auto upper_hinge=across(carry(hinge,vr::Product(upper_inverse,new_s)));
+            auto fore_hinge=across(carry(hinge,vr::Product(fore_inverse,new_e)));
+            if(native_support && gun.profile.keep_elbow_hinge && upper_hinge.Length()>1e-6f && fore_hinge.Length()>1e-6f) {
+                float turn=std::atan2(vr::Dot(upper_axis,vr::Cross(upper_hinge,fore_hinge)),vr::Dot(upper_hinge,fore_hinge));
+                new_s=vr::Product(new_s,vr::TurnAbout(upper_axis,turn));
+                upper_hinge=across(carry(hinge,vr::Product(upper_inverse,new_s)));
+            }
+            left_hinge=std::acos(std::clamp(vr::Dot(vr::Normalized(upper_hinge),vr::Normalized(fore_hinge)),-1.f,1.f))*57.29578f;
         }
         vr::Position(new_s,joints.shoulder);vr::Position(new_e,joints.elbow);
         vr::Position(desired_w,joints.wrist);
@@ -696,7 +717,7 @@ void VrRig(bool begin) {
     }
     if(!muzzle) return;
     // Bones now read as drawn.
-    DrawnRig drawn{gun.generation};drawn.two_handed=gun.two_handed;
+    DrawnRig drawn{gun.generation};drawn.two_handed=gun.two_handed;drawn.left_hinge=left_hinge;
     {std::lock_guard guard(drawn_lock);if(drawn_rig.generation==gun.generation) {
         drawn.seat=drawn_rig.seat;drawn.seat_at=drawn_rig.seat_at;drawn.seat_y=drawn_rig.seat_y;drawn.seat_z=drawn_rig.seat_z;
     }}
@@ -1317,6 +1338,7 @@ void VrTick(X86Context& ctx) {
             }
             if(drawn.left_fingers) vec("drawn_left_middle_direction",drawn.left_middle_direction);
             if(drawn.left_bend>=0) std::fprintf(output,"drawn_left_bend=%.4f\n",drawn.left_bend);
+            if(drawn.left_hinge>=0) std::fprintf(output,"drawn_left_hinge=%.4f\n",drawn.left_hinge);
             if(drawn.charging_handle) vec("drawn_action",drawn.action_at);
             if(drawn.held) {
                 vec("drawn_held",drawn.held_at);vec("drawn_held_y",drawn.held_y);vec("drawn_held_z",drawn.held_z);
