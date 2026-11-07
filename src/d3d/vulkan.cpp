@@ -994,6 +994,7 @@ class VulkanBackend final : public Backend {
     bool scope_frame_ = false;
     vr::ScopeView scope_;
     ImageRef scope_out_[2];  // each eye's picture with the scope's laid on its eyepiece
+    ImageRef eye_ramp_[2];   // each eye's picture through the game's gamma ramp
     // the views a draw is recorded for this frame, as g_vr_eye numbers them: the desktop's, or both eyes at once and
     // while an eye is at a scope, the scope's
     uint32_t Views() const { return stereo_frame_ && scope_frame_ ? 2 : 1; }
@@ -1004,6 +1005,7 @@ class VulkanBackend final : public Backend {
         uint32_t layer = 0;
     };
     bool CompositeScope(const Surface& front, EyeImage (&eyes)[2]);
+    bool RampEyes(EyeImage (&eyes)[2]);
     // a gun part modelled on one side only, drawn a second time mirrored across its bore to close the other
     vr::OpenSide open_side_;
     bool mirrored_ = false;
@@ -4457,6 +4459,27 @@ bool VulkanBackend::CompositeScope(const Surface& front, EyeImage (&eyes)[2]) {
     return true;
 }
 
+// Each eye's picture through the game's gamma ramp, as the desktop and the virtual screen show it, in eye_ramp_;
+// eyes then names those. Black brightens its picture and fades it in and out through the ramp.
+bool VulkanBackend::RampEyes(EyeImage (&eyes)[2]) {
+    for (int i = 0; i < 2; i++) {
+        Image* src = eyes[i].image;
+        if (!src) continue;
+        ImageRef& out = eye_ramp_[i];
+        if (!out || out->w != src->w || out->h != src->h || out->format != src->format) {
+            Release(std::move(out));
+            out = CreateImage(src->format, src->w, src->h, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                                                              VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+            if (!out) return false;
+        }
+        SetBlitTarget(out.get(), src->w, src->h);
+        const float uv[4] = {0, 0, 1, 1};
+        Blit(src, uv, {.gamma = true, .rtv = src->format, .layer = eyes[i].layer});
+        eyes[i] = {out.get(), 0};
+    }
+    return true;
+}
+
 // what the frame shows: the target made readable, SMAA's blend of it when that is on
 Image* VulkanBackend::PrepareShownFrame(Target* t) {
     if (!t) return nullptr;
@@ -4808,6 +4831,7 @@ void VulkanBackend::Present(const Surface& front) {
         eyes[1] = {image, 1};
     }
     if (scope_frame_) CompositeScope(front, eyes);
+    if (stereo_frame_ && gamma_) RampEyes(eyes);
     if (xr_ && stereo_frame_) for (uint32_t eye=0;eye<2;eye++) if (Image* image = eyes[eye].image) {
         Transition(*image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         xr_->CopyEye(int(eye),cl_,image->image,image->format,LayerOf(*image,eyes[eye].layer),image->w,image->h);
