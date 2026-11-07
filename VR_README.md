@@ -13,7 +13,7 @@ What is planned and unfinished is in [VR_PLAN.md](VR_PLAN.md), and how it works 
    tools/install-vr-launcher.sh --wivrn
    ```
 
-   This adds a **Black VR** entry to WiVRn's headset launcher and the desktop's application menu. It also makes Black start when the headset connects, and enables WiVRn's user service. Your existing WiVRn settings are kept, with a backup when the application changes. Without `--wivrn`, only the application entry is added.
+   This adds a **Black VR** entry to WiVRn's headset launcher and the desktop's application menu, and a **Black VR (frame timings)** entry that also logs frame timings to `.local/vr-run.log`. The timings read the clock several times a draw, which can cost frames on a PC whose kernel has fallen back to the HPET clock, so play with the first entry. It also makes Black start when the headset connects, and enables WiVRn's user service. Your existing WiVRn settings are kept, with a backup when the application changes. Without `--wivrn`, only the application entry is added.
 3. Leave the PC signed in to its desktop, open WiVRn on the headset and connect. Black starts by itself. After quitting it, start it again from WiVRn's launcher.
 
 Sound goes to the headset's WiVRn playback device, whatever the PC's default output is. Black switches to it if it appears or reconnects after the game starts. Quitting from WiVRn closes the game. Closing WiVRn on the headset, or leaving the headset off, closes it after 10 minutes: WiVRn can't tell the game which of the two happened. Only one copy runs at a time, and a relaunch waits up to 3 s for the last one to exit. If OpenXR doesn't start, the game closes instead of staying open on the desktop. GameMode is used when installed; `BLACK_VR_GAMEMODE=0` turns it off.
@@ -200,7 +200,7 @@ tools/check-vr.sh
   - `grip` and `trigger` range from 0 to 1, and the buttons are booleans;
   - `valid = false` on a pose simulates losing tracking;
   - `[preview] stereo = false` renders one view.
-- **Diagnostics.** `--diagnostics` writes `.local/game-state.txt` and logs frame timings, reloads and shots. To press buttons in that game only, write commands such as `START 250`, `A 250`, `LY=1 1000` or `RT 500` to `.local/pad-command`.
+- **Diagnostics.** `--diagnostics` writes `.local/game-state.txt` and logs reloads and shots; `--perf` logs frame timings once a second. To press buttons in that game only, write commands such as `START 250`, `A 250`, `LY=1 1000` or `RT 500` to `.local/pad-command`.
 - **Testing a weapon.** `BLACK_VR_GIVE=BG1_AK1` hands that gun over once gameplay starts. Set it to a file path to give whichever gun the file names each time it changes.
 - **`BLACK_AUDIO_DEVICE`** selects another SDL playback device by name.
 - **Weapon harness.** `tools/vr-preview/weapons.py` runs every weapon type through a private preview copy on Linux (see [docs/vr-notes.md](docs/vr-notes.md#testing)).

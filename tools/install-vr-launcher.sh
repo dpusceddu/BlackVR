@@ -29,9 +29,22 @@ Exec="$root/tools/launch-vr.sh" --button-reload
 Name=Play on virtual screen
 Exec="$root/tools/launch-vr.sh" --screen --button-reload
 EOF
-echo "Installed $destination/black-vr.desktop"
+# WiVRn's headset launcher lists only each file's main entry, so frame timings get a file of their own.
+cat > "$destination/black-vr-timings.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Black VR (frame timings)
+Comment=Play Black VR and log frame timings, which can slow it down
+Exec="$root/tools/launch-vr.sh" --perf
+Path=$root
+Icon=applications-games
+Terminal=false
+Categories=Game;X-WiVRn-VR;
+EOF
+echo "Installed $destination/black-vr.desktop and black-vr-timings.desktop"
 if command -v desktop-file-validate >/dev/null 2>&1; then
     desktop-file-validate "$destination/black-vr.desktop"
+    desktop-file-validate "$destination/black-vr-timings.desktop"
 fi
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$destination"

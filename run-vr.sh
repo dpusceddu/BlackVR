@@ -22,8 +22,11 @@ while [[ $# -gt 0 ]]; do
         --diagnostics)
             diagnostics=1
             ;;
+        # Frame timings. The counters read the clock several times a draw, which is slow where the kernel has
+        # fallen back to HPET (1.4 us a reading on the test laptop), so ordinary play leaves them off.
+        --perf) export XBE_PERF=1 ;;
         --help)
-            echo 'Usage: ./run-vr.sh [--preview] [--screen] [--button-reload] [--manual-pump|--auto-pump] [--smooth-turn] [--hand-movement] [--plane-hud] [--diagnostics]'
+            echo 'Usage: ./run-vr.sh [--preview] [--screen] [--button-reload] [--manual-pump|--auto-pump] [--smooth-turn] [--hand-movement] [--plane-hud] [--diagnostics] [--perf]'
             exit 0 ;;
         *) break ;;
     esac
@@ -47,7 +50,7 @@ if command -v flock >/dev/null 2>&1; then
 fi
 if [[ "$diagnostics" == 1 ]]; then
     mkdir -p .local
-    export XBE_PERF=1 BLACK_VR_STATE="$PWD/.local/game-state.txt" BLACK_PAD_COMMAND="$PWD/.local/pad-command"
+    export BLACK_VR_STATE="$PWD/.local/game-state.txt" BLACK_PAD_COMMAND="$PWD/.local/pad-command"
     rm -f .local/game-state.txt .local/pad-command
 fi
 if [[ "${BLACK_VR_GAMEMODE:-1}" != 0 ]] && command -v gamemoderun >/dev/null 2>&1; then
