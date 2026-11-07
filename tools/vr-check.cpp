@@ -1591,7 +1591,7 @@ static void CheckForearmTwist() {
 
 // A flick of the revolver to the left swings its cylinder out, and one to the right swings it back in, empty or
 // not. A flick starts from a hand that hasn't rolled its way for a moment, rolls 30 degrees, and swings the muzzle
-// further, at least 60 degrees. A slow roll, a short quick one, one out of a hand rolling that
+// further, at least 60 degrees, or snaps the wrist. A slow roll, a short quick one, one out of a hand rolling that
 // way, the hand rolling back after a flick, the controller jumping in one update, or turning the gun over to look at
 // it does nothing. A pause or a moment's counter-roll halfway doesn't end a flick. One that has nothing to do, such
 // as the wind-up the other way, doesn't hold off the next.
@@ -1691,6 +1691,10 @@ static void CheckRevolverFlick() {
     for(int i=0;i<2;i++) {at+=.19f;yaw+=.3f;tick();}
     for(int i=0;i<6;i++) {at-=.15f;yaw+=.3f;tick();}
     Require(open(),"rolling straight back after a split flick leaves it open");
+    // A left flick failed in the headset as a snap of 46 degrees in 0.06 s peaking at 35 rad/s, the muzzle turning 21.
+    roll(-.9f,9);Require(shut(),"a flick to the right shuts it");
+    hold(.6f);for(int i=0;i<2;i++) {at+=.4f;tick();}
+    Require(open(),"a snap of the wrist of 46 degrees in place at 24 rad/s opens it");
     checking="";
 }
 // After a shot the revolver's hammer is down until A cocks it; a tap only cocks it, a hold also opens the cylinder.
