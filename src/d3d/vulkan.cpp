@@ -3849,10 +3849,19 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     StartVrFrame();
     // Both views consume the same protected inputs and uploaded geometry; the desktop mirrors the left eye.
     vr_draw_assembled_=vr_geometry_uploaded_=false;vr_vertex_constants_={};
-    for (uint32_t view=0;view<Views();view++) {
-        EyeScope scope(View(view)); DrawOne(s,prim,start,count,indices);
+    bool open = OpenSide(s);
+    if (!open || !open_side_.replace) {
+        for (uint32_t view=0;view<Views();view++) {
+            EyeScope scope(View(view)); DrawOne(s,prim,start,count,indices);
+        }
+    } else if (open_side_.kept && open_side_.ammo && count == open_side_.count && !open_side_.ammo->empty()) {
+        // A part drawn only mirrored keeps its ammunition out of the gun where it is.
+        for (uint32_t view=0;view<Views();view++) {
+            EyeScope scope(View(view));
+            DrawOne(s,5,0,uint32_t(open_side_.ammo->size()),reinterpret_cast<const uint8_t*>(open_side_.ammo->data()));
+        }
     }
-    if (OpenSide(s)) {
+    if (open) {
         // With its ammunition out of the gun, the mirrored copy draws the part's own triangles without it.
         bool kept = open_side_.kept && count == open_side_.count;
         if (kept) vr_draw_assembled_ = vr_geometry_uploaded_ = false;

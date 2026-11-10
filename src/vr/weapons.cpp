@@ -79,6 +79,9 @@ WeaponProfile Profile(const std::string& name) {
     // turned right (tools/vr-preview/mesh.py).
     if(code=="SNR") p.open_part=0;
     if(code=="SNR") p.eject_right=true;
+    // The AK's gun part, the second of the mesh's two (the arms are the first), is drawn mirrored, its cases thrown
+    // from the mirrored port.
+    if(code=="AK1") {p.mirrored_part=1;p.eject_right=true;}
     // Socketed loading and rail actions.
     // The authored pistol is braced below and beside its grip, where the left hand cups the right's fingers.
     if(p.pistol_grasp.enabled) {p.socketed=p.action=true;p.feed=PistolWell();p.rail=PistolSlide();p.support_palm={-.05f,-.05f,0};}
@@ -234,7 +237,8 @@ ScopeView Scope(const WeaponFrame& weapon,const Pose& head,float zoom) {
 
 OpenSide OpenSidePlane(const WeaponFrame& weapon) {
     OpenSide side;
-    if(weapon.profile.open_part<0 || !weapon.aim.valid) return side;
+    if((weapon.profile.open_part<0 && weapon.profile.mirrored_part<0) || !weapon.aim.valid) return side;
+    side.replace=weapon.profile.open_part<0;
     auto gun=DrawnAim(weapon);
     side.point=Attach(gun,{{},weapon.profile.muzzle,true}).position;
     side.normal=Rotate(gun.rotation,{1,0,0});
@@ -358,7 +362,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         }
         if(profile.rig_seat && known.action && !mechanics.rail.held && equipped_name!="BG1_SMG" &&
            !((profile.bolt_action || profile.p90_grasp.enabled) && action_registered)) {
-            profile.mechanism=known.action_at;profile.rail.rest=known.action_at+profile.breech_shift;
+            auto action=known.action_at;
+            if(profile.mirrored_part>=0) action.x=2*profile.muzzle.x-action.x; // the action drawn across the bore
+            profile.mechanism=action;profile.rail.rest=action+profile.breech_shift;
             if(profile.p90_grasp.enabled) profile.rail.rest=profile.rail.rest+kP90ChargingWrist;
             if(profile.bolt_action) profile.rail.rest=profile.rail.rest+SniperGrasp{}.handle_offset;
             action_registered=seen.generation==frame.generation && seen.action; // the carried place is not this draw's calibration

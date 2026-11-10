@@ -89,11 +89,13 @@ ScopeView ReadScope();
 // the bore, in tracking space, that VR mirrors it across to close the right side. While its ammunition is out of the
 // gun, `kept` holds the part's triangles without those on the ammunition, as a list, for the draw of the part's
 // `count` indices: the mirrored copy draws only those, so a magazine in the hand or falling isn't mirrored too.
+// A part drawn only mirrored (`replace`) skips its own draw, except, while `kept` is given, `ammo`: the ammunition's
+// triangles, drawn where they are.
 struct OpenSide {
     uint32_t vertices=0,count=0;
-    std::shared_ptr<const std::vector<uint16_t>> kept;
+    std::shared_ptr<const std::vector<uint16_t>> kept,ammo;
     Vec3 point, normal;
-    bool valid=false;
+    bool valid=false,replace=false;
 };
 void SetOpenSide(const OpenSide& side);
 OpenSide ReadOpenSide();

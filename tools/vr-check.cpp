@@ -854,8 +854,15 @@ static void CheckEmptySwitchKeepsSeat() {
 static void CheckSniperEveryShot() {
     checking="sniper bolt after every shot";
     Require(vr::Profile("BG1_SNR").bolt_action,"the sniper rifle cycles by hand after each shot");
-    Require(vr::Profile("BG1_SNR").eject_right && !vr::Profile("BG1_SMG").eject_right && !vr::Profile("BG1_AK1").eject_right,
-        "only the sniper rifle has its cases thrown out of the right side");
+    Require(vr::Profile("BG1_SNR").eject_right && vr::Profile("BG1_AK1").eject_right && !vr::Profile("BG1_SMG").eject_right,
+        "the sniper rifle and AK have their cases thrown out of the right side, the Uzi as the game throws them");
+    {
+        vr::WeaponFrame ak;ak.profile=vr::Profile("BG1_AK1");ak.aim={{},{.1f,1.4f,-.4f},true};
+        vr::WeaponFrame sniper=ak;sniper.profile=vr::Profile("BG1_SNR");
+        auto drawn=vr::OpenSidePlane(ak),added=vr::OpenSidePlane(sniper);
+        Require(drawn.valid && drawn.replace && ak.profile.mirrored_part==1 && added.valid && !added.replace,
+            "the AK's gun part is drawn only mirrored; the sniper rifle's mirror image is added to it");
+    }
     for(auto name:{"BG1_AK1","BG1_MP1","BG1_P90","BG1_SMG","BG1_SHG"})
         Require(!vr::Profile(name).bolt_action,"other weapons keep their existing cycling rules");
     vr::Tracking t;t.active=t.focused=true;t.head={{},{0,1.65f,0},true};
@@ -1427,11 +1434,14 @@ static void CheckLiveReload(const char* name,uint32_t id,vr::Ammunition ammo) {
     Require(first.dry && vr::ReloadHint(first),"an empty gun clicks its trigger and has a hint");
     if(profile.rig_seat) {
         // Rendering reports the native seat, action and palms. The Uzi keeps an
-        // authored resting bolt target instead of following transient action poses.
+        // authored resting bolt target instead of following transient action poses;
+        // a gun drawn mirrored (the AK) has its action across the bore.
         vr::RigReport rig{first.generation,true,true,true};
         rig.seat_at=profile.magazine+vr::Vec3{.004f,-.006f,.003f};rig.action_at=profile.mechanism+vr::Vec3{.01f,0,0};
         rig.rear_palm={.01f,-.05f,.33f};rig.support_palm={-.01f,-.03f,-.05f};
-        auto action=std::string(name)=="BG1_SMG" ? profile.rail.rest:rig.action_at+profile.breech_shift;
+        auto drawn_action=rig.action_at;
+        if(profile.mirrored_part>=0) drawn_action.x=2*profile.muzzle.x-drawn_action.x;
+        auto action=std::string(name)=="BG1_SMG" ? profile.rail.rest:drawn_action+profile.breech_shift;
         vr::PublishRig(rig);
         auto registered=tick();profile=registered.profile;gun=registered.aim;
         Require((profile.feed.seated.position-(rig.seat_at+profile.breech_shift)).Length()<1e-6f &&

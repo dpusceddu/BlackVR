@@ -72,6 +72,9 @@ struct WeaponProfile {
     Vec3 eyepiece,objective;float eyepiece_radius=0;
     // The first-person mesh's part (one draw) that has faces only on the gun's left side, -1 none
     int open_part=-1;
+    // The part (one draw) VR draws only as its mirror image across the bore, -1 none: the AK, modelled with its bolt
+    // and handle on the left, has them on the right.
+    int mirrored_part=-1;
     // The game throws this gun's cases out of its left side; VR throws them from the mirrored point on the right.
     bool eject_right=false;
 };
