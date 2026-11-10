@@ -514,7 +514,7 @@ static void CheckMp5MagazineGrasp() {
 // Preserve the restored pickup region outside the measured MP5 and P90 grasps.
 static void CheckMagazinePickupAngles() {
     uint32_t id=130;
-    for(auto name:{"BG1_AK1","BG1_ASR","BG1_HVY"})
+    for(auto name:{"BG1_AK1","BG1_ASR"})
     for(auto gun_turn:{vr::Quat{},vr::Multiply(Turn({0,1,0},.4f),Turn({1,0,0},-.3f))})
     for(auto hand_turn:{Turn({0,1,0},1.0471976f),Turn({1,0,0},1.0471976f),Turn({0,1,0},-1.5707963f)})
     for(int placement=0;placement<3;placement++) {
@@ -541,6 +541,90 @@ static void CheckMagazinePickupAngles() {
             "a distant hand does not pick up the magazine");
     }
     checking="";
+}
+// BG1_HVY's box comes off only from under its lifted feed cover, held as the native reload holds it, and the gun fires
+// again once the cover is pushed shut. The seat, bolt and palms are the ones the preview's rig measures.
+static void CheckFeedCover() {
+    checking="BG1_HVY feed cover";
+    vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
+    auto& right=tracking.hands[1];auto& left=tracking.hands[0];
+    right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1.0f,-.1f},true};
+    vr::Ammunition ammo{60,180,150};uint32_t id=1500;uint8_t heard=0;
+    auto tick=[&] {tracking.display_seconds+=.05;auto f=vr::UpdateWeapon(id,"BG1_HVY",tracking,ammo);heard|=f.sounds;return f;};
+    auto first=tick();
+    vr::RigReport rig{first.generation,true,true,true};rig.seat_at={0,-.0895f,.3316f};rig.action_at={0,.0133f,.3529f};
+    rig.rear_palm={.0219f,-.0946f,.4858f};rig.support_palm={-.0158f,-.0444f,.1884f};vr::PublishRig(rig);
+    auto ready=tick();const auto profile=ready.profile;const auto gun=ready.aim;const auto& cover=profile.cover;
+    Require(cover.enabled && ready.can_fire && !ready.dry && ready.cover_open==0,"the gun is drawn with its cover shut, ready to fire");
+    // A hand carrying the box at the given depth of its well, turned from the native hold in the gun's frame.
+    auto carrying=[&](float depth,vr::Quat turn) {
+        auto at=vr::SocketPose(profile.feed,gun,depth);
+        auto rotation=vr::Multiply(vr::Multiply(gun.rotation,turn),vr::Multiply(vr::Conjugate(gun.rotation),
+            vr::Detach(at,profile.item_from_hand).rotation));
+        return vr::Pose{rotation,at.position-vr::Rotate(rotation,profile.item_from_hand.position),true};
+    };
+    auto grab=[&](vr::Pose hand) {left.squeeze=0;left.grip=hand;tick();left.squeeze=1;return tick();};
+    auto open=[&] {left.squeeze=0;tick();};
+    // The native reload's hand on the shut cover's rear edge, and that hold carried through the cover's turn.
+    const vr::Quat on_cover{.5804f,-.5761f,-.3022f,.4898f};
+    auto rotation=vr::Multiply(gun.rotation,on_cover);
+    const vr::Pose cover_hold=vr::Relative(gun,{rotation,vr::Attach(gun,{{},cover.edge,true}).position-vr::Rotate(rotation,cover.in_hand),true});
+    auto on_edge=[&](float lifted) {return vr::Attach(vr::Attach(gun,vr::CoverTurn(cover,lifted)),cover_hold);};
+
+    auto held=grab(carrying(1,{}));
+    Require(!held.magazine_in_hand && ammo.loaded==60 && held.cover_open==0,"under the shut cover the box stays on");
+    open();
+    // The bolt's grasp point is inside the receiver, 7 cm from the cover's rear edge.
+    held=grab({gun.rotation,vr::Attach(gun,{{},profile.rail.rest,true}).position,true});
+    Require(held.slide_grabbed && !held.cover_held,"a hand at the bolt takes the bolt, not the cover");
+    open();
+    held=grab(on_edge(0));
+    Require(held.cover_held && !held.slide_grabbed && !held.two_handed && held.left_shape==vr::HandShape::Slide,
+        "the native hold on the cover's rear edge takes hold of the cover");
+    for(float lifted:{.2f,.5f,.8f,.97f}) {left.grip=on_edge(lifted);held=tick();}
+    Require(held.cover_held && std::fabs(held.cover_open-.97f)<.01f && !held.can_fire && held.dry,
+        "the cover follows the hand up about its hinge, and the gun can't fire with it up");
+    auto drawn=vr::Attach(vr::Attach(gun,vr::CoverTurn(cover,held.cover_open)),vr::Relative(vr::Attach(gun,vr::CoverTurn(cover,0)),on_edge(0)));
+    Require((held.left_hand.position-drawn.position).Length()<1e-4f,"the hand is drawn carried on the cover");
+    open();held=tick();
+    Require(held.cover_open==1 && !held.cover_held && held.phase==vr::ReloadPhase::Ready,"let go up, it springs fully open");
+    // Up, the box comes out in the native hold however the hand is turned by 25 degrees, keeps its rounds and goes back.
+    for(auto turn:{Turn({0,1,0},.44f),Turn({1,0,0},-.44f),Turn({0,0,1},.44f)}) {
+        auto taken=grab(carrying(1,turn));
+        Require(taken.phase==vr::ReloadPhase::FreshMagazine && taken.magazine_in_hand && !taken.two_handed &&
+            ammo.loaded==0 && ammo.reserve==180,"under the lifted cover, the native hold takes the box out with its rounds");
+        for(float depth:{.6f,-.6f,-.2f,.4f,.8f}) {left.grip=carrying(depth,turn);tick();}
+        left.grip=carrying(1.1f,turn);tick();for(int i=0;i<4;i++) tick();
+        auto back=vr::ReadWeapon();
+        Require(ammo.loaded==60 && ammo.reserve==180 && back.phase==vr::ReloadPhase::Ready && back.cover_open==1 && !back.can_fire,
+            "pushed back up its well in the same hold, it brings back its rounds, and the cover stays up");
+        open();
+    }
+    Require(std::string(vr::ReloadHint(vr::ReadWeapon()) ? vr::ReloadHint(vr::ReadWeapon()):"")=="CLOSE THE COVER",
+        "a loaded gun with its cover up asks for it to be shut");
+    // Dropped short of 30% of its swing it falls shut; pushed down within 8% it latches.
+    heard=0;held=grab(on_edge(1));
+    for(float lifted:{.7f,.4f,.2f}) {left.grip=on_edge(lifted);held=tick();}
+    Require(held.cover_held && !held.can_fire,"held down part way, it isn't shut");
+    left.grip=on_edge(.05f);held=tick();
+    Require(held.cover_open==0 && !held.cover_held && held.can_fire && (heard&vr::SoundClose),
+        "pushed down, the cover latches shut with its sound and the hand comes off it");
+    open();
+    held=grab(on_edge(0));left.grip=on_edge(.2f);tick();open();held=tick();
+    Require(held.cover_open==0 && held.can_fire,"lifted 20% and let go, it drops shut");
+    held=grab(on_edge(0));left.grip=on_edge(.5f);tick();open();held=tick();
+    Require(held.cover_open==1 && !held.can_fire,"lifted half way and let go, it springs open");
+    held=grab(on_edge(1));for(float lifted:{.6f,.2f,.0f}) {left.grip=on_edge(lifted);held=tick();}
+    open();left.grip={{},{-.3f,1.0f,-.1f},true};tick();
+    // Held A ejects the box as on the other guns, opening the cover.
+    right.primary=true;for(int i=0;i<10;i++) held=tick();right.primary=false;held=tick();
+    Require(held.phase==vr::ReloadPhase::Removed && held.cover_open==1 && held.magazine_dropping && ammo.loaded==0 && ammo.reserve==240,
+        "held A opens the cover and drops the box, its rounds back in the pouch");
+    // An empty gun's hints walk through the cover.
+    vr::Ammunition empty{0,180,150};
+    auto dry=vr::UpdateWeapon(1501,"BG1_HVY",tracking,empty);
+    Require(dry.dry && std::string(vr::ReloadHint(dry) ? vr::ReloadHint(dry):"")=="LIFT THE COVER","an empty gun asks for its cover to be lifted first");
+    left.squeeze=0;left.grip={{},{-.3f,1.0f,-.1f},true};checking="";
 }
 // The P90's magazine lies on top of the gun: it goes back on from above, held under the fist, so the hand
 // stays above it instead of inside the gun.
@@ -2126,7 +2210,7 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});CheckSteerLimit();
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
-    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazineByHand("BG1_SNR",1160);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperContacts();CheckEmptyRegistration();CheckEmptySwitchKeepsSeat();CheckSniperEveryShot();CheckUziForearm();CheckEarlySupportRegistration();CheckNativeDrawRegistration();CheckFreshGripHold();CheckSupportHolds();
+    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazineByHand("BG1_SNR",1160);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckFeedCover();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperContacts();CheckEmptyRegistration();CheckEmptySwitchKeepsSeat();CheckSniperEveryShot();CheckUziForearm();CheckEarlySupportRegistration();CheckNativeDrawRegistration();CheckFreshGripHold();CheckSupportHolds();
     CheckReloadHints();CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckScopeSteady();CheckKick();CheckRevolverFlick();CheckRevolverHammer();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();

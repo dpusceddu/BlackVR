@@ -15,7 +15,9 @@ inline const char* ReloadHint(const WeaponFrame& weapon) {
     switch(weapon.phase) {
     case ReloadPhase::Ready:
         if(weapon.hammer_down) return "PRESS A TO COCK THE HAMMER";
+        if(p.cover.enabled && weapon.cover_open>0 && weapon.ammo.loaded>0) return "CLOSE THE COVER";
         if(weapon.ammo.loaded>0) return nullptr;
+        if(p.cover.enabled && weapon.cover_open<.5f) return "LIFT THE COVER";
         if(cylinder) return "FLICK LEFT TO OPEN THE CYLINDER";
         if(barrel) return "PUSH THE BARREL FORWARD";
         if(tube) return "TAKE A SHELL FROM YOUR LEFT HIP";

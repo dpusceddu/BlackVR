@@ -228,6 +228,7 @@ struct DrawnRig {
     vr::Vec3 seat_at,seat_y,seat_z;      // the same while the native rig draws it inserted
     float held_error=-1,rigid_error=0;   // against the interaction's ammunition, and its parts' spread
     float breech=-1;                     // how far the drawn breech stands open, as a fraction of the profile's
+    bool cover=false;vr::Vec3 cover_at;  // a drawn feed cover's bone origin, its rear edge
     std::string ammo;                    // bones drawn as ammunition
     vr::Pose aim,left;                   // the gun and left grip these were measured against
 };
@@ -269,10 +270,12 @@ void VrRig(bool begin) {
     // The calibrated native wrist below depends on how both hands were turned at
     // the grab, and its idle left hand hangs off the gun.
     bool uzi_bolt_hand=gun.profile.support_grasp.valid && gun.slide_grabbed && !gun.two_handed;
+    // And the hand lifting or shutting a feed cover, carried on its edge.
+    bool cover_hand=gun.cover_held;
     // An empty hand follows the controller with relaxed fingers, rather than
     // carrying the native animation's fore-end grasp away from the weapon.
     bool free_hand=!gun.two_handed && gun.left_shape==vr::HandShape::Relaxed;
-    bool posed_left=tracked_hand || magazine_hand || loader_hand || suppressor_hand || barrel_hand || p90_hand || sniper_hand || uzi_bolt_hand || free_hand || (gun.two_handed && !gun.profile.native_support && !spas_hand);
+    bool posed_left=tracked_hand || magazine_hand || loader_hand || suppressor_hand || barrel_hand || p90_hand || sniper_hand || uzi_bolt_hand || cover_hand || free_hand || (gun.two_handed && !gun.profile.native_support && !spas_hand);
     static vr::Pose last_left;
     if(tracking.hands[0].grip.valid) last_left=tracking.hands[0].grip;
     else if(last_left.valid) tracking.hands[0].grip=last_left;
@@ -643,6 +646,15 @@ void VrRig(bool begin) {
             crane_turn[p]=vr::Inverse(pivot,inverse) ? vr::Product(vr::Product(inverse,turn),pivot):vr::Matrix::Identity();
         }
     }
+    // A feed cover's bone turns about its hinge: drawn from where the gun's own frame puts it to where the turned frame
+    // does.
+    vr::Matrix cover_from,cover_to;
+    bool cover_turned=false;
+    if(profile.cover.enabled && gun.cover_open>0) {
+        vr::Matrix at;
+        cover_turned=model_pose(gun.aim,at) && model_pose(vr::Attach(gun.aim,vr::CoverTurn(profile.cover,gun.cover_open)),cover_to) &&
+            vr::Inverse(at,cover_from);
+    }
     // The drawn breech is measured against the bone that shows it, as the rig left it.
     int breech_bone=profile.breech_swing ? crane_pivot:-1;vr::Vec3 breech_at,breech_y,breech_z;
     for(uint32_t i=0;i<count && profile.breech && !profile.breech_swing && breech_bone<0;i++)
@@ -652,13 +664,13 @@ void VrRig(bool begin) {
         const auto& name=bone_names[i];
         bool crane=crane_bone(name);
         if(indices[i]>=count && !(crane && mem::IsCommitted(palettes[0]+indices[i]*64+63) && mem::IsCommitted(palettes[1]+indices[i]*64+63))) continue;
-        bool magazine=ammo_bone(name),slide=slide_bone(name);
+        bool magazine=ammo_bone(name),slide=slide_bone(name),cover=cover_turned && name==profile.cover.bone;
         int hand=name.find("_lft")!=std::string::npos || name=="Joint_wrist_twist" ? 0:name.find("_rt")!=std::string::npos ? 1:-1;
         int part=name.find("Shoulder")!=std::string::npos ? 0:name.find("Elbow")!=std::string::npos || name=="Joint_wrist_twist" ? 1:2;
         // A part the native rig parks out of its camera's sight hangs about 30 cm below the gun, in view in
         // VR (the revolver's speedloader and its rounds once loaded, the BNS's grenade shell): it is not drawn.
         bool parked=hand<0 && !crane && muzzle && local(int(i)).y<-.20f;
-        if(hand<0 && !magazine && !slide && !crane && !parked) continue;
+        if(hand<0 && !magazine && !slide && !crane && !cover && !parked) continue;
         for(int p=0;p<2;p++) {
             if(p && palettes[1]==palettes[0]) continue;
             uint32_t address=palettes[p]+indices[i]*64;
@@ -697,6 +709,7 @@ void VrRig(bool begin) {
                 }
             }
             if(crane) matrix=vr::Product(matrix,crane_turn[p]);
+            if(cover) matrix=vr::Product(vr::Product(matrix,cover_from),cover_to);
             if(parked && !(magazine && gun.manual && ammo_presentation==vr::AmmoPresentation::Held)) for(int j=0;j<12;j++) matrix.m[j]=0;
             patch.Apply(&G<float>(address),matrix);
         }
@@ -743,6 +756,9 @@ void VrRig(bool begin) {
         vr::Vec3 y,z;local_axes(breech_bone,y,z);
         drawn.breech=profile.breech_swing ? std::acos(std::clamp(vr::Dot(y,breech_y),-1.f,1.f))/profile.breech_swing:
             vr::Dot(local(breech_bone)-breech_at,profile.breech_shift)/vr::Dot(profile.breech_shift,profile.breech_shift);
+    }
+    if(profile.cover.enabled) for(uint32_t i=0;i<count;i++) if(drawn_bone(int(i)) && bone_names[i]==profile.cover.bone) {
+        drawn.cover=true;drawn.cover_at=local(int(i));
     }
     for(uint32_t i=0;i<count;i++) if(indices[i]<count && ammo_bone(bone_names[i])) drawn.ammo+=(drawn.ammo.empty() ? "":",")+bone_names[i];
     if(drawn_bone(primary)) {
@@ -923,7 +939,7 @@ static constexpr ReloadSounds kReloadSounds[]={
     {"RPG",{nullptr,nullptr,"RPG-LD0"}},
     {"SNR",{"SNPRFL-UNLD0",nullptr,"SNPRFL-LD0","SNPRFL-COCK0"}},
     {"ASR",{"ASSRFL-UNLD0",nullptr,"ASSRFL-LD0","ASSRFL-COCK"}},
-    {"HVY",{"HVMGNULD0",nullptr,"HVMGNLD0","HVMGNULD1"}},
+    {"HVY",{"HVMGNULD0",nullptr,"HVMGNLD0","HVMGNULD1",nullptr,"HVMGNULD1"}}, // the native reload ends shutting its cover
     {"BNS",{"M16UNLD0","M16LD0","M16LD1","M16COCK0"}},
     {"M16",{"M16UNLD0","M16LD0","M16LD1","M16COCK0"}},
     {"P90",{"P90UNLD0","P90LD0","P90LD1","P90COCK0"}},
@@ -1280,6 +1296,8 @@ void VrTick(X86Context& ctx) {
                      vr::ReadScene().game_head.position.y);
         std::fprintf(output,"manual=%d\nreload_phase=%s\ncan_fire=%d\ntwo_handed=%d\nbreech=%d\nbreech_open=%.3f\n",interaction.manual,
                      vr::PhaseName(interaction.phase),interaction.can_fire,interaction.two_handed,interaction.profile.breech,interaction.breech_open);
+        std::fprintf(output,"cover=%d\ncover_open=%.3f\ncover_held=%d\ndry=%d\n",interaction.profile.cover.enabled,interaction.cover_open,
+                     interaction.cover_held,interaction.dry);
         const auto& muffler=interaction.suppressor_pose;
         std::fprintf(output,"suppressor=%d\nsuppressor_fitted=%d\nsuppressor_pose=%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",int(interaction.suppressor),
                      weapon ? G<uint8_t>(weapon+0x108) : 0,muffler.position.x,muffler.position.y,muffler.position.z,
@@ -1343,6 +1361,7 @@ void VrTick(X86Context& ctx) {
             if(drawn.left_fingers) vec("drawn_left_middle_direction",drawn.left_middle_direction);
             if(drawn.left_bend>=0) std::fprintf(output,"drawn_left_bend=%.4f\n",drawn.left_bend);
             if(drawn.charging_handle) vec("drawn_action",drawn.action_at);
+            if(drawn.cover) vec("drawn_cover",drawn.cover_at);
             if(drawn.held) {
                 vec("drawn_held",drawn.held_at);vec("drawn_held_y",drawn.held_y);vec("drawn_held_z",drawn.held_z);
                 vec("drawn_hand",drawn.hand_at);vec("drawn_hand_y",drawn.hand_y);vec("drawn_hand_z",drawn.hand_z);

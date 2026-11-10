@@ -4,6 +4,7 @@
 #include "vr/spas.h"
 #include "vr/p90.h"
 #include "vr/suppressor.h"
+#include "vr/cover.h"
 #include <string>
 
 namespace vr {
@@ -63,6 +64,8 @@ struct WeaponProfile {
     PistolGrasp pistol_grasp;
     SpasGrasp spas_grasp;
     P90Grasp p90_grasp;
+    // A feed cover lifted by hand: the magazine comes out only while it is up, and the gun fires only with it shut.
+    FeedCover cover;
     // A telescopic sight, in the gun frame from the muzzle: the eyepiece lens's centre and radius and the objective's
     // centre, on the scope's axis. The scope magnifies at the game's own zoom.
     bool scope=false;
@@ -109,6 +112,8 @@ struct WeaponFrame {
     bool hammer_down=false; // a revolver after a shot, until A cocks its hammer
     float mechanism_pull=0;
     float breech_open=0; // 0 closed to 1 fully open
+    float cover_open=0;  // a feed cover, 0 shut to 1 fully up
+    bool cover_held=false;
     HandShape left_shape=HandShape::Relaxed;
     float hand_closure=0,seating=0;
     bool magazine_guided=false,slide_grabbed=false;

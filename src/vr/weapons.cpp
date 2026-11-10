@@ -109,6 +109,17 @@ WeaponProfile Profile(const std::string& name) {
         // the pivot with the pistol offset, behind the visible magazine.
         p.item_from_hand.position={.035f,.065f,-.045f};
     }
+    if(code=="HVY") {
+        // The box is held as the native reload's left hand holds it, palm on its left face, sampled in the preview
+        // with the hand resting on the seated box and pushing a fresh one home: its pivot 7 cm below the wrist and
+        // 4.4 cm ahead, the hand rolled palm in. The pistol's grasp held it upright ahead of the fist, so it went in
+        // only with the controller held like a pistol under the box.
+        p.item_from_hand={{.3545f,.2758f,-.6082f,.6545f},{-.0035f,-.0732f,-.0443f},true};
+        // The feed cover (Heavy_Clip) turns about Heavy_Case's origin; the native reload lifts it 104 to 114 degrees.
+        auto& cover=p.cover;
+        cover.enabled=true;cover.bone="Heavy_Clip";
+        cover.hinge={0,.0583f,.2246f};cover.edge={-.0176f,.0511f,.407f};cover.swing=105/57.29578f;
+    }
     if(code=="AK1") {
         // Measured from BG1_AK1's native rig in the preview; the live rig report refines them.
         p.magazine={0,-.0507f,.2690f};p.mechanism={0,.0521f,.2859f};
@@ -288,6 +299,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // The rounds an opened cylinder still holds with its speedloader: shut again before it is tipped out, they are
     // loaded again; tipped out, they have gone back to the pouch.
     static int cylinder_rounds=0;
+    // A feed cover, 0 shut to 1 up; while the hand holds it, the angle it took hold at, less the cover's, and the
+    // hand's pose against the cover, as it is drawn carried with it.
+    static float cover=0,cover_grab=0;static bool cover_held=false,cover_lifted=false;static Pose cover_hand;
     // Interaction primitives own their state; it never outlives the weapon generation.
     // The suppressor in the left hand, held where the hand took hold of it, on the muzzle's path while
     // captured there; one just taken off is not fitted again until it has left the muzzle.
@@ -309,7 +323,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         support_pending=false;support_x=support_y=support_along=support_span=0;
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
         empty_reload=racking=pump_back=spent=hammer_down=leaving=suppressor_held=suppressor_leaving=false;held_rounds=-1;barrel_push=0;rehold=false;
-        p90_grasp={};p90_extraction_peak=-1;
+        p90_grasp={};p90_extraction_peak=-1;cover=0;cover_held=false;
         kick=kick_rate=0;steady_known=right_known=false;flick_steps=0;flick_roll=0;flick_age=flick_peak=flick_pause=flick_span=0;flick_still[0]=flick_still[1]=flick_wait=0;flick_noted=false;flick_short[0]=flick_short[1]={};cylinder_rounds=0;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=tracking.hands[0].grip.valid;
     }
@@ -385,18 +399,20 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(frame.magazine_dropping) frame.magazine=drop.pose;
         if(frame.phase!=ReloadPhase::Ready) hammer_down=false; // opened, a reloaded revolver is ready
         frame.hammer_down=hammer_down;
-        frame.can_fire=frame.phase==ReloadPhase::Ready && !(racking && frame.mechanism_pull>.1f) && !hammer_down; // out of battery
-        frame.dry=frame.manual && !spent && !racking && !hammer_down && (frame.phase!=ReloadPhase::Ready || ammo.loaded==0);
+        frame.cover_open=cover;frame.cover_held=cover_held;
+        bool cover_up=frame.profile.cover.enabled && cover>0; // no round reaches the chamber with the cover up
+        frame.can_fire=frame.phase==ReloadPhase::Ready && !(racking && frame.mechanism_pull>.1f) && !hammer_down && !cover_up; // out of battery
+        frame.dry=frame.manual && !spent && !racking && !hammer_down && (frame.phase!=ReloadPhase::Ready || ammo.loaded==0 || cover_up);
         // A pump is worked by the supporting hand, which keeps holding through the stroke, as it does while a
         // revolver's hammer is down.
         frame.two_handed=frame.two_handed && (frame.can_fire || hammer_down ||
             ((frame.profile.pump || frame.profile.bolt_action) && frame.phase==ReloadPhase::NeedsRack));
         frame.slide_grabbed=racking;
-        if(!gripped || racking || suppressor_held || frame.magazine_in_hand) support_pending=false;
+        if(!gripped || racking || suppressor_held || cover_held || frame.magazine_in_hand) support_pending=false;
         bool spas=frame.profile.spas_grasp.enabled;
         bool shell=spas || (frame.magazine_in_hand && frame.profile.loader==Loader::Tube);
         frame.left_shape=frame.magazine_in_hand || suppressor_held ? (shell ? HandShape::Shell:HandShape::Magazine):
-            racking ? (spas ? HandShape::Pump:HandShape::Slide):
+            racking || cover_held ? (spas ? HandShape::Pump:HandShape::Slide):
             frame.two_handed ? (spas ? HandShape::Pump:HandShape::Support):HandShape::Relaxed;
         float target=frame.left_shape==HandShape::Relaxed ? 0.f:1.f;
         if(tracking.active && tracking.focused) frame.hand_closure+=(target-frame.hand_closure)*std::min(1.f,dt*20.f);
@@ -425,7 +441,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(frame.profile.registered) {frame.aim.valid=false;frame.two_handed=false;}
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=false;
-        racking=pump_back=suppressor_held=support_pending=false;mechanics.rail={};frame.mechanism_pull=0;steady_known=right_known=false;return finish();
+        racking=pump_back=suppressor_held=support_pending=false;mechanics.rail={};frame.mechanism_pull=0;steady_known=right_known=false;
+        if(cover_held) {cover_held=false;cover=cover>frame.profile.cover.spring ? 1.f:0.f;} // let go, it springs up or drops shut
+        return finish();
     }
     const auto& right=tracking.hands[1];const auto& left=tracking.hands[0];
     Vec3 rail_hand=frame.profile.bolt_action ? SniperActionPoint(SniperGrasp{},left.grip):left.grip.position;
@@ -577,6 +595,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         const auto& profile=frame.profile;
         bool seated=frame.phase==ReloadPhase::Ready || (profile.bolt_action && frame.phase==ReloadPhase::NeedsRack);
         if(!profile.magazine_by_hand || !profile.socketed || !seated) return 1e9f;
+        if(profile.cover.enabled && cover<.5f) return 1e9f; // under a shut cover the box stays on
         if(p90.enabled) {
             float distance=P90MagazineDistance(p90,SocketPose(profile.feed,frame.aim,1),left.grip);
             return distance<p90.contact_radius ? distance:1e9f;
@@ -587,15 +606,24 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         }
         return (held.position-SocketPose(profile.feed,frame.aim,1).position).Length();
     };
-    // A hand taking hold nearer a slide or bolt, or the magazine, than the support palm works that instead.
+    // How far the fist is from a feed cover's rear half, where a fresh grip takes hold of it: nearer it than the
+    // magazine, and nearer than the bolt by a margin, as the bolt's grasp point lies inside the receiver under it.
+    auto cover_reach=[&] {
+        const auto& profile=frame.profile;const auto& c=profile.cover;
+        if(!c.enabled || !frame.manual || !left.grip.valid) return 1e9f;
+        float distance=CoverDistance(c,cover,CoverHandPoint(c,frame.aim,left.grip));
+        float bolt=profile.action ? ReadRail(profile.rail,frame.aim,rail_hand).distance:1e9f;
+        return distance<c.reach && distance+c.bolt_margin<bolt && distance<magazine_reach() ? distance:1e9f;
+    };
+    // A hand taking hold nearer a slide or bolt, the magazine or a feed cover than the support palm works that instead.
     auto nearer_action=[&](float to_support) {
         const auto& profile=frame.profile;
-        float magazine=magazine_reach();
+        float magazine=magazine_reach(),covered=cover_reach();
         bool bolt_nearer=p90.enabled ? P90BoltPriority(frame.aim,left.grip,profile.support_palm,profile.rail,to_support):
             ReadRail(profile.rail,frame.aim,rail_hand).distance<to_support;
         return (profile.socketed && profile.action && !profile.pump && !profile.breech &&
                 bolt_nearer) ||
-            (magazine<.07f && magazine<to_support);
+            (magazine<.07f && magazine<to_support) || covered<to_support;
     };
     // The suppressor: a fresh grip anywhere along the fitted tube, clear of the support palm and nearer the
     // tube than it or the gun's action or magazine, takes it off along the bore, and one on the chest takes it
@@ -730,7 +758,11 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             frame.left_hand={Multiply(frame.aim.rotation,{-.38268343f,0,0,.92387953f}),Attach(frame.aim,{{},support,true}).position,true};
         }
     }
-    if(!left.grip.valid) {racking=pump_back=support_pending=false;mechanics.rail={};frame.mechanism_pull=0;return finish();}
+    if(!left.grip.valid) {
+        racking=pump_back=support_pending=false;mechanics.rail={};frame.mechanism_pull=0;
+        if(cover_held) {cover_held=false;cover=cover>frame.profile.cover.spring ? 1.f:0.f;}
+        return finish();
+    }
     if(!frame.manual || ammo.capacity<1 || ammo.capacity>500) return finish();
     // The release-near-the-well path keeps its offsets relative to the right grip.
     if(frame.profile.registered) relative=Rotate(Conjugate(frame.aim.rotation),
@@ -739,6 +771,36 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     float well=(relative-profile.magazine).Length();
     float slide=(relative-profile.mechanism).Length();
     bool sniper_pending=profile.bolt_action && frame.phase==ReloadPhase::NeedsRack;
+    // A feed cover: a fresh grip on its rear half takes hold of it, and it turns about its hinge with the fist, the
+    // hand drawn carried with it. Let go past 30% of its swing, it springs up and stays; short of that, it drops
+    // shut. Pushed down within 8% of shut once it has been up, it latches and the hand comes off it.
+    if(profile.cover.enabled) {
+        const auto& c=profile.cover;
+        Vec3 point=CoverHandPoint(c,frame.aim,left.grip);
+        bool hand_free=!frame.two_handed && !racking && !suppressor_held &&
+            frame.phase!=ReloadPhase::FreshMagazine && frame.phase!=ReloadPhase::Seating;
+        if(!cover_held && grab && hand_free && cover_reach()<1e9f) {
+            cover_held=true;cover_lifted=cover>c.spring;cover_grab=CoverAngle(c,point)-cover*c.swing;
+            cover_hand=Relative(Attach(frame.aim,CoverTurn(c,cover)),left.grip);
+            grab=false;RequestHaptic(0,.2f,.025f);
+        }
+        if(cover_held && !grip) {
+            cover_held=false;
+            if(cover>c.spring) cover=1;
+            else {
+                if(cover_lifted || cover>c.latch) {frame.sounds|=SoundClose;RequestHaptic(0,.3f,.035f);}
+                cover=0;
+            }
+        } else if(cover_held) {
+            float was=cover;
+            cover=std::clamp((CoverAngle(c,point)-cover_grab)/c.swing,0.f,1.f);
+            if(cover>c.spring && was<=c.spring) {cover_lifted=true;RequestHaptic(0,.15f,.02f);}
+            if(cover_lifted && cover<c.latch) {
+                cover=0;cover_held=false;frame.sounds|=SoundClose;RequestHaptic(0,.4f,.04f);RequestHaptic(1,.3f,.04f);
+            }
+        }
+        if(cover_held) frame.left_hand=Attach(Attach(frame.aim,CoverTurn(c,cover)),cover_hand);
+    }
     if((frame.phase==ReloadPhase::Ready || sniper_pending) && (profile.loader==Loader::Magazine || profile.breech) && eject) {
         if(ammo.reserve+ammo.loaded<=65535) {
             empty_reload=ammo.loaded==0 || profile.breech || (profile.bolt_action && spent); // a spent case still needs the bolt
@@ -746,6 +808,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             frame.spent_in=profile.breech_swing!=0 || (profile.sliding_barrel && ammo.loaded==0);
             cylinder_rounds=profile.breech_swing!=0 ? ammo.loaded:0;
             ammo.reserve+=ammo.loaded;ammo.loaded=0; // retained rounds return to the pouch, once
+            if(profile.cover.enabled) {cover=1;cover_held=false;} // the box comes off from under the cover, which A opens
             frame.phase=ReloadPhase::Removed;frame.sounds|=SoundUnload;mechanics.rail={};racking=false;frame.mechanism_pull=0;
             if(profile.loader==Loader::Magazine && !profile.breech && profile.socketed) {
                 // Out of the well along its path, with a slight tumble.

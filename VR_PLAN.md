@@ -37,6 +37,7 @@ Standalone Quest execution, native macOS gameplay, full-body IK and general worl
 Needs the headset:
 - The heavy machine gun, BNS rifle, M16, Glock and MP5, which have no headset reports yet.
 - The latest fixes to the M9, grenade launcher, revolver and P90.
+- The heavy machine gun's feed cover and its box held from the side.
 - Recoil and smoothing feel.
 - The revolver flick, tipping its old speedloader out, and flicking the loaded cylinder shut.
 - Tipping the grenade launcher's fired shell out.

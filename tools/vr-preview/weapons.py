@@ -29,6 +29,11 @@ HOLD_CHECKS = ('BG1_MGN', 'BG1_RM1') # guns whose left wrist must not turn when 
 HOLD_TOLERANCE = 1.0      # degrees the wrist's bend from its forearm may change as it does
 BASE = (.18, 1.32, -.32)  # right controller for a relaxed aim straight ahead
 REST = (-.30, 1.15, -.15) # left controller out of the way
+# BG1_HVY's native reload, sampled in the preview: the left hand on the box (its pivot from the wrist), and on the feed
+# cover's rear edge (the edge from the wrist, and the hand's turn in the gun with the cover shut).
+BOX_HOLD = Pose((-.0035, -.0732, -.0443), (.3545, .2758, -.6082, .6545))
+COVER_HOLD = (.028, .037, -.062)
+COVER_TURN = (.5804, -.5761, -.3022, .4898)
 
 class Run:
     def __init__(self, preview, rng, out):
@@ -415,6 +420,7 @@ class Run:
         """Insert, then operate the action if the load needs it, or flick a cylinder shut (a breech always closes)."""
         s = self.insert(weapon, trial)
         if s.get('reload_phase') == 'operate slide / bolt': s = self.flick_shut(weapon) if s.flag('cylinder') else self.rack(weapon)
+        if s.flag('cover') and float(s.get('cover_open', 0)) > 0: s = self.close_cover(weapon)
         if s.flag('breech'): self.breech(weapon, self.p.step(), 'closed', 0)
         return s
 
@@ -524,7 +530,58 @@ class Run:
                        'support wins the centre and reaches up to 3 cm off it')
         self.relax()
 
+    def cover_hand(self, gun, point, grip):
+        """The left hand holding a gun-frame point at the cover's edge as the native reload does."""
+        rotation = qmul(gun.rotation, COVER_TURN)
+        return Hand(sub(gun.apply(point), qrot(rotation, COVER_HOLD)), rotation, grip=grip)
+
+    def lift_cover(self, weapon):
+        """Take the drawn cover by its rear edge and pull it up until it stands, following the edge as it turns."""
+        s = self.p.state(); gun = s.pose('drawn_aim'); edge = s.vec('drawn_cover'); target = add(edge, self.jitter(.015))
+        self.p.left = self.cover_hand(gun, target, 0); self.p.step(); self.p.left.grip = 1.0; s = self.p.step()
+        held = s.flag('cover_held')
+        for _ in range(10):
+            if float(s.get('cover_open', 0)) > .9: break
+            s = self.glide(self.cover_hand(gun, add(s.vec('drawn_cover'), (0, .05, -.01)), 1.0), self.p.right, steps=3)
+        self.p.left.grip = 0.0; s = self.p.step()
+        self.check(weapon, 'lift the cover', held and float(s['cover_open']) == 1 and s.vec('drawn_cover')[1] - edge[1] > .10,
+                   f"held {int(held)}; open {s['cover_open']}; drawn edge rose {(s.vec('drawn_cover')[1] - edge[1]) * 100:.1f} cm")
+        self.p.left = Hand(REST); return self.p.step()
+
+    def close_cover(self, weapon):
+        """Take the drawn raised cover by its edge and push it down past where it was drawn shut."""
+        s = self.p.state(); gun = s.pose('drawn_aim'); edge = s.vec('drawn_cover'); shut = self.cover_shut
+        self.p.left = self.cover_hand(gun, add(edge, self.jitter(.015)), 0); self.p.step(); self.p.left.grip = 1.0; s = self.p.step()
+        held = s.flag('cover_held')
+        for t in (.25, .5, .75, 1.0, 1.1):
+            s = self.glide(self.cover_hand(gun, add(scale(edge, 1 - t), scale(shut, t)), 1.0), self.p.right, steps=3)
+            if not s.flag('cover_held'): break
+        self.check(weapon, 'push the cover shut', held and float(s['cover_open']) == 0 and length(sub(s.vec('drawn_cover'), shut)) < .005,
+                   f"held {int(held)}; open {s['cover_open']}; drawn edge {length(sub(s.vec('drawn_cover'), shut)) * 100:.1f} cm from shut")
+        self.p.left = Hand(REST); return self.p.step()
+
+    def heavy_cover(self, weapon):
+        """The box stays on under the shut cover; with the cover lifted it comes out in the native hold and goes back."""
+        s = self.relax(); gun = s.pose('drawn_aim'); before = int(s['clip']); reserve = int(s['reserve'])
+        def box(grip):
+            hand = gun * Pose(add(s.vec('drawn_seat'), self.jitter(.02)), self.twist(15)) * BOX_HOLD.inverse()
+            return Hand(hand.position, hand.rotation, grip=grip)
+        self.p.left = box(0); self.p.step(); self.p.left.grip = 1.0; s = self.p.step()
+        self.check(weapon, 'box stays under the shut cover', s.get('reload_phase') == 'ready' and int(s['clip']) == before,
+                   f"{s.get('reload_phase')}, clip {s['clip']}")
+        self.relax(); self.lift_cover(weapon); self.p.snapshot(self.out / f'{weapon}-cover-up.bmp')
+        s = self.p.state(); self.p.left = box(0); self.p.step(); self.p.left.grip = 1.0; s = self.p.step()
+        self.check(weapon, 'pull the box from under the cover', s.get('reload_phase') == 'insert ammunition' and s['clip'] == '0' and
+                   not s.flag('two_handed'), f"{s.get('reload_phase')}, clip {s['clip']}")
+        hand = self.p.left.pose
+        self.p.left = Hand(add(hand.position, qrot(gun.rotation, (0, -.15, 0))), hand.rotation, grip=1.0); self.p.step()
+        self.p.snapshot(self.out / f'{weapon}-box-in-hand.bmp')
+        s = self.load(weapon, 'box pulled from under the cover')
+        self.check(weapon, 'the box keeps its rounds', int(s['clip']) == before and int(s['reserve']) == reserve,
+                   f"{s['clip']}+{s['reserve']} of {before}+{reserve}")
+
     def magazine(self, weapon):
+        if weapon == 'BG1_HVY': self.heavy_cover(weapon)
         if weapon == 'BG1_P90': self.p90_magazine(weapon); self.p90_charging_handle(weapon); self.p90_grip_choice(weapon)
         if weapon == 'BG1_MP1':
             s = self.relax(); gun = s.pose('drawn_aim'); before = int(s['clip']); reserve = int(s['reserve'])
@@ -765,6 +822,7 @@ class Run:
         if weapon == 'BG1_SNR': self.sniper_contacts(weapon)
         if weapon in IDLE_CHECKS: self.idle(weapon)
         s = self.p.state()
+        if s.flag('cover'): self.cover_shut = s.vec('drawn_cover')  # where the shut cover is drawn, for shutting it again
         if not s.flag('socketed'):
             self.info('loading', 'skipped: this weapon still loads by releasing the grip near the well'); return
         if s.flag('pump'): self.shotgun(weapon)
