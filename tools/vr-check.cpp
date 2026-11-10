@@ -570,6 +570,9 @@ static void CheckFeedCover() {
     auto rotation=vr::Multiply(gun.rotation,on_cover);
     const vr::Pose cover_hold=vr::Relative(gun,{rotation,vr::Attach(gun,{{},cover.edge,true}).position-vr::Rotate(rotation,cover.in_hand),true});
     auto on_edge=[&](float lifted) {return vr::Attach(vr::Attach(gun,vr::CoverTurn(cover,lifted)),cover_hold);};
+    // The same hold on the cover's rear end, above the pistol grip, nearest the player.
+    const vr::Pose rear_hold=vr::Relative(gun,{rotation,vr::Attach(gun,{{},cover.rear,true}).position-vr::Rotate(rotation,cover.in_hand),true});
+    auto on_rear=[&](float lifted) {return vr::Attach(vr::Attach(gun,vr::CoverTurn(cover,lifted)),rear_hold);};
 
     auto held=grab(carrying(1,{}));
     Require(!held.magazine_in_hand && ammo.loaded==60 && held.cover_open==0,"under the shut cover the box stays on");
@@ -578,6 +581,10 @@ static void CheckFeedCover() {
     held=grab({gun.rotation,vr::Attach(gun,{{},profile.rail.rest,true}).position,true});
     Require(held.slide_grabbed && !held.cover_held,"a hand at the bolt takes the bolt, not the cover");
     open();
+    held=grab(on_rear(0));left.grip=on_rear(.5f);held=tick();
+    Require(held.cover_held && std::fabs(held.cover_open-.5f)<.01f,"the cover's rear end, above the pistol grip, lifts it too");
+    left.grip=on_rear(.05f);held=tick();open();
+    Require(held.cover_open==0 && !held.cover_held,"pushed back down from its rear end, it latches shut");
     held=grab(on_edge(0));
     Require(held.cover_held && !held.slide_grabbed && !held.two_handed && held.left_shape==vr::HandShape::Slide,
         "the native hold on the cover's rear edge takes hold of the cover");

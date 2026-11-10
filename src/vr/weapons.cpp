@@ -115,11 +115,12 @@ WeaponProfile Profile(const std::string& name) {
         // 4.4 cm ahead, the hand rolled palm in. The pistol's grasp held it upright ahead of the fist, so it went in
         // only with the controller held like a pistol under the box.
         p.item_from_hand={{.3545f,.2758f,-.6082f,.6545f},{-.0035f,-.0732f,-.0443f},true};
-        // The feed cover (Heavy_Case) turns about its own origin, carrying Heavy_Clip at its rear edge; the native
-        // reload lifts it 104 to 114 degrees.
+        // The feed cover (Heavy_Case) turns about its own origin, carrying Heavy_Clip; the native reload lifts it 104
+        // to 114 degrees. Its back runs the receiver's length, to above the pistol grip, seen from above in the preview.
         auto& cover=p.cover;
         cover.enabled=true;cover.bone="Heavy_Case";cover.edge_bone="Heavy_Clip";
-        cover.hinge={0,.0583f,.2246f};cover.edge={-.0176f,.0511f,.407f};cover.swing=105/57.29578f;
+        cover.hinge={0,.0583f,.2246f};cover.edge={-.0176f,.0511f,.407f};cover.rear={0,.055f,.54f};
+        cover.swing=105/57.29578f;
     }
     if(code=="AK1") {
         // Measured from BG1_AK1's native rig in the preview; the live rig report refines them.
@@ -607,7 +608,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         }
         return (held.position-SocketPose(profile.feed,frame.aim,1).position).Length();
     };
-    // How far the fist is from a feed cover's rear half, where a fresh grip takes hold of it: nearer it than the
+    // How far the fist is from a feed cover's back, where a fresh grip takes hold of it: nearer it than the
     // magazine, and nearer than the bolt by a margin, as the bolt's grasp point lies inside the receiver under it.
     auto cover_reach=[&] {
         const auto& profile=frame.profile;const auto& c=profile.cover;
@@ -772,7 +773,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     float well=(relative-profile.magazine).Length();
     float slide=(relative-profile.mechanism).Length();
     bool sniper_pending=profile.bolt_action && frame.phase==ReloadPhase::NeedsRack;
-    // A feed cover: a fresh grip on its rear half takes hold of it, and it turns about its hinge with the fist, the
+    // A feed cover: a fresh grip on its back takes hold of it, and it turns about its hinge with the fist, the
     // hand drawn carried with it. Let go past 30% of its swing, it springs up and stays; short of that, it drops
     // shut. Pushed down within 8% of shut once it has been up, it latches and the hand comes off it.
     if(profile.cover.enabled) {
