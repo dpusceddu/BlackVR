@@ -79,9 +79,10 @@ WeaponProfile Profile(const std::string& name) {
     // turned right (tools/vr-preview/mesh.py).
     if(code=="SNR") p.open_part=0;
     // The heavy machine gun's gun part, the first of two, is open on its right: from there the wall shows through the
-    // receiver and grip, and through the box's missing right face into it (seen in the preview). The box spans 7.1 cm
-    // left of its origin to 2.7 cm right (tools/vr-preview/mesh.py), so its middle is 2.2 cm left.
-    if(code=="HVY") {p.open_part=0;p.mirror_magazine=true;p.magazine_middle={-.022f,0,0};}
+    // receiver and grip (seen in the preview). Its box has both sides but no front end: its triangles face 63 cm2
+    // back and 4 forward. Its middle, seen from the side in the preview, is 6.5 cm ahead of the seated origin the rig
+    // reports: a plane 20 cm ahead drew the copy 28 cm ahead of the box.
+    if(code=="HVY") {p.open_part=0;p.mirror_magazine=true;p.magazine_middle={0,0,-.065f};p.magazine_axis={0,0,1};}
     if(code=="SNR") p.eject_right=true;
     // The AK's gun part, the second of the mesh's two (the arms are the first), is drawn mirrored, its cases thrown
     // from the mirrored port.
@@ -255,7 +256,7 @@ OpenSide OpenSidePlane(const WeaponFrame& weapon) {
         auto item=shown==AmmoPresentation::Held ? weapon.magazine:seated;
         auto turn=Multiply(item.rotation,Conjugate(seated.rotation));
         side.magazine_point=item.position+Rotate(turn,Rotate(gun.rotation,weapon.profile.magazine_middle));
-        side.magazine_normal=Rotate(turn,side.normal);
+        side.magazine_normal=Rotate(turn,Rotate(gun.rotation,weapon.profile.magazine_axis));
         side.magazine_valid=true;
     }
     return side;
