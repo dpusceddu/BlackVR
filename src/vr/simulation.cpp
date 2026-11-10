@@ -11,6 +11,8 @@ namespace {
 // A hand turning to its new rotation over `seconds`, sampled each frame, so a script can make a quick turn (a flick)
 // that the 10 Hz file alone would only show as a jump
 struct Turning {Quat from,to;std::chrono::steady_clock::time_point start;float seconds=0;};
+// And moving to its new position over `seconds`, at an even speed, for a quick move such as a punch
+struct Moving {Vec3 from,to;std::chrono::steady_clock::time_point start;float seconds=0;};
 Quat Between(Quat a,Quat b,float t) {
     float dot=a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w;
     if(dot<0) {b={-b.x,-b.y,-b.z,-b.w};dot=-dot;}
@@ -30,7 +32,7 @@ void SimulateTracking() {
     static const char* file=std::getenv("BLACK_VR_POSES");
     static auto next=std::chrono::steady_clock::time_point{};
     static std::filesystem::file_time_type modified{};
-    static Turning turning[2];
+    static Turning turning[2];static Moving moving[2];
     auto now=std::chrono::steady_clock::now();
     if(file && *file && now>=next) {
         next=now+std::chrono::milliseconds(100);
@@ -56,10 +58,12 @@ void SimulateTracking() {
                 pose("head",tracking.head);
                 for(int i=0;i<2;i++) {
                     const char* name=i ? "right" : "left";auto t=table[name];auto& hand=tracking.hands[i];
-                    Quat was=hand.grip.rotation;
+                    Quat was=hand.grip.rotation;Vec3 was_at=hand.grip.position;
                     pose(name,hand.grip);hand.aim=hand.grip;
                     // turn_seconds eases the hand to its new rotation from where it is
                     turning[i]={was,hand.grip.rotation,now,t["turn_seconds"].value_or(0.f)};
+                    // move_seconds eases it to its new position from where it is
+                    moving[i]={was_at,hand.grip.position,now,t["move_seconds"].value_or(0.f)};
                     hand.squeeze=t["grip"].value_or(0.f);hand.trigger=t["trigger"].value_or(0.f);
                     hand.primary=t["primary"].value_or(false);hand.secondary=t["secondary"].value_or(false);
                     hand.menu=t["menu"].value_or(false);hand.stick_click=t["stick_click"].value_or(false);
@@ -73,6 +77,11 @@ void SimulateTracking() {
         float t=std::min(1.f,std::chrono::duration<float>(now-turning[i].start).count()/turning[i].seconds);
         tracking.hands[i].grip.rotation=tracking.hands[i].aim.rotation=Between(turning[i].from,turning[i].to,t);
         if(t>=1) turning[i].seconds=0;
+    }
+    for(int i=0;i<2;i++) if(moving[i].seconds>0) {
+        float t=std::min(1.f,std::chrono::duration<float>(now-moving[i].start).count()/moving[i].seconds);
+        tracking.hands[i].grip.position=tracking.hands[i].aim.position=moving[i].from+(moving[i].to-moving[i].from)*t;
+        if(t>=1) moving[i].seconds=0;
     }
     tracking.serial++;tracking.display_seconds=std::chrono::duration<double>(now.time_since_epoch()).count();
     tracking.eye_height=tracking.head.valid ? tracking.head.position.y:-1.f; // preview positions stand on the floor
