@@ -78,6 +78,7 @@ WeaponProfile Profile(const std::string& name) {
     // Its gun part, the first of the mesh's two (the arms are the second), has 946 cm2 of faces turned left and 163
     // turned right (tools/vr-preview/mesh.py).
     if(code=="SNR") p.open_part=0;
+    if(code=="SNR") p.eject_right=true;
     // Socketed loading and rail actions.
     // The authored pistol is braced below and beside its grip, where the left hand cups the right's fingers.
     if(p.pistol_grasp.enabled) {p.socketed=p.action=true;p.feed=PistolWell();p.rail=PistolSlide();p.support_palm={-.05f,-.05f,0};}

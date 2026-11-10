@@ -1027,34 +1027,51 @@ X86_FUNC(sub_0014D600) {
 // The world's effects (0x2D1990, +0x506D0) throw a round or spent shell out of the held weapon's
 // action through sub_00162FE0, from the ejection locator (anim+0x48), read once on entry: its first
 // matrix, in the first-person frame, where the native gun would be (its world matrix is at +0x40, as
-// the muzzle locator's). MoveEjector points anim+0x48 at a copy whose matrix takes the move VrOntoGun
-// gives the muzzle, carried into that frame, so the shell leaves the tracked gun; it returns the
-// native locator for PutBackEjector, or 0 when nothing was moved (no tracked gun).
-static uint32_t MoveEjector(uint32_t player) {
+// the muzzle locator's). The shell starts at the matrix's origin and is drawn turned as it is. Its
+// speed is the weapon type's data: +0x5C along z×up, level across the bore (negative to the gun's
+// left), +0x60 square to both and +0x64 along z, the third row, which points down the bore.
+// MoveEjector points anim+0x48 at a copy whose matrix takes the move VrOntoGun gives the muzzle,
+// carried into that frame, so the shell leaves the tracked gun; nothing is moved without a tracked gun.
+// A gun that throws to the right (eject_right) has the copy's origin mirrored across the bore, the
+// locator's x being the gun's, and +0x5C negated until PutBackEjector.
+struct Ejector {uint32_t native=0,data=0;};
+static Ejector MoveEjector(uint32_t player) {
     static const uint32_t moved=mem::AllocSystem(0x80,16);
-    uint32_t anim=player ? R32(player+0x328):0,native=anim ? R32(anim+0x48):0;
+    uint32_t anim=player ? R32(player+0x328):0,native=anim ? R32(anim+0x48):0,muzzle=anim ? R32(anim+0x44):0;
     vr::Matrix world_inverse;
-    if(!native || !vr::Inverse(ReadMatrix(native+0x40),world_inverse)) return 0;
+    if(!native || !muzzle || !vr::Inverse(ReadMatrix(native+0x40),world_inverse)) return {};
     std::memcpy(HostPtr(moved),HostPtr(native),0x80);
-    if(!VrOntoGun(player,moved+0x40,true)) return 0;
-    auto frame=vr::Product(vr::Product(ReadMatrix(moved+0x40),world_inverse),ReadMatrix(native));
+    if(!VrOntoGun(player,moved+0x40,true)) return {};
+    auto local=ReadMatrix(native);
+    auto frame=vr::Product(vr::Product(ReadMatrix(moved+0x40),world_inverse),local);
+    Ejector ejector{native,0};
+    uint32_t weapon=R32(player+0x29C),entry=weapon ? R32(weapon+0xE8):0;
+    if(vr::ReadWeapon().profile.eject_right && entry && (ejector.data=R32(entry+0x10))) {
+        // The bore across the locator's x, from its origin; the native frames, as the muzzle's is not moved.
+        float bore=0;
+        for(int i=0;i<3;i++) bore+=(G<float>(muzzle+48+i*4)-local.m[12+i])*local.m[i];
+        for(int i=0;i<3;i++) frame.m[12+i]+=2*bore*frame.m[i];
+        G<float>(ejector.data+0x5C)=-G<float>(ejector.data+0x5C);
+    }
     float* v=&G<float>(moved);
     for(int row=0;row<4;row++) for(int column=0;column<3;column++) v[row*4+column]=frame.m[row*4+column]; // W lanes kept
     W32(anim+0x48,moved);
-    return native;
+    return ejector;
 }
-static void PutBackEjector(uint32_t player,uint32_t native) {
-    if(native) W32(R32(player+0x328)+0x48,native);
+static void PutBackEjector(uint32_t player,const Ejector& ejector) {
+    if(!ejector.native) return;
+    W32(R32(player+0x328)+0x48,ejector.native);
+    if(ejector.data) G<float>(ejector.data+0x5C)=-G<float>(ejector.data+0x5C);
 }
 // Throws one out as SHELL EJECT does: the player, the weapon type's data and 0, for weapons whose
 // data marks them as ejecting (+0x6C).
 static void ThrowOut(X86Context& ctx,uint32_t player,uint32_t weapon) {
     uint32_t entry=R32(weapon+0xE8),data=entry ? R32(entry+0x10):0,effects=R32(0x2D1990);
     if(!data || !effects || !G<uint8_t>(data+0x6C)) return;
-    uint32_t native=MoveEjector(player);
+    auto ejector=MoveEjector(player);
     uint32_t ecx=ctx.ecx;ctx.ecx=effects+0x506D0;
     CallGuest(ctx,0x162FE0,{player,data,0});ctx.ecx=ecx;
-    PutBackEjector(player,native);
+    PutBackEjector(player,ejector);
 }
 
 X86_EXTERN_FUNC(__imp__sub_001E8830);
@@ -1065,9 +1082,9 @@ X86_FUNC(sub_001E8830) {
     // SHELL EJECT and 0xA5ABBB58 throw from the ejection locator at 0x1E8A94, as ThrowOut does: a
     // self-loading gun's shot throws its case from the tracked gun, like a hand-worked action.
     bool ejects=high==0xB76B1021u && (low==0xB22EDCC0u || low==0xA5ABBB58u);
-    uint32_t native=ejects ? MoveEjector(player):0;
+    auto ejector=ejects ? MoveEjector(player):Ejector{};
     __imp__sub_001E8830(ctx,base);
-    PutBackEjector(player,native);
+    PutBackEjector(player,ejector);
 }
 
 // The game fits and takes off a suppressor in its first-person animation events (sub_001E8830:

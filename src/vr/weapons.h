@@ -72,6 +72,8 @@ struct WeaponProfile {
     Vec3 eyepiece,objective;float eyepiece_radius=0;
     // The first-person mesh's part (one draw) that has faces only on the gun's left side, -1 none
     int open_part=-1;
+    // The game throws this gun's cases out of its left side; VR throws them from the mirrored point on the right.
+    bool eject_right=false;
 };
 WeaponProfile Profile(const std::string& name);
 // Take registered palms. An authored support grasp follows the rear palm; otherwise a native support

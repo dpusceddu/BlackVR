@@ -854,6 +854,8 @@ static void CheckEmptySwitchKeepsSeat() {
 static void CheckSniperEveryShot() {
     checking="sniper bolt after every shot";
     Require(vr::Profile("BG1_SNR").bolt_action,"the sniper rifle cycles by hand after each shot");
+    Require(vr::Profile("BG1_SNR").eject_right && !vr::Profile("BG1_SMG").eject_right && !vr::Profile("BG1_AK1").eject_right,
+        "only the sniper rifle has its cases thrown out of the right side");
     for(auto name:{"BG1_AK1","BG1_MP1","BG1_P90","BG1_SMG","BG1_SHG"})
         Require(!vr::Profile(name).bolt_action,"other weapons keep their existing cycling rules");
     vr::Tracking t;t.active=t.focused=true;t.head={{},{0,1.65f,0},true};
