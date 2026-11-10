@@ -115,6 +115,9 @@ WeaponProfile Profile(const std::string& name) {
         // 4.4 cm ahead, the hand rolled palm in. The pistol's grasp held it upright ahead of the fist, so it went in
         // only with the controller held like a pistol under the box.
         p.item_from_hand={{.3545f,.2758f,-.6082f,.6545f},{-.0035f,-.0732f,-.0443f},true};
+        // The box is caught well short of its seat and wide of it, tilted up to 60 degrees and turned up to 90, as
+        // it is brought up from under the gun where the left hand cannot see it; the path lines it up.
+        p.feed.capture_before=.07f;p.feed.capture_radius=.07f;p.feed.overshoot=.06f;p.feed.capture_cos=.5f;p.feed.key_cos=0;
         // The feed cover (Heavy_Case) turns about its own origin, carrying Heavy_Clip; the native reload lifts it 104
         // to 114 degrees. Its back runs the receiver's length, to above the pistol grip, seen from above in the preview.
         auto& cover=p.cover;

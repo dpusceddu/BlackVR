@@ -607,6 +607,20 @@ static void CheckFeedCover() {
             "pushed back up its well in the same hold, it brings back its rounds, and the cover stays up");
         open();
     }
+    // Pulled well clear, the box is caught again 6 cm short of its well, 5 cm to the side and tilted 40 degrees, as
+    // it comes up unseen under the gun, and pushed home.
+    auto beside=[&](float depth,vr::Quat turn) {
+        auto hand=carrying(depth,turn);hand.position=hand.position+vr::Rotate(gun.rotation,{.05f,0,0});return hand;
+    };
+    const auto tilt=Turn({1,0,0},.7f);
+    grab(carrying(1,{}));left.grip=carrying(-.6f,{});tick();left.grip=carrying(-3,{});held=tick();
+    Require(held.phase==vr::ReloadPhase::FreshMagazine && !held.magazine_guided,"pulled 15 cm down, the box is clear of its well");
+    left.grip=beside(-1.2f,tilt);held=tick();
+    Require(held.magazine_guided,"brought up short of its well, wide and tilted, the box is caught");
+    for(float depth:{-.6f,.2f,.6f,1.1f}) {left.grip=beside(depth,tilt);tick();}
+    for(int i=0;i<4;i++) tick();
+    Require(ammo.loaded==60 && vr::ReadWeapon().phase==vr::ReloadPhase::Ready,"and pushed up, it goes home");
+    open();
     Require(std::string(vr::ReloadHint(vr::ReadWeapon()) ? vr::ReloadHint(vr::ReadWeapon()):"")=="CLOSE THE COVER",
         "a loaded gun with its cover up asks for it to be shut");
     // Dropped short of 30% of its swing it falls shut; pushed down within 8% it latches.

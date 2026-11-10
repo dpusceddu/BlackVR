@@ -200,7 +200,7 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
 | `BG1_MP1` | Curved magazine grasp: the rear half of the body, 5.5 cm below and 3.5 cm ahead of its seated pivot, lies in the fist. The attachment places the hand 3.4 cm forward and 4.7 cm down from the borrowed pistol grasp. Pickup still uses the carried-pivot distance and the existing insertion socket. |
 | `BG1_SM3` | Native support hand under the receiver, 11 cm ahead (`native_reach` 10 cm). Comes suppressed. |
 | `BG1_AK1`, `BG1_SNR`, `BG1_HVY`, `BG1_P90`, `BG1_MP1`, `BG1_ASR` | Magazine by hand. The AK's `Bullets` bone travels with its magazine. |
-| `BG1_HVY` | Box on the lower left (seat `0, −0.0895, 0.3316`, straight up 5 cm), held from its left side; feed cover over the receiver, lifted before the box comes out. Its belt bones (`Heavy_Bullet1`–`4`) travel with the box. |
+| `BG1_HVY` | Box on the lower left (seat `0, −0.0895, 0.3316`, straight up 5 cm), held from its left side and caught 7 cm short of its well, 7 cm aside, tilted 60 degrees or turned 90; feed cover over the receiver, lifted before the box comes out. Its belt bones (`Heavy_Bullet1`–`4`) travel with the box. |
 | Others | Rig-seated socket and bolt rail with no weapon-specific geometry. |
 
 Every first-person gun is kept in each level folder that uses it (`levels/level_NN/fpguns`). Black serves a gun missing from the current level from any folder that has it, so all 17 can be given anywhere.
