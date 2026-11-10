@@ -2105,7 +2105,7 @@ static void CheckPunch() {
         int count=0;
         for(float t=0;t<seconds;t+=dt) {
             grip.position=grip.position+velocity*dt;vr::Punch punch;
-            if(d.Update(grip,fist,dt,punch)) {count++;if(landed) *landed=punch;}
+            if(d.Update(grip,grip,fist,dt,punch)) {count++;if(landed) *landed=punch;}
         }
         return count;
     };
@@ -2123,7 +2123,7 @@ static void CheckPunch() {
     Require(swing(d,grip,{4,0,0},.12f,true)==0,"swinging it sideways doesn't punch");
     Require(swing(d,grip,{0,0,-2},.3f,true)==0,"reaching at 2 m/s doesn't punch");
     still(d,grip,.5f);
-    vr::Punch jump;grip.position.z-=.2f;Require(!d.Update(grip,true,dt,jump),"a controller that jumps in one update doesn't punch");
+    vr::Punch jump;grip.position.z-=.2f;Require(!d.Update(grip,grip,true,dt,jump),"a controller that jumps in one update doesn't punch");
     still(d,grip,.5f);
     Require(swing(d,grip,{0,0,-4},.35f,true)==1,"a long swing lands once");
     Require(swing(d,grip,{0,0,-4},.12f,true)==0,"a fist still moving fast doesn't land again");
@@ -2135,10 +2135,26 @@ static void CheckPunch() {
     Require(swing(d,grip,{0,0,-4},.12f,true)==1,"a second jab once the hand has slowed and 0.4 s passed lands");
     vr::Pose turned{Turn({0,1,0},.5f),{-.2f,1.3f,-.2f},true};still(d,turned,.5f);
     Require(swing(d,turned,vr::Rotate(turned.rotation,{0,0,-5}),.12f,true)==1,"a fist turned 29 degrees punches its own way");
+    // A real controller's grip runs across the fist, little finger to thumb; its aim runs along the forearm.
+    {
+        vr::PunchDetector across;vr::Pose grip{Turn({0,1,0},1.5707964f),{-.2f,1.3f,-.2f},true},aim{{},grip.position,true};
+        int landed=0;vr::Punch p;
+        for(int i=0;i<40;i++) {aim.position=grip.position;landed+=across.Update(grip,aim,true,dt,p);}
+        for(int i=0;i<9;i++) {grip.position.z-=4*dt;landed+=across.Update(grip,aim,true,dt,p);}
+        Require(landed==1,"a jab along the aim punches, wherever the grip's own axes point");
+        vr::MissedPunch miss;
+        for(int i=0;i<40;i++) across.Update(grip,aim,true,dt,p);
+        Require(!across.Missed(miss),"a punch that landed reports no miss");
+        for(int i=0;i<9;i++) {grip.position.x+=4*dt;across.Update(grip,aim,true,dt,p);}
+        for(int i=0;i<40;i++) across.Update(grip,aim,true,dt,p);
+        Require(across.Missed(miss) && miss.speed>3.9f && std::fabs(miss.degrees-90)<1,"a fast sideways swing reports its miss");
+        Require(!across.Missed(miss),"once");
+        Require(!across.Update(grip,aim,true,0,p) && !across.Update(grip,aim,true,0,p),"a repeated sample is skipped");
+    }
     // Through UpdateWeapon: a free fist punches; the same fist bracing the gun doesn't.
     vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
     auto& right=tracking.hands[1];auto& left=tracking.hands[0];
-    right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1.2f,-.15f},true};
+    right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.aim=left.grip={{},{-.3f,1.2f,-.15f},true};
     vr::Ammunition ammo{30,60,30};
     auto tick=[&] {tracking.display_seconds+=dt;return vr::UpdateWeapon(107,"BG1_AK1",tracking,ammo);};
     auto first=tick();for(int i=0;i<20;i++) tick();

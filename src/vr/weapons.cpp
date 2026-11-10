@@ -455,7 +455,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         const auto& fist=tracking.hands[0];
         bool free_fist=tracking.active && tracking.focused && fist.squeeze>.65f && frame.left_shape==HandShape::Relaxed &&
             !frame.magazine_guided;
-        if(punches.Update(fist.grip,free_fist,dt,punch)) punch_count++;
+        if(punches.Update(fist.grip,fist.aim,free_fist,dt,punch)) punch_count++;
+        if(MissedPunch miss;punches.Missed(miss))
+            LOGR("VR punch missed: closed fist at %.1f m/s, at best %.0f degrees off its aim",miss.speed,miss.degrees);
         frame.punch=punch;frame.punches=punch_count;
         float target=frame.left_shape==HandShape::Relaxed ? 0.f:1.f;
         if(tracking.active && tracking.focused) frame.hand_closure+=(target-frame.hand_closure)*std::min(1.f,dt*20.f);
