@@ -115,9 +115,10 @@ WeaponProfile Profile(const std::string& name) {
         // 4.4 cm ahead, the hand rolled palm in. The pistol's grasp held it upright ahead of the fist, so it went in
         // only with the controller held like a pistol under the box.
         p.item_from_hand={{.3545f,.2758f,-.6082f,.6545f},{-.0035f,-.0732f,-.0443f},true};
-        // The feed cover (Heavy_Clip) turns about Heavy_Case's origin; the native reload lifts it 104 to 114 degrees.
+        // The feed cover (Heavy_Case) turns about its own origin, carrying Heavy_Clip at its rear edge; the native
+        // reload lifts it 104 to 114 degrees.
         auto& cover=p.cover;
-        cover.enabled=true;cover.bone="Heavy_Clip";
+        cover.enabled=true;cover.bone="Heavy_Case";cover.edge_bone="Heavy_Clip";
         cover.hinge={0,.0583f,.2246f};cover.edge={-.0176f,.0511f,.407f};cover.swing=105/57.29578f;
     }
     if(code=="AK1") {

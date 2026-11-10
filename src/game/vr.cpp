@@ -664,7 +664,7 @@ void VrRig(bool begin) {
         const auto& name=bone_names[i];
         bool crane=crane_bone(name);
         if(indices[i]>=count && !(crane && mem::IsCommitted(palettes[0]+indices[i]*64+63) && mem::IsCommitted(palettes[1]+indices[i]*64+63))) continue;
-        bool magazine=ammo_bone(name),slide=slide_bone(name),cover=cover_turned && name==profile.cover.bone;
+        bool magazine=ammo_bone(name),slide=slide_bone(name),cover=cover_turned && (name==profile.cover.bone || name==profile.cover.edge_bone);
         int hand=name.find("_lft")!=std::string::npos || name=="Joint_wrist_twist" ? 0:name.find("_rt")!=std::string::npos ? 1:-1;
         int part=name.find("Shoulder")!=std::string::npos ? 0:name.find("Elbow")!=std::string::npos || name=="Joint_wrist_twist" ? 1:2;
         // A part the native rig parks out of its camera's sight hangs about 30 cm below the gun, in view in
@@ -757,7 +757,7 @@ void VrRig(bool begin) {
         drawn.breech=profile.breech_swing ? std::acos(std::clamp(vr::Dot(y,breech_y),-1.f,1.f))/profile.breech_swing:
             vr::Dot(local(breech_bone)-breech_at,profile.breech_shift)/vr::Dot(profile.breech_shift,profile.breech_shift);
     }
-    if(profile.cover.enabled) for(uint32_t i=0;i<count;i++) if(drawn_bone(int(i)) && bone_names[i]==profile.cover.bone) {
+    if(profile.cover.enabled) for(uint32_t i=0;i<count;i++) if(drawn_bone(int(i)) && bone_names[i]==profile.cover.edge_bone) {
         drawn.cover=true;drawn.cover_at=local(int(i));
     }
     for(uint32_t i=0;i<count;i++) if(indices[i]<count && ammo_bone(bone_names[i])) drawn.ammo+=(drawn.ammo.empty() ? "":",")+bone_names[i];

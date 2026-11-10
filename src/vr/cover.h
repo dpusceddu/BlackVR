@@ -3,11 +3,11 @@
 
 namespace vr {
 // A feed cover over the receiver (BG1_HVY), in the gun frame. It hinges across the gun at its front, along the gun's
-// X, and the left hand lifts it by its rear edge. Measured from the native reload in the preview: Heavy_Clip turns
-// about Heavy_Case's origin, its rear edge 18 cm behind it, through up to 114 degrees.
+// X, and the left hand lifts it by its rear edge. Measured from the native reload in the preview: the cover
+// (Heavy_Case) turns about its own origin, carrying Heavy_Clip at its rear edge 18 cm behind, through up to 114 degrees.
 struct FeedCover {
     bool enabled=false;
-    const char* bone=nullptr; // the cover's bone in the first-person rig
+    const char* bone=nullptr,*edge_bone=nullptr; // the cover's bone in the first-person rig, and the part at its rear edge
     Vec3 hinge,edge;          // a point on the hinge line and the shut cover's rear edge
     float swing=0;            // radians from shut to fully up
     // Where the native reload's left hand holds the rear edge, from the left grip: in the fist, 6 cm ahead.
