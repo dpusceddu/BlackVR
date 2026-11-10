@@ -31,7 +31,7 @@ BASE = (.18, 1.32, -.32)  # right controller for a relaxed aim straight ahead
 REST = (-.30, 1.15, -.15) # left controller out of the way
 # BG1_HVY's native reload, sampled in the preview: the left hand on the box (its pivot from the wrist), and on the feed
 # cover's rear edge (the edge from the wrist, and the hand's turn in the gun with the cover shut).
-BOX_HOLD = Pose((-.0035, -.0732, -.0443), (.3545, .2758, -.6082, .6545))
+BOX_HOLD = Pose((.11, -.033, .01))
 COVER_HOLD = (.028, .037, -.062)
 COVER_TURN = (.5804, -.5761, -.3022, .4898)
 

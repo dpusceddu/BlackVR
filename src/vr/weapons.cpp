@@ -119,11 +119,11 @@ WeaponProfile Profile(const std::string& name) {
         p.item_from_hand.position={.035f,.065f,-.045f};
     }
     if(code=="HVY") {
-        // The box is held as the native reload's left hand holds it, palm on its left face, sampled in the preview
-        // with the hand resting on the seated box and pushing a fresh one home: its pivot 7 cm below the wrist and
-        // 4.4 cm ahead, the hand rolled palm in. The pistol's grasp held it upright ahead of the fist, so it went in
-        // only with the controller held like a pistol under the box.
-        p.item_from_hand={{.3545f,.2758f,-.6082f,.6545f},{-.0035f,-.0732f,-.0443f},true};
+        // The box is held by its left face, square to the controller: the palm faces it, the fingers run along that
+        // face and hook round its front edge. The native reload's hold, rolled palm up under the box, pressed the palm
+        // into its bottom. Its pivot is 11 cm out from the palm and 3.3 cm below it, and 1 cm back, where in the
+        // preview the fingertips close on the front edge rather than in the air ahead of it.
+        p.item_from_hand={{0,0,0,1},{.11f,-.033f,.01f},true};
         // A fist closed beside the 10 cm box pressed its knuckles into it, and its belt rode 10 cm off on the back of
         // the hand. The hand lies along the box's side instead, and the belt, fed in only after a box goes in in the
         // native reload, isn't drawn out of the gun.
