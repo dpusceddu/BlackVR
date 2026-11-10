@@ -124,9 +124,16 @@ WeaponProfile Profile(const std::string& name) {
         // 4.4 cm ahead, the hand rolled palm in. The pistol's grasp held it upright ahead of the fist, so it went in
         // only with the controller held like a pistol under the box.
         p.item_from_hand={{.3545f,.2758f,-.6082f,.6545f},{-.0035f,-.0732f,-.0443f},true};
+        // A fist closed beside the 10 cm box pressed its knuckles into it, and its belt rode 10 cm off on the back of
+        // the hand. The hand lies along the box's side instead, and the belt, fed in only after a box goes in in the
+        // native reload, isn't drawn out of the gun.
+        p.magazine_shape=HandShape::Box;p.belt_in_gun=true;
         // The box is caught well short of its seat and wide of it, tilted up to 60 degrees and turned up to 90, as
         // it is brought up from under the gun where the left hand cannot see it; the path lines it up.
         p.feed.capture_before=.07f;p.feed.capture_radius=.07f;p.feed.overshoot=.06f;p.feed.capture_cos=.5f;p.feed.key_cos=0;
+        // The rig's seat fills in only the path's positions. Left unmarked, a caught box's pose was invalid, and the
+        // native rig drew it seated while the hand stayed short of the well.
+        p.feed.open.valid=p.feed.seated.valid=true;
         // The feed cover (Heavy_Case) turns about its own origin, carrying Heavy_Clip; the native reload lifts it 104
         // to 114 degrees. Its back runs the receiver's length, to above the pistol grip, seen from above in the preview.
         auto& cover=p.cover;
@@ -251,13 +258,12 @@ OpenSide OpenSidePlane(const WeaponFrame& weapon) {
     // The magazine is drawn turned from its seat to its pose in the hand or falling, carrying its middle plane.
     auto shown=PresentAmmo(weapon);
     if(weapon.profile.mirror_magazine && shown!=AmmoPresentation::Hidden) {
-        // A seat from the rig fills in only the socket's positions, and the poses on its path are never marked valid.
-        auto seated=Attach(gun,{weapon.profile.feed.seated.rotation,weapon.profile.feed.seated.position,true});
+        auto seated=Attach(gun,weapon.profile.feed.seated);
         auto item=shown==AmmoPresentation::Held ? weapon.magazine:seated;
         auto turn=Multiply(item.rotation,Conjugate(seated.rotation));
         side.magazine_point=item.position+Rotate(turn,Rotate(gun.rotation,weapon.profile.magazine_middle));
         side.magazine_normal=Rotate(turn,Rotate(gun.rotation,weapon.profile.magazine_axis));
-        side.magazine_valid=true;
+        side.magazine_valid=item.valid;
     }
     return side;
 }
@@ -439,7 +445,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(!gripped || racking || suppressor_held || cover_held || frame.magazine_in_hand) support_pending=false;
         bool spas=frame.profile.spas_grasp.enabled;
         bool shell=spas || (frame.magazine_in_hand && frame.profile.loader==Loader::Tube);
-        frame.left_shape=frame.magazine_in_hand || suppressor_held ? (shell ? HandShape::Shell:HandShape::Magazine):
+        frame.left_shape=frame.magazine_in_hand || suppressor_held ? (shell ? HandShape::Shell:
+                frame.magazine_in_hand ? frame.profile.magazine_shape:HandShape::Magazine):
             racking || cover_held ? (spas ? HandShape::Pump:HandShape::Slide):
             frame.two_handed ? (spas ? HandShape::Pump:HandShape::Support):HandShape::Relaxed;
         float target=frame.left_shape==HandShape::Relaxed ? 0.f:1.f;

@@ -557,7 +557,7 @@ static void CheckFeedCover() {
     auto ready=tick();const auto profile=ready.profile;const auto gun=ready.aim;const auto& cover=profile.cover;
     Require(cover.enabled && ready.can_fire && !ready.dry && ready.cover_open==0,"the gun is drawn with its cover shut, ready to fire");
     // Its open right side is drawn as the left's mirror image, the seated box mirrored front to back across its middle.
-    const auto seated_side=vr::OpenSidePlane(ready);const vr::Pose seated_box{vr::SocketPose(profile.feed,gun,1).rotation,vr::SocketPose(profile.feed,gun,1).position,true};
+    const auto seated_side=vr::OpenSidePlane(ready);const auto seated_box=vr::SocketPose(profile.feed,gun,1);
     const auto box_middle=vr::Relative(seated_box,{{},seated_side.magazine_point,true}).position;
     Require(seated_side.valid && !seated_side.replace && seated_side.magazine_valid &&
         (seated_side.magazine_point-vr::Attach(gun,{{},profile.feed.seated.position+profile.magazine_middle,true}).position).Length()<1e-4f &&
@@ -629,6 +629,9 @@ static void CheckFeedCover() {
     Require(held.phase==vr::ReloadPhase::FreshMagazine && !held.magazine_guided,"pulled 15 cm down, the box is clear of its well");
     left.grip=beside(-1.2f,tilt);held=tick();
     Require(held.magazine_guided,"brought up short of its well, wide and tilted, the box is caught");
+    Require(held.magazine.valid && held.left_hand.valid && (held.magazine.position-vr::SocketPose(profile.feed,gun,1).position).Length()>.04f &&
+        (vr::Detach(held.magazine,profile.item_from_hand).position-held.left_hand.position).Length()<1e-3f,
+        "caught, it stays short of its well, the hand drawn on it");
     for(float depth:{-.6f,.2f,.6f,1.1f}) {left.grip=beside(depth,tilt);tick();}
     for(int i=0;i<4;i++) tick();
     Require(ammo.loaded==60 && vr::ReadWeapon().phase==vr::ReloadPhase::Ready,"and pushed up, it goes home");

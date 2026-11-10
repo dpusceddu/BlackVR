@@ -76,6 +76,9 @@ struct WeaponProfile {
     // bore and is mirrored across its own middle, a plane through this point and square to this axis, both in the
     // gun frame from its origin when seated.
     bool mirror_magazine=false;Vec3 magazine_middle,magazine_axis;
+    // The left hand's shape around a magazine out of the gun, and whether its separate rounds (a belt) are drawn
+    // only while it is in the gun.
+    HandShape magazine_shape=HandShape::Magazine;bool belt_in_gun=false;
     // The part (one draw) VR draws only as its mirror image across the bore, -1 none: the AK, modelled with its bolt
     // and handle on the left, has them on the right.
     int mirrored_part=-1;

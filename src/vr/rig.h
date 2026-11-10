@@ -126,7 +126,10 @@ inline std::array<Matrix,15> PoseHandFingers(const std::array<Matrix,15>& refere
     const float relaxed[]={.18f,.45f,.70f};
     const float magazine[]={.95f,2.40f,3.15f},slide[]={.75f,1.90f,2.70f},support[]={.80f,2.10f,2.80f};
     const float shell[]={.95f,2.4f,3.15f};
-    const float* curled=shape==HandShape::Shell ? shell:shape==HandShape::Magazine ? magazine:shape==HandShape::Slide ? slide:support;
+    // A box held by its side: the fingers flat along it and hooked over its far edge, the thumb half closed.
+    const float box[]={.30f,1.25f,1.80f};
+    const float* curled=shape==HandShape::Shell ? shell:shape==HandShape::Magazine ? magazine:shape==HandShape::Slide ? slide:
+        shape==HandShape::Box ? box:support;
     closure=shape==HandShape::Relaxed ? 0.f:std::clamp(closure,0.f,1.f);
     for(int digit=0;digit<5;digit++) {
         Vec3 position=Position(reference[digit*3]);
@@ -141,7 +144,7 @@ inline std::array<Matrix,15> PoseHandFingers(const std::array<Matrix,15>& refere
                 constexpr Vec3 open[]={{-.8f,-.4f,.25f},{-.9f,-.2f,.1f},{-1,0,0}};
                 constexpr Vec3 closed[]={{-.75f,-.20f,.63f},{-.95f,.25f,-.20f},{-.95f,.2f,-.1f}};
                 constexpr Vec3 pinch[]={{-.95f,-.1f,.3f},{-.95f,.15f,-.1f},{-.95f,.15f,.15f}};
-                float blend=shape==HandShape::Pump ? 0.f:closure;
+                float blend=shape==HandShape::Pump ? 0.f:shape==HandShape::Box ? .4f*closure:closure;
                 direction=Normalized(open[joint]*(1-blend)+(shape==HandShape::Shell ? pinch[joint]:closed[joint])*blend);
             }
             Vec3 old_direction{-reference[slot].m[0],-reference[slot].m[1],-reference[slot].m[2]};

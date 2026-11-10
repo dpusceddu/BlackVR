@@ -698,6 +698,9 @@ void VrRig(bool begin) {
                 } else if(ammo_presentation==vr::AmmoPresentation::Inserted) {
                     vr::Position(matrix,vr::Position(matrix)+breech_delta);
                 }
+                // A belt is fed in once its box is: out of the gun its rounds shrink to nothing where they are.
+                if(gun.profile.belt_in_gun && ammo_presentation==vr::AmmoPresentation::Held && name.find("Bullet")!=std::string::npos)
+                    for(int j=0;j<12;j++) matrix.m[j]=0;
             }
             if(slide) {
                 if(spas_hand && name=="Shotgun_Pumpgrip" && pump_pose) {
