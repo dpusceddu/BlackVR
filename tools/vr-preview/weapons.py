@@ -417,10 +417,11 @@ class Run:
         self.p.right = right; return self.p.step()
 
     def load(self, weapon, trial):
-        """Insert, then operate the action if the load needs it, or flick a cylinder shut (a breech always closes)."""
+        """Insert, shut a feed cover, then operate the action if the load needs it, or flick a cylinder shut (a breech
+        always closes). The gun fires only once its cover is shut, so the rack's check follows it."""
         s = self.insert(weapon, trial)
-        if s.get('reload_phase') == 'operate slide / bolt': s = self.flick_shut(weapon) if s.flag('cylinder') else self.rack(weapon)
         if s.flag('cover') and float(s.get('cover_open', 0)) > 0: s = self.close_cover(weapon)
+        if s.get('reload_phase') == 'operate slide / bolt': s = self.flick_shut(weapon) if s.flag('cylinder') else self.rack(weapon)
         if s.flag('breech'): self.breech(weapon, self.p.step(), 'closed', 0)
         return s
 
