@@ -1008,12 +1008,12 @@ class VulkanBackend final : public Backend {
     bool RampEyes(EyeImage (&eyes)[2]);
     // a gun part modelled on one side only, drawn a second time mirrored across its bore to close the other
     vr::OpenSide open_side_;
-    bool mirrored_ = false;
+    int mirrored_ = 0; // 1 across the open side's plane, 2 across a magazine's own
     // this frame's game-camera corrections by eye, projection and game head: most draws share one of a few, and each
     // costs two matrix inversions
     struct EyeCorrection {
         uint32_t eye = 0;
-        bool mirrored = false;
+        int mirrored = 0;
         std::array<float,16> projection{};
         std::array<float,8> head{};
         vr::Matrix correction;
@@ -3609,9 +3609,12 @@ void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const
             }
             correction=vr::EyeClip(projection,head,eye);
             vr::Matrix inverse;
-            if (mirrored_ && vr::Inverse(vr::Matrix{projection},inverse))
-                correction=vr::Product(vr::Product(vr::Product(inverse,
-                    vr::GameViewReflection(head,open_side_.point,open_side_.normal)),vr::Matrix{projection}),correction);
+            if (mirrored_ && vr::Inverse(vr::Matrix{projection},inverse)) {
+                bool own = mirrored_ == 2;
+                correction=vr::Product(vr::Product(vr::Product(inverse,vr::GameViewReflection(head,
+                    own ? open_side_.magazine_point:open_side_.point,own ? open_side_.magazine_normal:open_side_.normal)),
+                    vr::Matrix{projection}),correction);
+            }
             constexpr size_t kMaxCorrections = 32;
             if (eye_corrections_.size() < kMaxCorrections)
                 eye_corrections_.push_back({index, mirrored_, projection, s.vr_game_head, correction});
@@ -3865,11 +3868,17 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
         // With its ammunition out of the gun, the mirrored copy draws the part's own triangles without it.
         bool kept = open_side_.kept && count == open_side_.count;
         if (kept) vr_draw_assembled_ = vr_geometry_uploaded_ = false;
-        mirrored_ = true;
+        mirrored_ = 1;
         EyeScope scope(kEyeBoth);
         if (kept) DrawOne(s,5,0,uint32_t(open_side_.kept->size()),reinterpret_cast<const uint8_t*>(open_side_.kept->data()));
         else DrawOne(s,prim,start,count,indices);
-        mirrored_ = false;
+        // A magazine kept out of that mirror is mirrored across its own middle.
+        if (kept && open_side_.magazine && !open_side_.magazine->empty()) {
+            vr_draw_assembled_ = vr_geometry_uploaded_ = false;
+            mirrored_ = 2;
+            DrawOne(s,5,0,uint32_t(open_side_.magazine->size()),reinterpret_cast<const uint8_t*>(open_side_.magazine->data()));
+        }
+        mirrored_ = 0;
     }
 }
 

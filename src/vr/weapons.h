@@ -72,6 +72,9 @@ struct WeaponProfile {
     Vec3 eyepiece,objective;float eyepiece_radius=0;
     // The first-person mesh's part (one draw) that has faces only on the gun's left side, -1 none
     int open_part=-1;
+    // A magazine modelled on its left side only, and left of the bore (BG1_HVY's box): it stays out of the mirror
+    // across the bore and is mirrored across its own middle, this far from its origin along the gun's X when seated.
+    bool mirror_magazine=false;Vec3 magazine_middle;
     // The part (one draw) VR draws only as its mirror image across the bore, -1 none: the AK, modelled with its bolt
     // and handle on the left, has them on the right.
     int mirrored_part=-1;

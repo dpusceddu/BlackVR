@@ -96,6 +96,10 @@ struct OpenSide {
     std::shared_ptr<const std::vector<uint16_t>> kept,ammo;
     Vec3 point, normal;
     bool valid=false,replace=false;
+    // A magazine's own triangles, drawn a second time mirrored across their own plane (FeedCover's gun only)
+    std::shared_ptr<const std::vector<uint16_t>> magazine;
+    Vec3 magazine_point, magazine_normal;
+    bool magazine_valid=false;
 };
 void SetOpenSide(const OpenSide& side);
 OpenSide ReadOpenSide();

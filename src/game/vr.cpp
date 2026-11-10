@@ -804,23 +804,35 @@ static std::string WeaponTypeName(uint32_t type) {
 }
 static std::string DecodeWeapon(uint32_t weapon) {return WeaponTypeName(G<uint8_t>(weapon));}
 // A mesh part's triangles as a list, leaving out any with a corner on ammunition (a bone named for a magazine, clip or
-// round). A vertex is three floats, two weights, two unused bytes and the registers of its two bones, three a bone in
-// the mesh's order. The part is a triangle list (5) or a strip (6), whose every other triangle turns the other way.
-static std::vector<uint16_t> WithoutAmmo(uint32_t mesh,uint32_t index,uint32_t& indices,std::vector<uint16_t>& only_ammo) {
-    std::vector<uint16_t> kept;only_ammo.clear();
+// round, other than a feed cover's), and those, of them, on a magazine and no round. A vertex is three floats, two
+// weights, two unused bytes and the registers of its two bones, three a bone in the mesh's order. The part is a
+// triangle list (5) or a strip (6), whose every other triangle turns the other way.
+static std::vector<uint16_t> WithoutAmmo(uint32_t mesh,uint32_t index,uint32_t& indices,std::vector<uint16_t>& only_ammo,
+                                         std::vector<uint16_t>& only_magazine,const vr::FeedCover& cover) {
+    std::vector<uint16_t> kept;only_ammo.clear();only_magazine.clear();
     uint32_t count=R32(mesh+0x5C),names=R32(mesh+0x60),part=R32(mesh+0x1C)+index*28;
     uint32_t vertices=mem::VirtualFromPhysical(R32(part+4)),stride=R32(part+20),draw=R32(part+12);
     uint32_t prim=R32(draw+0x20),list=R32(draw+0x28);indices=G<uint16_t>(draw+0x24);
     if(!vertices || stride<20 || !list || (prim!=5 && prim!=6) || indices<3) return kept;
-    std::vector<bool> ammo(count);
+    std::vector<bool> ammo(count),magazine(count);
     for(uint32_t i=0;i<count;i++) {
         auto name=ReadCString(R32(names+i*4),24);
-        ammo[i]=name.find("Magazine")!=std::string::npos || name.find("Clip")!=std::string::npos || name.find("Bullet")!=std::string::npos;
+        bool covers=cover.enabled && (name==cover.bone || name==cover.edge_bone);
+        magazine[i]=name.find("Magazine")!=std::string::npos;
+        ammo[i]=!covers && (magazine[i] || name.find("Clip")!=std::string::npos || name.find("Bullet")!=std::string::npos);
     }
-    auto on_ammo=[&](uint16_t v) {
+    auto on=[&](uint16_t v,const std::vector<bool>& bones) {
         for(int k=0;k<2;k++) {
             uint32_t bone=G<uint16_t>(vertices+v*stride+16+k*2)/3;
-            if(G<uint8_t>(vertices+v*stride+12+k) && bone<count && ammo[bone]) return true;
+            if(G<uint8_t>(vertices+v*stride+12+k) && bone<count && bones[bone]) return true;
+        }
+        return false;
+    };
+    auto on_ammo=[&](uint16_t v) {return on(v,ammo);};
+    auto on_round=[&](uint16_t v) {
+        for(int k=0;k<2;k++) {
+            uint32_t bone=G<uint16_t>(vertices+v*stride+16+k*2)/3;
+            if(G<uint8_t>(vertices+v*stride+12+k) && bone<count && ammo[bone] && !magazine[bone]) return true;
         }
         return false;
     };
@@ -828,8 +840,10 @@ static std::vector<uint16_t> WithoutAmmo(uint32_t mesh,uint32_t index,uint32_t& 
         uint16_t a=G<uint16_t>(list+t*2),b=G<uint16_t>(list+t*2+2),c=G<uint16_t>(list+t*2+4);
         if(prim==6 && t%2) std::swap(a,b);
         if(a==b || b==c || a==c) continue;
-        auto& to=on_ammo(a) || on_ammo(b) || on_ammo(c) ? only_ammo:kept;
+        bool is_ammo=on_ammo(a) || on_ammo(b) || on_ammo(c);
+        auto& to=is_ammo ? only_ammo:kept;
         to.insert(to.end(),{a,b,c});
+        if(is_ammo && !on_round(a) && !on_round(b) && !on_round(c)) only_magazine.insert(only_magazine.end(),{a,b,c});
     }
     return kept;
 }
@@ -1272,18 +1286,23 @@ void VrTick(X86Context& ctx) {
         side.valid=side.vertices!=0;
         // The part's geometry never changes, so it is read once a gun.
         static uint32_t kept_for=0,kept_count=0;static uint64_t kept_generation=0;
-        static std::shared_ptr<const std::vector<uint16_t>> kept,only_ammo;
+        static std::shared_ptr<const std::vector<uint16_t>> kept,only_ammo,only_magazine;
         if(side.valid && (side.vertices!=kept_for || interaction.generation!=kept_generation)) {
-            std::vector<uint16_t> ammo_triangles;
+            std::vector<uint16_t> ammo_triangles,magazine_triangles;
             kept_for=side.vertices;kept_generation=interaction.generation;
-            kept=std::make_shared<const std::vector<uint16_t>>(WithoutAmmo(mesh,uint32_t(part),kept_count,ammo_triangles));
+            kept=std::make_shared<const std::vector<uint16_t>>(WithoutAmmo(mesh,uint32_t(part),kept_count,ammo_triangles,
+                magazine_triangles,interaction.profile.cover));
             only_ammo=std::make_shared<const std::vector<uint16_t>>(std::move(ammo_triangles));
-            LOGR("VR open side: %u of the part's %u indices kept without its ammunition, %u on it",
-                unsigned(kept->size()),kept_count,unsigned(only_ammo->size()));
+            only_magazine=std::make_shared<const std::vector<uint16_t>>(std::move(magazine_triangles));
+            LOGR("VR open side: %u of the part's %u indices kept without its ammunition, %u on it, %u on a magazine",
+                unsigned(kept->size()),kept_count,unsigned(only_ammo->size()),unsigned(only_magazine->size()));
         }
-        if(side.valid && !kept->empty() && vr::PresentAmmo(interaction)!=vr::AmmoPresentation::Inserted) {
+        // A magazine with its own mirror never goes through the one across the bore.
+        bool own_mirror=interaction.profile.mirror_magazine;
+        if(side.valid && !kept->empty() && (own_mirror || vr::PresentAmmo(interaction)!=vr::AmmoPresentation::Inserted)) {
             side.kept=kept;side.count=kept_count;
             if(side.replace) side.ammo=only_ammo;
+            if(own_mirror && side.magazine_valid && !only_magazine->empty()) side.magazine=only_magazine;
         }
         vr::SetOpenSide(side);
     }

@@ -556,6 +556,13 @@ static void CheckFeedCover() {
     rig.rear_palm={.0219f,-.0946f,.4858f};rig.support_palm={-.0158f,-.0444f,.1884f};vr::PublishRig(rig);
     auto ready=tick();const auto profile=ready.profile;const auto gun=ready.aim;const auto& cover=profile.cover;
     Require(cover.enabled && ready.can_fire && !ready.dry && ready.cover_open==0,"the gun is drawn with its cover shut, ready to fire");
+    // Its open right side is drawn as the left's mirror image, the seated box mirrored across its own middle.
+    const auto seated_side=vr::OpenSidePlane(ready);const vr::Pose seated_box{vr::SocketPose(profile.feed,gun,1).rotation,vr::SocketPose(profile.feed,gun,1).position,true};
+    const auto box_middle=vr::Relative(seated_box,{{},seated_side.magazine_point,true}).position;
+    Require(seated_side.valid && !seated_side.replace && seated_side.magazine_valid &&
+        (seated_side.magazine_point-vr::Attach(gun,{{},profile.feed.seated.position+profile.magazine_middle,true}).position).Length()<1e-4f &&
+        vr::Dot(seated_side.magazine_normal,vr::Rotate(gun.rotation,{1,0,0}))>.9999f,
+        "the gun's right side is its left's mirror image, and the seated box is mirrored across its own middle");
     // A hand carrying the box at the given depth of its well, turned from the native hold in the gun's frame.
     auto carrying=[&](float depth,vr::Quat turn) {
         auto at=vr::SocketPose(profile.feed,gun,depth);
@@ -600,6 +607,11 @@ static void CheckFeedCover() {
         auto taken=grab(carrying(1,turn));
         Require(taken.phase==vr::ReloadPhase::FreshMagazine && taken.magazine_in_hand && !taken.two_handed &&
             ammo.loaded==0 && ammo.reserve==180,"under the lifted cover, the native hold takes the box out with its rounds");
+        auto side=vr::OpenSidePlane(taken);
+        auto turned=vr::Multiply(taken.magazine.rotation,vr::Conjugate(seated_box.rotation));
+        Require(side.magazine_valid && (vr::Relative(taken.magazine,{{},side.magazine_point,true}).position-box_middle).Length()<1e-4f &&
+            vr::Dot(side.magazine_normal,vr::Rotate(turned,vr::Rotate(gun.rotation,{1,0,0})))>.9999f,
+            "the box in the hand carries its own mirror plane");
         for(float depth:{.6f,-.6f,-.2f,.4f,.8f}) {left.grip=carrying(depth,turn);tick();}
         left.grip=carrying(1.1f,turn);tick();for(int i=0;i<4;i++) tick();
         auto back=vr::ReadWeapon();

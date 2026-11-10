@@ -78,6 +78,10 @@ WeaponProfile Profile(const std::string& name) {
     // Its gun part, the first of the mesh's two (the arms are the second), has 946 cm2 of faces turned left and 163
     // turned right (tools/vr-preview/mesh.py).
     if(code=="SNR") p.open_part=0;
+    // The heavy machine gun's gun part, the first of two, is open on its right: from there the wall shows through the
+    // receiver and grip, and through the box's missing right face into it (seen in the preview). The box spans 7.1 cm
+    // left of its origin to 2.7 cm right (tools/vr-preview/mesh.py), so its middle is 2.2 cm left.
+    if(code=="HVY") {p.open_part=0;p.mirror_magazine=true;p.magazine_middle={-.022f,0,0};}
     if(code=="SNR") p.eject_right=true;
     // The AK's gun part, the second of the mesh's two (the arms are the first), is drawn mirrored, its cases thrown
     // from the mirrored port.
@@ -243,6 +247,17 @@ OpenSide OpenSidePlane(const WeaponFrame& weapon) {
     side.point=Attach(gun,{{},weapon.profile.muzzle,true}).position;
     side.normal=Rotate(gun.rotation,{1,0,0});
     side.valid=true;
+    // The magazine is drawn turned from its seat to its pose in the hand or falling, carrying its middle plane.
+    auto shown=PresentAmmo(weapon);
+    if(weapon.profile.mirror_magazine && shown!=AmmoPresentation::Hidden) {
+        // A seat from the rig fills in only the socket's positions, and the poses on its path are never marked valid.
+        auto seated=Attach(gun,{weapon.profile.feed.seated.rotation,weapon.profile.feed.seated.position,true});
+        auto item=shown==AmmoPresentation::Held ? weapon.magazine:seated;
+        auto turn=Multiply(item.rotation,Conjugate(seated.rotation));
+        side.magazine_point=item.position+Rotate(turn,Rotate(gun.rotation,weapon.profile.magazine_middle));
+        side.magazine_normal=Rotate(turn,side.normal);
+        side.magazine_valid=true;
+    }
     return side;
 }
 
