@@ -450,6 +450,13 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
                 frame.magazine_in_hand ? frame.profile.magazine_shape:HandShape::Magazine):
             racking || cover_held ? (spas ? HandShape::Pump:HandShape::Slide):
             frame.two_handed ? (spas ? HandShape::Pump:HandShape::Support):HandShape::Relaxed;
+        // A closed left hand that braces, holds or works nothing punches.
+        static PunchDetector punches;static Punch punch;static uint32_t punch_count=0; // kept across weapon changes
+        const auto& fist=tracking.hands[0];
+        bool free_fist=tracking.active && tracking.focused && fist.squeeze>.65f && frame.left_shape==HandShape::Relaxed &&
+            !frame.magazine_guided;
+        if(punches.Update(fist.grip,free_fist,dt,punch)) punch_count++;
+        frame.punch=punch;frame.punches=punch_count;
         float target=frame.left_shape==HandShape::Relaxed ? 0.f:1.f;
         if(tracking.active && tracking.focused) frame.hand_closure+=(target-frame.hand_closure)*std::min(1.f,dt*20.f);
         // A breech swings open from the eject until it is loaded. One with an action then follows the

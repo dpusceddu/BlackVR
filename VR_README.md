@@ -60,10 +60,11 @@ Snap turn is 30 degrees by default; `BLACK_VR_SNAP_DEGREES` sets 15–90.
 | Left grip + X | Fit or remove the suppressor with the game's own animation |
 | Left grip + menu | Objectives |
 | Left grip near the gun | Hold the gun with two hands, until you open the grip |
+| Left grip closed, then punch | Melee with the left fist, knuckles first |
 | Right stick left/right | Snap turn, or smooth turn |
 | Right stick up | Firing mode, scope zoom |
 | Right stick down | Health pack |
-| Right stick click | Melee |
+| Right stick click | Melee, with the gun as on the pad |
 | Right trigger | Fire |
 | Right A tap | Confirm menus and tutorial notices; cock the revolver's hammer after a shot |
 | Right A hold (0.35 s) | Eject the magazine; on a cocked pump gun, release the pump |
@@ -174,7 +175,8 @@ Options → RECOMP SETTINGS → **VR DEBUG**, in the pause menu, the main menu o
 | --- | --- |
 | M9 pistol, SPAS, AK, Uzi, RPG, RM1, revolver, grenade launcher, P90, SM3, G36, sniper rifle | Played in the headset, and pass the preview weapon checks; the latest fixes are not yet re-checked in the headset |
 | Heavy machine gun, BNS rifle, M16, Glock, MP5 | Pass the preview weapon checks; no headset reports yet |
-| Grenades, melee, alternate fire | Original button actions |
+| Melee | A punch of the free left hand strikes where the fist is, as the game's melee does; not yet tried in the headset. Strikes with the gun are the button's |
+| Grenades, alternate fire | Original button actions |
 
 ## Known limitations
 

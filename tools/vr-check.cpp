@@ -2094,6 +2094,68 @@ static void CheckKick() {
 }
 // An idle loops its breathing: it jumps back from its cut, carrying on by what it passed it, in whichever loop it
 // is; deep in a flourish it starts again at the jump's frame. Other clips, and frames before the cut, are untouched.
+// A punch of the free left hand: a closed fist moving knuckles first faster than 2.5 m/s lands once, at the knuckles.
+// An open hand, a hand pulled back or swung sideways, a slow reach and a controller that jumps in one update don't
+// punch, nor does a second punch within 0.4 s or before the hand has slowed. A hand bracing the gun doesn't punch.
+static void CheckPunch() {
+    checking="left punch";
+    const float dt=1/72.f;
+    // The fist moves along `velocity` for `seconds`; returns how many punches landed, and the last.
+    auto swing=[&](vr::PunchDetector& d,vr::Pose& grip,vr::Vec3 velocity,float seconds,bool fist,vr::Punch* landed=nullptr) {
+        int count=0;
+        for(float t=0;t<seconds;t+=dt) {
+            grip.position=grip.position+velocity*dt;vr::Punch punch;
+            if(d.Update(grip,fist,dt,punch)) {count++;if(landed) *landed=punch;}
+        }
+        return count;
+    };
+    auto still=[&](vr::PunchDetector& d,vr::Pose& grip,float seconds) {return swing(d,grip,{},seconds,true);};
+    vr::Pose grip{{},{-.2f,1.3f,-.2f},true};
+    vr::PunchDetector d;still(d,grip,.1f);
+    vr::Punch punch;auto start=grip.position;
+    Require(swing(d,grip,{0,0,-4},.12f,true,&punch)==1,"a jab of 4 m/s lands once");
+    Require(punch.along.z<-.999f && std::fabs(punch.at.z-(start.z-4*dt*2-.05f))<.03f,
+        "it strikes at the knuckles, 5 cm ahead of the grip, along the way the fist moves");
+    still(d,grip,.5f);
+    Require(swing(d,grip,{0,0,-4},.12f,false)==0,"an open hand doesn't punch");
+    still(d,grip,.5f);
+    Require(swing(d,grip,{0,0,4},.12f,true)==0,"pulling the fist back doesn't punch");
+    Require(swing(d,grip,{4,0,0},.12f,true)==0,"swinging it sideways doesn't punch");
+    Require(swing(d,grip,{0,0,-2},.3f,true)==0,"reaching at 2 m/s doesn't punch");
+    still(d,grip,.5f);
+    vr::Punch jump;grip.position.z-=.2f;Require(!d.Update(grip,true,dt,jump),"a controller that jumps in one update doesn't punch");
+    still(d,grip,.5f);
+    Require(swing(d,grip,{0,0,-4},.35f,true)==1,"a long swing lands once");
+    Require(swing(d,grip,{0,0,-4},.12f,true)==0,"a fist still moving fast doesn't land again");
+    still(d,grip,.5f);
+    Require(swing(d,grip,{0,0,-4},.08f,true)==1,"a jab after it lands");
+    still(d,grip,.05f);
+    Require(swing(d,grip,{0,0,-4},.08f,true)==0,"a second jab within 0.4 s doesn't land");
+    still(d,grip,.4f);
+    Require(swing(d,grip,{0,0,-4},.12f,true)==1,"a second jab once the hand has slowed and 0.4 s passed lands");
+    vr::Pose turned{Turn({0,1,0},.5f),{-.2f,1.3f,-.2f},true};still(d,turned,.5f);
+    Require(swing(d,turned,vr::Rotate(turned.rotation,{0,0,-5}),.12f,true)==1,"a fist turned 29 degrees punches its own way");
+    // Through UpdateWeapon: a free fist punches; the same fist bracing the gun doesn't.
+    vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
+    auto& right=tracking.hands[1];auto& left=tracking.hands[0];
+    right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1.2f,-.15f},true};
+    vr::Ammunition ammo{30,60,30};
+    auto tick=[&] {tracking.display_seconds+=dt;return vr::UpdateWeapon(107,"BG1_AK1",tracking,ammo);};
+    auto first=tick();for(int i=0;i<20;i++) tick();
+    left.squeeze=1;for(int i=0;i<20;i++) tick();
+    uint32_t before=tick().punches;
+    for(int i=0;i<9;i++) {left.grip.position.z-=4*dt;tick();}
+    auto after=tick();
+    Require(after.punches==before+1 && !after.two_handed,"a free closed left hand punches");
+    left.squeeze=0;for(int i=0;i<40;i++) tick();
+    left.grip.position=vr::Attach(first.aim,{{},first.profile.support_palm,true}).position;tick();left.squeeze=1;
+    Require(tick().two_handed,"bracing at the support palm attaches");
+    before=tick().punches;
+    for(int i=0;i<9;i++) {left.grip.position.z-=4*dt;right.grip.position.z-=4*dt;right.aim.position=right.grip.position;tick();}
+    Require(tick().punches==before,"the hand bracing the gun doesn't punch, however fast the gun moves");
+    left.squeeze=0;tick();
+    checking="";
+}
 static void CheckIdleCut() {
     checking="idle flourishes";
     constexpr float L=908;  // FP_mgn_S_001: cut at 716, back to 4
@@ -2122,7 +2184,7 @@ int main(int argc,char** argv) {
     setenv("BLACK_VR_MANUAL_PUMP","1",1);
     CheckWristFace();
     CheckForearmTwist();
-    CheckIdleCut();
+    CheckIdleCut();CheckPunch();
     vr::Matrix p;p.m={1.3f,0,0,0,0,1.7f,0,0,0,0,1.001f,1,0,0,-.08008f,0};
     vr::Matrix inverse;Require(vr::Inverse(p,inverse),"projection is invertible");
     auto identity=vr::Product(p,inverse);

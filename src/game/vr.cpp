@@ -1081,6 +1081,31 @@ static void PutBackEjector(uint32_t player,const Ejector& ejector) {
     W32(R32(player+0x328)+0x48,ejector.native);
     if(ejector.data) G<float>(ejector.data+0x5C)=-G<float>(ejector.data+0x5C);
 }
+// The game's melee (the pad's B) plays the gun's melee clip, FP_*_S_111, in weapon state 0x1C. Its MELEE event
+// (sub_001E8830 at 0x1E899F) calls sub_001E2D80 with the weapon in esi and sets state 0x1D. For the player's weapon
+// that strikes 0.5 m ahead of the player along the forward row of its world matrix (+0xF0) from its position (+0x100):
+// it gathers up to 8 objects within 0.5 m of that point (callback 0x1B5540, list at 0x2D6810), casts a ray from the
+// position 1 m along forward for the impact's effect and sound (sub_001DAFF0, sub_00146260, sub_001C2880), and does
+// the game's area damage there (sub_001E0970: type 13, 200, radius 1.5 m in xmm2). It reads no other part of the
+// matrix. A punch calls it at once, with those two rows set for the call so the point is the fist's knuckles and
+// forward is the way the fist moves; the clip, the state and the button are left alone.
+static void Punch(X86Context& ctx,uint32_t player,uint32_t weapon,const vr::Punch& punch) {
+    vr::Matrix at,ahead;
+    if(!VrPose(player,{{},punch.at,true},at) || !VrPose(player,{{},punch.at+punch.along,true},ahead)) return;
+    float* row=&G<float>(player+0xF0);float* origin=&G<float>(player+0x100);
+    float saved_row[3]={row[0],row[1],row[2]},saved_origin[3]={origin[0],origin[1],origin[2]};
+    float scale=std::sqrt(row[0]*row[0]+row[1]*row[1]+row[2]*row[2]); // the row's own length, in case it is scaled
+    auto point=vr::Position(at),forward=vr::Normalized(vr::Position(ahead)-point);
+    for(int i=0;i<3;i++) {
+        float f=i==0 ? forward.x:i==1 ? forward.y:forward.z,p=i==0 ? point.x:i==1 ? point.y:point.z;
+        row[i]=f*scale;origin[i]=p-f*.5f;
+    }
+    auto saved=ctx;ctx.esi=weapon;CallGuest(ctx,0x1E2D80,{});ctx=saved;
+    for(int i=0;i<3;i++) {row[i]=saved_row[i];origin[i]=saved_origin[i];}
+    vr::RequestHaptic(0,.5f,.04f);
+    LOGR("VR punch at %.2f,%.2f,%.2f along %.2f,%.2f,%.2f (world %.2f,%.2f,%.2f)",punch.at.x,punch.at.y,punch.at.z,
+         punch.along.x,punch.along.y,punch.along.z,point.x,point.y,point.z);
+}
 // Throws one out as SHELL EJECT does: the player, the weapon type's data and 0, for weapons whose
 // data marks them as ejecting (+0x6C).
 static void ThrowOut(X86Context& ctx,uint32_t player,uint32_t weapon) {
@@ -1280,6 +1305,11 @@ void VrTick(X86Context& ctx) {
         }
     }
     if(immersive && weapon && interaction.shell_out) ThrowOut(ctx,player,weapon);
+    static uint32_t punches_seen=0;
+    if(interaction.punches!=punches_seen) {
+        punches_seen=interaction.punches;
+        if(immersive && weapon && tracking.active && R32(weapon+0xD8)!=0x1C) Punch(ctx,player,weapon,interaction.punch);
+    }
     vr::SetScope(immersive && weapon ? vr::Scope(interaction,tracking.head,g_zoom) : vr::ScopeView{});
     {
         vr::OpenSide side=immersive && weapon ? vr::OpenSidePlane(interaction) : vr::OpenSide{};

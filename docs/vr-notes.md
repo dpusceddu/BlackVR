@@ -234,6 +234,16 @@ Every first-person gun is kept in each level folder that uses it (`levels/level_
   - **Drawing.** In the hand or on the chest, it is drawn as if fitted, with the stand-in locator at its own pose.
 - **Left grip + X** sends the game's Y, which plays the native animation. The drawn hand doesn't follow it.
 
+## Melee
+
+- **The game's side.** The pad's B (the right stick click in VR) plays the gun's melee clip, `FP_*_S_111`, in weapon state `0x1C`. About 0.16 s in, its `MELEE` event (`sub_001E8830` at `0x1E899F`) calls `sub_001E2D80` with the weapon in esi and sets state `0x1D`; the clip is back at its idle by 0.8 s. Every gun, the RPG too, has the clip.
+  - For the player's weapon (its owner in player state 2), `sub_001E2D80` strikes at a point 0.5 m ahead of the player: its world matrix's position (`player+0x100`) plus 0.5 times the forward row (`+0xF0`). It reads no other part of the matrix.
+  - It gathers up to 8 objects within 0.5 m of the point (`sub_000CC1F0` on `world+0x4960`, callback `0x1B5540`, list at `0x2D6810`, count at `0x2D6858`), casts a ray from the position 1 m along forward (`sub_001DAFF0`), plays the impact's effect and sound where it hits (`sub_00146260`, `sub_001C2880`), and does the game's area damage at the point (`sub_001E0970`: type 13, 200, radius 1.5 m in xmm2, the pad rumbling with distance).
+- **The punch** (`vr/melee.h`). A closed left hand that braces, holds or works nothing punches when it moves faster than 2.5 m/s, within 50 degrees of the fist's forward (the grip's −Z), on two updates in a row: a jump in one update is a tracking glitch. Pulling back, swinging sideways and reaching for the pouch don't count. After a punch, the next waits 0.4 s and for the hand to slow below 1.5 m/s, so a long swing lands once.
+  - `VrTick` calls `sub_001E2D80` on the update it lands, with `player+0xF0` set to the way the fist moves and `player+0x100` 0.5 m behind the knuckles (5 cm ahead of the grip), so the game's point is the knuckles; the two rows are put back after the call. The clip, the weapon state and the button are left alone, so the gun can fire straight after. Not during the button's own melee (state `0x1C`).
+  - The left controller buzzes once. Each punch is logged (`VR punch`) with where it struck.
+  - The fist is drawn as the free hand is, relaxed.
+
 ## Debug rows
 
 RECOMP SETTINGS → VR DEBUG (`src/common/menu.cpp`) makes requests that `VrTick` applies (`game/debug.h`). Nothing is saved.

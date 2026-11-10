@@ -2,6 +2,7 @@
 #include "vr/types.h"
 #include "vr/pistol.h"
 #include "vr/spas.h"
+#include "vr/melee.h"
 #include "vr/p90.h"
 #include "vr/suppressor.h"
 #include "vr/cover.h"
@@ -144,6 +145,9 @@ struct WeaponFrame {
     // A shot's kick, drawn only: the gun turned muzzle-up about the shooting hand and pushed back, in the
     // gun frame. Shots keep following `aim`.
     Pose kick{{},{},true};
+    // The free left hand's last punch (vr/melee.h), in tracking space, and how many there have been: one more on the
+    // update it lands.
+    Punch punch;uint32_t punches=0;
 };
 inline Pose DrawnAim(const WeaponFrame& weapon) {return Attach(weapon.aim,weapon.kick);}
 // Called only by the game thread. Ammunition changes are committed to the guest in the same tick.
