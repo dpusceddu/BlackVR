@@ -316,8 +316,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // second later and settles within a fifth.
     constexpr float kKickRate=30.f;
     static float kick=0,kick_rate=0;
-    // The smoothed turning: the gun's rotation filtered with a cutoff that rises with its filtered turning speed.
-    static Quat steady_rotation;static float steady_speed=0;static bool steady_known=false;
+    // The smoothed turning: the gun's rotation filtered with a cutoff that rises with its filtered turning speed,
+    // measured from the unfiltered rotation of the tick before.
+    static Quat steady_rotation,steady_raw;static float steady_speed=0;static bool steady_known=false;
     static Quat last_right;static bool right_known=false; // the right controller's last turn, for a flick
     static int flick_steps=0;static float flick_roll=0;   // and a flick's roll so far, positive to the left, and its fast updates
     static float flick_age=0,flick_peak=0,flick_pause=0;   // how long it has rolled, its fastest roll, and how long it has paused
@@ -714,11 +715,16 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // cutoff's terms are divided by the magnification, faded in with the eye's place (the last tick's view), so the
     // picture shakes about as much as the bare gun does.
     auto steady=[&] {
-        if(!aim_smoothing || !steady_known) {steady_rotation=frame.aim.rotation;steady_speed=0;steady_known=true;return;}
+        if(!aim_smoothing || !steady_known) {steady_rotation=steady_raw=frame.aim.rotation;steady_speed=0;steady_known=true;return;}
         if(dt>0) {
             auto smoothing=[&](float cutoff) {return 1/(1+1/(2*3.14159265f*cutoff*dt));};
-            auto q=frame.aim.rotation;const auto& p=steady_rotation;
-            float dot=std::min(1.f,std::fabs(p.x*q.x+p.y*q.y+p.z*q.z+p.w*q.w)),speed=2*std::acos(dot)/dt;
+            auto q=frame.aim.rotation;const auto& p=steady_rotation;const auto& r=steady_raw;
+            // The speed is the controller's own turn since the tick before, not the filter's lag, which reads several
+            // times the real speed on a slow turn and more at a higher frame rate. A tick's turn is too small for an
+            // acos of the dot product, so it comes from the vector part of the rotation between them.
+            auto d=Multiply(Conjugate(r),q);
+            float speed=2*std::asin(std::min(1.f,std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z)))/dt;
+            steady_raw=q;
             float steadier=1;
             if(frame.profile.scope) {
                 auto scope=ReadScope();

@@ -2008,6 +2008,20 @@ static void CheckSteady() {
     // A deliberate turn at 2 radians a second, for half a second.
     for(int i=1;i<=30;i++) {right.aim.rotation=right.grip.rotation=Turn({0,1,0},2.f*i/60.f);gun=tick();}
     Require(angle(gun.aim.rotation,right.grip.rotation)<.03f,"a deliberate turn is followed within 2 degrees");
+    // A slow turn, at 0.2 radians a second for a second, trails as far at 120 Hz as at 60: the filter's speed is the
+    // controller's, not its lag over a tick, which grows with the frame rate.
+    auto slow=[&](int rate) {
+        vr::SetAimSmoothing(false);right.aim.rotation=right.grip.rotation={0,0,0,1};tick();vr::SetAimSmoothing(true);
+        for(int i=1;i<=rate;i++) {
+            right.aim.rotation=right.grip.rotation=Turn({0,1,0},.2f*i/rate);
+            tracking.display_seconds+=1./rate;gun=vr::UpdateWeapon(105,"BG1_AK1",tracking,ammo);
+        }
+        auto d=vr::Multiply(vr::Conjugate(gun.aim.rotation),right.grip.rotation);
+        return 2*std::asin(std::min(1.f,std::sqrt(d.x*d.x+d.y*d.y+d.z*d.z)));
+    };
+    float at60=slow(60),at120=slow(120);
+    Require(std::fabs(at120/at60-1)<.1f,"a slow turn trails as far at 120 Hz as at 60 Hz");
+    std::printf("  aim smoothing: a 0.2 rad/s turn trails %.2f deg at 60 Hz, %.2f deg at 120 Hz\n",at60*57.2958f,at120*57.2958f);
     vr::SetAimSmoothing(false);gun=tick();
     Require(angle(gun.aim.rotation,right.grip.rotation)<1e-5f,"switched off, the gun turns with the controller");
     checking="";
@@ -2050,7 +2064,7 @@ static void CheckScopeSteady() {
     scope(5,1);
     vr::WeaponFrame gun;
     for(int i=1;i<=30;i++) {right.aim.rotation=right.grip.rotation=Turn({0,1,0},2.f*i/60.f);gun=tick();}
-    Require(angle(gun.aim.rotation,right.grip.rotation)<.05f,"a deliberate turn at X5 is followed within 3 degrees");
+    Require(angle(gun.aim.rotation,right.grip.rotation)<.105f,"a deliberate turn at X5 is followed within 6 degrees");
     std::printf("  scope smoothing: tremor %.2f deg bare, %.2f deg seen at X2, %.2f deg seen at X5; X5 turn lag %.2f deg\n",
         bare*57.2958f,x2*2*57.2958f,x5*5*57.2958f,angle(gun.aim.rotation,right.grip.rotation)*57.2958f);
     vr::SetScope({});checking="";vr::SetAimSmoothing(false);

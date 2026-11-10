@@ -128,9 +128,10 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
   - Pistols keep the right controller's aim.
   - The turn is at most 60 degrees from the right controller's aim: a left hand that goes further holds the gun there. From 90 to 150 degrees, as the hands cross or fold back, it fades out, and beyond that the right hand aims alone. Hands nearer each other along the gun than 5 cm leave no support line, and steering fades in from there to 10 cm. Steering used to stop at once past 60 degrees, which snapped the gun and the arm braced on it back to the right controller's aim.
 - **Smoothing.** The gun's rotation goes through a One Euro filter. The cutoff is 2 Hz plus 8 Hz per rad/s of filtered turning speed, and that speed is itself filtered at 4 Hz.
-  - An 8 Hz tremor of a quarter degree is cut to under half.
-  - A 2 rad/s turn trails by under 2 degrees.
-  - With an eye at a scope, both terms are divided by `1 + (zoom − 1) × at_eye`, taking the view from the tick before. At X5 the same tremor shows 0.10 degrees in the scope, against 0.08 on the bare gun and 0.40 without the division. A 2 rad/s turn then trails by 2.4 degrees.
+  - The speed is the unfiltered rotation's turn since the tick before, so the filter behaves the same at any frame rate.
+  - An 8 Hz tremor of a quarter degree is cut to a third with the hand still, and to under half on a 0.3 rad/s turn.
+  - A 2 rad/s turn trails by 1 degree, and a 0.2 rad/s turn by 0.5 degrees, the same at 60 and 120 Hz.
+  - With an eye at a scope, both terms are divided by `1 + (zoom − 1) × at_eye`, taking the view from the tick before. At X5 the same tremor shows 0.09 degrees in the scope, against 0.07 on the bare gun and 0.35 without the division. A 2 rad/s turn then trails by 5 degrees.
   - The palm stays on the controller.
   - It is on by default; the AIM SMOOTHING debug row switches it off.
 - **Recoil.** Each shot strikes a critically damped spring (rate 30) that peaks about 1/30 s later and settles within 0.2 s. It turns the drawn gun muzzle-up about the rear palm and moves it back.
