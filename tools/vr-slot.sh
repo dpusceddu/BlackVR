@@ -124,7 +124,7 @@ EOF
     run) # CMD...
         [[ -n $dir ]] || die "no slot for $key; sync first"
         cd "$dir"; exec 8>.local/slot.lock; flock -s 8
-        exec "$@" ;;
+        exec ./tools/with-display.sh "$@" ;;
 
     list)
         for d in "$slots"/*/; do
