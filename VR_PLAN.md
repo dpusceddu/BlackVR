@@ -17,7 +17,7 @@ How the finished parts work is in [docs/vr-notes.md](docs/vr-notes.md); how to p
 | 5 | **Player:** snap and smooth turn, head- or hand-relative movement, eye height, physical crouch, arms | Done, except collision-aware leaning and going prone |
 | 6 | **Weapons:** tracked aim and shots, registered grips, two hands on every gun, recoil, smoothing, effects on the drawn gun | Done; aim feel needs the headset |
 | 7 | **Reloads:** physical removal, retrieval, insertion and actions for all 17 types, with game-authoritative ammunition | Done; five types have no headset reports yet |
-| 8 | **Arsenal:** suppressor by hand; scopes, alternate fire, grenades and melee | Suppressor, sniper scope, the left punch and gun strikes done; grenades and alternate fire keep their original button actions |
+| 8 | **Arsenal:** suppressor by hand; scopes, alternate fire, grenades and melee | Suppressor, sniper scope, the left punch and gun strikes done; grenades keep their original button, and the BNS's launcher also fires on the left trigger |
 | 9 | **Presentation:** HUD plane, watch, title card, Quest prompts, VR settings and debug rows | Partly done; pointer menus, subtitles and comfort options open |
 | 10 | **Performance and delivery:** 72 Hz, adjustable resolution, launcher, Windows release | Launcher and Windows build done; performance open |
 
@@ -48,12 +48,14 @@ Needs the headset:
 - Eye height on WiVRn's stage floor.
 - Physical crouching behind cover: whether enemies stop hitting.
 - The sniper scope: the picture, where the eye has to be, and the aim it holds.
+- The BNS's grenade launcher on the left trigger, with one hand and two.
 - The idles without their flourishes: standing still with a gun through its loop, whether the jump back shows.
 - The title card after a restart or a death, on the flat screen as on a first start (a death not reached in the preview).
 
 Gameplay:
 - Grenades by hand: taken from a pouch at the right hip and thrown when the grip opens, with the hand's speed and direction. Not started: the game's throw (where its grenade gets its start, speed and direction) is not yet found. The hand's grenade locators are `J_B_Grenade_Loc` and `Grenade_Loc`.
-- Alternate fire.
+- Alternate fire. The BNS's launcher fires on the left trigger or left X. After its third and last grenade the gun stays in weapon state 2 with its wait (`weapon+0xDC`) held at 2.1 s and fires no more, as before the left trigger was added; the launcher's count is its `+0x14`.
+- Hand grenades with the BNS: it has no throw clip of its own, and with the fallback (`SH_AR_S_104`) the throw stays in weapon state 0xD and never leaves the hand.
 - A left-handed mode.
 - Collision-aware leaning.
 - Going prone: the body stops at 60 cm, and standing up under something low isn't checked.

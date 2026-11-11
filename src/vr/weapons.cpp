@@ -93,6 +93,9 @@ WeaponProfile Profile(const std::string& name) {
         p.strikes=true;p.strike_from_palm=grip ? Vec3{0,-.06f,.02f}:Vec3{0,.06f,.20f};
         p.strike_face=grip ? Vec3{0,-1,0}:Vec3{0,0,1};
     }
+    // Of the guns, only the BNS has an underbarrel launcher (weapon+0xF8, seen in the preview), to which the
+    // player's controls (sub_001EC450, at 0x1ECBF2) send the grenade button.
+    p.underbarrel=code=="BNS";
     if(code=="SNR") p.eject_right=true;
     // The AK's gun part, the second of the mesh's two (the arms are the first), is drawn mirrored, its cases thrown
     // from the mirrored port.

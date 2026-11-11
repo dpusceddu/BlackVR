@@ -87,8 +87,24 @@ struct WeaponProfile {
     bool eject_right=false;
     // A strike with the gun (vr/melee.h): its point, from the rear palm in the gun frame, and the way its face points.
     bool strikes=false;Vec3 strike_from_palm,strike_face;
+    // A grenade launcher under the barrel (BG1_BNS), fired by the left trigger, which doesn't aim this gun.
+    bool underbarrel=false;
 };
 WeaponProfile Profile(const std::string& name);
+// The grenade requests the game's weapon update takes: its alternate fire, which is an underbarrel launcher, and a
+// hand grenade. On a gun with a launcher the game sends the grenade button (left X) to the launcher, and in VR the
+// left trigger fires it too, as left grip + X is the suppressor's button while both hands hold the gun. Like the
+// game's own request, the trigger's is made only on the update it is pulled, so a held trigger fires once.
+// The grenade button can't throw a hand grenade with the BNS: it has no throw clip of its own, and with the
+// fallback the game plays (SH_AR_S_104) the weapon stays in its throw (state 0xD) and the grenade is never thrown.
+struct GrenadeRequests {bool launcher=false,hand=false;};
+struct GrenadeButtons {
+    bool pulled=false; // the left trigger, past kTriggerPulled on the last update
+    GrenadeRequests Update(const WeaponProfile& profile,bool game_alternate,bool game_grenade,bool trigger_pulled) {
+        bool pull=trigger_pulled && !pulled;pulled=trigger_pulled;
+        return {game_alternate || (profile.underbarrel && pull),game_grenade};
+    }
+};
 // Take registered palms. An authored support grasp follows the rear palm; otherwise a native support
 // palm counts only where it lies on the gun, more than `native_reach` ahead of the rear palm. The fallback
 // braces beside a pistol's grip, where the left hand wraps the right, or under the barrel 14 cm ahead.

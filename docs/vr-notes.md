@@ -234,6 +234,12 @@ Every first-person gun is kept in each level folder that uses it (`levels/level_
   - **Drawing.** In the hand or on the chest, it is drawn as if fitted, with the stand-in locator at its own pose.
 - **Left grip + X** sends the game's Y, which plays the native animation. The drawn hand doesn't follow it.
 
+## Grenades and the underbarrel launcher
+
+- **The game's side.** The player's controls (`sub_001EC450`) turn the pad into requests that reach the weapon update `sub_001EEFD0` through `sub_001F0650` and `sub_001F0210`: fire, alternate fire (controls `+0x42`), a hand grenade (`+0x43`) and reload, among others. The grenade button's request is made on the update it is pressed. On a gun with an underbarrel launcher the controls move it to alternate fire (`0x1ECBF2`). Of the guns only the BNS has one, at `weapon+0xF8`; its grenades are counted at its `+0x14`, 3 when given. Alternate fire sets weapon state 2 and plays `FP_bns_S_126`, which is back at the idle 2.8 s later. A hand grenade needs one in the count at `[weapon+0xFC]+0xE` and sets state 0xC, then 0xD and 0xE as its clip (`FP_*_S_104`) plays.
+- **In VR.** Left X is the pad's grenade button, so on the BNS it fires the launcher. Left grip + X is the suppressor's button, so a left hand holding the gun couldn't. The left trigger fires the BNS's launcher too: `VrWeaponUpdate` adds alternate fire on the update the trigger passes `kTriggerPulled` (`vr::GrenadeButtons`), and the left trigger doesn't aim the BNS (`game_input.cpp`, profile `underbarrel`). Like any shot, it waits for the gun to be able to fire.
+- **No hand grenades with the BNS.** Making the BNS's grenade button throw a hand grenade was tried in the preview: the BNS has no throw clip of its own, the game plays `SH_AR_S_104` instead, and the weapon stays in state 0xD, restarting the clip about every 4 s, without throwing. The M16 throws one with its own `FP_M16_S_104`, from state 0 through 0xD and 0xE back to 0 in about 0.8 s.
+
 ## Melee
 
 - **The game's side.** The pad's B (the right stick click in VR) plays the gun's melee clip, `FP_*_S_111`, in weapon state `0x1C`. About 0.16 s in, its `MELEE` event (`sub_001E8830` at `0x1E899F`) calls `sub_001E2D80` with the weapon in esi and sets state `0x1D`; the clip is back at its idle by 0.8 s. Every gun, the RPG too, has the clip.

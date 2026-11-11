@@ -52,8 +52,8 @@ Snap turn is 30 degrees by default; `BLACK_VR_SNAP_DEGREES` sets 15–90.
 | --- | --- |
 | Left stick | Move, menu navigation |
 | Left stick click | Crouch (crouching for real works too) |
-| Left trigger | Aim, scope |
-| Left X | Grenade |
+| Left trigger | Aim, scope; on the BNS rifle, its grenade launcher instead |
+| Left X | Grenade; on the BNS rifle, its grenade launcher, as in the game |
 | Left Y | Change weapon |
 | Left menu | Start, pause |
 | Left grip + Y, or hold Meta | Recentre |
@@ -177,7 +177,7 @@ Options → RECOMP SETTINGS → **VR DEBUG**, in the pause menu, the main menu o
 | M9 pistol, SPAS, AK, Uzi, RPG, RM1, revolver, grenade launcher, P90, SM3, G36, sniper rifle | Played in the headset, and pass the preview weapon checks; the latest fixes are not yet re-checked in the headset |
 | Heavy machine gun, BNS rifle, M16, Glock, MP5 | Pass the preview weapon checks; no headset reports yet |
 | Melee | A punch of the free left hand strikes where the fist is, as the game's melee does. A long gun's butt and a pistol's or the revolver's grip strike too; not yet tried in the headset. Launchers don't strike |
-| Grenades, alternate fire | Original button actions |
+| Grenades, alternate fire | Original button actions. The BNS rifle's grenade launcher also fires on the left trigger, with one hand or two; not yet tried in the headset. It can't throw hand grenades |
 
 ## Known limitations
 

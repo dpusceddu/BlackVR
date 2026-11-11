@@ -2237,6 +2237,41 @@ static void CheckIdleCut() {
     for(const auto& idle:vr::kIdleCuts) Require(idle.back>=0 && idle.cut-idle.back>200,idle.clip);
     checking="";
 }
+// The BNS's underbarrel launcher fires on the left trigger, once a pull, as well as on its grenade button, and the
+// left trigger doesn't aim it. Other guns keep the left trigger's aim and the game's own requests.
+static void CheckUnderbarrel() {
+    checking="underbarrel launcher";
+    auto bns=vr::Profile("BG1_BNS"),m16=vr::Profile("BG1_M16");
+    Require(bns.underbarrel && !m16.underbarrel && !vr::Profile("BG1_GRL").underbarrel,"only the BNS has an underbarrel launcher");
+    vr::GrenadeButtons buttons;
+    auto x=buttons.Update(bns,true,false,false);
+    Require(x.launcher && !x.hand,"the BNS's grenade button still fires its launcher");
+    Require(buttons.Update(bns,false,false,true).launcher,"the left trigger fires the BNS's launcher");
+    auto held=buttons.Update(bns,false,false,true);
+    Require(!held.launcher && !held.hand,"a held left trigger fires the launcher once");
+    buttons.Update(bns,false,false,false);
+    Require(buttons.Update(bns,false,false,true).launcher,"a second pull fires it again");
+    buttons.Update(m16,false,false,false);
+    auto other=buttons.Update(m16,false,true,true);
+    Require(!other.launcher && other.hand,"other guns ignore the left trigger and keep their grenade");
+
+    vr::Tracking tracking;tracking.active=tracking.focused=true;
+    tracking.head={{},{0,1.65f,0},true};
+    tracking.hands[1].aim=tracking.hands[1].grip={{},{.25f,1.3f,-.4f},true};
+    tracking.hands[0].grip=tracking.hands[0].aim={{},{-.25f,1.3f,-.4f},true};
+    auto pad_for=[&](const char* name,uint32_t id) {
+        vr::Ammunition ammo{30,60,30};vr::UpdateWeapon(id,name,tracking,ammo);
+        vr::PublishTracking(tracking);vr::LatchGameTracking();vr::SetGameplay(true,id);
+        input::Pad pad;Require(vr::ApplyPad(0,pad),"the pad follows the controllers");return pad;
+    };
+    tracking.hands[0].trigger=1;
+    Require(!(pad_for("BG1_BNS",120).buttons&0x80),"the left trigger doesn't aim the BNS");
+    Require(pad_for("BG1_M16",121).buttons&0x80,"the left trigger aims other guns");
+    tracking.hands[0].trigger=0;tracking.hands[0].primary=true;
+    Require(pad_for("BG1_BNS",120).analog[6]==255,"left X is the BNS's grenade button");
+    tracking.hands[0].primary=false;pad_for("BG1_M16",121);
+    checking="";
+}
 int main(int argc,char** argv) {
     // The other checks place the gun exactly where the controller is; smoothing is checked on its own.
     vr::SetAimSmoothing(false);
@@ -2251,7 +2286,7 @@ int main(int argc,char** argv) {
     setenv("BLACK_VR_MANUAL_PUMP","1",1);
     CheckWristFace();
     CheckForearmTwist();
-    CheckIdleCut();CheckPunch();CheckGunStrike();
+    CheckIdleCut();CheckPunch();CheckGunStrike();CheckUnderbarrel();
     vr::Matrix p;p.m={1.3f,0,0,0,0,1.7f,0,0,0,0,1.001f,1,0,0,-.08008f,0};
     vr::Matrix inverse;Require(vr::Inverse(p,inverse),"projection is invertible");
     auto identity=vr::Product(p,inverse);

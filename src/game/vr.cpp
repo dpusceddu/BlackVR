@@ -1587,6 +1587,10 @@ X86_FUNC(sub_001F0210) {
     if(EquipWaiting(ctx.esi)) ctx.ebx&=0xFFFFFF00u;
     __imp__sub_001F0210(ctx,base);ctx.ebx=fire;
 }
+// Its requests are the player's controls (sub_001EC450, through sub_001F0650 and sub_001F0210): fire, alternate
+// fire (+0x42, weapon state 2 when the gun has a launcher at weapon+0xF8), a hand grenade (+0x43, state 0xC with
+// one in the inventory's count at weapon+0xFC +0xE) and reload. On a gun with an underbarrel launcher VR also
+// fires it with the left trigger (vr::GrenadeButtons). The launcher's grenades are counted at its +0x14.
 X86_EXTERN_FUNC(__imp__sub_001EEFD0);
 void VrWeaponUpdate(X86Context& ctx,uint8_t* base) {
     uint32_t stack=ctx.esp,weapon=R32(stack+4);
@@ -1594,7 +1598,12 @@ void VrWeaponUpdate(X86Context& ctx,uint8_t* base) {
     bool waiting=EquipWaiting(weapon);
     if(!physical && !waiting) {__imp__sub_001EEFD0(ctx,base);return;}
     auto interaction=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
-    uint32_t fire=R32(stack+8),alternate=R32(stack+12),reload=R32(stack+20);
+    uint32_t fire=R32(stack+8),alternate=R32(stack+12),grenade=R32(stack+16),reload=R32(stack+20);
+    static vr::GrenadeButtons grenade_buttons;
+    auto requests=grenade_buttons.Update(interaction.profile,alternate&0xFF,grenade&0xFF,
+                                         tracking.focused && tracking.hands[0].trigger>vr::kTriggerPulled);
+    W32(stack+12,requests.launcher);W32(stack+16,requests.hand);
+    if(requests.launcher && !(alternate&0xFF)) LOGR("VR launcher: left trigger");
     if(physical) W32(stack+20,0);
     if(waiting) ctx.eax&=0xFFFFFF00u; // defer scope entry too, until its eyepiece is placed
     bool focused=tracking.focused && tracking.hands[1].aim.valid;
@@ -1610,7 +1619,7 @@ void VrWeaponUpdate(X86Context& ctx,uint8_t* base) {
         CallGuest(ctx,0x14C6F0,{});ctx=saved;
     }
     __imp__sub_001EEFD0(ctx,base);
-    W32(stack+8,fire);W32(stack+12,alternate);W32(stack+20,reload);
+    W32(stack+8,fire);W32(stack+12,alternate);W32(stack+16,grenade);W32(stack+20,reload);
 }
 X86_EXTERN_FUNC(__imp__sub_001BB340);
 X86_FUNC(sub_001BB340) {
