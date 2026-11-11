@@ -30,9 +30,15 @@ These rules apply to anyone changing this repository, human or agent.
 - **Reporting.** Report build and preview results apart from what has been tried in a headset. Never claim headset behaviour that only the preview has shown.
 - **Status line.** End every report of finished work with one line of status:
   - the last commit, and whether anything is uncommitted or unpushed;
-  - whether the test PC has that build;
+  - whether the test PC has that build, and in which tree or slot;
   - the harness state: passed, pending or skipped;
   - whether any preview is still running.
+
+## Building on the test PC
+
+- Build with `tools/vr-slot.sh build` from the checkout you work in. The main checkout builds the main tree, which the headset's "Black VR" entries start. A worktree builds its own slot, a copy of the main tree that the headset lists as "Black VR · NAME".
+- Run previews and the harness in that slot: `tools/vr-slot.sh run python3 tools/vr-preview/weapons.py BG1_P90`.
+- A slot, with its previews and saves, is deleted once its worktree is gone. `tools/vr-slot.sh remove` deletes it sooner.
 
 ## Preview hygiene
 
