@@ -2178,7 +2178,10 @@ static void CheckGunStrike() {
     auto ak=vr::Profile("BG1_AK1"),pistol=vr::Profile("BG1_PST"),revolver=vr::Profile("BG1_MGN");
     Require(ak.strikes && ak.strike_face.z==1 && pistol.strikes && pistol.strike_face.y==-1 && revolver.strike_face.y==-1,
         "long guns strike with the butt, pistols and the revolver with the grip");
-    Require(!vr::Profile("BG1_RPG").strikes && !vr::Profile("BG1_GRL").strikes,"launchers don't strike");
+    for(auto name:{"BG1_RPG","BG1_GRL"}) {
+        auto launcher=vr::Profile(name);
+        Require(launcher.strikes && launcher.strike_face.z==1,"launchers strike with their rear end");
+    }
     vr::Pose head{{},{0,1.65f,0},true};
     // The gun moves along `velocity` for `seconds`; returns how many strikes landed.
     auto swing=[&](vr::GunStrikeDetector& d,vr::Pose& gun,const vr::WeaponProfile& p,vr::Vec3 velocity,float seconds,
@@ -2205,7 +2208,18 @@ static void CheckGunStrike() {
     Require(std::fabs(hit.at.z+.2f)<.001f && std::fabs(hit.at.y-.06f)<.001f,
         "at the butt, 20 cm behind the hand");
     swing(d,reversed,ak,{},.5f);
-    Require(swing(d,reversed,ak,{0,0,-2},.3f)==0,"slower than 2.5 m/s doesn't strike");
+    Require(swing(d,reversed,ak,{0,0,-1.8f},.3f)==0,"slower than 2 m/s doesn't strike");
+    swing(d,reversed,ak,{},.5f);
+    Require(swing(d,reversed,ak,{0,0,-2.3f},.3f)==1,"2.3 m/s strikes");
+    swing(d,reversed,ak,{},.5f);
+    // The butt swung round rather than driven along the bore: 60 degrees off its face strikes, 70 doesn't.
+    Require(swing(d,reversed,ak,vr::Rotate(Turn({1,0,0},1.0471976f),{0,0,-4}),.12f)==1,"a butt swung 60 degrees off its face strikes");
+    swing(d,reversed,ak,{},.5f);
+    Require(swing(d,reversed,ak,vr::Rotate(Turn({1,0,0},1.2217305f),{0,0,-4}),.12f)==0,"70 degrees off doesn't");
+    swing(d,reversed,ak,{},.5f);
+    // Across the floor, square to the way from the head, as a horizontal butt stroke swings.
+    vr::Pose across{Turn({0,1,0},1.5707964f),{-.2f,1.3f,-.5f},true};swing(d,across,ak,{},.5f); // the butt straight ahead
+    Require(swing(d,across,ak,{4,0,0},.12f)==1,"a butt swung across in front strikes");
     vr::GunStrikeDetector p;vr::Pose held{{},{.2f,1.4f,-.4f},true};swing(p,held,pistol,{},.3f);
     Require(swing(p,held,pistol,{0,-4,0},.12f,&hit)==1 && std::fabs(hit.at.y+.06f)<.001f,
         "a pistol brought down grip first strikes, at the grip");

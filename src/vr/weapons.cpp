@@ -86,9 +86,9 @@ WeaponProfile Profile(const std::string& name) {
     // Gun strikes. The game's hit gathers what lies within 0.5 m of its point and damages within 1.5 m, so one point
     // per kind of gun does: a long gun's butt 20 cm behind the shooting hand and 6 cm above it, on the stock's line
     // (four long guns' rear ends lie 16 to 26 cm behind the hand in their meshes, tools/vr-preview/mesh.py), leading
-    // backwards along the bore; a pistol's or the revolver's grip 6 cm below the hand, leading downwards. Launchers
-    // don't strike.
-    if(p.loader!=Loader::Single) {
+    // backwards along the bore, as the launchers' rear ends do; a pistol's or the revolver's grip 6 cm below the hand,
+    // leading downwards.
+    {
         bool grip=p.pistol || code=="MGN";
         p.strikes=true;p.strike_from_palm=grip ? Vec3{0,-.06f,.02f}:Vec3{0,.06f,.20f};
         p.strike_face=grip ? Vec3{0,-1,0}:Vec3{0,0,1};
