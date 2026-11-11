@@ -134,7 +134,7 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
   - With an eye at a scope, both terms are divided by `1 + (zoom − 1) × at_eye`, taking the view from the tick before. At X5 the same tremor shows 0.09 degrees in the scope, against 0.07 on the bare gun and 0.35 without the division. A 2 rad/s turn then trails by 5 degrees.
   - The palm stays on the controller.
   - It is on by default; the AIM SMOOTHING debug row switches it off.
-- **Recoil.** Each shot strikes a critically damped spring (rate 30) that peaks about 1/30 s later and settles within 0.2 s. It turns the drawn gun muzzle-up about the rear palm and moves it back.
+- **Recoil.** Each shot strikes a critically damped spring, turning the drawn gun muzzle-up about the rear palm and moving it back. Each gun has session-only lift, travel and spring speed (`WeaponRecoil`), editable through VR DEBUG. The defaults remain rate 30, peaking about 1/30 s later and settling within 0.2 s.
   - Per-profile `kick_turn` and `kick_back`:
     - rifles 2.6 degrees and 1.2 cm;
     - pistols 4 degrees and 1.5 cm;
@@ -142,7 +142,9 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
     - launchers 7 degrees and 3 cm;
     - shotguns 9 degrees and 4 cm.
 
-    All are halved while braced.
+    All are halved while braced by default. The shared `SharedRecoil::two_hand` multiplier is editable independently (0–100%). The drawn spring strength is capped by `SharedRecoil::cap`, initially 1.5, before this multiplier.
+  - Spring position and velocity advance with the exact critically damped solution. A shot adds `speed × e` to velocity, so an isolated shot peaks at strength 1 after `1 / speed` seconds for any speed. Speed is per gun, 5–100 in the menu; it changes both rise and recovery without adding bounce.
+  - A mutex protects the session tuning map keyed by full weapon name and the shared values. `UpdateWeapon` reads them each tick, so an edit or reset affects the held gun without rebuilding its registered profile or changing its generation. Reset erases only that gun's tuning; its original profile supplies the defaults on the next read. Nothing is written to configuration or saves.
   - The kick is drawn only (`DrawnAim`). Shots, tracers and the aim dot keep the tracked muzzle, so automatic fire does not climb.
 - **Aiming and shots.** Shots use the tracked muzzle. The hit-scan target, and the rocket launch's target (`sub_001E8540`, `weapon+0x10`), are set along the tracked gun. The aim dot is drawn after post-processing at 12 m, as a guide; native spread still applies. It is off unless `vr_aim_dot` is set (VR SETTINGS → AIM DOT); the game's own reticle is hidden in immersive play.
   - The sniper's native scoped path replaces its bullet origin with the player's eye (`0x1DBFED`, `player+0x100`). Its `sub_001CEF40` hook writes the tracked muzzle into the caller's scoped origin before calculating direction. Unscoped shots already obtain that muzzle through the owner's locator query and keep their native path. The caller keeps that origin for its collision ray; changing only the target leaves the ray beside the drawn barrel near cover. The original spread calculation and vector W lane are preserved. Preview diagnostics report the actual shot origin/direction and the native origin; the sniper harness fires with lateral head offsets and opposite gun yaws in both aim modes.
@@ -249,6 +251,7 @@ Every first-person gun is kept in each level folder that uses it (`levels/level_
 
 RECOMP SETTINGS → VR DEBUG (`src/common/menu.cpp`) makes requests that `VrTick` applies (`game/debug.h`). Nothing is saved.
 
+- **Recoil:** RECOIL: PER GUN selects a tuning target, initially the held gun (or the first weapon type if none is held), without queueing a pickup. EQUIP SELECTED GUN separately queues that type through the existing give path, replacing the old GIVE GUN selector. Lift, pushback and speed are independent for each gun; two-hand strength and accumulation cap sit under RECOIL: ALL GUNS. Reset rows restore the selected gun or the shared values separately. Left/right/A use the same stepping as other debug rows. The recoil values are read directly by the interaction tick rather than applied as guest-memory requests.
 - **Refill:** the magazine (`weapon+0xF4`, +0x18) and three magazines of reserve.
 - **Disable flourishes:** on at start; off, the idles play their flourishes (see Idle flourishes).
 - **No damage:** holds health (`player+0x2F0`) at full each tick: 1200 on the two easier difficulties, 750 on the two harder (`[0x2D45F0]+0x2014C`). A single hit larger than full health can still kill.

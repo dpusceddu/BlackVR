@@ -17,7 +17,7 @@ void* CursorImage();
 // the panel's rows, for the game's own options menu
 namespace rows {
 
-enum class Kind { Heading, Value, Bind };
+enum class Kind { Heading, Subheading, Value, Bind };
 struct Row {
     Kind kind;
     int id;  // a bind row's input action

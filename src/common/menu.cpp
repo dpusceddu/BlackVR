@@ -268,7 +268,8 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kGyroCalibrate, kColourBlind, kSensitivityVertical, kAimHorizontal, kAimVertical, kInvertMouseX,
              kControllerVertical, kPadAimHorizontal, kPadAimVertical, kInvertPadX, kTextureReplacement,
              kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing, kDebugFlourishes,
-             kVrAimDot, kVrReloadHints };
+             kVrAimDot, kVrReloadHints, kDebugGiveGun, kRecoilLift, kRecoilBack, kRecoilSpeed,
+             kRecoilTwoHand, kRecoilCap, kRecoilResetGun, kRecoilResetShared };
 
 using rows::Kind;
 using rows::Row;
@@ -308,12 +309,22 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kVrAimDot, "AIM DOT"},
     {Kind::Value, kVrReloadHints, "RELOAD HINTS"},
     {Kind::Heading, -1, "VR DEBUG"},
-    {Kind::Value, kDebugGun, "GIVE GUN"},
     {Kind::Value, kDebugSuppressor, "SUPPRESSOR"},
     {Kind::Value, kDebugRefill, "REFILL AMMO"},
     {Kind::Value, kDebugNoDamage, "NO DAMAGE"},
     {Kind::Value, kDebugSmoothing, "AIM SMOOTHING"},
     {Kind::Value, kDebugFlourishes, "DISABLE FLOURISHES"},
+    {Kind::Subheading, -1, "RECOIL: PER GUN"},
+    {Kind::Value, kDebugGun, "GUN"},
+    {Kind::Value, kRecoilLift, "MUZZLE LIFT"},
+    {Kind::Value, kRecoilBack, "PUSHBACK"},
+    {Kind::Value, kRecoilSpeed, "SPRING SPEED"},
+    {Kind::Value, kDebugGiveGun, "EQUIP SELECTED GUN"},
+    {Kind::Value, kRecoilResetGun, "RESET THIS GUN"},
+    {Kind::Subheading, -1, "RECOIL: ALL GUNS"},
+    {Kind::Value, kRecoilTwoHand, "TWO-HAND STRENGTH"},
+    {Kind::Value, kRecoilCap, "ACCUMULATION CAP"},
+    {Kind::Value, kRecoilResetShared, "RESET SHARED VALUES"},
 };
 
 const std::vector<Row>& InputRows() {
@@ -660,6 +671,14 @@ void StepInputRow(int id, int step, char (&text)[64]) {
 bool DebugRow(int id, int step, std::string& text) {
     switch (id) {
         case kDebugGun: text = game::debug::Gun(step); return true;
+        case kDebugGiveGun: text = game::debug::GiveGun(step); return true;
+        case kRecoilLift: text = game::debug::Recoil(game::debug::RecoilValue::Lift,step); return true;
+        case kRecoilBack: text = game::debug::Recoil(game::debug::RecoilValue::Pushback,step); return true;
+        case kRecoilSpeed: text = game::debug::Recoil(game::debug::RecoilValue::Speed,step); return true;
+        case kRecoilTwoHand: text = game::debug::Recoil(game::debug::RecoilValue::TwoHand,step); return true;
+        case kRecoilCap: text = game::debug::Recoil(game::debug::RecoilValue::Cap,step); return true;
+        case kRecoilResetGun: text = game::debug::ResetGunRecoil(step); return true;
+        case kRecoilResetShared: text = game::debug::ResetSharedRecoil(step); return true;
         case kDebugSuppressor: text = game::debug::Suppressor(step); return true;
         case kDebugRefill: text = game::debug::Refill(step); return true;
         case kDebugNoDamage: text = game::debug::NoDamage(step); return true;
@@ -876,7 +895,7 @@ void DrawRows(int page) {
     const Row* list = rows::Page(page, &count);
     for (size_t i = 0; i < count; i++) {
         const Row& r = list[i];
-        if (r.kind == Kind::Heading) Section(r.label);
+        if (r.kind == Kind::Heading || r.kind == Kind::Subheading) Section(r.label);
         else if (r.kind == Kind::Value) ValueRow(r);
         else KeyRow(r);
     }

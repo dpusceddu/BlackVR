@@ -867,6 +867,7 @@ static const bool gun_fallback=[] {kernel::SetDiscFallback(GunFromAnyLevel);retu
 
 // The VR DEBUG rows' requests (game/debug.h), taken by the game's tick.
 static std::atomic<int> debug_gun{-1};         // a type to give, -1 none
+static std::atomic<int> debug_selected_gun{-1}; // the tuning target, separate from the queued give
 static std::atomic<int> debug_suppressor{-1};  // a type's suppressor to set, type*2 + 0 or 1, -1 none
 static std::atomic<bool> debug_refill{false},debug_no_damage{false};
 static std::atomic<bool> debug_no_flourishes{true};  // the idles loop their breathing (vr/idle.h)
@@ -1198,16 +1199,76 @@ static std::string GunName(uint32_t type) {
     for(auto& [key,name]:names) if(code==key) return name;
     return code;
 }
-std::string debug::Gun(int step) {
+static int SelectedDebugGun() {
     uint32_t count;
-    if(!WeaponTypes(count) || !count) return "NONE";
-    int gun=debug_gun;
-    if(step) {
-        // NONE, then each type
-        gun=(gun+1+step+int(count)+1)%(int(count)+1)-1;
-        debug_gun=gun;
+    if(!WeaponTypes(count) || !count) return -1;
+    int selected=debug_selected_gun;
+    if(selected<0 || uint32_t(selected)>=count) {
+        uint32_t held=HeldWeapon();
+        selected=held ? G<uint8_t>(held):0;
+        if(uint32_t(selected)>=count) selected=0;
+        debug_selected_gun=selected;
     }
-    return gun<0 ? "NONE" : GunName(uint32_t(gun));
+    return selected;
+}
+std::string debug::Gun(int step) {
+    int gun=SelectedDebugGun();
+    if(gun<0) return "NO GUN";
+    uint32_t count;WeaponTypes(count);
+    if(step) debug_selected_gun=gun=(gun+step%int(count)+int(count))%int(count);
+    return GunName(uint32_t(gun));
+}
+std::string debug::GiveGun(int step) {
+    int gun=SelectedDebugGun();
+    if(gun<0) return "NO GUN";
+    if(step) debug_gun=gun;
+    return debug_gun==gun ? "ON RESUME":"GIVE";
+}
+std::string debug::Recoil(RecoilValue value,int step) {
+    char text[32]{};
+    auto shared=vr::GetSharedRecoil();
+    // Round only on a deliberate step, preserving the exact original radians/metres at startup.
+    auto adjust=[&](float current,float unit,int low,int high) {
+        return step ? float(std::clamp(int(std::lround(current/unit))+step,low,high))*unit:current;
+    };
+    if(value==RecoilValue::TwoHand || value==RecoilValue::Cap) {
+        if(value==RecoilValue::TwoHand) {
+            shared.two_hand=adjust(shared.two_hand,.05f,0,20);
+            std::snprintf(text,sizeof text,"%.0f%%",shared.two_hand*100);
+        } else {
+            shared.cap=adjust(shared.cap,.1f,10,50);
+            std::snprintf(text,sizeof text,"%.1fx",shared.cap);
+        }
+        if(step) vr::SetSharedRecoil(shared);
+    } else {
+        int gun=SelectedDebugGun();
+        if(gun<0) return "NO GUN";
+        auto name=WeaponTypeName(uint32_t(gun));auto recoil=vr::GetWeaponRecoil(name);
+        switch(value) {
+        case RecoilValue::Lift:
+            recoil.turn=adjust(recoil.turn,.25f/57.29578f,0,120);
+            std::snprintf(text,sizeof text,"%.2f DEG",recoil.turn*57.29578f);break;
+        case RecoilValue::Pushback:
+            recoil.back=adjust(recoil.back,.001f,0,150);
+            std::snprintf(text,sizeof text,"%.1f CM",recoil.back*100);break;
+        case RecoilValue::Speed:
+            recoil.speed=adjust(recoil.speed,1.f,5,100);
+            std::snprintf(text,sizeof text,"%.0f",recoil.speed);break;
+        default: break;
+        }
+        if(step) vr::SetWeaponRecoil(name,recoil);
+    }
+    return text;
+}
+std::string debug::ResetGunRecoil(int step) {
+    int gun=SelectedDebugGun();
+    if(gun<0) return "NO GUN";
+    if(step) vr::ResetWeaponRecoil(WeaponTypeName(uint32_t(gun)));
+    return "RESET";
+}
+std::string debug::ResetSharedRecoil(int step) {
+    if(step) vr::SetSharedRecoil({});
+    return "RESET";
 }
 // for the gun about to be given, else the held one
 std::string debug::Suppressor(int step) {

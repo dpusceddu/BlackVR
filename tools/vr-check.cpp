@@ -2070,6 +2070,62 @@ static void CheckScopeSteady() {
     vr::SetScope({});checking="";vr::SetAimSmoothing(false);
 }
 // A shot kicks the drawn gun, not the aim, about the shooting hand, and settles.
+static void CheckRecoilTuning() {
+    checking="live recoil tuning";
+    const auto ak=vr::GetWeaponRecoil("BG1_AK1"),pistol=vr::GetWeaponRecoil("BG1_PST");
+    const auto shared=vr::GetSharedRecoil();
+    Require(ak.turn==.045f && ak.back==.012f && ak.speed==30 && shared.two_hand==.5f && shared.cap==1.5f,
+        "session defaults preserve the original recoil values exactly");
+    vr::SetWeaponRecoil("BG1_PST",{.12f,.03f,60});
+    vr::SetWeaponRecoil("BG1_AK1",{.08f,.025f,15});
+    auto independent=vr::GetWeaponRecoil("BG1_PST");
+    Require(independent.turn==.12f && independent.back==.03f && independent.speed==60,
+        "each gun retains its own lift, pushback and speed");
+    vr::Tracking t;t.active=t.focused=true;t.head={{},{0,1.65f,0},true};
+    t.hands[1].aim=t.hands[1].grip={{},{.18f,1.3f,-.2f},true};
+    t.hands[0].grip={{},{-.3f,1,-.1f},true};
+    vr::Ammunition ammo{100,100,100};
+    auto tick=[&] {t.display_seconds+=1/240.;return vr::UpdateWeapon(1600,"BG1_AK1",t,ammo);};
+    auto gun=tick();
+    auto lift=[](const vr::WeaponFrame& f) {return 2*std::atan2(f.kick.rotation.x,f.kick.rotation.w);};
+    struct Peak {float turn=0,back=0,time=0;};
+    auto shot=[&](bool burst=false) {
+        for(int i=0;i<240;i++) tick();
+        ammo.loaded--;tick();Peak peak;
+        for(int i=1;i<=120;i++) {
+            if(burst && i<24) ammo.loaded--;
+            auto f=tick();float turn=lift(f);
+            if(turn>peak.turn) {
+                auto pivot=f.profile.registered ? f.profile.rear_palm:vr::Vec3{};
+                peak={turn,(f.kick.position-pivot+vr::Rotate(f.kick.rotation,pivot)).z,float(i)/240};
+            }
+        }
+        return peak;
+    };
+    auto slow=shot();
+    Require(std::fabs(slow.turn-.08f)<.0002f && std::fabs(slow.back-.025f)<.0001f && std::fabs(slow.time-1/15.f)<.005f,
+        "an isolated shot peaks at its configured lift and travel after 1/speed seconds");
+    vr::SetWeaponRecoil("BG1_AK1",{.12f,.03f,60});
+    auto fast=shot();
+    Require(std::fabs(fast.turn-.12f)<.0002f && std::fabs(fast.back-.03f)<.0001f && std::fabs(fast.time-1/60.f)<.005f,
+        "editing the equipped gun changes both amplitudes and spring timing without re-equipping");
+    gun=tick();t.hands[0].grip=vr::Attach(gun.aim,{{},gun.profile.support_palm,true});tick();
+    t.hands[0].squeeze=1;gun=tick();Require(gun.two_handed,"recoil test takes a two-handed hold");
+    vr::SetSharedRecoil({.25f,1.2f});auto braced=shot();
+    Require(std::fabs(braced.turn-.03f)<.0002f && std::fabs(braced.back-.0075f)<.0001f,
+        "two-hand strength scales lift and travel together");
+    t.hands[0].squeeze=0;tick();auto burst=shot(true);
+    Require(std::fabs(burst.turn-.144f)<.0002f && std::fabs(burst.back-.036f)<.0001f,
+        "rapid shots stop at the shared accumulation cap");
+    vr::ResetWeaponRecoil("BG1_AK1");gun=tick();
+    Require(gun.profile.kick_turn==ak.turn && gun.profile.kick_back==ak.back && vr::GetWeaponRecoil("BG1_AK1").speed==ak.speed &&
+        vr::GetWeaponRecoil("BG1_PST").speed==60 && vr::GetSharedRecoil().two_hand==.25f,
+        "resetting a gun applies immediately and leaves other guns and shared values alone");
+    vr::SetSharedRecoil({});
+    Require(vr::GetSharedRecoil().cap==shared.cap && vr::GetWeaponRecoil("BG1_PST").speed==60,
+        "resetting shared values leaves per-gun edits alone");
+    vr::SetWeaponRecoil("BG1_PST",pistol);vr::SetSharedRecoil(shared);checking="";
+}
 static void CheckKick() {
     checking="BG1_AK1 kick";vr::SetAimSmoothing(true);
     vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
@@ -2351,7 +2407,7 @@ int main(int argc,char** argv) {
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});CheckSteerLimit();
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
     CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazineByHand("BG1_SNR",1160);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckFeedCover();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperContacts();CheckEmptyRegistration();CheckEmptySwitchKeepsSeat();CheckSniperEveryShot();CheckUziForearm();CheckEarlySupportRegistration();CheckNativeDrawRegistration();CheckFreshGripHold();CheckSupportHolds();
-    CheckReloadHints();CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckScopeSteady();CheckKick();CheckRevolverFlick();CheckRevolverHammer();
+    CheckReloadHints();CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckScopeSteady();CheckKick();CheckRecoilTuning();CheckRevolverFlick();CheckRevolverHammer();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();
     return Finish("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles, suppressor and rig restoration passed");

@@ -339,7 +339,7 @@ std::string NameText(const Row* row) { return app::Ui(row ? row->label : "RESTOR
 std::string ValueText(const Page& p, size_t i) {
     const Row* row = p.rows[i];
     if ((p.capture == 1 || p.capture == 2) && p.bind == i) return app::Ui("PRESS A KEY");
-    if (!row || row->kind == app::rows::Kind::Heading) return " ";
+    if (!row || row->kind == app::rows::Kind::Heading || row->kind == app::rows::Kind::Subheading) return " ";
     std::string value = app::rows::Value(*row);
     // key names as they are
     if (row->kind == app::rows::Kind::Bind && value != "UNBOUND") return value;
@@ -535,10 +535,10 @@ void ApplyRowInput(size_t slot, uint32_t id, bool locked) {
     } else if (id == kInputConfirm && row && row->kind == app::rows::Kind::Heading) {
         g_group = row;
         g_next = p.mode;
-    } else if (id == kInputConfirm && row) {
+    } else if (id == kInputConfirm && row && row->kind == app::rows::Kind::Bind) {
         p.capture = 1;
         p.bind = p.top + slot;
-    } else if (id == kInputConfirm) {
+    } else if (id == kInputConfirm && !row) {
         app::rows::Defaults(p.mode - 1);
     }
 }

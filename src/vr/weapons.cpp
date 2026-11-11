@@ -10,6 +10,9 @@
 namespace vr {
 namespace {
 std::mutex weapon_lock;
+std::mutex recoil_lock;
+std::map<std::string,WeaponRecoil> weapon_recoil;
+SharedRecoil shared_recoil;
 std::atomic<bool> aim_smoothing{true};
 WeaponFrame published;
 RigReport rig_report;
@@ -46,6 +49,21 @@ Quat Turned(Quat q,Vec3 axis,float angle) {
 }
 void SetAimSmoothing(bool on) {aim_smoothing=on;}
 bool AimSmoothing() {return aim_smoothing;}
+WeaponRecoil GetWeaponRecoil(const std::string& name) {
+    std::lock_guard guard(recoil_lock);
+    auto found=weapon_recoil.find(name);
+    if(found!=weapon_recoil.end()) return found->second;
+    auto profile=Profile(name);
+    return weapon_recoil.emplace(name,WeaponRecoil{profile.kick_turn,profile.kick_back,30.f}).first->second;
+}
+void SetWeaponRecoil(const std::string& name,WeaponRecoil recoil) {
+    std::lock_guard guard(recoil_lock);weapon_recoil[name]=recoil;
+}
+void ResetWeaponRecoil(const std::string& name) {
+    std::lock_guard guard(recoil_lock);weapon_recoil.erase(name);
+}
+SharedRecoil GetSharedRecoil() {std::lock_guard guard(recoil_lock);return shared_recoil;}
+void SetSharedRecoil(SharedRecoil recoil) {std::lock_guard guard(recoil_lock);shared_recoil=recoil;}
 bool ManualReloadEnabled() {
     static bool enabled=[] {auto* v=std::getenv("BLACK_VR_MANUAL_RELOAD");return !v || std::string(v)!="0";}();
     return enabled;
@@ -312,9 +330,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     struct Drop {float age=-1;Pose pose;Vec3 velocity,spin;};
     static Drop drop;
     static double previous_time=0;
-    // The drawn kick: a critically damped spring, struck by each shot so that it peaks at 1 a thirtieth of a
-    // second later and settles within a fifth.
-    constexpr float kKickRate=30.f;
+    // The drawn kick: a critically damped spring. Each isolated shot peaks at 1 after 1/speed seconds.
     static float kick=0,kick_rate=0;
     // The smoothed turning: the gun's rotation filtered with a cutoff that rises with its filtered turning speed,
     // measured from the unfiltered rotation of the tick before.
@@ -360,10 +376,13 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         kick=kick_rate=0;steady_known=right_known=false;flick_steps=0;flick_roll=0;flick_age=flick_peak=flick_pause=flick_span=0;flick_still[0]=flick_still[1]=flick_wait=0;flick_noted=false;flick_short[0]=flick_short[1]={};cylinder_rounds=0;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=tracking.hands[0].grip.valid;
     }
+    const auto recoil=GetWeaponRecoil(name);
+    const auto shared=GetSharedRecoil();
+    frame.profile.kick_turn=recoil.turn;frame.profile.kick_back=recoil.back;
     {
-        float decay=std::exp(-kKickRate*dt),carry=(kick_rate+kKickRate*kick)*dt;
-        kick=(kick+carry)*decay;kick_rate=(kick_rate-kKickRate*carry)*decay;
-        if(fired) kick_rate+=kKickRate*2.7182818f;
+        float decay=std::exp(-recoil.speed*dt),carry=(kick_rate+recoil.speed*kick)*dt;
+        kick=(kick+carry)*decay;kick_rate=(kick_rate-recoil.speed*carry)*decay;
+        if(fired) kick_rate+=recoil.speed*2.7182818f;
     }
     // Every weapon without a hand-authored grasp registers its palms from the native rig, whatever
     // its loading; rig-seated sockets and rails also take their seat and action from it.
@@ -472,7 +491,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         }
         {
             const auto& profile=frame.profile;
-            float strength=std::min(kick,1.5f)*(frame.two_handed ? .5f:1.f),turn=profile.kick_turn*strength;
+            float strength=std::min(kick,shared.cap)*(frame.two_handed ? shared.two_hand:1.f),turn=profile.kick_turn*strength;
             Quat up{std::sin(turn*.5f),0,0,std::cos(turn*.5f)};
             Vec3 pivot=profile.registered ? profile.rear_palm:Vec3{};
             frame.kick={up,pivot-Rotate(up,pivot)+Vec3{0,0,profile.kick_back*strength},true};
