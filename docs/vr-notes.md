@@ -249,7 +249,9 @@ Every first-person gun is kept in each level folder that uses it (`levels/level_
 
 ## Debug rows
 
-RECOMP SETTINGS → VR DEBUG (`src/common/menu.cpp`) makes requests that `VrTick` applies (`game/debug.h`). Nothing is saved.
+Options → VR SETTINGS → VR DEBUG (`src/common/menu.cpp`) makes requests that `VrTick` applies (`game/debug.h`). Nothing is saved.
+
+`rows::PageId` keeps the native options pages and F10 tabs in the same order: Recomp Settings, VR Settings, Mouse and Keyboard, Controller. VR Settings shows its two saved values directly and links to a separate, ungrouped VR Debug page. The native menu reloads its stock host for that link; Back reconstructs VR Settings and focuses the debug link, and the next Back returns to Options focused on VR Settings. The F10 panel opens the same debug rows inside the VR tab and Back returns to that tab. Debug has explicit resets rather than a page-wide Defaults action. VR Settings defaults reset only the two VR preferences; Recomp defaults preserve them. The pause menu's four top-level entries use a compact pitch and scale to keep the existing prompts inside the stage.
 
 - **Recoil:** RECOIL: PER GUN selects a tuning target, initially the held gun (or the first weapon type if none is held), without queueing a pickup. EQUIP SELECTED GUN separately queues that type through the existing give path, replacing the old GIVE GUN selector. Lift, pushback and speed are independent for each gun; two-hand strength and accumulation cap sit under RECOIL: ALL GUNS. Reset rows restore the selected gun or the shared values separately. Left/right/A use the same stepping as other debug rows. The recoil values are read directly by the interaction tick rather than applied as guest-memory requests.
 - **Refill:** the magazine (`weapon+0xF4`, +0x18) and three magazines of reserve.

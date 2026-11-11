@@ -149,7 +149,7 @@ Health and ammunition are on the back of your left forearm, like a watch: raise 
 
 ## VR settings
 
-Options → RECOMP SETTINGS → **VR SETTINGS**, in the pause menu, the main menu or the F10 panel. These are saved with the other settings.
+Options → **VR SETTINGS**, directly below RECOMP SETTINGS in the pause and main menus, or the VR SETTINGS tab in the F10 panel. These are saved with the other settings.
 
 | Row | What it does |
 | --- | --- |
@@ -158,7 +158,7 @@ Options → RECOMP SETTINGS → **VR SETTINGS**, in the pause menu, the main men
 
 ## VR debug
 
-Options → RECOMP SETTINGS → **VR DEBUG**, in the pause menu, the main menu or the F10 panel. Step a row with left, right or A. Nothing is saved.
+Options → VR SETTINGS → **VR DEBUG**, in the pause or main menu. In the F10 panel, open VR DEBUG from the VR SETTINGS tab. Back returns to VR SETTINGS. Step a row with left, right or A. Nothing is saved.
 
 | Row | What it does |
 | --- | --- |
