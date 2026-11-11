@@ -47,8 +47,9 @@ def read_mesh(guest):
     binds = guest.u32(mesh + 0x54)
     skin = [None] * count
     for i in range(count):
-        posed, bind = matrix(guest, palette + guest.u32(remap + i * 4) * 64), inverse(matrix(guest, binds + i * 64))
-        skin[i] = (bind, posed)
+        slot = guest.u32(remap + i * 4)
+        if slot == 0xFFFFFFFF: continue  # a bone the palette leaves out (the AK, SMG, HVY, P90 and M16 have some)
+        skin[i] = (inverse(matrix(guest, binds + i * 64)), matrix(guest, palette + slot * 64))
     muzzle = matrix(guest, guest.u32(anim + 0x44))
     vertices, parts = [], []
     for part_index in range(guest.u32(mesh + 0x24)):
@@ -64,7 +65,7 @@ def read_mesh(guest):
             # Two weights and two bone registers: palette slot (register - 9) / 3
             world = [0.0, 0.0, 0.0]; total = 0
             for w, r in ((w0, r0), (w1, r1)):
-                if not w or r // 3 >= count: continue
+                if not w or r // 3 >= count or not skin[r // 3]: continue
                 bind, posed = skin[r // 3]
                 p = apply(posed, apply(bind, (x, y, z)))
                 world = [world[i] + p[i] * w for i in range(3)]; total += w
