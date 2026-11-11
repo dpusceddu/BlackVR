@@ -1087,9 +1087,10 @@ static void PutBackEjector(uint32_t player,const Ejector& ejector) {
 // it gathers up to 8 objects within 0.5 m of that point (callback 0x1B5540, list at 0x2D6810), casts a ray from the
 // position 1 m along forward for the impact's effect and sound (sub_001DAFF0, sub_00146260, sub_001C2880), and does
 // the game's area damage there (sub_001E0970: type 13, 200, radius 1.5 m in xmm2). It reads no other part of the
-// matrix. A punch calls it at once, with those two rows set for the call so the point is the fist's knuckles and
-// forward is the way the fist moves; the clip, the state and the button are left alone.
-static void Punch(X86Context& ctx,uint32_t player,uint32_t weapon,const vr::Punch& punch) {
+// matrix. A punch or a strike with the gun calls it at once, with those two rows set for the call so the point is the
+// fist's knuckles or the gun's striking point and forward is the way it moves; the clip, the state and the button are
+// left alone. `hand` is the controller that buzzes, and `what` names the hit in the log.
+static void Strike(X86Context& ctx,uint32_t player,uint32_t weapon,const vr::Strike& punch,int hand,const char* what) {
     vr::Matrix at,ahead;
     if(!VrPose(player,{{},punch.at,true},at) || !VrPose(player,{{},punch.at+punch.along,true},ahead)) return;
     float* row=&G<float>(player+0xF0);float* origin=&G<float>(player+0x100);
@@ -1102,8 +1103,8 @@ static void Punch(X86Context& ctx,uint32_t player,uint32_t weapon,const vr::Punc
     }
     auto saved=ctx;ctx.esi=weapon;CallGuest(ctx,0x1E2D80,{});ctx=saved;
     for(int i=0;i<3;i++) {row[i]=saved_row[i];origin[i]=saved_origin[i];}
-    vr::RequestHaptic(0,.5f,.04f);
-    LOGR("VR punch at %.2f,%.2f,%.2f along %.2f,%.2f,%.2f (world %.2f,%.2f,%.2f)",punch.at.x,punch.at.y,punch.at.z,
+    vr::RequestHaptic(hand,.5f,.04f);
+    LOGR("VR %s at %.2f,%.2f,%.2f along %.2f,%.2f,%.2f (world %.2f,%.2f,%.2f)",what,punch.at.x,punch.at.y,punch.at.z,
          punch.along.x,punch.along.y,punch.along.z,point.x,point.y,point.z);
 }
 // Throws one out as SHELL EJECT does: the player, the weapon type's data and 0, for weapons whose
@@ -1305,10 +1306,15 @@ void VrTick(X86Context& ctx) {
         }
     }
     if(immersive && weapon && interaction.shell_out) ThrowOut(ctx,player,weapon);
-    static uint32_t punches_seen=0;
+    static uint32_t punches_seen=0,gun_strikes_seen=0;
+    bool can_strike=immersive && weapon && tracking.active && R32(weapon+0xD8)!=0x1C;
     if(interaction.punches!=punches_seen) {
         punches_seen=interaction.punches;
-        if(immersive && weapon && tracking.active && R32(weapon+0xD8)!=0x1C) Punch(ctx,player,weapon,interaction.punch);
+        if(can_strike) Strike(ctx,player,weapon,interaction.punch,0,"punch");
+    }
+    if(interaction.gun_strikes!=gun_strikes_seen) {
+        gun_strikes_seen=interaction.gun_strikes;
+        if(can_strike) Strike(ctx,player,weapon,interaction.gun_strike,1,"gun strike");
     }
     vr::SetScope(immersive && weapon ? vr::Scope(interaction,tracking.head,g_zoom) : vr::ScopeView{});
     {

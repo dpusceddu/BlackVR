@@ -17,7 +17,7 @@ How the finished parts work is in [docs/vr-notes.md](docs/vr-notes.md); how to p
 | 5 | **Player:** snap and smooth turn, head- or hand-relative movement, eye height, physical crouch, arms | Done, except collision-aware leaning and going prone |
 | 6 | **Weapons:** tracked aim and shots, registered grips, two hands on every gun, recoil, smoothing, effects on the drawn gun | Done; aim feel needs the headset |
 | 7 | **Reloads:** physical removal, retrieval, insertion and actions for all 17 types, with game-authoritative ammunition | Done; five types have no headset reports yet |
-| 8 | **Arsenal:** suppressor by hand; scopes, alternate fire, grenades and melee | Suppressor, sniper scope and the left punch done; gun strikes, grenades and alternate fire keep their original button actions |
+| 8 | **Arsenal:** suppressor by hand; scopes, alternate fire, grenades and melee | Suppressor, sniper scope, the left punch and gun strikes done; grenades and alternate fire keep their original button actions |
 | 9 | **Presentation:** HUD plane, watch, title card, Quest prompts, VR settings and debug rows | Partly done; pointer menus, subtitles and comfort options open |
 | 10 | **Performance and delivery:** 72 Hz, adjustable resolution, launcher, Windows release | Launcher and Windows build done; performance open |
 
@@ -44,7 +44,7 @@ Needs the headset:
 - The P90's slide-on magazine.
 - The chest suppressor's position.
 - The watch's readability.
-- The left punch: whether it lands on enemies, and its 2.5 m/s threshold.
+- Gun strikes: whether a butt or grip strike lands on enemies, their 2.5 m/s threshold, and whether fast aiming sets one off.
 - Eye height on WiVRn's stage floor.
 - Physical crouching behind cover: whether enemies stop hitting.
 - The sniper scope: the picture, where the eye has to be, and the aim it holds.
@@ -53,7 +53,6 @@ Needs the headset:
 
 Gameplay:
 - Grenades by hand: taken from a pouch at the right hip and thrown when the grip opens, with the hand's speed and direction. Not started: the game's throw (where its grenade gets its start, speed and direction) is not yet found. The hand's grenade locators are `J_B_Grenade_Loc` and `Grenade_Loc`.
-- Melee with the gun: a strike with the butt of a long gun or a pistol's grip, through the same native melee as the punch. Launchers punch only.
 - Alternate fire.
 - A left-handed mode.
 - Collision-aware leaning.

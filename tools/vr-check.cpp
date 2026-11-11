@@ -2101,10 +2101,10 @@ static void CheckPunch() {
     checking="left punch";
     const float dt=1/72.f;
     // The fist moves along `velocity` for `seconds`; returns how many punches landed, and the last.
-    auto swing=[&](vr::PunchDetector& d,vr::Pose& grip,vr::Vec3 velocity,float seconds,bool fist,vr::Punch* landed=nullptr) {
+    auto swing=[&](vr::PunchDetector& d,vr::Pose& grip,vr::Vec3 velocity,float seconds,bool fist,vr::Strike* landed=nullptr) {
         int count=0;
         for(float t=0;t<seconds;t+=dt) {
-            grip.position=grip.position+velocity*dt;vr::Punch punch;
+            grip.position=grip.position+velocity*dt;vr::Strike punch;
             if(d.Update(grip,grip,fist,dt,punch)) {count++;if(landed) *landed=punch;}
         }
         return count;
@@ -2112,7 +2112,7 @@ static void CheckPunch() {
     auto still=[&](vr::PunchDetector& d,vr::Pose& grip,float seconds) {return swing(d,grip,{},seconds,true);};
     vr::Pose grip{{},{-.2f,1.3f,-.2f},true};
     vr::PunchDetector d;still(d,grip,.1f);
-    vr::Punch punch;auto start=grip.position;
+    vr::Strike punch;auto start=grip.position;
     Require(swing(d,grip,{0,0,-4},.12f,true,&punch)==1,"a jab of 4 m/s lands once");
     Require(punch.along.z<-.999f && std::fabs(punch.at.z-(start.z-4*dt*2-.05f))<.03f,
         "it strikes at the knuckles, 5 cm ahead of the grip, along the way the fist moves");
@@ -2123,7 +2123,7 @@ static void CheckPunch() {
     Require(swing(d,grip,{4,0,0},.12f,true)==0,"swinging it sideways doesn't punch");
     Require(swing(d,grip,{0,0,-2},.3f,true)==0,"reaching at 2 m/s doesn't punch");
     still(d,grip,.5f);
-    vr::Punch jump;grip.position.z-=.2f;Require(!d.Update(grip,grip,true,dt,jump),"a controller that jumps in one update doesn't punch");
+    vr::Strike jump;grip.position.z-=.2f;Require(!d.Update(grip,grip,true,dt,jump),"a controller that jumps in one update doesn't punch");
     still(d,grip,.5f);
     Require(swing(d,grip,{0,0,-4},.35f,true)==1,"a long swing lands once");
     Require(swing(d,grip,{0,0,-4},.12f,true)==0,"a fist still moving fast doesn't land again");
@@ -2138,11 +2138,11 @@ static void CheckPunch() {
     // A real controller's grip runs across the fist, little finger to thumb; its aim runs along the forearm.
     {
         vr::PunchDetector across;vr::Pose grip{Turn({0,1,0},1.5707964f),{-.2f,1.3f,-.2f},true},aim{{},grip.position,true};
-        int landed=0;vr::Punch p;
+        int landed=0;vr::Strike p;
         for(int i=0;i<40;i++) {aim.position=grip.position;landed+=across.Update(grip,aim,true,dt,p);}
         for(int i=0;i<9;i++) {grip.position.z-=4*dt;landed+=across.Update(grip,aim,true,dt,p);}
         Require(landed==1,"a jab along the aim punches, wherever the grip's own axes point");
-        vr::MissedPunch miss;
+        vr::MissedStrike miss;
         for(int i=0;i<40;i++) across.Update(grip,aim,true,dt,p);
         Require(!across.Missed(miss),"a punch that landed reports no miss");
         for(int i=0;i<9;i++) {grip.position.x+=4*dt;across.Update(grip,aim,true,dt,p);}
@@ -2170,6 +2170,57 @@ static void CheckPunch() {
     for(int i=0;i<9;i++) {left.grip.position.z-=4*dt;right.grip.position.z-=4*dt;right.aim.position=right.grip.position;tick();}
     Require(tick().punches==before,"the hand bracing the gun doesn't punch, however fast the gun moves");
     left.squeeze=0;tick();
+    checking="";
+}
+static void CheckGunStrike() {
+    checking="gun strikes";
+    const float dt=1/72.f;
+    auto ak=vr::Profile("BG1_AK1"),pistol=vr::Profile("BG1_PST"),revolver=vr::Profile("BG1_MGN");
+    Require(ak.strikes && ak.strike_face.z==1 && pistol.strikes && pistol.strike_face.y==-1 && revolver.strike_face.y==-1,
+        "long guns strike with the butt, pistols and the revolver with the grip");
+    Require(!vr::Profile("BG1_RPG").strikes && !vr::Profile("BG1_GRL").strikes,"launchers don't strike");
+    vr::Pose head{{},{0,1.65f,0},true};
+    // The gun moves along `velocity` for `seconds`; returns how many strikes landed.
+    auto swing=[&](vr::GunStrikeDetector& d,vr::Pose& gun,const vr::WeaponProfile& p,vr::Vec3 velocity,float seconds,
+            vr::Strike* landed=nullptr) {
+        int count=0;
+        for(float t=0;t<seconds;t+=dt) {
+            gun.position=gun.position+velocity*dt;vr::Strike hit;
+            if(d.Update(gun,p.strike_from_palm,p.strike_face,head,true,dt,hit)) {
+                count++;if(landed) *landed={hit.at-gun.position,hit.along}; // the point from the hand
+            }
+        }
+        return count;
+    };
+    vr::GunStrikeDetector d;
+    vr::Pose aimed{{},{.2f,1.3f,-.3f},true};swing(d,aimed,ak,{},.3f);
+    Require(swing(d,aimed,ak,{0,0,-4},.12f)==0,"thrusting a long gun muzzle first doesn't strike");
+    swing(d,aimed,ak,{},.5f);
+    Require(swing(d,aimed,ak,{0,0,4},.12f)==0,"bringing its stock back to the shoulder doesn't strike");
+    swing(d,aimed,ak,{},.5f);
+    Require(swing(d,aimed,ak,{4,0,0},.12f)==0,"swinging it sideways doesn't strike");
+    vr::Pose reversed{Turn({0,1,0},3.1415927f),{.2f,1.3f,-.3f},true};swing(d,reversed,ak,{},.5f);
+    vr::Strike hit;
+    Require(swing(d,reversed,ak,{0,0,-4},.12f,&hit)==1 && hit.along.z<-.999f,"its butt driven forward strikes once");
+    Require(std::fabs(hit.at.z+.2f)<.001f && std::fabs(hit.at.y-.06f)<.001f,
+        "at the butt, 20 cm behind the hand");
+    swing(d,reversed,ak,{},.5f);
+    Require(swing(d,reversed,ak,{0,0,-2},.3f)==0,"slower than 2.5 m/s doesn't strike");
+    vr::GunStrikeDetector p;vr::Pose held{{},{.2f,1.4f,-.4f},true};swing(p,held,pistol,{},.3f);
+    Require(swing(p,held,pistol,{0,-4,0},.12f,&hit)==1 && std::fabs(hit.at.y+.06f)<.001f,
+        "a pistol brought down grip first strikes, at the grip");
+    swing(p,held,pistol,{},.5f);
+    Require(swing(p,held,pistol,{0,4,0},.12f)==0,"raising it doesn't");
+    // Through UpdateWeapon: the AK turned to lead with its butt.
+    vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head=head;
+    auto& right=tracking.hands[1];auto& left=tracking.hands[0];
+    right.aim=right.grip={Turn({0,1,0},3.1415927f),{.18f,1.3f,-.2f},true};left.aim=left.grip={{},{-.3f,1.2f,-.15f},true};
+    vr::Ammunition ammo{30,60,30};
+    auto tick=[&] {tracking.display_seconds+=dt;return vr::UpdateWeapon(107,"BG1_AK1",tracking,ammo);};
+    for(int i=0;i<40;i++) tick();
+    uint32_t before=tick().gun_strikes;
+    for(int i=0;i<9;i++) {right.grip.position.z-=4*dt;right.aim.position=right.grip.position;tick();}
+    Require(tick().gun_strikes==before+1,"the held AK strikes with its butt");
     checking="";
 }
 static void CheckIdleCut() {
@@ -2200,7 +2251,7 @@ int main(int argc,char** argv) {
     setenv("BLACK_VR_MANUAL_PUMP","1",1);
     CheckWristFace();
     CheckForearmTwist();
-    CheckIdleCut();CheckPunch();
+    CheckIdleCut();CheckPunch();CheckGunStrike();
     vr::Matrix p;p.m={1.3f,0,0,0,0,1.7f,0,0,0,0,1.001f,1,0,0,-.08008f,0};
     vr::Matrix inverse;Require(vr::Inverse(p,inverse),"projection is invertible");
     auto identity=vr::Product(p,inverse);

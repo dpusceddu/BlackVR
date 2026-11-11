@@ -83,6 +83,16 @@ WeaponProfile Profile(const std::string& name) {
     // back and 4 forward. Its middle, seen from the side in the preview, is 6.5 cm ahead of the seated origin the rig
     // reports: a plane 20 cm ahead drew the copy 28 cm ahead of the box.
     if(code=="HVY") {p.open_part=0;p.mirror_magazine=true;p.magazine_middle={0,0,-.065f};p.magazine_axis={0,0,1};}
+    // Gun strikes. The game's hit gathers what lies within 0.5 m of its point and damages within 1.5 m, so one point
+    // per kind of gun does: a long gun's butt 20 cm behind the shooting hand and 6 cm above it, on the stock's line
+    // (four long guns' rear ends lie 16 to 26 cm behind the hand in their meshes, tools/vr-preview/mesh.py), leading
+    // backwards along the bore; a pistol's or the revolver's grip 6 cm below the hand, leading downwards. Launchers
+    // don't strike.
+    if(p.loader!=Loader::Single) {
+        bool grip=p.pistol || code=="MGN";
+        p.strikes=true;p.strike_from_palm=grip ? Vec3{0,-.06f,.02f}:Vec3{0,.06f,.20f};
+        p.strike_face=grip ? Vec3{0,-1,0}:Vec3{0,0,1};
+    }
     if(code=="SNR") p.eject_right=true;
     // The AK's gun part, the second of the mesh's two (the arms are the first), is drawn mirrored, its cases thrown
     // from the mirrored port.
@@ -451,13 +461,22 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             racking || cover_held ? (spas ? HandShape::Pump:HandShape::Slide):
             frame.two_handed ? (spas ? HandShape::Pump:HandShape::Support):HandShape::Relaxed;
         // A closed left hand that braces, holds or works nothing punches.
-        static PunchDetector punches;static Punch punch;static uint32_t punch_count=0; // kept across weapon changes
+        static PunchDetector punches;static Strike punch;static uint32_t punch_count=0; // kept across weapon changes
         const auto& fist=tracking.hands[0];
         bool free_fist=tracking.active && tracking.focused && fist.squeeze>.65f && frame.left_shape==HandShape::Relaxed &&
             !frame.magazine_guided;
         if(punches.Update(fist.grip,fist.aim,free_fist,dt,punch)) punch_count++;
-        if(MissedPunch miss;punches.Missed(miss))
+        if(MissedStrike miss;punches.Missed(miss))
             LOGR("VR punch missed: closed fist at %.1f m/s, at best %.0f degrees off its aim",miss.speed,miss.degrees);
+        // The held gun strikes while no hand works its action, ammunition, cover or suppressor.
+        static GunStrikeDetector gun_strikes;static Strike gun_strike;static uint32_t gun_strike_count=0;
+        bool armed=frame.profile.strikes && tracking.active && tracking.focused && !racking && !cover_held &&
+            !suppressor_held && !frame.magazine_in_hand && !frame.magazine_guided;
+        if(gun_strikes.Update(frame.aim,frame.profile.rear_palm+frame.profile.strike_from_palm,frame.profile.strike_face,
+                tracking.head,armed,dt,gun_strike)) gun_strike_count++;
+        if(MissedStrike miss;gun_strikes.Missed(miss))
+            LOGR("VR gun strike missed: %.1f m/s, at best %.0f degrees off its face",miss.speed,miss.degrees);
+        frame.gun_strike=gun_strike;frame.gun_strikes=gun_strike_count;
         frame.punch=punch;frame.punches=punch_count;
         float target=frame.left_shape==HandShape::Relaxed ? 0.f:1.f;
         if(tracking.active && tracking.focused) frame.hand_closure+=(target-frame.hand_closure)*std::min(1.f,dt*20.f);
