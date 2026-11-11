@@ -2,21 +2,24 @@
 # Build slots: one copy of the game per git worktree on the Linux test PC, so several sessions build, preview and
 # play side by side.
 #
-#   tools/vr-slot.sh build          sync this checkout to its slot and build it
-#   tools/vr-slot.sh sync           sync only
-#   tools/vr-slot.sh run CMD...     run CMD in the slot's folder on the test PC (e.g. the weapon harness)
-#   tools/vr-slot.sh path           print the slot's folder on the test PC
-#   tools/vr-slot.sh list           list the slots
-#   tools/vr-slot.sh remove [NAME]  delete a slot: its tree, build, previews, saves and headset entry
-#   tools/vr-slot.sh gc             delete the slots whose worktree is gone
+#   tools/vr-slot.sh build [--label TEXT]  sync this checkout to its slot and build it
+#   tools/vr-slot.sh sync [--label TEXT]   sync only
+#   tools/vr-slot.sh run CMD...            run CMD in the slot's folder on the test PC (e.g. the weapon harness)
+#   tools/vr-slot.sh path                  print the slot's folder on the test PC
+#   tools/vr-slot.sh list                  list the slots
+#   tools/vr-slot.sh remove [SLOT]         delete a slot: its tree, build, previews, saves and headset entry
+#   tools/vr-slot.sh gc                    delete the slots whose worktree is gone
 #
-# The main checkout maps to the main tree, which WiVRn's "Black VR" entries launch. A worktree gets a slot named after
-# its folder, with a headset entry of its own, "Black VR · NAME". A new slot is a btrfs reflink copy of the main tree,
-# its build and saves included, so it costs little disk and its first build recompiles only what the worktree changed.
-# The copied build records absolute paths, so a slot builds in a mount namespace (bwrap) that shows the slot at the
-# main tree's path. Files are synced by content, not time: a changed file gets a new time and is rebuilt, an unchanged
-# one keeps its time. sync, build and list also delete slots whose worktree has gone from this machine; a slot whose
-# game is running is kept until it stops.
+# The main checkout maps to the main tree, which WiVRn's "Black VR" entries launch. Each worktree gets a slot of its
+# own, found by the worktree's path, and a headset entry "Black VR · LABEL". The label is the one last given with
+# --label, else the subject of the newest commit the worktree has and main does not, else its branch, else the slot's
+# folder name.
+#
+# A new slot is a btrfs reflink copy of the main tree, its build and saves included, so it costs little disk and its
+# first build recompiles only what the worktree changed. The copied build records absolute paths, so a slot builds in
+# a mount namespace (bwrap) that shows the slot at the main tree's path. Files are synced by content, not time: a
+# changed file gets a new time and is rebuilt, an unchanged one keeps its time. sync, build and list also delete the
+# slots whose worktree has gone from this machine; a slot with something still running in it is kept until it stops.
 #
 # The test PC is BLACK_VR_HOST, else `git config black.vr-host`. On it, BLACK_VR_TREE is the main tree
 # (default ~/src/black-vr) and BLACK_VR_SLOTS the slots' folder (default ~/src/black-vr-slots).
@@ -29,16 +32,41 @@ die() { echo "vr-slot: $*" >&2; exit 1; }
 remote() {
     local main=${BLACK_VR_TREE:-$HOME/src/black-vr} slots=${BLACK_VR_SLOTS:-$HOME/src/black-vr-slots}
     local apps=${XDG_DATA_HOME:-$HOME/.local/share}/applications
-    local action=$1 name=$2; shift 2
-    [[ $name =~ ^[a-z0-9][a-z0-9._-]*$ ]] || die "bad slot name '$name'"
-    local dir=$slots/$name entry=$apps/black-vr-slot-$name.desktop
-    [[ $name == main ]] && dir=$main
+    local action=$1 key=$2 dir="" d; shift 2
     shopt -s nullglob dotglob
 
+    # slot.env holds name, worktree, branch, label and created, each quoted for the shell.
+    field() { (source "$1/.local/slot.env"; declare -n value=$2; printf '%s' "${value:-}"); }
+    update() { # DIR KEY=VALUE...
+        local file=$1/.local/slot.env; shift
+        (   [[ -f $file ]] && source "$file"
+            local name=${name:-} worktree=${worktree:-} branch=${branch:-} label=${label:-} created=${created:-} pair
+            for pair in "$@"; do printf -v "${pair%%=*}" '%s' "${pair#*=}"; done
+            printf '%s=%q\n' name "$name" worktree "$worktree" branch "$branch" label "$label" created "$created" \
+                > "$file.partial"
+            mv "$file.partial" "$file" )
+    }
+    # KEY is "main", a worktree path or a slot's folder name.
+    if [[ $key == main ]]; then dir=$main
+    elif [[ $key == /* ]]; then
+        for d in "$slots"/*/; do
+            d=${d%/}; [[ -f $d/.local/slot.env && $(field "$d" worktree) == "$key" ]] && { dir=$d; break; }
+        done
+    elif [[ $key =~ ^[a-z0-9][a-z0-9._-]*$ && -f $slots/$key/.local/slot.env ]]; then dir=$slots/$key
+    fi
+    local name=${dir##*/}
+    local entry=$apps/black-vr-slot-$name.desktop
+
     case $action in
-    prepare) # WORKTREE BRANCH: create the slot if needed and print its folder
-        if [[ ! -d $dir ]]; then
+    prepare) # NAME BRANCH LABEL: create the slot if needed and print its folder
+        local want=$1 branch=$2 label=$3
+        if [[ -z $dir ]]; then
+            [[ $key == /* ]] || die "no slot $key"
+            [[ $want =~ ^[a-z0-9][a-z0-9._-]*$ ]] || die "bad slot name '$want'"
             [[ -x $main/out/build/release/black ]] || die "build the main tree first"
+            name=$want; local n=2
+            while [[ -e $slots/$name ]]; do name=$want-$n; n=$((n + 1)); done
+            dir=$slots/$name
             mkdir -p "$slots"; rm -rf "$dir.partial"; mkdir -p "$dir.partial/out/build/release" "$dir.partial/.local"
             local e
             for e in "$main"/*; do
@@ -53,33 +81,35 @@ remote() {
                 [[ -e $e/black.toml ]] && cp -a --reflink=always "$e/black.toml" "$dir.partial/.local/${e##*/}/"
                 [[ -e $e/hdd ]] && cp -a --reflink=always "$e/hdd" "$dir.partial/.local/${e##*/}/"
             done
-            printf 'name=%s\nworktree=%s\nbranch=%s\ncreated=%s\n' "$name" "$1" "$2" "$(date -Is)" > "$dir.partial/.local/slot.env"
+            update "$dir.partial" name="$name" worktree="$key" created="$(date -Is)"
             mv "$dir.partial" "$dir"
             echo "vr-slot: created $dir from $main" >&2
-        elif [[ $name != main ]]; then
-            sed -i "s|^branch=.*|branch=$2|" "$dir/.local/slot.env"
+        fi
+        if [[ $key != main ]]; then
+            update "$dir" branch="$branch"
+            [[ -n $label ]] && update "$dir" label="$label"
         fi
         echo "$dir" ;;
 
-    build) # COMMIT: build, then point the headset entry at it
-        [[ -d $dir ]] || die "no slot $name"
-        mkdir -p "$dir/.local"
+    build) # COMMIT AUTOLABEL: build, then point the headset entry at it
+        [[ -n $dir ]] || die "no slot for $key; sync first"
         exec 8>"$dir/.local/slot.lock"; flock -s 8
         exec 9>"$dir/.local/build.lock"; flock 9
-        if [[ $name == main ]]; then
+        if [[ $key == main ]]; then
             (cd "$dir" && cmake --build --preset release)
         else
             # The check inside proves the slot, not the main tree, is at the main tree's path.
             bwrap --dev-bind / / --bind "$dir" "$main" --chdir "$main" -- \
                 sh -c 'grep -qx "name=$1" .local/slot.env && exec cmake --build --preset release' sh "$name"
-            local label branch
-            branch=$(sed -n 's/^branch=//p' "$dir/.local/slot.env")
+            local label
+            label=$(field "$dir" label); label=${label:-$2}; label=${label:-$name}
+            label=${label//$'\n'/ }; label=${label//\\/\\\\}
             mkdir -p "$apps"
             cat > "$entry.partial" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Black VR · $name
-Comment=Build slot $name: $branch at $1, built $(date '+%Y-%m-%d %H:%M')
+Name=Black VR · $label
+Comment=Build slot $name ($(field "$dir" branch) at $1), built $(date '+%Y-%m-%d %H:%M')
 Exec="$dir/tools/launch-vr.sh"
 Path=$dir
 Icon=applications-games
@@ -88,24 +118,23 @@ Categories=Game;X-WiVRn-VR;
 EOF
             mv "$entry.partial" "$entry"
             command -v update-desktop-database >/dev/null && update-desktop-database "$apps"
-            echo "vr-slot: headset entry 'Black VR · $name'" >&2
+            echo "vr-slot: headset entry 'Black VR · $label'" >&2
         fi ;;
 
     run) # CMD...
-        [[ -d $dir ]] || die "no slot $name"
+        [[ -n $dir ]] || die "no slot for $key; sync first"
         cd "$dir"; exec 8>.local/slot.lock; flock -s 8
         exec "$@" ;;
 
     list)
-        local d
         for d in "$slots"/*/; do
             d=${d%/}; [[ -f $d/.local/slot.env ]] || continue
-            (source "$d/.local/slot.env"; printf '%s\t%s\t%s\n' "$name" "$worktree" "$branch")
+            printf '%s\t%s\t%s\n' "${d##*/}" "$(field "$d" worktree)" "$(field "$d" label)"
         done ;;
 
     remove)
-        [[ $name != main ]] || die "the main tree is not a slot"
-        [[ -f $dir/.local/slot.env ]] || { rm -f "$entry"; die "no slot $name"; }
+        [[ $key != main ]] || die "the main tree is not a slot"
+        [[ -n $dir ]] || die "no slot $key"
         exec 8>"$dir/.local/slot.lock"; flock -n 8 || die "$name is building or running a command; kept"
         # Previews run from the slot's .local and are stopped; anything else (the headset game) keeps the slot.
         local p exe cwd previews=()
@@ -142,38 +171,51 @@ host=${BLACK_VR_HOST:-$(git config --get black.vr-host || true)}
 script="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 top=$(git rev-parse --show-toplevel)
 first=$(cd "$(git rev-parse --git-common-dir)/.." && pwd)
-if [[ $top == "$first" ]]; then name=main
-else name=$(basename "$top" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9._\n-' -); fi
+key=$top folder=${top##*/}
+[[ $top == "$first" ]] && key=main
+# Codex keeps a worktree as <id>/<repository>, so the folder above names it there.
+[[ $folder == "${first##*/}" ]] && { folder=${top%/*}; folder=${folder##*/}; }
+folder=$(printf '%s' "$folder" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9._-' -)
+[[ $folder =~ ^[a-z0-9] ]] || folder=slot-$folder
+branch=$(git -C "$top" rev-parse --abbrev-ref HEAD)
 # ssh joins its arguments into one command line, so each is quoted for the remote shell.
 on_host() { ssh "$host" "bash -s -- --remote $(printf '%q ' "$@")" < "$script"; }
 
 gc() {
-    local slot worktree branch
-    on_host list "$name" | while IFS=$'\t' read -r slot worktree branch; do
+    local slot worktree label
+    on_host list main | while IFS=$'\t' read -r slot worktree label; do
         [[ -d $worktree ]] || on_host remove "$slot" || true
     done
 }
 
-sync() {
+sync() { # LABEL
     local path
-    path=$(on_host prepare "$name" "$top" "$(git -C "$top" rev-parse --abbrev-ref HEAD)")
+    path=$(on_host prepare "$key" "$folder" "$branch" "$1")
     (cd "$top" && rsync -rlpR --checksum --delete --exclude __pycache__ \
         src sdk tools CMakeLists.txt CMakePresets.json run-vr.sh config/game.toml "$host:$path/")
     echo "vr-slot: synced $top to $host:$path" >&2
 }
 
 command=${1:-}; shift || true
+label=""
+if [[ ${1:-} == --label ]]; then
+    [[ $# -ge 2 && -n $2 ]] || die "--label needs a text"
+    label=$2; shift 2
+fi
 case $command in
-    sync) gc; sync ;;
+    sync) gc; sync "$label" ;;
     build)
-        gc; sync
+        gc; sync "$label"
         commit=$(git -C "$top" rev-parse --short HEAD)
         git -C "$top" diff --quiet HEAD -- || commit+=" with uncommitted changes"
-        on_host build "$name" "$commit" ;;
-    run) [[ $# -gt 0 ]] || die "run needs a command"; on_host run "$name" "$@" ;;
-    path) on_host prepare "$name" "$top" "$(git -C "$top" rev-parse --abbrev-ref HEAD)" ;;
-    list) gc; on_host list "$name" ;;
-    remove) on_host remove "${1:-$name}" ;;
+        auto=$(git -C "$top" log -1 --format=%s main..HEAD 2>/dev/null || true)
+        [[ -z $auto && $branch != HEAD ]] && auto=${branch#*/}
+        (( ${#auto} > 48 )) && auto="${auto:0:47}…"
+        on_host build "$key" "$commit" "$auto" ;;
+    run) [[ $# -gt 0 ]] || die "run needs a command"; on_host run "$key" "$@" ;;
+    path) on_host prepare "$key" "$folder" "$branch" "$label" ;;
+    list) gc; on_host list main ;;
+    remove) on_host remove "${1:-$key}" ;;
     gc) gc ;;
     *) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 1 ;;
 esac

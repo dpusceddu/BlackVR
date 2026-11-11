@@ -36,7 +36,8 @@ These rules apply to anyone changing this repository, human or agent.
 
 ## Building on the test PC
 
-- Build with `tools/vr-slot.sh build` from the checkout you work in. The main checkout builds the main tree, which the headset's "Black VR" entries start. A worktree builds its own slot, a copy of the main tree that the headset lists as "Black VR · NAME".
+- Build with `tools/vr-slot.sh build` from the checkout you work in. The main checkout builds the main tree, which the headset's "Black VR" entries start. A worktree builds its own slot, a copy of the main tree that the headset lists as "Black VR · LABEL".
+- On the first build, name the task: `tools/vr-slot.sh build --label "Uzi support grip"`. The label is kept for later builds. Without one, the headset shows the newest commit's subject.
 - Run previews and the harness in that slot: `tools/vr-slot.sh run python3 tools/vr-preview/weapons.py BG1_P90`.
 - A slot, with its previews and saves, is deleted once its worktree is gone. `tools/vr-slot.sh remove` deletes it sooner.
 
