@@ -54,7 +54,7 @@ Needs the headset:
 
 Gameplay:
 - Grenades by hand: taken from a pouch at the right hip and thrown when the grip opens, with the hand's speed and direction. Not started: the game's throw (where its grenade gets its start, speed and direction) is not yet found. The hand's grenade locators are `J_B_Grenade_Loc` and `Grenade_Loc`.
-- Alternate fire. The BNS's launcher fires on the left trigger or left X. After its third and last grenade the gun stays in weapon state 2 with its wait (`weapon+0xDC`) held at 2.1 s and fires no more, as before the left trigger was added; the launcher's count is its `+0x14`.
+- Alternate fire. The BNS's launcher fires on the left trigger or left X, and reloads itself in each shot's clip. Reloading it by hand, through its sliding barrel as on BG1_GRL, is open.
 - Hand grenades with the BNS: it has no throw clip of its own, and with the fallback (`SH_AR_S_104`) the throw stays in weapon state 0xD and never leaves the hand.
 - A left-handed mode.
 - Collision-aware leaning.
