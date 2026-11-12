@@ -32,7 +32,7 @@ These rules apply to anyone changing this repository, human or agent.
   - the last commit, and whether anything is uncommitted or unpushed;
   - whether the test PC has that build, and in which tree or slot;
   - the harness state: passed, pending or skipped;
-  - whether any preview is still running.
+  - whether a preview of yours is still running.
 
 ## Building on the test PC
 
@@ -47,7 +47,8 @@ The preview is a second copy of the game, in its own folder with its own `black.
 
 - Never write to the player's saves or the running game's process. Only read them.
 - Don't rebuild while a harness run is using the build.
-- Stop every preview you start once you are done. `Preview.stop()` does this, and the weapon harness does it itself unless `--keep` is given. Check with `pgrep -af preview/black` that none is left.
+- Stop every preview you start once you are done. `Preview.stop()` does this, and the weapon harness does it itself unless `--keep` is given. Check with `tools/vr-slot.sh previews` that none of yours is left.
+- Other sessions' slots, previews and builds are theirs. Don't look for them, act on them or mention them.
 - Previews left running overnight once filled a disk with screenshots. `XBE_SNAPSHOT` now keeps only the last 32, but an idle preview still holds the GPU.
 
 ## Documentation
