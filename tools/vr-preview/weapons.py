@@ -205,6 +205,53 @@ class Run:
     def relax(self):
         self.p.left = Hand(REST); self.p.right = Hand(BASE); return self.p.step()
 
+    def debug_give(self, weapon):
+        """Use the restored GIVE GUN selector, including the pause/resume path used in the headset."""
+        self.relax()
+        guest = self.p.guest(); table = guest.u32(guest.u32(0x2D12D0)); entries = guest.u32(table + 4)
+        types = []
+        for index in range(guest.read(table + 1, 1)[0]):
+            key = int.from_bytes(guest.read(entries + index * 0x20, 8), 'little'); name = ''
+            for _ in range(12):
+                key, digit = divmod(key, 40); name = ' -/0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_'[digit] + name
+            types.append(name.rstrip())
+        target = types.index(weapon)
+        def press(button, wait=.5):
+            (self.p.dir / 'pad.txt').write_text(button + ' 180\n'); time.sleep(wait)
+        for _ in range(4):
+            if self.p.state(fresh=False).get('page') == 'PauseMenu': break
+            press('START', 2)
+        if self.p.state(fresh=False).get('page') != 'PauseMenu': raise TimeoutError('could not pause for GIVE GUN')
+        for _ in range(3): press('DOWN')
+        press('A', 1.5)  # Options
+        for _ in range(6): press('DOWN')
+        press('A', 1.5)  # VR Settings, immediately below Recomp Settings
+        press('DOWN'); press('DOWN'); press('A', 1.5)  # VR Debug; GIVE GUN is its first row
+        for _ in range(target + 1): press('RIGHT')  # NONE, then the native type order
+        for _ in range(4): press('B', 1)
+        end = time.monotonic() + 20
+        while time.monotonic() < end:
+            s = self.p.step(.3)
+            if s.get('weapon_name') == weapon and s.get('page') == '' and int(s.get('rig_steady', 0)) >= 10:
+                return s
+        raise TimeoutError(f'{weapon} was not given through VR Debug')
+
+    def owned_give(self):
+        """Re-giving the SPAS used to release its live sound data, breaking fire and a later sniper give."""
+        before = self.p.state(); inventory = self.p.inventory(); held = before['weapon']
+        s = self.debug_give('BG1_SHG')
+        self.check('BG1_SHG', 'give held gun refills without recreating it', s['weapon'] == held and
+                   self.p.inventory() == inventory and s['clip'] == s['capacity'])
+        self.p.right.trigger = .9; self.p.send(.2); self.p.right.trigger = 0; s = self.p.step(.5)
+        self.check('BG1_SHG', 'fires after giving held gun', int(s['clip']) == int(s['capacity']) - 1)
+        partner = next(gun for gun in inventory if gun != 'BG1_SHG')
+        self.debug_give(partner); s = self.debug_give('BG1_SHG')
+        self.check('BG1_SHG', 'give other owned gun switches existing slots', s['weapon'] == held and self.p.inventory() == inventory)
+        s = self.debug_give('BG1_SNR')
+        self.p.right.trigger = .9; self.p.send(.2); self.p.right.trigger = 0; s = self.p.step(.5)
+        self.check('BG1_SNR', 'sniper give and fire after repeated SPAS give', int(s['clip']) == int(s['capacity']) - 1)
+        self.debug_give('BG1_SHG'); self.relax()
+
     def gun_for(self, s, right):
         """The tracked gun for a right controller pose: the rear palm sits on the grip."""
         rear = s.vec('rear_palm') if s.flag('registered') else (0, 0, 0)
@@ -814,6 +861,7 @@ class Run:
     def weapon(self, weapon):
         print(weapon, flush=True)
         self.equip(weapon)
+        if weapon == 'BG1_SHG': self.owned_give()
         # The first-person gun is not drawn for the first seconds of the level.
         for _ in range(60):
             if 'drawn_rear_distance' in self.relax(): break

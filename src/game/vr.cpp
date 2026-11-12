@@ -891,6 +891,7 @@ static std::string GiveSetting() {
     }
     return wanted;
 }
+static void Refill(uint32_t player,uint32_t weapon);
 static void GiveWeapon(uint32_t player) {
     uint32_t inventory=player+0x278;
     if(!R32(inventory+0x38)) give_pending=false;
@@ -908,6 +909,18 @@ static void GiveWeapon(uint32_t player) {
     while(type<count && WeaponTypeName(type)!=wanted) type++;
     uint32_t data=type<count ? R32(entries+type*0x20+8) : 0;
     if(!data) {LOGR("VR give: no weapon %s",wanted.c_str());return;}
+    // A native pickup assumes a new type. Recreating an owned type reuses its weapon-manager
+    // object while releasing the old copy's sound bank, leaving live voices pointing at freed data.
+    // Keep an owned gun and refill it; if it is in the other slot, use the native switch request.
+    uint32_t slots=R32(inventory+0x20),slot_count=G<uint8_t>(inventory+0x42);
+    for(uint32_t slot=0;slots && slot<slot_count;slot++) {
+        uint32_t owned=R32(slots+slot*4);
+        if(!owned || G<uint8_t>(owned)!=type) continue;
+        Refill(player,owned);
+        if(owned!=R32(inventory+0x24)) {G<float>(inventory+0x3C)=0;W32(inventory+0x38,2);}
+        LOGR("VR give: %s already owned, refilled%s",wanted.c_str(),owned==R32(inventory+0x24) ? "":" and switching");
+        return;
+    }
     uint32_t capacity=R32(data+0x60),ammo=R32(data+0x64);
     // The pickup reads the type's name key (+0x30), type (+0x44) and rounds (+0x40) once its timer (+0x3C) is spent.
     W32(inventory+0x30,R32(entries+type*0x20));W32(inventory+0x34,R32(entries+type*0x20+4));
@@ -1212,17 +1225,21 @@ static int SelectedDebugGun() {
     return selected;
 }
 std::string debug::Gun(int step) {
+    uint32_t count;
+    if(!WeaponTypes(count) || !count) return "NONE";
+    int gun=debug_gun;
+    if(step) {
+        gun=(gun+1+step+int(count)+1)%(int(count)+1)-1;
+        debug_gun=gun;
+    }
+    return gun<0 ? "NONE":GunName(uint32_t(gun));
+}
+std::string debug::RecoilGun(int step) {
     int gun=SelectedDebugGun();
     if(gun<0) return "NO GUN";
     uint32_t count;WeaponTypes(count);
     if(step) debug_selected_gun=gun=(gun+step%int(count)+int(count))%int(count);
     return GunName(uint32_t(gun));
-}
-std::string debug::GiveGun(int step) {
-    int gun=SelectedDebugGun();
-    if(gun<0) return "NO GUN";
-    if(step) debug_gun=gun;
-    return debug_gun==gun ? "ON RESUME":"GIVE";
 }
 std::string debug::Recoil(RecoilValue value,int step) {
     char text[32]{};

@@ -162,6 +162,7 @@ Options → VR SETTINGS → **VR DEBUG**, in the pause or main menu. In the F10 
 
 | Row | What it does |
 | --- | --- |
+| GIVE GUN | NONE, then each of the 17 guns. Choose one to receive it with full ammunition on resume. An already-owned gun is refilled and selected, without recreating it. Separate from the recoil tuning selector |
 | SUPPRESSOR | Gives the held (or about-to-be-given) gun a suppressor, waiting on your chest, or takes it away. It shows only on levels that load its model, such as level 2 |
 | REFILL AMMO | Fills the held gun's magazine and reserve |
 | NO DAMAGE | Keeps your health full until the game closes |
@@ -176,7 +177,6 @@ The **RECOIL: PER GUN** rows keep separate values for each weapon until the game
 | MUZZLE LIFT | Peak upward rotation from one shot, about the shooting hand. 0–30 degrees, stepped by 0.25 degrees |
 | PUSHBACK | Peak backward movement from one shot. 0–15 cm, stepped by 0.1 cm |
 | SPRING SPEED | Higher means a sharper kick and faster recovery, keeping the same isolated-shot peak. Peaks after roughly 1 / speed seconds. Starts at 18 on the SPAS, 14 on the pump shotgun and 30 on other guns; range 5–100, stepped by 1 |
-| EQUIP SELECTED GUN | Step GIVE to queue the selected gun with full ammunition when you resume. Any of the 17 guns, on any level. ON RESUME means it is queued |
 | RESET THIS GUN | Restores the selected gun's lift, pushback and spring speed; other guns and shared values stay as they are |
 
 The **RECOIL: ALL GUNS** rows apply to every weapon:

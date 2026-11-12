@@ -268,7 +268,7 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kGyroCalibrate, kColourBlind, kSensitivityVertical, kAimHorizontal, kAimVertical, kInvertMouseX,
              kControllerVertical, kPadAimHorizontal, kPadAimVertical, kInvertPadX, kTextureReplacement,
              kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing, kDebugFlourishes,
-             kVrAimDot, kVrReloadHints, kDebugGiveGun, kRecoilLift, kRecoilBack, kRecoilSpeed,
+             kVrAimDot, kVrReloadHints, kRecoilGun, kRecoilLift, kRecoilBack, kRecoilSpeed,
              kRecoilTwoHand, kRecoilCap, kRecoilResetGun, kRecoilResetShared };
 
 using rows::Kind;
@@ -319,17 +319,17 @@ constexpr Row kVrRows[] = {
 };
 
 constexpr Row kVrDebugRows[] = {
+    {Kind::Value, kDebugGun, "GIVE GUN"},
     {Kind::Value, kDebugSuppressor, "SUPPRESSOR"},
     {Kind::Value, kDebugRefill, "REFILL AMMO"},
     {Kind::Value, kDebugNoDamage, "NO DAMAGE"},
     {Kind::Value, kDebugSmoothing, "AIM SMOOTHING"},
     {Kind::Value, kDebugFlourishes, "DISABLE FLOURISHES"},
     {Kind::Subheading, -1, "RECOIL: PER GUN"},
-    {Kind::Value, kDebugGun, "GUN"},
+    {Kind::Value, kRecoilGun, "GUN"},
     {Kind::Value, kRecoilLift, "MUZZLE LIFT"},
     {Kind::Value, kRecoilBack, "PUSHBACK"},
     {Kind::Value, kRecoilSpeed, "SPRING SPEED"},
-    {Kind::Value, kDebugGiveGun, "EQUIP SELECTED GUN"},
     {Kind::Value, kRecoilResetGun, "RESET THIS GUN"},
     {Kind::Subheading, -1, "RECOIL: ALL GUNS"},
     {Kind::Value, kRecoilTwoHand, "TWO-HAND STRENGTH"},
@@ -681,7 +681,7 @@ void StepInputRow(int id, int step, char (&text)[64]) {
 bool DebugRow(int id, int step, std::string& text) {
     switch (id) {
         case kDebugGun: text = game::debug::Gun(step); return true;
-        case kDebugGiveGun: text = game::debug::GiveGun(step); return true;
+        case kRecoilGun: text = game::debug::RecoilGun(step); return true;
         case kRecoilLift: text = game::debug::Recoil(game::debug::RecoilValue::Lift,step); return true;
         case kRecoilBack: text = game::debug::Recoil(game::debug::RecoilValue::Pushback,step); return true;
         case kRecoilSpeed: text = game::debug::Recoil(game::debug::RecoilValue::Speed,step); return true;

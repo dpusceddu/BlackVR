@@ -6,8 +6,8 @@
 // tuning is shared with the interaction tick directly.
 namespace game::debug {
 
-std::string Gun(int step);         // selects the gun to tune; does not equip it
-std::string GiveGun(int step);     // queues the selected gun once play resumes
+std::string Gun(int step);         // original NONE/gun selector; queues a give once play resumes
+std::string RecoilGun(int step);   // selects the gun to tune; does not equip it
 enum class RecoilValue { Lift, Pushback, Speed, TwoHand, Cap };
 std::string Recoil(RecoilValue value,int step);
 std::string ResetGunRecoil(int step);
