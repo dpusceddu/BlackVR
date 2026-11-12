@@ -252,18 +252,45 @@ class Run:
         self.check('BG1_SNR', 'sniper give and fire after repeated SPAS give', int(s['clip']) == int(s['capacity']) - 1)
         self.debug_give('BG1_SHG'); self.relax()
 
+    def recoil_grasp(self, weapon):
+        """Keep the rendered shooting grasp attached during recoil; avoid explosive impacts in the test room."""
+        before = self.relax()
+        if not before.flag('can_fire') or int(before['clip']) == 0:
+            self.info('recoil grasp', 'skipped: gun is not ready with a loaded round'); return
+        if weapon in ('BG1_RPG', 'BG1_GRL'):
+            # The recoil detector reads the clip change. Exercise that draw without spawning
+            # an explosive into the room where the preview stands and killing the next test's player.
+            self.p.set_clip(int(before['clip']) - 1); self.p.send(0)
+        else:
+            self.p.right.trigger = .9; self.p.send(.15); self.p.right.trigger = 0; self.p.send(0)
+        end = time.monotonic() + 3
+        while time.monotonic() < end:
+            s = self.p.state(fresh=False)
+            if int(s['clip']) < int(before['clip']) and 'drawn_right_palm' in s: break
+            time.sleep(.02)
+        else: raise TimeoutError(f'{weapon} did not fire for its recoil grasp check')
+        palm = length(sub(s.vec('drawn_right_palm'), before.vec('drawn_right_palm')))
+        turn = qangle(frame(s.vec('drawn_right_y'), s.vec('drawn_right_z')),
+                      frame(before.vec('drawn_right_y'), before.vec('drawn_right_z')))
+        self.check(weapon, 'shooting grasp follows recoil', palm < .005 and turn < 2,
+                   f'palm moved {palm*100:.2f} cm and wrist {turn:.2f} degrees relative to the gun')
+
     def gun_for(self, s, right):
         """The tracked gun for a right controller pose: the rear palm sits on the grip."""
         rear = s.vec('rear_palm') if s.flag('registered') else (0, 0, 0)
         return Pose(sub(right.position, qrot(right.rotation, rear)), right.rotation)
 
     def grip(self, weapon):
-        worst = 0.0
+        worst = worst_turn = 0.0
         for yaw, pitch in [(0, 0), (-25, 5), (20, -15), (10, 20), (-15, -25)]:
             self.p.left = Hand(REST)
             self.p.right = Hand(add(BASE, self.jitter(.03)), qeuler(yaw, pitch, self.rng.uniform(-10, 10)))
             s = self.p.step()
             worst = max(worst, float(s.get('drawn_rear_distance', 'inf')))  # missing counts as a miss
+            worst_turn = max(worst_turn, qangle(frame(s.vec('drawn_right_y'), s.vec('drawn_right_z')),
+                                               frame(s.vec('drawn_right_reference_y'), s.vec('drawn_right_reference_z'))))
+        self.check(weapon, 'shooting wrist preserves native orientation at rest', worst_turn < 2,
+                   f'up to {worst_turn:.2f} degrees from the original native grip while aiming around')
         if s.flag('registered'):
             self.check(weapon, 'grip on controller', worst < GRIP_TOLERANCE, f'drawn rear palm up to {worst*100:.1f} cm from the right grip')
         else:
@@ -658,11 +685,16 @@ class Run:
     def shotgun(self, weapon):
         """Fire, pump while braced, then push shells into the loading gate."""
         s = self.relax(); support = s.vec('support_palm'); right = Pose(BASE); gun = self.gun_for(s, right)
+        rest_wrist = frame(s.vec('drawn_right_y'), s.vec('drawn_right_z'))
         # Braced up to 6 cm off the pump, like a real hand that took hold near it.
         offset = self.across((0, 0, 1), .06); brace = Hand(gun.apply(add(support, offset)), right.rotation, grip=1.0)
         # Fired and pumped within the shot's own wait (1.37 s on BG1_RM1): poses are sent without waiting for state.
         self.p.left = brace; self.p.step(); self.p.right.trigger = .9; self.p.send(.15); self.p.right.trigger = 0; self.p.send(.05); s = self.p.state()
         self.check(weapon, 'shot needs pumping', s.get('reload_phase') == 'operate slide / bolt' and s.flag('two_handed'), s.get('reload_phase', ''))
+        palm_error = length(sub(s.vec('drawn_right_palm'), s.vec('rear_palm')))
+        wrist_turn = qangle(frame(s.vec('drawn_right_y'), s.vec('drawn_right_z')), rest_wrist)
+        self.check(weapon, 'shooting grasp follows recoil', palm_error < .005 and wrist_turn < 2,
+                   f'palm {palm_error*100:.2f} cm off grip, wrist {wrist_turn:.2f} degrees from its resting grasp')
         axis = s.vec('rail_axis'); travel = float(s['rail_travel'])
         # Short of the end, then 40% past it, then most of the way forward (within a hand's 1 cm miss of
         # the 30% that counts as home).
@@ -879,6 +911,7 @@ class Run:
         if weapon == 'BG1_SNR': self.sniper_immediate_shot(weapon); self.sniper_scope(weapon); self.sniper_shots(weapon)
         if self.p.state().flag('registered') and weapon != 'BG1_SHG':
             self.equip_cycle(weapon); self.early_support(weapon)
+        if not self.p.state().flag('pump'): self.recoil_grasp(weapon)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

@@ -2072,6 +2072,48 @@ static void CheckScopeSteady() {
 // A shot kicks the drawn gun, not the aim, about the shooting hand, and settles.
 static void CheckRecoilTuning() {
     checking="live recoil tuning";
+    for(float yaw:{0.f,1.1f,3.14159265f}) {
+        auto native=vr::Rigid({vr::Multiply({.25881905f,0,0,.96592583f},{0,0,.38268343f,.92387953f}),{.03f,-.05f,.4f},true});
+        auto reference=vr::Rigid({{0,std::sin(yaw*.5f),0,std::cos(yaw*.5f)},{.2f,1.3f,-.4f},true});
+        vr::Matrix grasp;
+        Require(vr::CaptureWristGrasp(native,reference,grasp),"the native shooting grasp can be captured in the actual gun model frame");
+        auto restored=vr::Product(grasp,vr::RotationOnly(reference));
+        auto kick=vr::Rigid({{std::sin(.12f),0,0,std::cos(.12f)},{},true});
+        auto moved=vr::Product(grasp,vr::Product(vr::RotationOnly(reference),kick));
+        auto expected=vr::Product(vr::RotationOnly(native),kick);
+        float rest_error=0,kick_error=0;
+        for(int row=0;row<3;row++) for(int axis=0;axis<3;axis++) {
+            rest_error=std::max(rest_error,std::fabs(restored.m[row*4+axis]-native.m[row*4+axis]));
+            kick_error=std::max(kick_error,std::fabs(moved.m[row*4+axis]-expected.m[row*4+axis]));
+        }
+        Require(rest_error<1e-5f,"zero recoil preserves the native wrist and finger directions, including a reversed gun reference");
+        Require(kick_error<1e-5f,"recoil turns the native grasp without adding a half-turn");
+    }
+    for(auto name:{"BG1_PST","BG1_SHG","BG1_AK1","BG1_SMG","BG1_RPG","BG1_SNR","BG1_ASR","BG1_HVY","BG1_BNS",
+                   "BG1_SM3","BG1_P90","BG1_M16","BG1_GK1","BG1_MP1","BG1_GRL","BG1_MGN","BG1_RM1"}) {
+        vr::WeaponFrame weapon;weapon.profile=vr::Profile(name);
+        weapon.aim={{0,.38268343f,0,.92387953f},{.18f,1.3f,-.3f},true};
+        float angle=weapon.profile.kick_turn;
+        weapon.kick={{std::sin(angle*.5f),0,0,std::cos(angle*.5f)},{0,0,weapon.profile.kick_back},true};
+        vr::Pose grasp{{.25881905f,0,0,.96592583f},weapon.profile.support_palm,true};
+        auto attached=vr::Attach(weapon.aim,grasp);
+        auto drawn=vr::DrawnAttachment(weapon,attached),expected=vr::Attach(vr::DrawnAim(weapon),grasp);
+        Require((drawn.position-expected.position).Length()<1e-5f &&
+            (vr::Rotate(drawn.rotation,{0,1,0})-vr::Rotate(expected.rotation,{0,1,0})).Length()<1e-5f,
+            "every gun's attached hand keeps its local position and orientation through recoil and a yawed aim");
+    }
+    // A shooting wrist has a real offset to its knuckle. Its palm and orientation must both
+    // follow the gun through the recoil turn, rather than leaving the knuckle behind the grip.
+    auto knuckle=vr::Matrix::Identity();vr::Position(knuckle,{-.075f,.012f,.025f});
+    for(float turn:{0.f,12.f/57.29578f,14.f/57.29578f}) {
+        vr::Pose pose{{std::sin(turn*.5f),0,0,std::cos(turn*.5f)},{.2f,1.3f,-.4f},true};
+        auto orientation=vr::Rigid(pose);vr::Vec3 palm{.18f,1.32f,-.32f};
+        auto wrist=vr::WristOnPalm(orientation,knuckle,palm);
+        Require(((vr::Position(wrist)+vr::Position(vr::Product(knuckle,wrist)))*.5f-palm).Length()<1e-6f,
+            "the shooting palm remains on the recoiling grip through the wrist turn");
+        Require((vr::Vec3{wrist.m[4],wrist.m[5],wrist.m[6]}-vr::Rotate(pose.rotation,{0,1,0})).Length()<1e-6f,
+            "the shooting hand turns with the recoiling gun");
+    }
     const auto ak=vr::GetWeaponRecoil("BG1_AK1"),pistol=vr::GetWeaponRecoil("BG1_PST");
     const auto authored=vr::Profile("BG1_AK1");
     const auto shared=vr::GetSharedRecoil();

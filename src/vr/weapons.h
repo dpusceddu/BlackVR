@@ -158,6 +158,12 @@ struct WeaponFrame {
     Punch punch;uint32_t punches=0;
 };
 inline Pose DrawnAim(const WeaponFrame& weapon) {return Attach(weapon.aim,weapon.kick);}
+// A hand attached to the gun keeps its local pose as the drawn gun recoils.
+inline Pose DrawnAttachment(const WeaponFrame& weapon,const Pose& attached) {
+    auto inverse=Conjugate(weapon.aim.rotation);
+    return Attach(DrawnAim(weapon),{Multiply(inverse,attached.rotation),
+        Rotate(inverse,attached.position-weapon.aim.position),attached.valid});
+}
 // Called only by the game thread. Ammunition changes are committed to the guest in the same tick.
 WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking&,Ammunition& ammo);
 // The same, where the gun can take a suppressor: the hand takes it off and fits it, and `fit` or

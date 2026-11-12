@@ -169,7 +169,7 @@ Options → VR SETTINGS → **VR DEBUG**, in the pause or main menu. In the F10 
 | AIM SMOOTHING | Switches the gun's smoothing off to compare, until the game closes |
 | DISABLE FLOURISHES | On by default. Standing still, a gun's idle breathes and then, every 9 to 37 seconds, plays a flourish: the hands rack the slide, check the magazine or spin the revolver's cylinder. In VR your hands don't do it, so the parts would move by themselves; on, the idle skips it. Off plays them, until the game closes |
 
-The **RECOIL: PER GUN** rows keep separate values for each weapon until the game closes. Selecting another gun does not equip it; changes to the held gun apply as soon as you resume, without re-equipping. All recoil tuning changes the drawn gun; bullet aim stays on the tracked muzzle.
+The **RECOIL: PER GUN** rows keep separate values for each weapon until the game closes. Selecting another gun does not equip it; changes to the held gun apply as soon as you resume, without re-equipping. The drawn gun and the hands gripping it recoil together on every weapon; bullet aim stays on the tracked muzzle.
 
 | Row | What it does |
 | --- | --- |
