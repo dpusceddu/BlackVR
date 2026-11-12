@@ -73,7 +73,7 @@ const char* const kFmvScaleNames[] = {"FILL", "4:3"};
 constexpr uint32_t kColourBlindModes[] = {0, 1, 2, 3};
 const char* const kColourBlindNames[] = {"OFF", "PROTANOPIA", "DEUTERANOPIA", "TRITANOPIA"};
 // game::Options::vr_movement
-const char* const kVrMovementNames[] = {"HEAD", "LEFT HAND"};
+const char* const kVrMovementNames[] = {"HEAD", "HEAD, LATCHED", "LEFT HAND"};
 constexpr uint32_t kDumpFormats[] = {0, 1};
 const char* const kDumpFormatNames[] = {"PNG", "DDS"};
 constexpr uint32_t kAudioOutputs[] = {audio::kOutputAuto, audio::kOutputMono, audio::kOutputStereo,

@@ -202,7 +202,7 @@ void ApplyDeadZone(input::Pad& pad, float zone) {
 }
 
 void Pad(int port, input::Pad& pad) {
-    vr::SetMovement(Opt().vr_movement == 1 ? vr::Movement::Hand : vr::Movement::Head);
+    vr::SetMovement(vr::Movement(std::min(Opt().vr_movement, 2u)));
     if (vr::ApplyPad(port, pad)) {
         input::SeenPad(pad);
         if(app::MenuOpen()) pad=input::Pad{.connected=pad.connected};

@@ -2070,25 +2070,42 @@ static void CheckScopeSteady() {
     vr::SetScope({});checking="";vr::SetAimSmoothing(false);
 }
 // A shot kicks the drawn gun, not the aim, about the shooting hand, and settles.
-// The left stick moves along the head, as the game's camera does, or along the left controller. Menus take it as it is.
+// The left stick moves along the head, as the game's camera does; along the head as the stick left its centre; or along
+// the left controller. Menus take it as it is.
 static void CheckMovement() {
     checking="movement";
     auto scene=vr::ReadScene();
+    auto turned=[](float degrees) {float half=degrees*.008726646f;return vr::Quat{0,std::sin(half),0,std::cos(half)};};
     vr::Tracking tracking;tracking.active=tracking.focused=true;
     tracking.head={{},{0,1.6f,0},true};
     auto& left=tracking.hands[0];
-    left.aim={{0,std::sin(.7853982f),0,std::cos(.7853982f)},{-.2f,1.2f,-.3f},true};  // turned 90 degrees left
+    left.aim={turned(90),{-.2f,1.2f,-.3f},true};  // pointing left
     left.stick_y=1;
     auto stick=[&](vr::Movement movement,bool gameplay) {
         vr::SetMovement(movement);vr::SetGameplay(gameplay,1);vr::PublishTracking(tracking);
         input::Pad pad;Require(vr::ApplyPad(0,pad),"tracking drives the pad");return pad;
     };
-    auto head=stick(vr::Movement::Head,true);
-    Require(head.lx==0 && head.ly==32767,"head movement leaves the stick as it is");
+    auto forward=[](const input::Pad& pad) {return std::abs(pad.lx)<=1 && pad.ly==32767;};
+    auto right=[](const input::Pad& pad) {return pad.lx==32767 && std::abs(pad.ly)<=1;};
+    Require(forward(stick(vr::Movement::Head,true)),"head movement leaves the stick as it is");
     auto hand=stick(vr::Movement::Hand,true);
     Require(hand.lx==-32767 && std::abs(hand.ly)<=1,"hand movement turns forward to where the left controller points");
-    auto menu=stick(vr::Movement::Hand,false);
-    Require(menu.lx==0 && menu.ly==32767,"menus take the stick as it is");
+    Require(forward(stick(vr::Movement::Hand,false)),"menus take the stick as it is");
+    Require(forward(stick(vr::Movement::LatchedHead,true)),"latched movement starts along the head");
+    tracking.head.rotation=turned(90);
+    Require(right(stick(vr::Movement::LatchedHead,true)),"looking left while moving keeps the heading: forward is now to the right");
+    left.stick_y=.15f;
+    stick(vr::Movement::LatchedHead,true);
+    left.stick_y=1;
+    Require(forward(stick(vr::Movement::LatchedHead,true)),"back in the dead zone, the next push takes the head anew");
+    tracking.head.rotation={};
+    auto back=stick(vr::Movement::LatchedHead,true);
+    Require(back.lx==-32767 && std::abs(back.ly)<=1,"looking back right keeps that heading: forward is now to the left");
+    tracking.recenters++;
+    Require(forward(stick(vr::Movement::LatchedHead,true)),"a recentre by the runtime takes the head anew");
+    tracking.head.rotation=turned(90);
+    stick(vr::Movement::LatchedHead,false);
+    Require(forward(stick(vr::Movement::LatchedHead,true)),"after a menu the next push takes the head anew");
     vr::SetMovement(vr::Movement::Head);vr::SetGameplay(scene.gameplay,scene.weapon);vr::PublishTracking({});
 }
 static void CheckRecoilTuning() {

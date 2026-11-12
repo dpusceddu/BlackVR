@@ -64,8 +64,17 @@ bool ApplyPad(int port, input::Pad& pad) {
     bool gameplay=ReadScene().gameplay;
     auto axis=[](float v) { return int16_t(std::lround(std::clamp(v,-1.f,1.f)*32767)); };
     pad.lx=axis(left.stick_x); pad.ly=axis(left.stick_y);
-    if(movement==Movement::Hand && gameplay && left.aim.valid && tracking.head.valid) {
-        float yaw=Yaw(left.aim.rotation)-Yaw(tracking.head.rotation);
+    // Latched head: the head's yaw as the stick leaves the game's dead zone (0.2), kept until it is back inside, so
+    // looking around while moving doesn't steer. Turning with the right stick still does: the yaw is the tracking
+    // space's, which turns with the game camera. A recentre by the runtime moves that space, so it takes the head anew.
+    static bool latched=false;static float latched_yaw=0;static uint32_t recenters=0;
+    float push=std::hypot(left.stick_x,left.stick_y);
+    if(movement!=Movement::LatchedHead || !gameplay || !tracking.head.valid || push<.2f) latched=false;
+    else if(!latched || tracking.recenters!=recenters) {latched_yaw=Yaw(tracking.head.rotation);latched=true;}
+    recenters=tracking.recenters;
+    bool hand=movement==Movement::Hand && gameplay && left.aim.valid && tracking.head.valid;
+    if(hand || latched) {
+        float yaw=(hand ? Yaw(left.aim.rotation):latched_yaw)-Yaw(tracking.head.rotation);
         pad.lx=axis(std::cos(yaw)*left.stick_x-std::sin(yaw)*left.stick_y);
         pad.ly=axis(std::sin(yaw)*left.stick_x+std::cos(yaw)*left.stick_y);
     }

@@ -153,7 +153,7 @@ Options → **VR SETTINGS**, directly below RECOMP SETTINGS in the pause and mai
 
 | Row | What it does |
 | --- | --- |
-| MOVEMENT | What pushing the left stick forward moves you along. HEAD (the default): where you look, changing as you look around. LEFT HAND: where the left controller points |
+| MOVEMENT | What pushing the left stick forward moves you along. HEAD (the default): where you look, changing as you look around. HEAD, LATCHED: where you looked as you pushed the stick, kept until you let it go back to the centre, so you can look around while moving; turning with the right stick still turns it. LEFT HAND: where the left controller points |
 | AIM DOT | Off by default. On, a dot floats 12 m ahead of the gun as an aim guide. It isn't a predicted hit |
 | RELOAD HINTS | On by default. If you stay on a step of a physical reload for 5 seconds, the next thing to do is written below the view, such as TAKE A MAGAZINE FROM YOUR LEFT HIP. With an empty gun, the 5 seconds start when you pull the trigger. Off, no hints are shown |
 
