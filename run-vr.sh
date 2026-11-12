@@ -15,7 +15,6 @@ while [[ $# -gt 0 ]]; do
         --screen) export BLACK_VR_IMMERSIVE=0 ;;
         --button-reload) export BLACK_VR_MANUAL_RELOAD=0 ;;
         --smooth-turn) export BLACK_VR_TURN=smooth ;;
-        --hand-movement) export BLACK_VR_MOVE=hand ;;
         --manual-pump) export BLACK_VR_MANUAL_PUMP=1 ;;
         --auto-pump) export BLACK_VR_MANUAL_PUMP=0 ;;
         --plane-hud) export BLACK_VR_HUD=plane ;;
@@ -26,7 +25,7 @@ while [[ $# -gt 0 ]]; do
         # fallen back to HPET (1.4 us a reading on the test laptop), so ordinary play leaves them off.
         --perf) export XBE_PERF=1 ;;
         --help)
-            echo 'Usage: ./run-vr.sh [--preview] [--screen] [--button-reload] [--manual-pump|--auto-pump] [--smooth-turn] [--hand-movement] [--plane-hud] [--diagnostics] [--perf]'
+            echo 'Usage: ./run-vr.sh [--preview] [--screen] [--button-reload] [--manual-pump|--auto-pump] [--smooth-turn] [--plane-hud] [--diagnostics] [--perf]'
             exit 0 ;;
         *) break ;;
     esac

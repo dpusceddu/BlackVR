@@ -202,6 +202,7 @@ void ApplyDeadZone(input::Pad& pad, float zone) {
 }
 
 void Pad(int port, input::Pad& pad) {
+    vr::SetMovement(Opt().vr_movement == 1 ? vr::Movement::Hand : vr::Movement::Head);
     if (vr::ApplyPad(port, pad)) {
         input::SeenPad(pad);
         if(app::MenuOpen()) pad=input::Pad{.connected=pad.connected};
@@ -381,6 +382,7 @@ const app::GameInfo app::kGame = {
                 {"gyro_button_mode", nullptr, &game::Opt().gyro.button_mode},
                 {"gyro_recenter_button", nullptr, &game::Opt().gyro.recenter_button},
                 {"menu_animations", &game::Opt().menu_animations, nullptr},
+                {"vr_movement", nullptr, &game::Opt().vr_movement},
                 {"vr_aim_dot", &game::Opt().vr_aim_dot, nullptr},
                 {"vr_reload_hints", &game::Opt().vr_reload_hints, nullptr}},
     .load = game::Load,

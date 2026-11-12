@@ -21,7 +21,6 @@ constexpr LaunchOption kOptions[] = {
     {L"--screen", "BLACK_VR_IMMERSIVE", "0"},
     {L"--button-reload", "BLACK_VR_MANUAL_RELOAD", "0"},
     {L"--smooth-turn", "BLACK_VR_TURN", "smooth"},
-    {L"--hand-movement", "BLACK_VR_MOVE", "hand"},
     {L"--manual-pump", "BLACK_VR_MANUAL_PUMP", "1"},
     {L"--auto-pump", "BLACK_VR_MANUAL_PUMP", "0"},
     {L"--plane-hud", "BLACK_VR_HUD", "plane"},

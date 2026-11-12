@@ -3,6 +3,7 @@
 #include "vr/weapons.h"
 #include "core/input.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <chrono>
 #include <cstdlib>
@@ -50,6 +51,8 @@ static bool CommandPad(input::Pad& pad) {
     if(now>=until) return false;
     pad=held;pad.connected=true;return true;
 }
+static std::atomic<Movement> movement{Movement::Head};
+void SetMovement(Movement value) {movement=value;}
 bool ApplyPad(int port, input::Pad& pad) {
     if(port!=0) return false;
     if(CommandPad(pad)) return true;
@@ -61,8 +64,7 @@ bool ApplyPad(int port, input::Pad& pad) {
     bool gameplay=ReadScene().gameplay;
     auto axis=[](float v) { return int16_t(std::lround(std::clamp(v,-1.f,1.f)*32767)); };
     pad.lx=axis(left.stick_x); pad.ly=axis(left.stick_y);
-    static bool hand_move=[] {auto* value=std::getenv("BLACK_VR_MOVE");return value && std::string(value)=="hand";}();
-    if(hand_move && ReadScene().gameplay && left.aim.valid && tracking.head.valid) {
+    if(movement==Movement::Hand && gameplay && left.aim.valid && tracking.head.valid) {
         float yaw=Yaw(left.aim.rotation)-Yaw(tracking.head.rotation);
         pad.lx=axis(std::cos(yaw)*left.stick_x-std::sin(yaw)*left.stick_y);
         pad.ly=axis(std::sin(yaw)*left.stick_x+std::cos(yaw)*left.stick_y);

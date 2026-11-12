@@ -2070,6 +2070,27 @@ static void CheckScopeSteady() {
     vr::SetScope({});checking="";vr::SetAimSmoothing(false);
 }
 // A shot kicks the drawn gun, not the aim, about the shooting hand, and settles.
+// The left stick moves along the head, as the game's camera does, or along the left controller. Menus take it as it is.
+static void CheckMovement() {
+    checking="movement";
+    auto scene=vr::ReadScene();
+    vr::Tracking tracking;tracking.active=tracking.focused=true;
+    tracking.head={{},{0,1.6f,0},true};
+    auto& left=tracking.hands[0];
+    left.aim={{0,std::sin(.7853982f),0,std::cos(.7853982f)},{-.2f,1.2f,-.3f},true};  // turned 90 degrees left
+    left.stick_y=1;
+    auto stick=[&](vr::Movement movement,bool gameplay) {
+        vr::SetMovement(movement);vr::SetGameplay(gameplay,1);vr::PublishTracking(tracking);
+        input::Pad pad;Require(vr::ApplyPad(0,pad),"tracking drives the pad");return pad;
+    };
+    auto head=stick(vr::Movement::Head,true);
+    Require(head.lx==0 && head.ly==32767,"head movement leaves the stick as it is");
+    auto hand=stick(vr::Movement::Hand,true);
+    Require(hand.lx==-32767 && std::abs(hand.ly)<=1,"hand movement turns forward to where the left controller points");
+    auto menu=stick(vr::Movement::Hand,false);
+    Require(menu.lx==0 && menu.ly==32767,"menus take the stick as it is");
+    vr::SetMovement(vr::Movement::Head);vr::SetGameplay(scene.gameplay,scene.weapon);vr::PublishTracking({});
+}
 static void CheckRecoilTuning() {
     checking="live recoil tuning";
     for(float yaw:{0.f,1.1f,3.14159265f}) {
@@ -2536,7 +2557,7 @@ int main(int argc,char** argv) {
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});CheckSteerLimit();
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
     CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazineByHand("BG1_SNR",1160);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckFeedCover();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperContacts();CheckEmptyRegistration();CheckEmptySwitchKeepsSeat();CheckSniperEveryShot();CheckUziForearm();CheckEarlySupportRegistration();CheckNativeDrawRegistration();CheckFreshGripHold();CheckSupportHolds();
-    CheckReloadHints();CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckScopeSteady();CheckKick();CheckRecoilTuning();CheckRevolverFlick();CheckRevolverHammer();
+    CheckReloadHints();CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckScopeSteady();CheckKick();CheckRecoilTuning();CheckMovement();CheckRevolverFlick();CheckRevolverHammer();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();
     return Finish("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles, suppressor and rig restoration passed");
