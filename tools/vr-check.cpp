@@ -2090,6 +2090,16 @@ static void CheckMovement() {
     Require(forward(stick(vr::Movement::Head,true)),"head movement leaves the stick as it is");
     auto hand=stick(vr::Movement::Hand,true);
     Require(hand.lx==-32767 && std::abs(hand.ly)<=1,"hand movement turns forward to where the left controller points");
+    auto pitched=[&](float yaw,float pitch) {float half=pitch*.008726646f;return vr::Multiply(turned(yaw),vr::Quat{std::sin(half),0,0,std::cos(half)});};
+    left.aim.rotation=pitched(-120,-80);  // down at the hip, its tip towards the back right
+    hand=stick(vr::Movement::Hand,true);
+    Require(hand.lx==-32767 && std::abs(hand.ly)<=1,"a left controller pointing near straight down keeps its last heading");
+    left.aim.rotation=pitched(-90,-50);
+    Require(right(stick(vr::Movement::Hand,true)),"40 degrees from straight down, the left controller leads again");
+    left.aim.rotation=pitched(90,75);
+    stick(vr::Movement::Head,true);
+    Require(forward(stick(vr::Movement::Hand,true)),"with no heading yet, a left controller pointing near straight up leaves the head's");
+    left.aim.rotation=turned(90);
     Require(forward(stick(vr::Movement::Hand,false)),"menus take the stick as it is");
     Require(forward(stick(vr::Movement::LatchedHead,true)),"latched movement starts along the head");
     tracking.head.rotation=turned(90);
