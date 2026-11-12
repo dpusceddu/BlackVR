@@ -1089,8 +1089,8 @@ static void PutBackEjector(uint32_t player,const Ejector& ejector) {
 // the game's area damage there (sub_001E0970: type 13, 200, radius 1.5 m in xmm2). It reads no other part of the
 // matrix. A punch or a strike with the gun calls it at once, with those two rows set for the call so the point is the
 // fist's knuckles or the gun's striking point and forward is the way it moves; the clip, the state and the button are
-// left alone. `hand` is the controller that buzzes, and `what` names the hit in the log.
-static void Strike(X86Context& ctx,uint32_t player,uint32_t weapon,const vr::Strike& punch,int hand,const char* what) {
+// left alone. `hands` are the controllers that buzz (1 left, 2 right), and `what` names the hit in the log.
+static void Strike(X86Context& ctx,uint32_t player,uint32_t weapon,const vr::Strike& punch,int hands,const char* what) {
     vr::Matrix at,ahead;
     if(!VrPose(player,{{},punch.at,true},at) || !VrPose(player,{{},punch.at+punch.along,true},ahead)) return;
     float* row=&G<float>(player+0xF0);float* origin=&G<float>(player+0x100);
@@ -1103,7 +1103,7 @@ static void Strike(X86Context& ctx,uint32_t player,uint32_t weapon,const vr::Str
     }
     auto saved=ctx;ctx.esi=weapon;CallGuest(ctx,0x1E2D80,{});ctx=saved;
     for(int i=0;i<3;i++) {row[i]=saved_row[i];origin[i]=saved_origin[i];}
-    vr::RequestHaptic(hand,.5f,.04f);
+    for(int hand=0;hand<2;hand++) if(hands>>hand&1) vr::RequestHaptic(hand,.5f,.04f);
     LOGR("VR %s at %.2f,%.2f,%.2f along %.2f,%.2f,%.2f (world %.2f,%.2f,%.2f)",what,punch.at.x,punch.at.y,punch.at.z,
          punch.along.x,punch.along.y,punch.along.z,point.x,point.y,point.z);
 }
@@ -1310,11 +1310,12 @@ void VrTick(X86Context& ctx) {
     bool can_strike=immersive && weapon && tracking.active && R32(weapon+0xD8)!=0x1C;
     if(interaction.punches!=punches_seen) {
         punches_seen=interaction.punches;
-        if(can_strike) Strike(ctx,player,weapon,interaction.punch,0,"punch");
+        if(can_strike) Strike(ctx,player,weapon,interaction.punch,1,"punch");
     }
     if(interaction.gun_strikes!=gun_strikes_seen) {
         gun_strikes_seen=interaction.gun_strikes;
-        if(can_strike) Strike(ctx,player,weapon,interaction.gun_strike,1,"gun strike");
+        // A gun held in both hands buzzes both.
+        if(can_strike) Strike(ctx,player,weapon,interaction.gun_strike,interaction.two_handed ? 3:2,"gun strike");
     }
     vr::SetScope(immersive && weapon ? vr::Scope(interaction,tracking.head,g_zoom) : vr::ScopeView{});
     {
