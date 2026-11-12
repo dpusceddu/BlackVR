@@ -54,7 +54,14 @@ Needs the headset:
 
 Gameplay:
 - Grenades by hand: taken from a pouch at the right hip and thrown when the grip opens, with the hand's speed and direction. Not started: the game's throw (where its grenade gets its start, speed and direction) is not yet found. The hand's grenade locators are `J_B_Grenade_Loc` and `Grenade_Loc`.
-- Alternate fire. The BNS's launcher fires on the left trigger or left X, and reloads itself in each shot's clip. Reloading it by hand, through its sliding barrel as on BG1_GRL, is open.
+- Alternate fire. The BNS's launcher fires on the left trigger or left X, and reloads itself in each shot's clip. Reloading it by hand is open. As decided:
+  - One shell at a time, through its sliding barrel, as on BG1_GRL. The barrel slides 10.7 cm in the game's clip.
+  - The barrel stays locked while loaded, with no way to unload a live shell. Right A ejects the rifle's magazine, so it can't unlock the barrel as on the GRL.
+  - After a shot, the support hand opens the barrel by sliding it forward.
+  - Shells are taken from the suppressor's place on the left chest, always, with or without a suppressor. The game gives the BNS none: no pickup names it, and only BG1_SM3 is fitted when created (`0x1E2B16`).
+  - Should a BNS own a suppressor, it is fitted and removed only by left grip + X, and is never drawn on the chest.
+  - The hip pouch keeps giving rifle magazines.
+  - The launcher fires whatever the rifle's reload is doing.
 - Hand grenades with the BNS: it has no throw clip of its own, and with the fallback (`SH_AR_S_104`) the throw stays in weapon state 0xD and never leaves the hand.
 - A left-handed mode.
 - Collision-aware leaning.
