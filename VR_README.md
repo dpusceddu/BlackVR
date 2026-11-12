@@ -175,7 +175,7 @@ The **RECOIL: PER GUN** rows keep separate values for each weapon until the game
 | GUN | Selects the weapon to tune, starting with the held gun if available. Remembers your selection |
 | MUZZLE LIFT | Peak upward rotation from one shot, about the shooting hand. 0–30 degrees, stepped by 0.25 degrees |
 | PUSHBACK | Peak backward movement from one shot. 0–15 cm, stepped by 0.1 cm |
-| SPRING SPEED | Higher means a sharper kick and faster recovery, keeping the same isolated-shot peak. Peaks after roughly 1 / speed seconds. Starts at 30 on every gun; range 5–100, stepped by 1 |
+| SPRING SPEED | Higher means a sharper kick and faster recovery, keeping the same isolated-shot peak. Peaks after roughly 1 / speed seconds. Starts at 18 on the SPAS, 14 on the pump shotgun and 30 on other guns; range 5–100, stepped by 1 |
 | EQUIP SELECTED GUN | Step GIVE to queue the selected gun with full ammunition when you resume. Any of the 17 guns, on any level. ON RESUME means it is queued |
 | RESET THIS GUN | Restores the selected gun's lift, pushback and spring speed; other guns and shared values stay as they are |
 
@@ -187,7 +187,7 @@ The **RECOIL: ALL GUNS** rows apply to every weapon:
 | ACCUMULATION CAP | Successive shots can stack before the kick settles. Limits the resulting strength to a multiple of one full kick, before the two-hand reduction. Starts at 1.5x; 1.0–5.0x, stepped by 0.1x |
 | RESET SHARED VALUES | Restores 50% two-hand strength and a 1.5x cap; per-gun values stay as they are |
 
-Record the values you prefer before closing the game; debug tuning is not saved. Lift defaults are shown rounded from the original radians, which remain unchanged until you step or reset a value.
+Record the values you prefer before closing the game; debug tuning is not saved. RESET THIS GUN returns to that weapon's current built-in defaults, including its spring speed.
 
 ## Support
 

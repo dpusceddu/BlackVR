@@ -134,13 +134,15 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
   - With an eye at a scope, both terms are divided by `1 + (zoom − 1) × at_eye`, taking the view from the tick before. At X5 the same tremor shows 0.09 degrees in the scope, against 0.07 on the bare gun and 0.35 without the division. A 2 rad/s turn then trails by 5 degrees.
   - The palm stays on the controller.
   - It is on by default; the AIM SMOOTHING debug row switches it off.
-- **Recoil.** Each shot strikes a critically damped spring, turning the drawn gun muzzle-up about the rear palm and moving it back. Each gun has session-only lift, travel and spring speed (`WeaponRecoil`), editable through VR DEBUG. The defaults remain rate 30, peaking about 1/30 s later and settling within 0.2 s.
-  - Per-profile `kick_turn` and `kick_back`:
-    - rifles 2.6 degrees and 1.2 cm;
-    - pistols 4 degrees and 1.5 cm;
-    - revolver and sniper 6 degrees;
-    - launchers 7 degrees and 3 cm;
-    - shotguns 9 degrees and 4 cm.
+- **Recoil.** Each shot strikes a critically damped spring, turning the drawn gun muzzle-up about the rear palm and moving it back. Each gun has session-only lift, travel and spring speed (`WeaponRecoil`), editable through VR DEBUG. Most guns use speed 30, peaking about 33 ms later and falling below 5% of peak by about 0.19 s. The shotguns have longer kicks: SPAS speed 18 (56 ms to peak, 0.32 s to 5%) and RM1 speed 14 (71 ms to peak, 0.41 s to 5%).
+  - Per-profile `kick_turn`, `kick_back` and `kick_speed` supply both startup and reset values:
+    - rifles, SMGs and the heavy machine gun: 3 degrees and 1.5 cm;
+    - pistols: 4.75 degrees and 1.8 cm;
+    - revolver: 6.75 degrees and 1.8 cm;
+    - sniper: 6.75 degrees and 3.5 cm;
+    - launchers: 8 degrees and 3.5 cm;
+    - SPAS: 12 degrees and 8 cm;
+    - RM1 pump shotgun: 14 degrees and 9 cm.
 
     All are halved while braced by default. The shared `SharedRecoil::two_hand` multiplier is editable independently (0–100%). The drawn spring strength is capped by `SharedRecoil::cap`, initially 1.5, before this multiplier.
   - Spring position and velocity advance with the exact critically damped solution. A shot adds `speed × e` to velocity, so an isolated shot peaks at strength 1 after `1 / speed` seconds for any speed. Speed is per gun, 5–100 in the menu; it changes both rise and recovery without adding bounce.

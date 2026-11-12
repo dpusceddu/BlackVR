@@ -2073,9 +2073,10 @@ static void CheckScopeSteady() {
 static void CheckRecoilTuning() {
     checking="live recoil tuning";
     const auto ak=vr::GetWeaponRecoil("BG1_AK1"),pistol=vr::GetWeaponRecoil("BG1_PST");
+    const auto authored=vr::Profile("BG1_AK1");
     const auto shared=vr::GetSharedRecoil();
-    Require(ak.turn==.045f && ak.back==.012f && ak.speed==30 && shared.two_hand==.5f && shared.cap==1.5f,
-        "session defaults preserve the original recoil values exactly");
+    Require(ak.turn==authored.kick_turn && ak.back==authored.kick_back && ak.speed==authored.kick_speed && shared.two_hand==.5f && shared.cap==1.5f,
+        "session tuning starts from the authored recoil profile");
     vr::SetWeaponRecoil("BG1_PST",{.12f,.03f,60});
     vr::SetWeaponRecoil("BG1_AK1",{.08f,.025f,15});
     auto independent=vr::GetWeaponRecoil("BG1_PST");
@@ -2085,10 +2086,11 @@ static void CheckRecoilTuning() {
     t.hands[1].aim=t.hands[1].grip={{},{.18f,1.3f,-.2f},true};
     t.hands[0].grip={{},{-.3f,1,-.1f},true};
     vr::Ammunition ammo{100,100,100};
-    auto tick=[&] {t.display_seconds+=1/240.;return vr::UpdateWeapon(1600,"BG1_AK1",t,ammo);};
+    std::string active_name="BG1_AK1";uint32_t active_id=1600;
+    auto tick=[&] {t.display_seconds+=1/240.;return vr::UpdateWeapon(active_id,active_name,t,ammo);};
     auto gun=tick();
     auto lift=[](const vr::WeaponFrame& f) {return 2*std::atan2(f.kick.rotation.x,f.kick.rotation.w);};
-    struct Peak {float turn=0,back=0,time=0;};
+    struct Peak {float turn=0,back=0,time=0,settled=0;};
     auto shot=[&](bool burst=false) {
         for(int i=0;i<240;i++) tick();
         ammo.loaded--;tick();Peak peak;
@@ -2099,6 +2101,7 @@ static void CheckRecoilTuning() {
                 auto pivot=f.profile.registered ? f.profile.rear_palm:vr::Vec3{};
                 peak={turn,(f.kick.position-pivot+vr::Rotate(f.kick.rotation,pivot)).z,float(i)/240};
             }
+            if(!peak.settled && turn<peak.turn*.05f) peak.settled=float(i)/240;
         }
         return peak;
     };
@@ -2124,7 +2127,20 @@ static void CheckRecoilTuning() {
     vr::SetSharedRecoil({});
     Require(vr::GetSharedRecoil().cap==shared.cap && vr::GetWeaponRecoil("BG1_PST").speed==60,
         "resetting shared values leaves per-gun edits alone");
-    vr::SetWeaponRecoil("BG1_PST",pistol);vr::SetSharedRecoil(shared);checking="";
+    vr::SetWeaponRecoil("BG1_PST",pistol);vr::SetSharedRecoil(shared);
+    for(auto name:{"BG1_SHG","BG1_RM1"}) {
+        active_name=name;active_id++;ammo={6,24,6};
+        const auto profile=vr::Profile(name);
+        const auto defaults=vr::GetWeaponRecoil(name);auto peak=shot();
+        Require(defaults.speed==profile.kick_speed && std::fabs(peak.time-1/defaults.speed)<.005f &&
+            std::fabs(peak.turn-defaults.turn)<.0005f && std::fabs(peak.back-defaults.back)<.0002f,
+            "shotgun defaults reach their own configured peak and use their authored spring speed");
+        Require(peak.settled>0 && std::fabs(peak.settled-5.744f/defaults.speed)<.005f,
+            "shotgun recoil recovers below 5% on the configured slower spring");
+        std::printf("  %s recoil: %.2f deg, %.1f cm, peak %.0f ms, below 5%% at %.0f ms\n",
+            name,peak.turn*57.29578f,peak.back*100,peak.time*1000,peak.settled*1000);
+    }
+    checking="";
 }
 static void CheckKick() {
     checking="BG1_AK1 kick";vr::SetAimSmoothing(true);
@@ -2142,8 +2158,9 @@ static void CheckKick() {
     auto before=gun.aim;ammo.loaded--;tick();tick();auto kicked=tick();
     auto muzzle_up=vr::Rotate(vr::DrawnAim(kicked).rotation,{0,0,-1}).y-vr::Rotate(kicked.aim.rotation,{0,0,-1}).y;
     Require(muzzle_up>.03f && angle(kicked.aim.rotation,before.rotation)<1e-4f,"a shot kicks the drawn gun muzzle-up, not the aim");
-    Require((vr::Attach(vr::DrawnAim(kicked),{{},kicked.profile.rear_palm,true}).position-
-        vr::Attach(kicked.aim,{{},kicked.profile.rear_palm,true}).position).Length()<.015f,"the kick turns about the shooting hand");
+    Require(std::fabs((vr::Attach(vr::DrawnAim(kicked),{{},kicked.profile.rear_palm,true}).position-
+        vr::Attach(kicked.aim,{{},kicked.profile.rear_palm,true}).position).Length()-kicked.profile.kick_back)<.0001f,
+        "the kick turns about the shooting hand and moves it back by the configured travel");
     for(int i=0;i<18;i++) gun=tick();
     Require(angle(vr::DrawnAim(gun).rotation,gun.aim.rotation)<.002f,"the kick settles within a third of a second");
     checking="";vr::SetAimSmoothing(false);

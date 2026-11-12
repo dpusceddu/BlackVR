@@ -10,7 +10,7 @@
 
 namespace vr {
 // Session-only recoil tuning. Angles are radians, distances metres, and speed inverse seconds.
-struct WeaponRecoil { float turn=.045f,back=.012f,speed=30.f; };
+struct WeaponRecoil { float turn=3.f/57.29578f,back=.015f,speed=30.f; };
 struct SharedRecoil { float two_hand=.5f,cap=1.5f; };
 WeaponRecoil GetWeaponRecoil(const std::string& name);
 void SetWeaponRecoil(const std::string& name,WeaponRecoil recoil);
@@ -67,9 +67,9 @@ struct WeaponProfile {
     // the way, it opens it as the eject does.
     bool sliding_barrel=false;
     float seating_seconds=.14f; // remaining travel after the grip opens on a captured item
-    // A shot's drawn kick at its height: radians turned muzzle-up about the shooting hand, and metres back.
+    // A shot's drawn kick at its height: radians muzzle-up about the shooting hand, metres back, spring speed in 1/s.
     // Defaults; session tuning and the shared two-hand multiplier are applied on each tick.
-    float kick_turn=.045f,kick_back=.012f;
+    float kick_turn=3.f/57.29578f,kick_back=.015f,kick_speed=30.f;
     PistolGrasp pistol_grasp;
     SpasGrasp spas_grasp;
     P90Grasp p90_grasp;

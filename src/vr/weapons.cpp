@@ -54,7 +54,7 @@ WeaponRecoil GetWeaponRecoil(const std::string& name) {
     auto found=weapon_recoil.find(name);
     if(found!=weapon_recoil.end()) return found->second;
     auto profile=Profile(name);
-    return weapon_recoil.emplace(name,WeaponRecoil{profile.kick_turn,profile.kick_back,30.f}).first->second;
+    return weapon_recoil.emplace(name,WeaponRecoil{profile.kick_turn,profile.kick_back,profile.kick_speed}).first->second;
 }
 void SetWeaponRecoil(const std::string& name,WeaponRecoil recoil) {
     std::lock_guard guard(recoil_lock);weapon_recoil[name]=recoil;
@@ -84,12 +84,14 @@ WeaponProfile Profile(const std::string& name) {
     if(code=="RPG" || code=="GRL") {
         p.loader=Loader::Single;p.muzzle={0,.04f,-.65f};p.magazine={0,.04f,-.50f};p.mechanism={0,.04f,-.30f};
     }
-    // Kicks: pistols and the revolver short and sharp, shotguns and launchers hardest, the sniper rifle between.
-    if(p.pistol || code=="MGN") {p.kick_turn=.07f;p.kick_back=.015f;}
-    if(code=="MGN") p.kick_turn=.10f;
-    if(p.loader==Loader::Tube) {p.kick_turn=.16f;p.kick_back=.04f;}
-    if(p.loader==Loader::Single) {p.kick_turn=.12f;p.kick_back=.03f;}
-    if(code=="SNR") {p.kick_turn=.10f;p.kick_back=.03f;p.bolt_action=true;}
+    // Most guns kick a little harder; shotguns carry a larger kick for longer. The pump is the heaviest.
+    // Keep the other guns' sharp spring (30); a shot's peak is independent of its speed.
+    if(p.pistol || code=="MGN") {p.kick_turn=4.75f/57.29578f;p.kick_back=.018f;}
+    if(code=="MGN") p.kick_turn=6.75f/57.29578f;
+    if(p.loader==Loader::Tube) {p.kick_turn=12.f/57.29578f;p.kick_back=.08f;p.kick_speed=18.f;}
+    if(code=="RM1") {p.kick_turn=14.f/57.29578f;p.kick_back=.09f;p.kick_speed=14.f;}
+    if(p.loader==Loader::Single) {p.kick_turn=8.f/57.29578f;p.kick_back=.035f;}
+    if(code=="SNR") {p.kick_turn=6.75f/57.29578f;p.kick_back=.035f;p.bolt_action=true;}
     // The sniper rifle's scope, measured from its first-person mesh (tools/vr-preview/mesh.py): its axis 6.2 cm
     // above the bore, the eyepiece's rear face 76.5 cm and the objective 50 cm behind the muzzle.
     if(code=="SNR") {p.scope=true;p.eyepiece={0,.062f,.765f};p.objective={0,.062f,.50f};p.eyepiece_radius=.018f;}
@@ -378,7 +380,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     }
     const auto recoil=GetWeaponRecoil(name);
     const auto shared=GetSharedRecoil();
-    frame.profile.kick_turn=recoil.turn;frame.profile.kick_back=recoil.back;
+    frame.profile.kick_turn=recoil.turn;frame.profile.kick_back=recoil.back;frame.profile.kick_speed=recoil.speed;
     {
         float decay=std::exp(-recoil.speed*dt),carry=(kick_rate+recoil.speed*kick)*dt;
         kick=(kick+carry)*decay;kick_rate=(kick_rate-recoil.speed*carry)*decay;
