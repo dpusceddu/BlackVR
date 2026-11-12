@@ -128,8 +128,10 @@ inline std::array<Matrix,15> PoseHandFingers(const std::array<Matrix,15>& refere
     const float shell[]={.95f,2.4f,3.15f};
     // A box held by its side: the fingers flat along it and hooked over its far edge, the thumb half closed.
     const float box[]={.30f,1.25f,1.80f};
+    // The free hand's fist: the fingers rolled in, their tips back against the palm.
+    const float fist[]={1.40f,2.95f,3.95f};
     const float* curled=shape==HandShape::Shell ? shell:shape==HandShape::Magazine ? magazine:shape==HandShape::Slide ? slide:
-        shape==HandShape::Box ? box:support;
+        shape==HandShape::Box ? box:shape==HandShape::Fist ? fist:support;
     closure=shape==HandShape::Relaxed ? 0.f:std::clamp(closure,0.f,1.f);
     for(int digit=0;digit<5;digit++) {
         Vec3 position=Position(reference[digit*3]);

@@ -460,7 +460,9 @@ void VrRig(bool begin) {
         // The Uzi's sparse rig also supplies a relaxed empty hand and its bolt
         // grasp. Its native fingers still handle loading.
         fingers_ready=finger_mesh==mesh && (full_finger_rig || uzi_support || uzi_bolt_hand || free_hand);
+        // A free hand closes into a fist with its grip, once it has opened from what it last held.
         if(gun.left_shape!=vr::HandShape::Relaxed) finger_shape=gun.left_shape;
+        else if(finger_shape==vr::HandShape::Fist || gun.hand_closure<.1f) finger_shape=vr::HandShape::Fist;
     }
     // A fingertip hook on the sniper handle stays loose; a full fist would curl
     // through the receiver even though the controller remains outside it.

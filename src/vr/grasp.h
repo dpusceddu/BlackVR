@@ -39,7 +39,7 @@ inline Pose BlendPose(Pose a,Pose b,float t) {
     return {BlendRotation(a.rotation,b.rotation,t),a.position+(b.position-a.position)*t,a.valid && b.valid};
 }
 
-enum class HandShape { Relaxed, Support, Magazine, Slide, Shell, Pump, Box };
+enum class HandShape { Relaxed, Support, Magazine, Slide, Shell, Pump, Box, Fist };
 inline Pose TrackedHandReach(const Pose& head,Pose hand,float reach=.65f) {
     if(!head.valid || !hand.valid) return hand;
     float yaw=Yaw(head.rotation);

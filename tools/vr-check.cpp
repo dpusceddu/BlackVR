@@ -2158,7 +2158,12 @@ static void CheckPunch() {
     vr::Ammunition ammo{30,60,30};
     auto tick=[&] {tracking.display_seconds+=dt;return vr::UpdateWeapon(107,"BG1_AK1",tracking,ammo);};
     auto first=tick();for(int i=0;i<20;i++) tick();
-    left.squeeze=1;for(int i=0;i<20;i++) tick();
+    Require(first.hand_closure<.01f,"an open free hand is drawn open");
+    left.squeeze=.5f;vr::WeaponFrame half;for(int i=0;i<20;i++) half=tick();
+    Require(std::fabs(half.hand_closure-.5f)<.02f && half.left_shape==vr::HandShape::Relaxed,
+        "a free hand closes as far as its grip is squeezed, still free");
+    left.squeeze=1;vr::WeaponFrame closed;for(int i=0;i<20;i++) closed=tick();
+    Require(closed.hand_closure>.98f,"a fully squeezed free hand is a fist");
     uint32_t before=tick().punches;
     for(int i=0;i<9;i++) {left.grip.position.z-=4*dt;tick();}
     auto after=tick();

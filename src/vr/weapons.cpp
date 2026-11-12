@@ -478,7 +478,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             LOGR("VR gun strike missed: %.1f m/s, at best %.0f degrees off its face",miss.speed,miss.degrees);
         frame.gun_strike=gun_strike;frame.gun_strikes=gun_strike_count;
         frame.punch=punch;frame.punches=punch_count;
-        float target=frame.left_shape==HandShape::Relaxed ? 0.f:1.f;
+        // A free hand closes as far as its grip is squeezed, into a fist; one holding something closes on it.
+        float target=frame.left_shape==HandShape::Relaxed ? std::clamp(fist.squeeze,0.f,1.f):1.f;
         if(tracking.active && tracking.focused) frame.hand_closure+=(target-frame.hand_closure)*std::min(1.f,dt*20.f);
         // A breech swings open from the eject until it is loaded. One with an action then follows the
         // hand closing it, and one without swings shut by itself.
