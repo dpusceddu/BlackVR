@@ -128,6 +128,14 @@ A flick to the right also shuts the cylinder without loading. If the old speedlo
 3. Push a grenade, nose first, into the back of the barrel.
 4. Pull the barrel back to close it. Your hand keeps hold of the gun afterwards.
 
+**BNS rifle's grenade launcher.** It holds one grenade, and its barrel is locked while loaded.
+1. After a launch, brace the rifle and push your left hand forward about 9 cm. The barrel slides open, your hand lets go, and the fired case falls out.
+2. Take a grenade from the left of your chest, where other guns keep their suppressor.
+3. Push it, nose first, into the back of the open barrel.
+4. Grip the barrel and pull it back about 11 cm to close it. Your hand keeps hold of the rifle.
+
+The launcher fires on the left trigger or left X once it is closed on a grenade, whatever the rifle's reload is doing; otherwise it clicks. The rifle's magazines still come from the hip.
+
 **RPG.** Push the rocket into the front of the tube, tail first.
 
 Ammunition let go before it's caught goes back to the pouch with a short buzz, and nothing is spent. Rounds move only when ammunition leaves or enters the gun, so switching weapons can't duplicate them. Pausing keeps a reload in progress. Each step plays the gun's own reload sound.
@@ -139,6 +147,8 @@ The Glock and SM3 come with a suppressor. The AK takes one once you pick up its 
 - **Take it off.** Grip it anywhere along its length and pull it forward off the muzzle. It stays in your fist.
 - **Store it.** Let go of it away from the muzzle and it goes to the left of your chest, about 40 cm below your eyes. It turns with your body, not your head: glances leave it in place, and it settles in front of you a couple of seconds after you turn. When you look down for it, it comes in front within a quarter of a second.
 - **Fit it.** Grip it on your chest, bring it to the muzzle along the barrel and push it on, or let go once it's caught.
+
+On the BNS rifle that place holds its grenades. A suppressor on the BNS, which the game doesn't give it, is fitted and taken off only with left grip + X.
 
 ## Crouching
 
@@ -177,7 +187,7 @@ Options → RECOMP SETTINGS → **VR DEBUG**, in the pause menu, the main menu o
 | M9 pistol, SPAS, AK, Uzi, RPG, RM1, revolver, grenade launcher, P90, SM3, G36, sniper rifle | Played in the headset, and pass the preview weapon checks; the latest fixes are not yet re-checked in the headset |
 | Heavy machine gun, BNS rifle, M16, Glock, MP5 | Pass the preview weapon checks; no headset reports yet |
 | Melee | A punch of the free left hand strikes where the fist is, as the game's melee does. A long gun's butt and a pistol's or the revolver's grip strike too; not yet tried in the headset. Launchers don't strike |
-| Grenades, alternate fire | Original button actions. The BNS rifle's grenade launcher also fires on the left trigger, with one hand or two; not yet tried in the headset. It can't throw hand grenades |
+| Grenades, alternate fire | Original button actions. The BNS rifle's grenade launcher also fires on the left trigger, with one hand or two, and is loaded by hand; neither is tried in the headset yet. It can't throw hand grenades |
 
 ## Known limitations
 
