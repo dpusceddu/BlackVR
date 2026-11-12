@@ -134,16 +134,21 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
   - With an eye at a scope, both terms are divided by `1 + (zoom − 1) × at_eye`, taking the view from the tick before. At X5 the same tremor shows 0.09 degrees in the scope, against 0.07 on the bare gun and 0.35 without the division. A 2 rad/s turn then trails by 5 degrees.
   - The palm stays on the controller.
   - It is on by default; the AIM SMOOTHING debug row switches it off.
-- **Recoil.** Each shot strikes a critically damped spring (rate 30) that peaks about 1/30 s later and settles within 0.2 s. It turns the drawn gun muzzle-up about the rear palm and moves it back.
-  - Per-profile `kick_turn` and `kick_back`:
-    - rifles 2.6 degrees and 1.2 cm;
-    - pistols 4 degrees and 1.5 cm;
-    - revolver and sniper 6 degrees;
-    - launchers 7 degrees and 3 cm;
-    - shotguns 9 degrees and 4 cm.
+- **Recoil.** Each shot strikes a critically damped spring, turning the drawn gun muzzle-up about the rear palm and moving it back. Each gun has session-only lift, travel and spring speed (`WeaponRecoil`), editable through VR DEBUG. Most guns use speed 30, peaking about 33 ms later and falling below 5% of peak by about 0.19 s. The shotguns have longer kicks: SPAS speed 18 (56 ms to peak, 0.32 s to 5%) and RM1 speed 14 (71 ms to peak, 0.41 s to 5%).
+  - Per-profile `kick_turn`, `kick_back` and `kick_speed` supply both startup and reset values:
+    - rifles, SMGs and the heavy machine gun: 3 degrees and 1.5 cm;
+    - pistols: 4.75 degrees and 1.8 cm;
+    - revolver: 6.75 degrees and 1.8 cm;
+    - sniper: 6.75 degrees and 3.5 cm;
+    - launchers: 8 degrees and 3.5 cm;
+    - SPAS: 12 degrees and 8 cm;
+    - RM1 pump shotgun: 14 degrees and 9 cm.
 
-    All are halved while braced.
+    All are halved while braced by default. The shared `SharedRecoil::two_hand` multiplier is editable independently (0–100%). The drawn spring strength is capped by `SharedRecoil::cap`, initially 1.5, before this multiplier.
+  - Spring position and velocity advance with the exact critically damped solution. A shot adds `speed × e` to velocity, so an isolated shot peaks at strength 1 after `1 / speed` seconds for any speed. Speed is per gun, 5–100 in the menu; it changes both rise and recovery without adding bounce.
+  - A mutex protects the session tuning map keyed by full weapon name and the shared values. `UpdateWeapon` reads them each tick, so an edit or reset affects the held gun without rebuilding its registered profile or changing its generation. Reset erases only that gun's tuning; its original profile supplies the defaults on the next read. Nothing is written to configuration or saves.
   - The kick is drawn only (`DrawnAim`). Shots, tracers and the aim dot keep the tracked muzzle, so automatic fire does not climb.
+  - Every gun's shooting wrist retains its native grip orientation in the gun frame and follows the drawn gun through recoil. `CaptureWristGrasp` calibrates against the actual gun transform in the palette's model space, so reapplying it at rest preserves the native wrist axes without adding a coordinate-system half-turn. `WristOnPalm` rotates the wrist-to-knuckle offset before anchoring its midpoint on the rear palm; the unregistered M9 keeps its authored native palm offset. Native support grasps follow the same rule while braced. Authored support wrists (the SPAS, M9 and Uzi) use `DrawnAttachment` to retain their complete pose on the recoiling gun, including pump travel. Free hands and ammunition in the hand keep their tracked poses. Interaction still reads the tracked poses. The weapon harness compares the rendered shooting wrist with the unmodified native axes at rest across aiming angles, then checks that recoil retains its grip on the gun.
 - **Aiming and shots.** Shots use the tracked muzzle. The hit-scan target, and the rocket launch's target (`sub_001E8540`, `weapon+0x10`), are set along the tracked gun. The aim dot is drawn after post-processing at 12 m, as a guide; native spread still applies. It is off unless `vr_aim_dot` is set (VR SETTINGS → AIM DOT); the game's own reticle is hidden in immersive play.
   - The sniper's native scoped path replaces its bullet origin with the player's eye (`0x1DBFED`, `player+0x100`). Its `sub_001CEF40` hook writes the tracked muzzle into the caller's scoped origin before calculating direction. Unscoped shots already obtain that muzzle through the owner's locator query and keep their native path. The caller keeps that origin for its collision ray; changing only the target leaves the ray beside the drawn barrel near cover. The original spread calculation and vector W lane are preserved. Preview diagnostics report the actual shot origin/direction and the native origin; the sniper harness fires with lateral head offsets and opposite gun yaws in both aim modes.
 
@@ -249,8 +254,12 @@ Every first-person gun is kept in each level folder that uses it (`levels/level_
 
 ## Debug rows
 
-RECOMP SETTINGS → VR DEBUG (`src/common/menu.cpp`) makes requests that `VrTick` applies (`game/debug.h`). Nothing is saved.
+Options → VR SETTINGS → VR DEBUG (`src/common/menu.cpp`) makes requests that `VrTick` applies (`game/debug.h`). Nothing is saved.
 
+`rows::PageId` keeps the native options pages and F10 tabs in the same order: Recomp Settings, VR Settings, Mouse and Keyboard, Controller. VR Settings shows its two saved values directly and links to a separate, ungrouped VR Debug page. The native menu reloads its stock host for that link; Back reconstructs VR Settings and focuses the debug link, and the next Back returns to Options focused on VR Settings. The F10 panel opens the same debug rows inside the VR tab and Back returns to that tab. Debug has explicit resets rather than a page-wide Defaults action. VR Settings defaults reset only the two VR preferences; Recomp defaults preserve them. The pause menu's four top-level entries use a compact pitch and scale to keep the existing prompts inside the stage.
+
+- **Give Gun:** the original NONE/type selector queues a give on resume, independently of recoil tuning. `GiveWeapon` first searches the inventory's existing slots (`inventory+0x20`, count byte `+0x42`). An owned type is refilled in place; a gun in the other slot is selected through native switch state 2 (`+0x38`, timer `+0x3C` cleared). It never sends an owned type through pickup creation (`sub_001E2920`), which can release the type's sound resources while its voices are still active. The regression re-gives the held SPAS, fires, switches existing slots, and then gives and fires the sniper through the menu.
+- **Recoil:** RECOIL: PER GUN selects a tuning target, initially the held gun (or the first weapon type if none is held), without queueing a pickup. Lift, pushback and speed are independent for each gun; two-hand strength and accumulation cap sit under RECOIL: ALL GUNS. Reset rows restore the selected gun or the shared values separately. Left/right/A use the same stepping as other debug rows. The recoil values are read directly by the interaction tick rather than applied as guest-memory requests.
 - **Refill:** the magazine (`weapon+0xF4`, +0x18) and three magazines of reserve.
 - **Disable flourishes:** on at start; off, the idles play their flourishes (see Idle flourishes).
 - **No damage:** holds health (`player+0x2F0`) at full each tick: 1200 on the two easier difficulties, 750 on the two harder (`[0x2D45F0]+0x2014C`). A single hit larger than full health can still kill.

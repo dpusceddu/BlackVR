@@ -150,7 +150,7 @@ Health and ammunition are on the back of your left forearm, like a watch: raise 
 
 ## VR settings
 
-Options → RECOMP SETTINGS → **VR SETTINGS**, in the pause menu, the main menu or the F10 panel. These are saved with the other settings.
+Options → **VR SETTINGS**, directly below RECOMP SETTINGS in the pause and main menus, or the VR SETTINGS tab in the F10 panel. These are saved with the other settings.
 
 | Row | What it does |
 | --- | --- |
@@ -159,16 +159,36 @@ Options → RECOMP SETTINGS → **VR SETTINGS**, in the pause menu, the main men
 
 ## VR debug
 
-Options → RECOMP SETTINGS → **VR DEBUG**, in the pause menu, the main menu or the F10 panel. Step a row with left, right or A. Nothing is saved.
+Options → VR SETTINGS → **VR DEBUG**, in the pause or main menu. In the F10 panel, open VR DEBUG from the VR SETTINGS tab. Back returns to VR SETTINGS. Step a row with left, right or A. Nothing is saved.
 
 | Row | What it does |
 | --- | --- |
-| GIVE GUN | Puts the chosen gun in your hands with full ammunition when you return to the game. Any of the 17 guns, on any level |
+| GIVE GUN | NONE, then each of the 17 guns. Choose one to receive it with full ammunition on resume. An already-owned gun is refilled and selected, without recreating it. Separate from the recoil tuning selector |
 | SUPPRESSOR | Gives the held (or about-to-be-given) gun a suppressor, waiting on your chest, or takes it away. It shows only on levels that load its model, such as level 2 |
 | REFILL AMMO | Fills the held gun's magazine and reserve |
 | NO DAMAGE | Keeps your health full until the game closes |
 | AIM SMOOTHING | Switches the gun's smoothing off to compare, until the game closes |
 | DISABLE FLOURISHES | On by default. Standing still, a gun's idle breathes and then, every 9 to 37 seconds, plays a flourish: the hands rack the slide, check the magazine or spin the revolver's cylinder. In VR your hands don't do it, so the parts would move by themselves; on, the idle skips it. Off plays them, until the game closes |
+
+The **RECOIL: PER GUN** rows keep separate values for each weapon until the game closes. Selecting another gun does not equip it; changes to the held gun apply as soon as you resume, without re-equipping. The drawn gun and the hands gripping it recoil together on every weapon; bullet aim stays on the tracked muzzle.
+
+| Row | What it does |
+| --- | --- |
+| GUN | Selects the weapon to tune, starting with the held gun if available. Remembers your selection |
+| MUZZLE LIFT | Peak upward rotation from one shot, about the shooting hand. 0–30 degrees, stepped by 0.25 degrees |
+| PUSHBACK | Peak backward movement from one shot. 0–15 cm, stepped by 0.1 cm |
+| SPRING SPEED | Higher means a sharper kick and faster recovery, keeping the same isolated-shot peak. Peaks after roughly 1 / speed seconds. Starts at 18 on the SPAS, 14 on the pump shotgun and 30 on other guns; range 5–100, stepped by 1 |
+| RESET THIS GUN | Restores the selected gun's lift, pushback and spring speed; other guns and shared values stay as they are |
+
+The **RECOIL: ALL GUNS** rows apply to every weapon:
+
+| Row | What it does |
+| --- | --- |
+| TWO-HAND STRENGTH | Percentage of lift and pushback while braced. Starts at 50%; 0–100%, stepped by 5%. 100% gives no reduction |
+| ACCUMULATION CAP | Successive shots can stack before the kick settles. Limits the resulting strength to a multiple of one full kick, before the two-hand reduction. Starts at 1.5x; 1.0–5.0x, stepped by 0.1x |
+| RESET SHARED VALUES | Restores 50% two-hand strength and a 1.5x cap; per-gun values stay as they are |
+
+Record the values you prefer before closing the game; debug tuning is not saved. RESET THIS GUN returns to that weapon's current built-in defaults, including its spring speed.
 
 ## Support
 
