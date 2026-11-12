@@ -1,6 +1,7 @@
 #include "vr/stereo.h"
 #include "vr/body_hud.h"
 #include "vr/rig.h"
+#include "vr/body.h"
 #include "vr/game_input.h"
 #include "core/input.h"
 #include "core/log.h"
@@ -26,6 +27,73 @@ static void Require(bool condition,const char* message) {
 static int Finish(const char* passed) {
     if(failures) {std::fprintf(stderr,"%d VR checks failed\n",failures);return 1;}
     std::puts(passed);return 0;
+}
+// The player's body: Tom's rest joints (measured from his inverse binds in level 4), posed standing and crouched,
+// and placed under a head.
+static void CheckPlayerBody() {
+    checking="player body";
+    const char* names[]={"World","GAME_RIG","Root","LowerSpine","MidSpine","UpperSpine","NeckBase","Clav_lt",
+        "Shoulder_lt","Elbow_lt","Wrist_lt","Clav_rt","Shoulder_rt","Elbow_rt","Wrist_rt","Neck","Head","UpperLeg_lt",
+        "Knee_lt","Ankle_lt","Toe_lt","UpperLeg_rt","Knee_rt","Ankle_rt","Toe_rt"};
+    const vr::Vec3 joints[]={{0,0,0},{0,0,0},{0,.986f,-.015f},{0,1.066f,-.015f},{0,1.194f,-.031f},{0,1.318f,-.031f},
+        {0,1.477f,-.046f},{.019f,1.462f,.025f},{.154f,1.47f,-.03f},{.341f,1.201f,-.038f},{.489f,1.007f,.028f},
+        {-.019f,1.462f,.025f},{-.154f,1.47f,-.03f},{-.34f,1.2f,-.033f},{-.488f,1.004f,.028f},{0,1.537f,-.034f},
+        {0,1.62f,-.014f},{.121f,.916f,-.018f},{.134f,.532f,.016f},{.146f,.117f,-.035f},{.147f,.028f,.077f},
+        {-.121f,.916f,-.018f},{-.135f,.532f,.017f},{-.149f,.118f,-.032f},{-.149f,.026f,.079f}};
+    // Inverse binds turned a quarter about Y, so recovering the joints exercises the rotation.
+    std::vector<std::string_view> views;std::vector<vr::Matrix> inverse;
+    for(size_t i=0;i<25;i++) {
+        views.push_back(names[i]);
+        vr::Matrix turn=vr::Rigid({{0,.7071068f,0,.7071068f},{},true}),ib=turn;
+        auto at=vr::Product([&] {vr::Matrix p=vr::Matrix::Identity();vr::Position(p,joints[i]);return p;}(),turn);
+        vr::Position(ib,vr::Position(at)*-1.f);inverse.push_back(ib);
+    }
+    auto rig=vr::MakeBodyRig(views,inverse);
+    Require(rig.valid,"Tom's bones make a rig");
+    if(!rig.valid) return;
+    bool joints_back=true;
+    for(size_t i=0;i<25;i++) joints_back=joints_back && (rig.joints[i]-joints[i]).Length()<1e-4f;
+    Require(joints_back,"rest joints come back from turned inverse binds");
+    auto apply=[](const vr::Matrix& m,vr::Vec3 v) {
+        return vr::Vec3{v.x*m.m[0]+v.y*m.m[4]+v.z*m.m[8]+m.m[12],v.x*m.m[1]+v.y*m.m[5]+v.z*m.m[9]+m.m[13],
+                        v.x*m.m[2]+v.y*m.m[6]+v.z*m.m[10]+m.m[14]};
+    };
+    auto standing=vr::PoseBody(rig,0);
+    Require((apply(standing[2],{.1f,1,.1f})-vr::Vec3{.1f,1,.1f}).Length()<1e-5f,"standing leaves the torso at rest");
+    Require((apply(standing[17],{.12f,.7f,0})-vr::Vec3{.12f,.7f,0}).Length()<1e-4f,"standing leaves the thighs at rest");
+    Require((apply(standing[16],{0,1.75f,.1f})-joints[15]).Length()<1e-3f,"the head shrinks into the neck");
+    Require((apply(standing[10],{.6f,1,0})-joints[8]).Length()<1e-3f,"a hand shrinks into its shoulder");
+    const float drop=.35f;
+    auto crouched=vr::PoseBody(rig,drop);
+    for(int side=0;side<2;side++) {
+        int hip=side ? 21:17,knee=hip+1,ankle=hip+2;
+        vr::Vec3 new_hip=apply(crouched[size_t(hip)],joints[hip]),new_knee=apply(crouched[size_t(hip)],joints[knee]);
+        Require((new_hip-(joints[hip]-vr::Vec3{0,drop,0})).Length()<1e-4f,"the hips drop with the torso");
+        Require((apply(crouched[size_t(knee)],joints[knee])-new_knee).Length()<1e-4f,"thigh and shin meet at the knee");
+        Require((apply(crouched[size_t(knee)],joints[ankle])-joints[ankle]).Length()<1e-4f,"the shin ends on the planted ankle");
+        Require(std::fabs((new_knee-new_hip).Length()-(joints[knee]-joints[hip]).Length())<1e-4f,"the thigh keeps its length");
+        Require(new_knee.z>joints[knee].z+.1f,"the knee bends forward");
+    }
+    Require((apply(crouched[3],joints[3])-(joints[3]-vr::Vec3{0,drop,0})).Length()<1e-5f,"the torso drops straight down");
+    auto deepest=vr::PoseBody(rig,5);
+    Require(apply(deepest[2],joints[2]).y>joints[19].y+.25f,"a drop past the lowest keeps the hips above the ankles");
+    // A head 1.65 m above feet at 10 m, facing world +X: standing, the shoulders sit under the eyes.
+    vr::Matrix head=vr::Matrix::Identity();
+    head.m={0,0,-1,0, 0,1,0,0, 1,0,0,0, 2,11.65f,3,1}; // rows: left (-Z), up, forward (+X)
+    auto place=vr::PlaceBody(rig,head,10,1.65f);
+    Require(place.valid && place.drop<1e-3f,"a standing head leaves the body standing");
+    vr::Vec3 shoulders=apply(place.world,rig.Shoulders());
+    Require((shoulders-vr::Vec3{2-vr::kShoulderBehindEyes,11.65f-vr::kShoulderBelowEyes,3}).Length()<1e-3f,
+            "the shoulders hang where the arms' do");
+    Require(std::fabs(apply(place.world,joints[20]).y-(10+.028f*place.world.m[5]))<1e-4f,"the feet stand at the player's feet");
+    Require(apply(place.world,{0,0,1}).x>apply(place.world,{0,0,0}).x,"the body faces the head's way");
+    head.m[13]=11.65f-.4f;
+    place=vr::PlaceBody(rig,head,10,1.65f);
+    Require(std::fabs(place.drop*place.world.m[5]-.4f)<1e-3f,"a head 40 cm lower drops the torso by as much");
+    // Looking straight down, the top of the head points forward and gives the yaw.
+    head.m={0,0,-1,0, 1,0,0,0, 0,-1,0,0, 2,11.65f,3,1};
+    place=vr::PlaceBody(rig,head,10,1.65f);
+    Require(place.valid && apply(place.world,{0,0,1}).x>apply(place.world,{0,0,0}).x,"looking down keeps the body's yaw");
 }
 // The virtual screen goes ahead of the head, turned with its yaw alone: upright, at the eyes' height, facing back.
 static void CheckScreenPose() {
@@ -2268,6 +2336,7 @@ int main(int argc,char** argv) {
         return Finish("VR: default SPAS automatic/empty-reload pump behavior passed");
     }
     setenv("BLACK_VR_MANUAL_PUMP","1",1);
+    CheckPlayerBody();
     CheckWristFace();
     CheckForearmTwist();
     CheckIdleCut();CheckPunch();CheckGunStrike();

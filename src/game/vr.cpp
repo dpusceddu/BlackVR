@@ -5,6 +5,7 @@
 #include "vr/sniper.h"
 #include "vr/equip.h"
 #include "vr/idle.h"
+#include "vr/body.h"
 #include "game/vr.h"
 #include "game/debug.h"
 #include "game/layout.h"
@@ -1478,9 +1479,78 @@ void VrTick(X86Context& ctx) {
     }
 }
 
+// The player's body (vr/body.h), drawn with Tom's model where the level loads it. A level's character models sit in
+// the actor manager's table ([0x2D1980]+0x7A20, 0x40 bytes an entry, the model first; reset by 0x1E69C6), filled
+// by name from the table at 0x288A10, where BC1_TOM is entry 0x1E. It is queued as the actors' draw does
+// (sub_001C6150, sub_001C5B40): each skinned material (types 5 to 7) takes the palette, the bone remap, the inverse
+// binds, 1.0 and the bone count, and each part shown goes on its draw list (sub_0015A820) with the world matrix and
+// the lighting block, here the player's own (+0x2C8). Part masks come from the model's table at +0x48 (+0x68 for the
+// closest detail). The draw lists keep pointers, so everything lives in buffers of its own.
+constexpr uint32_t kActors=0x2D1980,kActorModels=0x7A20,kActorModelSize=0x40,kTomModel=0x1E;
+constexpr uint32_t kMaxBodyBones=32,kMaxBodyMaterials=0x200,kMaxBodyParams=0x400;
+static void VrDrawBody(X86Context& ctx,uint32_t player) {
+    uint32_t actors=R32(kActors),model=actors ? R32(actors+kActorModels+kTomModel*kActorModelSize):0;
+    if(!model) return;
+    uint32_t bones=R32(model+0x5C),materials_size=R32(model+0x3C),params_size=R32(model+0x44),parts=R32(model+0x24);
+    if(!bones || bones>kMaxBodyBones || materials_size>kMaxBodyMaterials || params_size>kMaxBodyParams || parts>64) return;
+    static uint32_t rig_model=0;static vr::BodyRig rig;static std::vector<vr::Matrix> binds;
+    if(model!=rig_model) {
+        std::vector<std::string> names;std::vector<std::string_view> views;std::vector<vr::Matrix> inverse;
+        binds.clear();
+        for(uint32_t i=0;i<bones;i++) {
+            names.push_back(ReadCString(R32(R32(model+0x60)+i*4),32));
+            inverse.push_back(ReadMatrix(R32(model+0x54)+i*64));
+            vr::Matrix bind;
+            if(!vr::Inverse(inverse.back(),bind)) bind=vr::Matrix::Identity();
+            binds.push_back(bind);
+        }
+        for(auto& name:names) views.push_back(name);
+        rig=vr::MakeBodyRig(views,inverse);rig_model=model;
+        LOGR("VR body: Tom's model at %08X, %u bones, %s",model,bones,rig.valid ? "rigged":"missing a joint");
+    }
+    if(!rig.valid) return;
+    auto tracking=vr::ReadGameTracking();vr::Matrix head;
+    if(!VrPose(player,tracking.head,head)) return;
+    auto placement=vr::PlaceBody(rig,head,G<float>(player+0x70+0x34),kStandingHeight);
+    if(!placement.valid) return;
+    auto moves=vr::PoseBody(rig,placement.drop);
+    static const uint32_t world=mem::AllocSystem(64,16),palette=mem::AllocSystem(64*kMaxBodyBones,16),
+        remap=mem::AllocSystem(4*kMaxBodyBones,16),materials=mem::AllocSystem(kMaxBodyMaterials,16),
+        params=mem::AllocSystem(kMaxBodyParams,16);
+    std::memcpy(HostPtr(world),placement.world.m.data(),64);
+    for(uint32_t i=0;i<bones;i++) {
+        auto entry=vr::Product(binds[i],moves[i]);
+        entry.m[3]=entry.m[7]=entry.m[11]=0;entry.m[15]=1;
+        std::memcpy(HostPtr(palette+i*64),entry.m.data(),64);W32(remap+i*4,i);
+    }
+    std::memcpy(HostPtr(materials),HostPtr(R32(model+0x38)),materials_size);
+    std::memcpy(HostPtr(params),HostPtr(R32(model+0x40)),params_size);
+    uint32_t shown=R32(R32(model+0x48)+0x68);
+    for(uint32_t i=0;i<parts && i<32;i++) {
+        if(!(shown>>i&1)) continue;
+        uint32_t part=R32(model+0x1C)+i*0x1C,pair=R32(model+0x20)+i*6;
+        uint32_t material=materials+uint32_t(int32_t(G<int16_t>(pair))),param=params+uint32_t(int32_t(G<int16_t>(pair+2)));
+        uint8_t type=G<uint8_t>(material);
+        if(type<5 || type>7) continue; // only skinned parts follow the pose
+        W32(material+0x08,palette);W32(material+0x0C,remap);W32(material+0x10,R32(model+0x54));
+        G<float>(material+0x14)=1;G<uint8_t>(material+0x18)=uint8_t(bones);
+        uint32_t list=R32(kDisplay)+kDisplayDrawLists+G<uint8_t>(part+0x19)*kDrawListSize;
+        auto saved=ctx;
+        ctx.ecx=list;ctx.edx=world;ctx.esi=material;ctx.xmm[0].f[0]=0;
+        CallGuest(ctx,0x15A820,{part,param,player+0x2C8});
+        ctx=saved;
+    }
+}
+
 // Match the gun mesh to the controller by replacing the first-person root only while submitting it.
+static void SubmitFirstPerson(X86Context& ctx,uint8_t* base);
 X86_EXTERN_FUNC(__imp__sub_001D25D0);
 X86_FUNC(sub_001D25D0) {
+    uint32_t player=ctx.ecx;
+    SubmitFirstPerson(ctx,base);
+    VrDrawBody(ctx,player);
+}
+static void SubmitFirstPerson(X86Context& ctx,uint8_t* base) {
     uint32_t player=ctx.ecx,anim=R32(player+0x328);
     vr::Matrix muzzle,local_inverse,player_inverse;
     if(!anim || !VrMuzzle(player,muzzle,true) || !R32(anim+0x44) ||
