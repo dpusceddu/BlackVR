@@ -179,6 +179,10 @@ Options → RECOMP SETTINGS → **VR DEBUG**, in the pause menu, the main menu o
 | Melee | A punch of the free left hand strikes where the fist is, as the game's melee does. A long gun's butt, a launcher's rear end and a pistol's or the revolver's grip strike too |
 | Grenades, alternate fire | Original button actions |
 
+## Your body
+
+Look down and you see a body below the first-person arms, in levels that bring in Tom's character model. Level 0401 does; the others haven't been checked. It crouches with your head. If your headset sends body tracking, it turns and leans with your chest. Otherwise it follows your head, turning whenever you look aside. Its legs don't walk yet, so its feet slide when you move. None of this has been tried in a headset yet.
+
 ## Known limitations
 
 - Recoil, smoothing and the latest weapon fixes have not yet been tried in the headset.

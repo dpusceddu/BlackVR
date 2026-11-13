@@ -98,6 +98,29 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
   - The elbow takes the twist, the twist joint (`Joint_wrist_twist`) follows it, and the upper arm takes half.
   - The right wrist keeps the native orientation, which already matches its forearm.
   - A braced native support hand has no tracked wrist to roll the arm. Where reaching for it straightens the native elbow, the forearm's sleeve can meet the upper arm's in a ledge: the Remington's turns its forearm and twist joint 80 degrees about its length (`support_forearm_roll`), chosen from headset poses replayed in the preview (60 still shows the ledge, 80 and 100 don't). Lining up the two bones' hinges, and bending the elbow about the forearm's carried hinge, changed nothing visible.
+- **The body below the head.** Looking down shows a body drawn with Tom's character model (BC1_TOM), in levels that load it. Level 4 (0401) does; the others haven't been checked. The code is in `vr/body.h` and `VrDrawBody`.
+  - **Finding the model.** A level's character models are in the actor manager's table: [0x2D1980]+0x7A20, 0x40 bytes an entry, with the model first. The table is reset at 0x1E69C6 and filled by name from the table at 0x288A10, where BC1_TOM is entry 0x1E. Tom's model has 25 bones, 3 parts and 3 materials of 0x1C bytes. Its space is Y up, +Z forward and +X to his left, in metres, with the feet at 0 and the top of the head at 1.80.
+  - **Drawing it.** It is queued after the first-person draw (sub_001D25D0), the way the actors' draw queues a skinned part (sub_001C6150, sub_001C5B40).
+    - Each skinned material (types 5 to 7) takes the palette, the bone remap, the inverse binds (model+0x54), 1.0 and the bone count.
+    - Each part in the closest detail's mask ([model+0x48]+0x68) goes on its draw list (sub_0015A820, ecx the list, edx the world matrix, esi the material) with the player's lighting block (player+0x2C8).
+    - The draw lists keep pointers, so the world matrix, palette, remap, materials and parameters live in buffers of their own.
+    - A palette entry is the bone's bind matrix times a move in the model's space (`PoseBody`).
+  - **Hiding the head.** The head, the neck and the neck's base are shrunk together into the neck base's joint.
+    - The 148 neck vertices are weighted between Neck and NeckBase, with Neck taking 7 to 181 of 255. Shrinking the head and neck alone left a funnel of skin in the collar.
+    - The eyes sit inside the head (y 1.57 to 1.80), so a head left in place is cut open by the near plane into a dark ring over the chest.
+    - The collar's front, weighted mostly to NeckBase, folds over the point as a V.
+  - **Hiding the arms.** The arms are shrunk into the shoulders, because the first-person arms are drawn from there.
+  - **Following the head.** Without body tracking the body follows the head (`PlaceBody`).
+    - It is scaled so its shoulders stand 23 cm below and 6 cm behind a head 1.65 m above the feet, and it turns with the head's yaw.
+    - A lower head drops the torso by the difference, down to 30 cm above the ankles. The feet stay planted and the knees bend forward, in each knee's own rest plane, so standing is the rest pose exactly.
+  - **Body tracking.** When the runtime offers `XR_FB_body_tracking` and the system supports it, a body tracker for the default joint set is created with the session.
+    - Each frame publishes the hips, the neck's base and the roots of the upper arms (`TrackedBody`), only while the tracker is active and all four positions are valid. WiVRn 26.9 offers the extension.
+    - While they are tracked, `PlaceTrackedBody` turns the body square to the line between the upper arms and stands its hips under the tracked hips.
+    - It drops the torso by as far as the tracked hips are below the model's, and leans the torso about the hips so the base of its neck points at the tracked neck, by at most 63 degrees.
+    - The joints' offsets from the head are first scaled by 1.65 m over the player's own standing eye height (the stage's eye height plus the crouch, held to 0.8 to 1.25).
+    - A chest facing more than 120 degrees from the head isn't trusted, and the body follows the head.
+    - The log names whether a tracker was made, and which way the body is placed, for the first eight changes.
+  - **Not done.** The legs don't walk: moving slides the planted feet. There is no body in levels without Tom's model.
 - **Crouching.** The player's height (player+0x2E0) is its eye height above its feet: 1.65 m standing, eased to 1.2 m while the game's crouch is held (sub_001F08D0, rate player+0x2F4). Each frame the game builds the player's collision capsule from it (sub_001BE010), tests hits as a cylinder from the feet to that height (0x1C5430, 0x1DC102), and enemies aim at a share of it (0x1AFD42, 0x1A25B2).
   - The real head drives it: 1.65 m less how far the head is below the highest it has stood since recentring, down to 0.6 m and never above the game's own value. Physical crouching therefore lowers the body enemies aim at and hit, without the game's crouch.
   - The game's own value is kept apart and put back before the game eases it, so the stick crouch still works and stacks with the real one.
