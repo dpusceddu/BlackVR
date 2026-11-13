@@ -39,6 +39,7 @@ private:
     void PollInput();
     XrAction Action(const char* name, XrActionType type);
     Pose Locate(XrSpace space);
+    void LocateBody(TrackedBody& body);
     void ClearTracking();
     void PlaceScreen(const Tracking& tracking);
     bool Acquire(XrSwapchain swapchain, uint32_t& index);
@@ -102,5 +103,12 @@ private:
     PFN_xrCreateVulkanInstanceKHR create_instance_=nullptr;
     PFN_xrGetVulkanGraphicsDevice2KHR graphics_device_=nullptr;
     PFN_xrCreateVulkanDeviceKHR create_device_=nullptr;
+    // Body tracking, when the runtime offers XR_FB_body_tracking and the system supports it.
+    bool body_offered_=false, body_tracked_=false;
+    uint32_t body_changes_=0;
+    XrBodyTrackerFB body_tracker_=XR_NULL_HANDLE;
+    PFN_xrCreateBodyTrackerFB create_body_tracker_=nullptr;
+    PFN_xrDestroyBodyTrackerFB destroy_body_tracker_=nullptr;
+    PFN_xrLocateBodyJointsFB locate_body_joints_=nullptr;
 };
 } // namespace vr

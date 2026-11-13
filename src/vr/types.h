@@ -43,9 +43,17 @@ struct Hand {
     float trigger=0, squeeze=0, stick_x=0, stick_y=0;
     bool primary=false, secondary=false, stick_click=false, menu=false;
 };
+// The upper body from the runtime's body tracking (XR_FB_body_tracking), in tracking space: the hips, the base of the
+// neck and the roots of the upper arms. Set only while the runtime tracks the body and locates all four.
+struct TrackedBody {
+    Vec3 hips, neck;
+    std::array<Vec3,2> shoulders; // left, right
+    bool valid=false;
+};
 struct Tracking {
     Pose head;
     std::array<Hand,2> hands;
+    TrackedBody body;
     double display_seconds=0;
     uint64_t serial=0;
     bool active=false, focused=false, external_pacing=false;
