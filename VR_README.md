@@ -181,7 +181,7 @@ Options → RECOMP SETTINGS → **VR DEBUG**, in the pause menu, the main menu o
 
 ## Your body
 
-Look down and you see a body below the first-person arms, in every level. It crouches with your head. If your headset sends body tracking, it turns and leans with your chest. Otherwise it follows your head, turning whenever you look aside. Its legs don't walk yet, so its feet slide when you move. None of this has been tried in a headset yet.
+Look down and you see a body below the first-person arms, in every level. It crouches with your head. If your headset sends body tracking, it turns and leans with your chest. Otherwise it follows your head, turning whenever you look aside. Its legs step as you move with the stick, and with body tracking also as you walk in the room. None of this has been tried in a headset yet.
 
 ## Known limitations
 

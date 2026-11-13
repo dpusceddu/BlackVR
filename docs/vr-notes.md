@@ -127,7 +127,13 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
     - The joints' offsets from the head are first scaled by 1.65 m over the player's own standing eye height (the stage's eye height plus the crouch, held to 0.8 to 1.25).
     - A chest facing more than 120 degrees from the head isn't trusted, and the body follows the head.
     - The log names whether a tracker was made, and which way the body is placed, for the first eight changes.
-  - **Not done.** The legs don't walk: moving slides the planted feet.
+  - **Walking legs.** The legs follow a step cycle (`AdvanceGait`, `GaitFoot`) driven by how far the body moves along the ground, in the model's axes and metres.
+    - Without body tracking the movement is the player's feet position (player+0x70's place), so a nod of the head doesn't step. With it, it is the tracked hips, so walking in the room steps too.
+    - A cycle is two steps. Each foot is planted for half of it, sliding back exactly as fast as the body moves on so it stays put on the ground, then swings forward lifted up to 12 cm. The feet are half a cycle apart.
+    - A step is 50 cm at a walk, 12 cm longer with each metre a second, up to 90 cm. The speed is smoothed over 0.15 s.
+    - Stepping joins in from 0.25 m/s and is full by 0.6 m/s, and settles back to standing at 4 a second. A frame over half a second, or a move faster than 8 m/s, is a stall or a jump in place and stops the speed.
+    - Each foot is placed by the knee solve as far as the leg reaches, and keeps its rest turn.
+    - The game moves the player at about 4 m/s. Looking down, the vest hides the legs; they show from the side.
 - **Crouching.** The player's height (player+0x2E0) is its eye height above its feet: 1.65 m standing, eased to 1.2 m while the game's crouch is held (sub_001F08D0, rate player+0x2F4). Each frame the game builds the player's collision capsule from it (sub_001BE010), tests hits as a cylinder from the feet to that height (0x1C5430, 0x1DC102), and enemies aim at a share of it (0x1AFD42, 0x1A25B2).
   - The real head drives it: 1.65 m less how far the head is below the highest it has stood since recentring, down to 0.6 m and never above the game's own value. Physical crouching therefore lowers the body enemies aim at and hit, without the game's crouch.
   - The game's own value is kept apart and put back before the game eases it, so the stick crouch still works and stacks with the real one.
