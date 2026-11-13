@@ -153,6 +153,38 @@ static void CheckPlayerBody() {
     vr::Vec3 resting=vr::Normalized(joints[6]-pelvis);
     Require(std::fabs(std::acos(std::clamp(vr::Dot(apply(tracked.lean,resting),resting),-1.f,1.f))-vr::kMostLean)<1e-3f,
             "a lean is held to kMostLean");
+    // Walking at 1.4 m/s, 60 frames a second.
+    vr::BodyGait gait;const float dt=1/60.f,speed=1.4f;
+    for(int i=0;i<120;i++) vr::AdvanceGait(gait,{0,0,speed*dt},dt);
+    Require(gait.amount>.99f && std::fabs(gait.stride-vr::GaitStride(speed))<1e-3f,"walking steps fully");
+    float travelled=0,drift=0;vr::Vec3 planted{};bool held=false,both_lifted=false,leg_reaches=true,above_ground=true;
+    for(int i=0;i<90;i++) {
+        vr::Vec3 foot=vr::GaitFoot(gait,0)+vr::Vec3{0,0,travelled};
+        if(gait.phase<.5f) {
+            if(!held) planted=foot;
+            held=true;drift=std::max(drift,(foot-planted).Length());
+        } else held=false;
+        both_lifted=both_lifted || (vr::GaitFoot(gait,0).y>1e-4f && vr::GaitFoot(gait,1).y>1e-4f);
+        auto walking=vr::PoseBody(rig,0,vr::Matrix::Identity(),gait);
+        for(int side=0;side<2;side++) {
+            int knee=side ? 22:18,ankle=knee+1;
+            vr::Vec3 shin_end=apply(walking[size_t(knee)],joints[ankle]),foot_at=apply(walking[size_t(ankle)],joints[ankle]);
+            leg_reaches=leg_reaches && (shin_end-foot_at).Length()<1e-4f;
+            above_ground=above_ground && foot_at.y>joints[ankle].y-1e-4f;
+        }
+        vr::AdvanceGait(gait,{0,0,speed*dt},dt);travelled+=speed*dt;
+    }
+    Require(drift<1e-3f,"a planted foot stays put on the ground");
+    Require(!both_lifted,"one foot swings while the other is planted");
+    Require(leg_reaches && above_ground,"the shin ends on its foot, which stays on or above the ground");
+    for(int i=0;i<36;i++) vr::AdvanceGait(gait,{},dt);
+    auto stopped=vr::PoseBody(rig,0,vr::Matrix::Identity(),gait);
+    Require(gait.amount==0 && (apply(stopped[18],joints[19])-joints[19]).Length()<1e-4f,"stopping settles the legs back to standing");
+    vr::BodyGait swaying;
+    for(int i=0;i<120;i++) vr::AdvanceGait(swaying,{(i/30)%2 ? .2f*dt:-.2f*dt,0,0},dt);
+    Require(swaying.amount==0,"a sway of the head doesn't step");
+    vr::BodyGait jumped;vr::AdvanceGait(jumped,{0,0,5},dt);
+    Require(jumped.amount==0 && jumped.velocity.Length()==0,"a jump in place isn't walked");
 }
 // The virtual screen goes ahead of the head, turned with its yaw alone: upright, at the eyes' height, facing back.
 static void CheckScreenPose() {

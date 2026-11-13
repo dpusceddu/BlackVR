@@ -85,27 +85,71 @@ inline float BodyLowestDrop(const BodyRig& rig) {
     float ankles=(rig.joints[size_t(rig.ankle[0])].y+rig.joints[size_t(rig.ankle[1])].y)*.5f;
     return std::max(0.f,hips-ankles-.3f);
 }
+// A step cycle for the legs, driven by how far the body moves along the ground, in the model's metres (x to its left,
+// z ahead). A cycle is two steps. Each foot spends half of it planted, sliding back under the body exactly as fast as
+// the body moves on, so it stays put on the ground. In the other half it swings forward, lifted up to kStepLift. The
+// feet are half a cycle apart. A step is 50 cm at a walk, growing 12 cm with each metre a second, up to 90 cm. The
+// legs join in from 0.25 m/s and are fully stepping by 0.6, so a sway of the head doesn't shuffle the feet; they
+// settle back to standing over about a quarter of a second. A frame over half a second, or a move faster than 8 m/s,
+// is a stall or a jump in place, not a walk.
+constexpr float kStepLift=.12f,kGaitSmoothing=.15f,kGaitFrom=.25f,kGaitFull=.6f,kGaitSettle=4.f,kGaitFastest=8.f;
+struct BodyGait {
+    float phase=0,amount=0,stride=.5f;
+    Vec3 velocity{},direction{0,0,1};
+};
+inline float GaitStride(float speed) {return std::clamp(.5f+.12f*speed,.5f,.9f);}
+inline void AdvanceGait(BodyGait& gait,Vec3 moved,float seconds) {
+    moved.y=0;
+    if(seconds<=0) return;
+    if(seconds>.5f || moved.Length()>kGaitFastest*seconds) {gait.velocity={};return;}
+    float follow=1-std::exp(-seconds/kGaitSmoothing);
+    gait.velocity=gait.velocity+(moved*(1/seconds)-gait.velocity)*follow;
+    float speed=gait.velocity.Length();
+    if(speed>.05f) gait.direction=gait.velocity*(1/speed);
+    float wanted=std::clamp((speed-kGaitFrom)/(kGaitFull-kGaitFrom),0.f,1.f);
+    float most=kGaitSettle*seconds;
+    gait.amount+=std::clamp(wanted-gait.amount,-most,most);
+    gait.stride=GaitStride(speed);
+    gait.phase=std::fmod(gait.phase+speed*seconds/(2*gait.stride),1.f);
+}
+// A foot's place in the step cycle, from where it stands at rest: along the walking direction and up.
+inline Vec3 GaitFoot(const BodyGait& gait,int side) {
+    constexpr float pi=3.14159265f;
+    float p=std::fmod(gait.phase+(side ? .5f:0.f),1.f),along,lift=0;
+    if(p<.5f) along=gait.stride*(.5f-2*p); // planted: from half a step ahead to half a step behind
+    else {
+        float t=(p-.5f)*2;
+        along=-gait.stride*.5f*std::cos(pi*t);lift=kStepLift*std::sin(pi*t);
+    }
+    return (gait.direction*along+Vec3{0,lift,0})*gait.amount;
+}
 // Each bone's move in the model's space. The torso turns by `lean` about the point between the hips and drops by
-// `drop` metres straight down, with the feet kept where they stand, so the knees bend forward. The head, the neck and the neck's base are shrunk together into the base's
+// `drop` metres straight down, with the feet kept where they stand, so the knees bend forward. Walking, each foot
+// goes where the step cycle puts it (`GaitFoot`), as far as the leg reaches. The head, the neck and the neck's base are shrunk together into the base's
 // joint: the neck's skin is weighted between the neck and its base, so shrinking the head and neck alone left a
 // funnel of skin in the collar, and the head left in place is cut open by the near plane, as the eyes sit inside it.
 // The collar's front, weighted mostly to the neck's base, closes over the point. The arms are shrunk into the
 // shoulders, as the first-person arms are drawn from there.
-inline std::vector<Matrix> PoseBody(const BodyRig& rig,float drop,const Matrix& lean=Matrix::Identity()) {
+inline std::vector<Matrix> PoseBody(const BodyRig& rig,float drop,const Matrix& lean=Matrix::Identity(),
+                                    const BodyGait& gait={}) {
     std::vector<Matrix> moves(rig.joints.size(),Matrix::Identity());
     if(!rig.valid) return moves;
     drop=std::clamp(drop,0.f,BodyLowestDrop(rig));
     const Vec3 down{0,-drop,0},pelvis=Pelvis(rig);
     const Matrix torso=MoveAbout(lean,pelvis,pelvis+down);
-    Vec3 knees[2];Matrix thighs[2],shins[2];
+    Vec3 knees[2];Matrix thighs[2],shins[2],feet[2];
     for(int side=0;side<2;side++) {
         Vec3 hip=rig.joints[size_t(rig.hip[side])],knee=rig.joints[size_t(rig.knee[side])],ankle=rig.joints[size_t(rig.ankle[side])];
         Vec3 lowered=Carry(torso,hip);
         // The knee bends the way it already does at rest, so standing is the rest pose exactly.
         Vec3 line=Normalized(ankle-hip),bend=(knee-hip)-line*Dot(knee-hip,line);
-        knees[side]=SolveKnee(lowered,ankle,bend.Length()>.005f ? bend:Vec3{0,0,1},(knee-hip).Length(),(ankle-knee).Length());
+        float shin=(ankle-knee).Length();
+        Vec3 target=ankle+GaitFoot(gait,side);
+        knees[side]=SolveKnee(lowered,target,bend.Length()>.005f ? bend:Vec3{0,0,1},(knee-hip).Length(),shin);
+        Vec3 reached=knees[side]+Normalized(target-knees[side],{0,-1,0})*shin;
         thighs[side]=MoveAbout(RotateFromTo(knee-hip,knees[side]-lowered),hip,lowered);
-        shins[side]=MoveAbout(RotateFromTo(ankle-knee,ankle-knees[side]),knee,knees[side]);
+        shins[side]=MoveAbout(RotateFromTo(ankle-knee,reached-knees[side]),knee,knees[side]);
+        feet[side]=Matrix::Identity();Position(feet[side],reached-ankle);
     }
     for(size_t i=0;i<rig.joints.size();i++) {
         int side=rig.sides[i];
@@ -115,7 +159,7 @@ inline std::vector<Matrix> PoseBody(const BodyRig& rig,float drop,const Matrix& 
         case BodyPart::Arm: {Vec3 at=rig.joints[size_t(rig.shoulder[side])];moves[i]=CollapseAbout(at,Carry(torso,at));break;}
         case BodyPart::Thigh: moves[i]=thighs[side];break;
         case BodyPart::Shin: moves[i]=shins[side];break;
-        case BodyPart::Foot: break;
+        case BodyPart::Foot: moves[i]=feet[side];break;
         }
     }
     return moves;

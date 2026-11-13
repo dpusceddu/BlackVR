@@ -1629,9 +1629,35 @@ static void VrDrawBody(X86Context& ctx,uint32_t player) {
         LOGR("VR body: placed from %s",placement.valid ? "body tracking":tracking.body.valid ? "the head (tracked joints rejected)":"the head");
     }
     placed_from=int(placement.valid);
+    const bool tracked_body=placement.valid;
     if(!placement.valid) placement=vr::PlaceBody(rig,head,feet,kStandingHeight);
     if(!placement.valid) return;
-    auto moves=vr::PoseBody(rig,placement.drop,placement.lean);
+    // The legs step with how far the player's feet (player+0x70's place) have moved since the last frame, in the
+    // model's own axes and metres. While body tracking places the hips, they are followed instead, so walking in the
+    // room steps too. Following the head, the hips would move with every nod, so then only the game's own movement
+    // counts.
+    static vr::BodyGait gait;static vr::Vec3 last_at{};static auto last_time=std::chrono::steady_clock::now();
+    static int last_source=-1;
+    auto now=std::chrono::steady_clock::now();
+    float seconds=std::chrono::duration<float>(now-last_time).count();
+    int source=tracked_body ? 1:0;
+    vr::Vec3 at=source ? vr::Carry(placement.world,vr::Pelvis(rig)):
+        vr::Vec3{G<float>(player+0x70+0x30),G<float>(player+0x70+0x34),G<float>(player+0x70+0x38)};
+    if(seconds>.002f || source!=last_source) { // a second draw in the same frame adds nothing
+        const auto& w=placement.world.m;
+        float scale=std::hypot(w[0],w[1],w[2]);
+        vr::Vec3 moved=at-last_at,left{w[0],w[1],w[2]},ahead{w[8],w[9],w[10]};
+        if(source==last_source && scale>0)
+            vr::AdvanceGait(gait,{vr::Dot(moved,left)/(scale*scale),0,vr::Dot(moved,ahead)/(scale*scale)},seconds);
+        last_at=at;last_time=now;last_source=source;
+        static bool stepping=false;static int logged=0;
+        if((gait.amount>0)!=stepping && logged<16) {
+            logged++;
+            LOGR("VR body: legs %s at %.2f m/s, %.2f m steps",gait.amount>0 ? "stepping":"standing",gait.velocity.Length(),gait.stride);
+        }
+        stepping=gait.amount>0;
+    }
+    auto moves=vr::PoseBody(rig,placement.drop,placement.lean,gait);
     static const uint32_t world=mem::AllocSystem(64,16),palette=mem::AllocSystem(64*kMaxBodyBones,16),
         remap=mem::AllocSystem(4*kMaxBodyBones,16),materials=mem::AllocSystem(kMaxBodyMaterials,16),
         params=mem::AllocSystem(kMaxBodyParams,16);
