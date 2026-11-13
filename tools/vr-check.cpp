@@ -96,6 +96,63 @@ static void CheckPlayerBody() {
     head.m={0,0,-1,0, 1,0,0,0, 0,-1,0,0, 2,11.65f,3,1};
     place=vr::PlaceBody(rig,head,10,1.65f);
     Require(place.valid && apply(place.world,{0,0,1}).x>apply(place.world,{0,0,0}).x,"looking down keeps the body's yaw");
+    // Tracked joints: Tom's own rest joints where the head-follow body puts them give that body back.
+    head.m={0,0,-1,0, 0,1,0,0, 1,0,0,0, 2,11.65f,3,1};
+    place=vr::PlaceBody(rig,head,10,1.65f);
+    const vr::Vec3 pelvis=(joints[17]+joints[21])*.5f;
+    auto at=[&](vr::Vec3 v) {return apply(place.world,v);};
+    const vr::BodyJoints rest{at(pelvis),at(joints[6]),{at(joints[8]),at(joints[12])}};
+    auto same_world=[](const vr::Matrix& a,const vr::Matrix& b) {
+        float most=0;for(int i=0;i<16;i++) most=std::max(most,std::fabs(a.m[i]-b.m[i]));return most<1e-3f;
+    };
+    auto tracked=vr::PlaceTrackedBody(rig,head,rest,10,1.65f,1);
+    Require(tracked.valid && tracked.drop<1e-3f && same_world(tracked.world,place.world),
+            "tracked joints at rest place the body as the head does");
+    Require((apply(tracked.lean,{0,1,0})-vr::Vec3{0,1,0}).Length()<1e-3f,"and do not lean it");
+    // A taller player's joints, scaled back to the game's height.
+    vr::BodyJoints tall=rest;const vr::Vec3 eye{2,11.65f,3};
+    for(vr::Vec3* q:{&tall.hips,&tall.neck,&tall.shoulders[0],&tall.shoulders[1]}) *q=eye+(*q-eye)*1.1f;
+    tracked=vr::PlaceTrackedBody(rig,head,tall,10,1.65f,1/1.1f);
+    Require(tracked.valid && tracked.drop<1e-3f && same_world(tracked.world,place.world),"a taller player is scaled to the model");
+    // The chest turned 60 degrees from the head: the body faces the chest's way.
+    auto turn=[](vr::Vec3 v,vr::Vec3 about,float angle) {
+        vr::Vec3 d=v-about;
+        return about+vr::Vec3{d.x*std::cos(angle)+d.z*std::sin(angle),d.y,-d.x*std::sin(angle)+d.z*std::cos(angle)};
+    };
+    vr::BodyJoints turned=rest;const float sixty=1.0471976f;
+    for(vr::Vec3* q:{&turned.neck,&turned.shoulders[0],&turned.shoulders[1]}) *q=turn(*q,rest.hips,sixty);
+    tracked=vr::PlaceTrackedBody(rig,head,turned,10,1.65f,1);
+    vr::Vec3 facing=vr::Normalized(apply(tracked.world,{0,0,1})-apply(tracked.world,{0,0,0}));
+    Require(tracked.valid && (facing-vr::Vec3{std::cos(sixty),0,-std::sin(sixty)}).Length()<1e-3f,"the body faces its chest's way");
+    vr::BodyJoints swapped=rest;std::swap(swapped.shoulders[0],swapped.shoulders[1]);
+    Require(!vr::PlaceTrackedBody(rig,head,swapped,10,1.65f,1).valid,"a chest facing away from the head is not trusted");
+    // Hips 20 cm lower drop the torso by as much.
+    vr::BodyJoints low=rest;
+    for(vr::Vec3* q:{&low.hips,&low.neck,&low.shoulders[0],&low.shoulders[1]}) q->y-=.2f;
+    tracked=vr::PlaceTrackedBody(rig,head,low,10,1.65f,1);
+    Require(tracked.valid && std::fabs(tracked.drop*tracked.world.m[5]-.2f)<1e-3f,"hips 20 cm lower drop the torso by as much");
+    // Bent 30 degrees forward at the hips: the neck's base points along the tracked spine, and the legs stand.
+    auto bend=[&](float angle) {
+        vr::BodyJoints bent=rest;
+        for(vr::Vec3* q:{&bent.neck,&bent.shoulders[0],&bent.shoulders[1]}) {
+            vr::Vec3 d=*q-rest.hips; // forward is world +X here
+            *q=rest.hips+vr::Vec3{d.x*std::cos(angle)+d.y*std::sin(angle),-d.x*std::sin(angle)+d.y*std::cos(angle),d.z};
+        }
+        return bent;
+    };
+    auto bent=bend(.5235988f);
+    tracked=vr::PlaceTrackedBody(rig,head,bent,10,1.65f,1);
+    auto leaning=vr::PoseBody(rig,tracked.drop,tracked.lean);
+    vr::Vec3 spine=apply(tracked.world,apply(leaning[5],joints[6]))-apply(tracked.world,apply(leaning[5],pelvis));
+    Require(tracked.valid && (vr::Normalized(spine)-vr::Normalized(bent.neck-bent.hips)).Length()<1e-3f,
+            "a bend at the hips leans the torso along the tracked spine");
+    Require((apply(leaning[17],joints[18])-joints[18]).Length()<1e-3f && (apply(leaning[18],joints[19])-joints[19]).Length()<1e-3f,
+            "and leaves the legs standing");
+    Require((apply(leaning[16],{0,1.75f,.1f})-apply(leaning[5],joints[6])).Length()<1e-3f,"the head shrinks into the leaning neck");
+    tracked=vr::PlaceTrackedBody(rig,head,bend(1.5707963f),10,1.65f,1);
+    vr::Vec3 resting=vr::Normalized(joints[6]-pelvis);
+    Require(std::fabs(std::acos(std::clamp(vr::Dot(apply(tracked.lean,resting),resting),-1.f,1.f))-vr::kMostLean)<1e-3f,
+            "a lean is held to kMostLean");
 }
 // The virtual screen goes ahead of the head, turned with its yaw alone: upright, at the eyes' height, facing back.
 static void CheckScreenPose() {

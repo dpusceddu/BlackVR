@@ -1511,9 +1511,31 @@ static void VrDrawBody(X86Context& ctx,uint32_t player) {
     if(!rig.valid) return;
     auto tracking=vr::ReadGameTracking();vr::Matrix head;
     if(!VrPose(player,tracking.head,head)) return;
-    auto placement=vr::PlaceBody(rig,head,G<float>(player+0x70+0x34),kStandingHeight);
+    const float feet=G<float>(player+0x70+0x34);
+    // With body tracking, the hips and spine come from it. The player's own standing eye height is the stage's eye
+    // height plus how far the head is below the highest it has stood.
+    vr::BodyPlacement placement;
+    if(tracking.body.valid) {
+        auto world=[&](vr::Vec3 p,vr::Vec3& out) {
+            vr::Matrix m;if(!VrPose(player,{{},p,true},m)) return false;
+            out=vr::Position(m);return true;
+        };
+        vr::BodyJoints joints;
+        if(world(tracking.body.hips,joints.hips) && world(tracking.body.neck,joints.neck) &&
+           world(tracking.body.shoulders[0],joints.shoulders[0]) && world(tracking.body.shoulders[1],joints.shoulders[1])) {
+            float own=tracking.eye_height>0 ? tracking.eye_height+vr::ReadScene().crouch:kStandingHeight;
+            placement=vr::PlaceTrackedBody(rig,head,joints,feet,kStandingHeight,std::clamp(kStandingHeight/own,.8f,1.25f));
+        }
+    }
+    static int placed_from=-1,changes=0; // 0 the head, 1 body tracking
+    if(int(placement.valid)!=placed_from && changes<8) {
+        changes++;
+        LOGR("VR body: placed from %s",placement.valid ? "body tracking":tracking.body.valid ? "the head (tracked joints rejected)":"the head");
+    }
+    placed_from=int(placement.valid);
+    if(!placement.valid) placement=vr::PlaceBody(rig,head,feet,kStandingHeight);
     if(!placement.valid) return;
-    auto moves=vr::PoseBody(rig,placement.drop);
+    auto moves=vr::PoseBody(rig,placement.drop,placement.lean);
     static const uint32_t world=mem::AllocSystem(64,16),palette=mem::AllocSystem(64*kMaxBodyBones,16),
         remap=mem::AllocSystem(4*kMaxBodyBones,16),materials=mem::AllocSystem(kMaxBodyMaterials,16),
         params=mem::AllocSystem(kMaxBodyParams,16);

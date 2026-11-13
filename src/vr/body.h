@@ -51,6 +51,13 @@ inline BodyRig MakeBodyRig(const std::vector<std::string_view>& names,const std:
     for(int side=0;side<2;side++) rig.valid=rig.valid && rig.hip[side]>=0 && rig.knee[side]>=0 && rig.ankle[side]>=0 && rig.shoulder[side]>=0;
     return rig;
 }
+// A point carried by a row-vector matrix.
+inline Vec3 Carry(const Matrix& m,Vec3 v) {
+    return {v.x*m.m[0]+v.y*m.m[4]+v.z*m.m[8]+m.m[12],v.x*m.m[1]+v.y*m.m[5]+v.z*m.m[9]+m.m[13],
+            v.x*m.m[2]+v.y*m.m[6]+v.z*m.m[10]+m.m[14]};
+}
+// The rest point midway between the hip joints, about which the torso leans.
+inline Vec3 Pelvis(const BodyRig& rig) {return (rig.joints[size_t(rig.hip[0])]+rig.joints[size_t(rig.hip[1])])*.5f;}
 // Turn by `rotation` about `from`, then carry `from` to `to` (row vectors).
 inline Matrix MoveAbout(const Matrix& rotation,Vec3 from,Vec3 to) {
     Matrix m=RotationOnly(rotation);
@@ -78,22 +85,22 @@ inline float BodyLowestDrop(const BodyRig& rig) {
     float ankles=(rig.joints[size_t(rig.ankle[0])].y+rig.joints[size_t(rig.ankle[1])].y)*.5f;
     return std::max(0.f,hips-ankles-.3f);
 }
-// Each bone's move in the model's space. The torso drops by `drop` metres straight down with the feet kept where
-// they stand, so the knees bend forward. The head, the neck and the neck's base are shrunk together into the base's
+// Each bone's move in the model's space. The torso turns by `lean` about the point between the hips and drops by
+// `drop` metres straight down, with the feet kept where they stand, so the knees bend forward. The head, the neck and the neck's base are shrunk together into the base's
 // joint: the neck's skin is weighted between the neck and its base, so shrinking the head and neck alone left a
 // funnel of skin in the collar, and the head left in place is cut open by the near plane, as the eyes sit inside it.
 // The collar's front, weighted mostly to the neck's base, closes over the point. The arms are shrunk into the
 // shoulders, as the first-person arms are drawn from there.
-inline std::vector<Matrix> PoseBody(const BodyRig& rig,float drop) {
+inline std::vector<Matrix> PoseBody(const BodyRig& rig,float drop,const Matrix& lean=Matrix::Identity()) {
     std::vector<Matrix> moves(rig.joints.size(),Matrix::Identity());
     if(!rig.valid) return moves;
     drop=std::clamp(drop,0.f,BodyLowestDrop(rig));
-    const Vec3 down{0,-drop,0};
-    Matrix torso=Matrix::Identity();Position(torso,down);
+    const Vec3 down{0,-drop,0},pelvis=Pelvis(rig);
+    const Matrix torso=MoveAbout(lean,pelvis,pelvis+down);
     Vec3 knees[2];Matrix thighs[2],shins[2];
     for(int side=0;side<2;side++) {
         Vec3 hip=rig.joints[size_t(rig.hip[side])],knee=rig.joints[size_t(rig.knee[side])],ankle=rig.joints[size_t(rig.ankle[side])];
-        Vec3 lowered=hip+down;
+        Vec3 lowered=Carry(torso,hip);
         // The knee bends the way it already does at rest, so standing is the rest pose exactly.
         Vec3 line=Normalized(ankle-hip),bend=(knee-hip)-line*Dot(knee-hip,line);
         knees[side]=SolveKnee(lowered,ankle,bend.Length()>.005f ? bend:Vec3{0,0,1},(knee-hip).Length(),(ankle-knee).Length());
@@ -104,8 +111,8 @@ inline std::vector<Matrix> PoseBody(const BodyRig& rig,float drop) {
         int side=rig.sides[i];
         switch(rig.parts[i]) {
         case BodyPart::Torso: moves[i]=torso;break;
-        case BodyPart::Head: {Vec3 at=rig.joints[size_t(rig.neck_base)];moves[i]=CollapseAbout(at,at+down);break;}
-        case BodyPart::Arm: {Vec3 at=rig.joints[size_t(rig.shoulder[side])];moves[i]=CollapseAbout(at,at+down);break;}
+        case BodyPart::Head: {Vec3 at=rig.joints[size_t(rig.neck_base)];moves[i]=CollapseAbout(at,Carry(torso,at));break;}
+        case BodyPart::Arm: {Vec3 at=rig.joints[size_t(rig.shoulder[side])];moves[i]=CollapseAbout(at,Carry(torso,at));break;}
         case BodyPart::Thigh: moves[i]=thighs[side];break;
         case BodyPart::Shin: moves[i]=shins[side];break;
         case BodyPart::Foot: break;
@@ -116,7 +123,14 @@ inline std::vector<Matrix> PoseBody(const BodyRig& rig,float drop) {
 // Where the first-person arms hang their shoulders: 23 cm below the eyes and 6 cm behind them, turned with the head's
 // yaw (the arm rig in game/vr.cpp). The body's shoulders go there too.
 constexpr float kShoulderBelowEyes=.23f,kShoulderBehindEyes=.06f;
-struct BodyPlacement {Matrix world;float drop=0;bool valid=false;};
+struct BodyPlacement {Matrix world,lean=Matrix::Identity();float drop=0;bool valid=false;};
+// The model's world matrix: scaled by `scale`, turned to `left` and `forward`, with its origin at `origin`.
+inline Matrix BodyWorld(Vec3 left,Vec3 forward,float scale,Vec3 origin) {
+    Matrix m=Matrix::Identity();
+    const Vec3 axes[3]={left*scale,Vec3{0,scale,0},forward*scale};
+    for(int r=0;r<3;r++) {m.m[r*4]=axes[r].x;m.m[r*4+1]=axes[r].y;m.m[r*4+2]=axes[r].z;}
+    Position(m,origin);return m;
+}
 // The body's world matrix for a head's world matrix, whose rows are its left, up and forward (the game's world is
 // Y up), and the height of the player's feet. The model is scaled so that its shoulders stand where a head at
 // `standing_eye` above the feet puts them; a lower head drops the torso by the difference (`drop`, in the model's
@@ -139,10 +153,44 @@ inline BodyPlacement PlaceBody(const BodyRig& rig,const Matrix& head,float feet,
     float scale=(standing_eye-kShoulderBelowEyes)/rest.y;
     placement.drop=std::clamp(rest.y-(shoulders.y-feet)/scale,0.f,BodyLowestDrop(rig));
     Vec3 origin=shoulders-left*(rest.x*scale)-forward*(rest.z*scale);origin.y=feet;
-    Matrix& m=placement.world;m=Matrix::Identity();
-    const Vec3 axes[3]={left*scale,up*scale,forward*scale};
-    for(int r=0;r<3;r++) {m.m[r*4]=axes[r].x;m.m[r*4+1]=axes[r].y;m.m[r*4+2]=axes[r].z;}
-    Position(m,origin);
+    placement.world=BodyWorld(left,forward,scale,origin);
+    placement.valid=true;return placement;
+}
+// Tracked joints in the game's world, from the runtime's body tracking.
+struct BodyJoints {Vec3 hips,neck;std::array<Vec3,2> shoulders;}; // shoulders: left, right
+constexpr float kMostLean=1.1f; // radians, about 63 degrees: further than a player bends over a rifle
+// The body's placement from tracked joints. Their offsets from the head are scaled by `proportion`, the game's
+// standing eye height over the player's own, so a tall or short player's hips land where the model's would. The
+// body faces square to the line between the upper arms, stands with its hips under the tracked hips, drops by as
+// far as those are below its own, and leans its torso about the hips so the base of its neck points at the tracked
+// neck, by at most kMostLean. A chest facing more than 120 degrees from the head means the joints are not to be
+// trusted, and gives no placement.
+inline BodyPlacement PlaceTrackedBody(const BodyRig& rig,const Matrix& head,BodyJoints joints,float feet,
+                                      float standing_eye,float proportion) {
+    BodyPlacement placement;
+    Vec3 rest=rig.valid ? rig.Shoulders():Vec3{};
+    if(!rig.valid || rest.y<.5f) return placement;
+    const Vec3 up{0,1,0},eye=Position(head);
+    for(Vec3* p:{&joints.hips,&joints.neck,&joints.shoulders[0],&joints.shoulders[1]}) *p=eye+(*p-eye)*proportion;
+    Vec3 left=joints.shoulders[0]-joints.shoulders[1];left.y=0;
+    if(left.Length()<.1f) return placement;
+    left=Normalized(left);
+    Vec3 forward=Cross(left,up);
+    Vec3 looking{head.m[8],0,head.m[10]};
+    if(looking.Length()>.2f && Dot(Normalized(looking),forward)<-.5f) return placement;
+    float scale=(standing_eye-kShoulderBelowEyes)/rest.y;
+    Vec3 pelvis=Pelvis(rig);
+    placement.drop=std::clamp(pelvis.y-(joints.hips.y-feet)/scale,0.f,BodyLowestDrop(rig));
+    Vec3 origin=joints.hips-left*(pelvis.x*scale)-forward*(pelvis.z*scale);origin.y=feet;
+    placement.world=BodyWorld(left,forward,scale,origin);
+    Vec3 spine=joints.neck-joints.hips;
+    Vec3 tracked=Normalized({Dot(spine,left),Dot(spine,up),Dot(spine,forward)},up);
+    Vec3 resting=Normalized(rig.joints[size_t(rig.neck_base)]-pelvis,up);
+    if(std::acos(std::clamp(Dot(resting,tracked),-1.f,1.f))>kMostLean) {
+        Vec3 across=Normalized(tracked-resting*Dot(tracked,resting),{0,0,1});
+        tracked=resting*std::cos(kMostLean)+across*std::sin(kMostLean);
+    }
+    placement.lean=RotateFromTo(resting,tracked);
     placement.valid=true;return placement;
 }
 } // namespace vr
