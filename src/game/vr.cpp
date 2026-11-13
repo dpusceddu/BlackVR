@@ -1487,9 +1487,105 @@ void VrTick(X86Context& ctx) {
 // the lighting block, here the player's own (+0x2C8). Part masks come from the model's table at +0x48 (+0x68 for the
 // closest detail). The draw lists keep pointers, so everything lives in buffers of its own.
 constexpr uint32_t kActors=0x2D1980,kActorModels=0x7A20,kActorModelSize=0x40,kTomModel=0x1E;
+constexpr uint32_t kCharacterNames=0x288A10; // 8 bytes a name, by the table's entry
 constexpr uint32_t kMaxBodyBones=32,kMaxBodyMaterials=0x200,kMaxBodyParams=0x400;
+
+// Only levels 4, 6 and 7 carry Tom's model, so the body brings its own: a copy of the model and its textures out of
+// level 4's level file, made once and kept for the whole run. A level file starts with the offset of its model
+// container (+0xC), whose directories (+0x1C textures, +0x20 models, +0x24 characters, offsets from the container)
+// count their entries at +8 and list them from the offset at +0xC, 16 bytes each: a 64-bit name, then the object's
+// offset from the directory. A model's and a texture's own pointers are offsets from themselves, so each is copied
+// whole, up to the next object any directory lists, and fixed up by the game's own code: the model by sub_001640B0
+// and a texture by sub_000B2940, which also turn vertex and pixel data into physical addresses. A model names its
+// textures (model+0x4C, model+0x50 of them), and a material's +4 is its texture's number in that list; the game
+// finds them by name among the textures the level has registered (sub_001FBCE0), so the copy's materials are given
+// the copied textures afterwards, matched by the name a texture carries at +0x44. Everything goes in contiguous
+// memory, which the GPU reads by physical address, each object at the same offset from a 4 KB page as in the file.
+static uint32_t VrLoadTomModel(X86Context& ctx) {
+    static uint32_t model=0;static bool tried=false;
+    if(tried) return model;
+    tried=true;
+    auto started=std::chrono::steady_clock::now();
+    const char* path="D:\\levels\\level_04\\stg_0001\\StLevel.bin";
+    std::vector<uint8_t> file;
+    if(!kernel::ReadGameFile(path,file)) {LOGR("VR body: %s not found; the body is drawn only where a level loads Tom",path);return 0;}
+    auto u=[&](size_t at)->uint32_t {
+        if(at+4>file.size()) return 0;
+        uint32_t v;std::memcpy(&v,file.data()+at,4);return v;
+    };
+    struct Entry {uint32_t low,high;size_t at;};
+    auto entries=[&](size_t directory) {
+        std::vector<Entry> list;
+        size_t first=directory+u(directory+0xC);
+        for(uint32_t i=0,n=u(directory+8);i<n && i<4096 && first+i*16+16<=file.size();i++)
+            list.push_back({u(first+i*16),u(first+i*16+4),directory+u(first+i*16+8)});
+        return list;
+    };
+    size_t container=u(0xC);
+    auto textures=entries(container+u(container+0x1C)),models=entries(container+u(container+0x20)),
+         characters=entries(container+u(container+0x24));
+    auto find=[](const std::vector<Entry>& list,uint32_t low,uint32_t high)->size_t {
+        for(auto& e:list) if(e.low==low && e.high==high) return e.at;
+        return 0;
+    };
+    size_t character=find(characters,R32(kCharacterNames+kTomModel*8),R32(kCharacterNames+kTomModel*8+4));
+    size_t found=character ? find(models,u(character),u(character+4)):0;
+    if(!found) {LOGR("VR body: Tom's model is not in %s",path);return 0;}
+    // where each object ends: at the next one any directory lists, or the file's end
+    std::vector<size_t> starts{file.size()};
+    for(auto* list:{&textures,&models,&characters}) for(auto& e:*list) starts.push_back(e.at);
+    for(uint32_t field=0x1C;field<=0x34;field+=4) starts.push_back(container+u(container+field));
+    auto span=[&](size_t at) {
+        size_t end=file.size();
+        for(size_t s:starts) if(s>at && s<end) end=s;
+        return end-at;
+    };
+    struct Piece {size_t at,size;uint32_t offset;std::string name;};
+    std::vector<Piece> pieces{{found,span(found),0,{}}};
+    auto string_at=[&](size_t at) {
+        std::string text;
+        while(at<file.size() && file[at] && text.size()<32) text+=char(file[at++]);
+        return text;
+    };
+    std::vector<std::string> wanted;
+    for(uint32_t i=0,n=u(found+0x50);i<n && i<16;i++) wanted.push_back(string_at(found+u(found+u(found+0x4C)+i*4)));
+    for(auto& name:wanted)
+        for(auto& e:textures) if(string_at(e.at+0x44)==name) {pieces.push_back({e.at,span(e.at),0,name});break;}
+    uint32_t total=0;
+    for(auto& piece:pieces) {
+        uint32_t page=uint32_t(piece.at&0xFFF);
+        piece.offset=total+page;total=(piece.offset+uint32_t(piece.size)+0xFFF)&~0xFFFu;
+    }
+    uint32_t base=mem::AllocContiguous(total,0,0xFFFFFFFF,0x1000);
+    if(!base) {LOGR("VR body: no room for Tom's model (%u KB)",total>>10);return 0;}
+    for(auto& piece:pieces) std::memcpy(HostPtr(base+piece.offset),file.data()+piece.at,piece.size);
+    uint32_t copy=base+pieces[0].offset;
+    // the materials' texture numbers, which the model's fix-up replaces with what the level's textures give
+    std::vector<std::pair<uint32_t,uint32_t>> numbers;
+    for(uint32_t i=0,parts=R32(copy+0x24);i<parts && i<64;i++) {
+        uint32_t material=copy+R32(copy+0x38)+uint32_t(int32_t(G<int16_t>(copy+R32(copy+0x20)+i*6)));
+        numbers.push_back({material,R32(material+4)});
+    }
+    auto saved=ctx;
+    for(size_t i=1;i<pieces.size();i++) {ctx.ecx=base+pieces[i].offset;CallGuest(ctx,0xB2940,{});}
+    ctx.edi=copy;CallGuest(ctx,0x1640B0,{});
+    ctx=saved;
+    for(auto& [material,number]:numbers) {
+        if(!number || number>wanted.size()) continue;
+        uint32_t texture=0;
+        for(size_t i=1;i<pieces.size();i++) if(pieces[i].name==wanted[number-1]) texture=base+pieces[i].offset;
+        W32(material+4,texture);
+    }
+    model=copy;
+    auto memory=mem::Query();
+    LOGR("VR body: Tom's model copied from level 4 with %zu texture(s), %u KB at %08X, in %.1f ms; %u KB of memory left",
+         pieces.size()-1,total>>10,base,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count(),
+         memory.available_pages*4);
+    return model;
+}
 static void VrDrawBody(X86Context& ctx,uint32_t player) {
-    uint32_t actors=R32(kActors),model=actors ? R32(actors+kActorModels+kTomModel*kActorModelSize):0;
+    uint32_t actors=R32(kActors),model=VrLoadTomModel(ctx);
+    if(!model && actors) model=R32(actors+kActorModels+kTomModel*kActorModelSize);
     if(!model) return;
     uint32_t bones=R32(model+0x5C),materials_size=R32(model+0x3C),params_size=R32(model+0x44),parts=R32(model+0x24);
     if(!bones || bones>kMaxBodyBones || materials_size>kMaxBodyMaterials || params_size>kMaxBodyParams || parts>64) return;
