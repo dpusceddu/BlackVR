@@ -61,7 +61,9 @@ static void CheckPlayerBody() {
     auto standing=vr::PoseBody(rig,0);
     Require((apply(standing[2],{.1f,1,.1f})-vr::Vec3{.1f,1,.1f}).Length()<1e-5f,"standing leaves the torso at rest");
     Require((apply(standing[17],{.12f,.7f,0})-vr::Vec3{.12f,.7f,0}).Length()<1e-4f,"standing leaves the thighs at rest");
-    Require((apply(standing[16],{0,1.75f,.1f})-joints[15]).Length()<1e-3f,"the head shrinks into the neck");
+    Require((apply(standing[16],{0,1.75f,.1f})-joints[6]).Length()<1e-3f,"the head shrinks into the neck's base");
+    Require((apply(standing[15],{.04f,1.55f,0})-joints[6]).Length()<1e-3f,"so does the neck");
+    Require((apply(standing[6],{.03f,1.51f,.06f})-joints[6]).Length()<1e-3f,"and the neck's base");
     Require((apply(standing[10],{.6f,1,0})-joints[8]).Length()<1e-3f,"a hand shrinks into its shoulder");
     const float drop=.35f;
     auto crouched=vr::PoseBody(rig,drop);

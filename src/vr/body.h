@@ -14,7 +14,7 @@ struct BodyRig {
     std::vector<BodyPart> parts;  // by bone
     std::vector<int> sides;       // by bone: 0 left, 1 right, -1 neither
     std::vector<Vec3> joints;     // rest joint positions, by bone
-    int hip[2]={-1,-1},knee[2]={-1,-1},ankle[2]={-1,-1},shoulder[2]={-1,-1},neck=-1;
+    int hip[2]={-1,-1},knee[2]={-1,-1},ankle[2]={-1,-1},shoulder[2]={-1,-1},neck_base=-1;
     bool valid=false;
     Vec3 Shoulders() const {return (joints[size_t(shoulder[0])]+joints[size_t(shoulder[1])])*.5f;}
 };
@@ -32,7 +32,7 @@ inline BodyRig MakeBodyRig(const std::vector<std::string_view>& names,const std:
         int side=name.ends_with("_lt") ? 0:name.ends_with("_rt") ? 1:-1;
         auto base=side<0 ? name:name.substr(0,name.size()-3);
         BodyPart part=BodyPart::Torso;
-        if(base=="Neck" || base=="Head") part=BodyPart::Head;
+        if(base=="NeckBase" || base=="Neck" || base=="Head") part=BodyPart::Head;
         else if(side>=0 && (base=="Shoulder" || base=="Elbow" || base=="Wrist")) part=BodyPart::Arm;
         else if(side>=0 && base=="UpperLeg") part=BodyPart::Thigh;
         else if(side>=0 && base=="Knee") part=BodyPart::Shin;
@@ -44,10 +44,10 @@ inline BodyRig MakeBodyRig(const std::vector<std::string_view>& names,const std:
             if(base=="Ankle") rig.ankle[side]=index;
             if(base=="Shoulder") rig.shoulder[side]=index;
         }
-        if(name=="Neck") rig.neck=int(i);
+        if(name=="NeckBase") rig.neck_base=int(i);
         rig.parts.push_back(part);rig.sides.push_back(side);rig.joints.push_back(InverseBindJoint(inverse_binds[i]));
     }
-    rig.valid=rig.neck>=0;
+    rig.valid=rig.neck_base>=0;
     for(int side=0;side<2;side++) rig.valid=rig.valid && rig.hip[side]>=0 && rig.knee[side]>=0 && rig.ankle[side]>=0 && rig.shoulder[side]>=0;
     return rig;
 }
@@ -79,8 +79,11 @@ inline float BodyLowestDrop(const BodyRig& rig) {
     return std::max(0.f,hips-ankles-.3f);
 }
 // Each bone's move in the model's space. The torso drops by `drop` metres straight down with the feet kept where
-// they stand, so the knees bend forward. The head is shrunk into the neck, which the camera sits in, and the arms
-// into the shoulders, as the first-person arms are drawn from there.
+// they stand, so the knees bend forward. The head, the neck and the neck's base are shrunk together into the base's
+// joint: the neck's skin is weighted between the neck and its base, so shrinking the head and neck alone left a
+// funnel of skin in the collar, and the head left in place is cut open by the near plane, as the eyes sit inside it.
+// The collar's front, weighted mostly to the neck's base, closes over the point. The arms are shrunk into the
+// shoulders, as the first-person arms are drawn from there.
 inline std::vector<Matrix> PoseBody(const BodyRig& rig,float drop) {
     std::vector<Matrix> moves(rig.joints.size(),Matrix::Identity());
     if(!rig.valid) return moves;
@@ -101,7 +104,7 @@ inline std::vector<Matrix> PoseBody(const BodyRig& rig,float drop) {
         int side=rig.sides[i];
         switch(rig.parts[i]) {
         case BodyPart::Torso: moves[i]=torso;break;
-        case BodyPart::Head: {Vec3 neck=rig.joints[size_t(rig.neck)];moves[i]=CollapseAbout(neck,neck+down);break;}
+        case BodyPart::Head: {Vec3 at=rig.joints[size_t(rig.neck_base)];moves[i]=CollapseAbout(at,at+down);break;}
         case BodyPart::Arm: {Vec3 at=rig.joints[size_t(rig.shoulder[side])];moves[i]=CollapseAbout(at,at+down);break;}
         case BodyPart::Thigh: moves[i]=thighs[side];break;
         case BodyPart::Shin: moves[i]=shins[side];break;
