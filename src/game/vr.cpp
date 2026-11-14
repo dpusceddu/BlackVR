@@ -590,9 +590,11 @@ void VrRig(bool begin) {
             // degrees from a centre, so it never jumps by a turn.
             // - The empty hand's roll is centred where the hand stands thumb up across the hinge (vr::LeftPronation).
             //   The pistol's native hand is 30 degrees from that, so the old centre, 90 degrees for a hand resting palm
-            //   up under a gun, wrapped once the real hand turned palm up, and the wring grew until it did. The cuff
-            //   takes the whole roll and the forearm half, so the sleeve twists along the forearm, as a real one does,
-            //   and the upper arm none, as its roll is the hinge's.
+            //   up under a gun, wrapped once the real hand turned palm up, and the wring grew until it did. The hand
+            //   takes the whole roll, the cuff two thirds and the forearm one third, so the sleeve twists evenly along
+            //   the forearm, as a real one does, and the upper arm none, as its roll is the hinge's. Turned palm up,
+            //   twice as far from the pistol's native hand as palm down, a half at the forearm and the whole at the
+            //   cuff narrowed the sleeve towards the wrist.
             // - Otherwise the roll is centred on 90 degrees, as such a hand rests palm up; the forearm and the cuff
             //   take it and the upper arm half: given only to the cuff the sleeve pinched between it and the elbow,
             //   and only to the forearm it folded at the elbow.
@@ -608,8 +610,8 @@ void VrRig(bool begin) {
                 float centre=hinged ? -vr::LeftPronation(native_fore,native_hinge,old_w):quarter;
                 float roll=vr::TwistAbout(vr::Product(carried_inverse,vr::RotationOnly(desired_w)),axis);
                 roll=vr::ContinuousRoll(roll,centre,last_roll,roll_known);last_roll=roll;roll_known=true;
-                new_t=vr::Product(new_e,vr::TurnAbout(axis,roll));
-                new_e=vr::Product(new_e,vr::TurnAbout(axis,roll*(hinged ? .5f:1.f)));
+                new_t=vr::Product(new_e,vr::TurnAbout(axis,roll*(hinged ? 2.f/3:1.f)));
+                new_e=vr::Product(new_e,vr::TurnAbout(axis,roll*(hinged ? 1.f/3:1.f)));
                 if(!hinged) new_s=vr::Product(new_s,vr::TurnAbout(joints.elbow-joints.shoulder,roll*.5f));
             }
             // A native support forearm the solve straightens can show its sleeve twisted against the upper arm's.
