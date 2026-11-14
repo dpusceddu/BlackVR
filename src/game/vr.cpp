@@ -1238,6 +1238,9 @@ std::string debug::Flourishes(int step) {
     return debug_no_flourishes ? "ON" : "OFF";
 }
 std::string debug::BodyTracking(int step) {
+    // A headset running without the runtime's body tracking can't turn it on.
+    auto tracking=vr::ReadGameTracking();
+    if(tracking.active && !tracking.body.offered) return "OFF (UNSUPPORTED HEADSET)";
     if(step) debug_body_tracking=!debug_body_tracking;
     return debug_body_tracking ? "ON" : "OFF";
 }

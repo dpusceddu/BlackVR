@@ -44,11 +44,12 @@ struct Hand {
     bool primary=false, secondary=false, stick_click=false, menu=false;
 };
 // The upper body from the runtime's body tracking (XR_FB_body_tracking), in tracking space: the hips, the base of the
-// neck and the roots of the upper arms. Set only while the runtime tracks the body and locates all four.
+// neck and the roots of the upper arms. Set only while the runtime tracks the body and locates all four. `offered`
+// says the runtime made a body tracker at all, which a headset without the extension doesn't.
 struct TrackedBody {
     Vec3 hips, neck;
     std::array<Vec3,2> shoulders; // left, right
-    bool valid=false;
+    bool valid=false, offered=false;
 };
 struct Tracking {
     Pose head;

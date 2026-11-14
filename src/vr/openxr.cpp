@@ -214,6 +214,7 @@ Pose OpenXR::Locate(XrSpace space) {
 }
 void OpenXR::ClearTracking() { PublishTracking({}); }
 void OpenXR::LocateBody(TrackedBody& body) {
+    body.offered=body_tracker_!=XR_NULL_HANDLE;
     if(!body_tracker_) return;
     std::array<XrBodyJointLocationFB,XR_BODY_JOINT_COUNT_FB> joints{};
     XrBodyJointsLocateInfoFB info{XR_TYPE_BODY_JOINTS_LOCATE_INFO_FB}; info.baseSpace=local_; info.time=frame_.predictedDisplayTime;
