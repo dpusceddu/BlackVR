@@ -43,7 +43,7 @@ Needs the headset:
 - Tipping the grenade launcher's fired shell out.
 - The P90's slide-on magazine.
 - The chest suppressor's position.
-- The body seen looking down: how it looks, how its legs step, and whether WiVRn sends body tracking from the Quest so that it turns and leans with the chest.
+- Body tracking on runtimes other than WiVRn: whether Virtual Desktop sends it, and the BODY TRACKING row where a runtime has no body tracking or no choice of its quality.
 - The watch's readability.
 - Gun strikes: whether a butt or grip strike lands on enemies, their 2.5 m/s threshold, and whether fast aiming sets one off.
 - Eye height on WiVRn's stage floor.

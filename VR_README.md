@@ -211,7 +211,7 @@ Record the values you prefer before closing the game; debug tuning is not saved.
 
 ## Your body
 
-Look down and you see a body below the first-person arms, in every level. It crouches with your head. If your headset sends body tracking, it turns and leans with your chest. Otherwise it follows your head, turning whenever you look aside. Its legs step as you move with the stick, and with body tracking also as you walk in the room. PLAYER BODY in VR SETTINGS turns it off. None of this has been tried in a headset yet.
+Look down and you see a body below the first-person arms, in every level. It crouches with your head. If your headset sends body tracking, it turns and leans with your chest, and the arms hang from your shoulders and bend towards your elbows. Otherwise it follows your head, turning whenever you look aside, and the arms hang from the base of your neck. Its legs step as you move with the stick, and with body tracking also as you walk in the room. PLAYER BODY in VR SETTINGS turns it off, and BODY TRACKING chooses the tracking's quality or turns it off. Body tracking has been tried on a Quest 3 through WiVRn; other headsets and runtimes haven't been tried.
 
 ## Known limitations
 
