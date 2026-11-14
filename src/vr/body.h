@@ -170,9 +170,9 @@ inline std::vector<Matrix> PoseBody(const BodyRig& rig,float drop,const Matrix& 
     }
     return moves;
 }
-// Where the first-person arms hang their shoulders: 23 cm below the eyes and 6 cm behind them, turned with the head's
-// yaw (the arm rig in game/vr.cpp). The body's shoulders go there too.
-constexpr float kShoulderBelowEyes=.23f,kShoulderBehindEyes=.06f;
+// Where a level head puts the shoulders: 23 cm below the eyes, 6 cm behind them and 18 cm either side. The
+// first-person arms hang from there without body tracking (`HeadShoulder`), and the body's shoulders go there too.
+constexpr float kShoulderBelowEyes=.23f,kShoulderBehindEyes=.06f,kShoulderOut=.18f;
 struct BodyPlacement {Matrix world,lean=Matrix::Identity();float drop=0;bool valid=false;};
 // The model's world matrix: scaled by `scale`, turned to `left` and `forward`, with its origin at `origin`.
 inline Matrix BodyWorld(Vec3 left,Vec3 forward,float scale,Vec3 origin) {
@@ -196,6 +196,16 @@ inline float CrouchFor(float lowered) {
 inline Vec3 HeadNeck(const Matrix& head) {
     const Vec3 up=Normalized(Vec3{head.m[4],head.m[5],head.m[6]},{0,1,0}),forward=Normalized(Vec3{head.m[8],head.m[9],head.m[10]},{0,0,1});
     return Position(head)-up*kEyesAboveNeck-forward*kEyesAheadOfNeck;
+}
+// The first-person arms' shoulder on `side` (0 left, 1 right) without body tracking, for a head pose in the runtime's
+// space, where the head looks down its -z: hung from the base of the neck (`HeadNeck`) where a level head puts it,
+// turned with the head's yaw. Hung from the eyes, the shoulders dropped and came forward with every look down; turning
+// about the neck, the head leaves them where they were.
+inline Vec3 HeadShoulder(const Pose& head,int side) {
+    const Vec3 neck=head.position-Rotate(head.rotation,{0,kEyesAboveNeck,-kEyesAheadOfNeck});
+    const float yaw=Yaw(head.rotation);
+    const Quat turn{0,std::sin(yaw*.5f),0,std::cos(yaw*.5f)};
+    return neck+Rotate(turn,{side ? kShoulderOut:-kShoulderOut,kEyesAboveNeck-kShoulderBelowEyes,kShoulderBehindEyes-kEyesAheadOfNeck});
 }
 // The body's world matrix for a head's world matrix, whose rows are its left, up and forward (the game's world is
 // Y up), and the height of the player's feet. The model is scaled so that its shoulders stand where a head at

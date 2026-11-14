@@ -242,6 +242,8 @@ struct ShotReport {
     vr::Vec3 origin,native_origin,direction,muzzle,forward;
 };
 static ShotReport shot_report;
+// The VR DEBUG row BODY TRACKING: off, the seen body and the arms' shoulders ignore the tracked joints.
+static std::atomic<bool> debug_body_tracking{true};
 void VrRig(bool begin) {
     static thread_local vr::RigPatch patch;
     if(!begin) {patch.Restore();return;}
@@ -479,6 +481,9 @@ void VrRig(bool begin) {
     if(mesh!=calibrated_mesh || instance!=calibrated_instance || gun.generation!=calibrated_weapon) {
         calibrated_mesh=calibrated_instance=0;
     }
+    // Tracked shoulders more than 45 cm from the eyes (a level head's are 30 cm away) are not to be trusted.
+    bool tracked_shoulders=tracking.body.valid && debug_body_tracking;
+    for(auto p:tracking.body.shoulders) tracked_shoulders=tracked_shoulders && (p-tracking.head.position).Length()<.45f;
     for(int hand=0;hand<2;hand++) {
         if(shoulder[hand]<0 || elbow[hand]<0 || wrist[hand]<0 ||
            indices[size_t(shoulder[hand])]>=count || indices[size_t(elbow[hand])]>=count || indices[size_t(wrist[hand])]>=count) continue;
@@ -486,8 +491,10 @@ void VrRig(bool begin) {
         auto body=tracking.head;float yaw=vr::Yaw(body.rotation);
         body.rotation={0,std::sin(yaw*.5f),0,std::cos(yaw*.5f)};
         auto shoulder_pose=body,pole_pose=body;
-        shoulder_pose.position=body.position+vr::Rotate(body.rotation,{hand ? .18f:-.18f,-.23f,.06f});
-        pole_pose.position=body.position+vr::Rotate(body.rotation,{hand ? .42f:-.42f,-.50f,.12f});
+        // The shoulder is the tracked root of the upper arm while body tracking runs, and otherwise hangs from the
+        // base of the neck, so looking down leaves it in place. The elbow's pole keeps its place from the shoulder.
+        shoulder_pose.position=tracked_shoulders ? tracking.body.shoulders[size_t(hand)]:vr::HeadShoulder(tracking.head,hand);
+        pole_pose.position=shoulder_pose.position+vr::Rotate(body.rotation,{hand ? .24f:-.24f,-.27f,.06f});
         vr::Matrix shoulder_model,pole_model;
         if(!model_pose(shoulder_pose,shoulder_model) || !model_pose(pole_pose,pole_model)) continue;
         // The right palm stays on the gun grip.
@@ -874,7 +881,6 @@ static std::atomic<int> debug_gun{-1};         // a type to give, -1 none
 static std::atomic<int> debug_suppressor{-1};  // a type's suppressor to set, type*2 + 0 or 1, -1 none
 static std::atomic<bool> debug_refill{false},debug_no_damage{false};
 static std::atomic<bool> debug_no_flourishes{true};  // the idles loop their breathing (vr/idle.h)
-static std::atomic<bool> debug_body_tracking{true};  // the seen body placed from body tracking when it runs
 
 // The debug row's gun, or BLACK_VR_GIVE, is handed to the player without walking to its pickup.
 // BLACK_VR_GIVE is either a weapon name (BG1_AK1), given once, or a file naming one, given whenever

@@ -116,6 +116,23 @@ static void CheckPlayerBody() {
         Require(place.valid && place.drop<1e-3f && most<1e-3f,
                 "looking down leaves the body standing where it stood");
     }
+    // The arms' shoulders, in the runtime's space, where the head looks down -z: a level head turned 40 degrees hangs
+    // them where it always did, and turning it 60 degrees down about the neck leaves them there.
+    {
+        const vr::Quat turn{0,std::sin(.35f),0,std::cos(.35f)},down{std::sin(-.5235988f),0,0,std::cos(-.5235988f)};
+        const vr::Pose level{turn,{.3f,1.6f,-.2f},true};
+        for(int side=0;side<2;side++)
+            Require((vr::HeadShoulder(level,side)-(level.position+vr::Rotate(turn,{side ? .18f:-.18f,-.23f,.06f}))).Length()<1e-4f,
+                    "a level head hangs the arms' shoulders 23 cm below, 6 cm behind and 18 cm either side of the eyes");
+        const vr::Vec3 from_neck{0,vr::kEyesAboveNeck,-vr::kEyesAheadOfNeck};
+        const vr::Vec3 neck=level.position-vr::Rotate(turn,from_neck);
+        const auto tipped=vr::Multiply(turn,down);
+        const vr::Pose looking{tipped,neck+vr::Rotate(tipped,from_neck),true};
+        Require(looking.position.y<level.position.y-.1f,"looking 60 degrees down about the neck lowers the eyes");
+        for(int side=0;side<2;side++)
+            Require((vr::HeadShoulder(looking,side)-vr::HeadShoulder(level,side)).Length()<1e-4f,
+                    "looking down leaves the arms' shoulders where they were");
+    }
     // Lowered 4 cm, a slight bend, the body stands; 8 cm, it catches up; 20 cm, it follows exactly.
     for(auto [lower,expected]:{std::pair{.04f,0.f},{.08f,.06f},{.2f,.2f}}) {
         head.m[13]=11.55f-lower;
