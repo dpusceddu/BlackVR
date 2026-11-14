@@ -7,20 +7,22 @@ struct Strike {Vec3 at,along;};
 // A fast swing that landed no hit: its peak speed, and how far its way was from the striking face at best.
 struct MissedStrike {float speed=0,degrees=0;};
 
-// A swing of a striking point: faster than 2.5 m/s on two updates in a row, within 50 degrees of the way its face
-// points, so only the face leads. Two updates in a row, since a tracking glitch moves a controller in one. One hit then
-// waits 0.4 s, and the point must slow below 1.5 m/s before the next, so a long swing lands once.
+// A swing of a striking point: faster than `speed` on two updates in a row, within the cone (its cosine `along`) about
+// the way its face points, so the face leads. Two updates in a row, since a tracking glitch moves a controller in one.
+// One hit then waits 0.4 s, and the point must slow below 1.5 m/s before the next, so a long swing lands once.
 //
-// 2.5 m/s is a starting value for the headset: a jab peaks at about 4 to 7 m/s, a hand reaching for something at
-// about 1.5.
+// The punch's 2.5 m/s and 50 degrees held in the headset: a jab peaks at about 4 to 7 m/s, a hand reaching for
+// something at about 1.5.
 class SwingDetector {
     Vec3 last_;bool known_=false;int fast_=0;float wait_=0;bool armed_=true;
     int swing_=0;float peak_=0,best_=-1;bool landed_=false,missed_=false;MissedStrike miss_;
+    float speed_,along_;
 public:
-    static constexpr float kSpeed=2.5f,kRearm=1.5f,kWait=.4f,kAlong=.6427876f;
+    static constexpr float kRearm=1.5f,kWait=.4f;
+    explicit SwingDetector(float speed=2.5f,float along=.6427876f) : speed_(speed),along_(along) {}
     void Reset() {known_=false;fast_=0;armed_=true;swing_=0;}
     // `at`: the striking point; `face`: the unit way its face points; `ready`: it may strike now; `away`: when set,
-    // the point must not move back towards it, across the floor. True on the update a hit lands, with the unit way
+    // the point must not move straight back towards it across the floor (no more than half its speed that way). True on the update a hit lands, with the unit way
     // it moved in `along`.
     bool Update(Vec3 at,Vec3 face,bool valid,bool ready,float dt,Vec3& along,const Vec3* away=nullptr) {
         if(dt<=0) return false; // the same sample again
@@ -31,14 +33,18 @@ public:
         if(first) return false;
         float speed=velocity.Length();
         float lead=speed>0 ? Dot(velocity,face)/speed:0;
-        bool outward=!away || velocity.x*(at.x-away->x)+velocity.z*(at.z-away->z)>=0;
-        if(ready && speed>kSpeed) {swing_++;peak_=std::max(peak_,speed);best_=std::max(best_,lead);}
+        bool outward=true;
+        if(away) {
+            float x=at.x-away->x,z=at.z-away->z,d=std::sqrt(x*x+z*z);
+            outward=d<1e-4f || (velocity.x*x+velocity.z*z)/d>-.5f*speed;
+        }
+        if(ready && speed>speed_) {swing_++;peak_=std::max(peak_,speed);best_=std::max(best_,lead);}
         if(speed<kRearm) {
             armed_=true;
             if(swing_>=2 && !landed_) {missed_=true;miss_={peak_,std::acos(std::clamp(best_,-1.f,1.f))*57.29578f};}
             swing_=0;peak_=0;best_=-1;landed_=false;
         }
-        fast_=ready && speed>kSpeed && lead>kAlong && outward ? fast_+1:0;
+        fast_=ready && speed>speed_ && lead>along_ && outward ? fast_+1:0;
         if(fast_<2 || wait_>0 || !armed_) return false;
         along=velocity*(1/speed);
         wait_=kWait;armed_=false;fast_=0;landed_=true;
@@ -71,12 +77,15 @@ public:
     bool Missed(MissedStrike& miss) {return swing_.Missed(miss);}
 };
 
-// A strike with the held gun: the butt of a long gun's stock, the bottom of a pistol's or revolver's grip (the
-// profile's `strike` and `strike_face`, in the gun frame). The struck point must lead with its face and not move back
-// towards the head across the floor, so bringing a stock to the shoulder is no strike.
+// A strike with the held gun: the butt of a long gun's stock or a launcher's rear end, the bottom of a pistol's or
+// revolver's grip (the profile's `strike_from_palm` and `strike_face`, in the gun frame). The struck point must not move
+// straight back towards the head across the floor, so bringing a stock to the shoulder is no strike. Faster than 2 m/s
+// and within 65 degrees of the face: in the headset, swings of 3 to 12 m/s missed the punch's 50 degrees by a few, the
+// butt swung round more than driven along the bore.
 class GunStrikeDetector {
-    SwingDetector swing_;
+    SwingDetector swing_{kSpeed,kAlong};
 public:
+    static constexpr float kSpeed=2.f,kAlong=.4226183f;
     void Reset() {swing_.Reset();}
     bool Update(const Pose& gun,Vec3 strike,Vec3 face,const Pose& head,bool ready,float dt,Strike& hit) {
         Vec3 at=gun.position+Rotate(gun.rotation,strike),along;

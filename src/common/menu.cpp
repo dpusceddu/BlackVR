@@ -268,10 +268,16 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kGyroCalibrate, kColourBlind, kSensitivityVertical, kAimHorizontal, kAimVertical, kInvertMouseX,
              kControllerVertical, kPadAimHorizontal, kPadAimVertical, kInvertPadX, kTextureReplacement,
              kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing, kDebugFlourishes,
-             kVrAimDot, kVrReloadHints };
+             kVrAimDot, kVrReloadHints, kRecoilGun, kRecoilLift, kRecoilBack, kRecoilSpeed,
+             kRecoilTwoHand, kRecoilCap, kRecoilResetGun, kRecoilResetShared };
 
 using rows::Kind;
 using rows::Row;
+using rows::kSettingsPage;
+using rows::kVrPage;
+using rows::kKeyboardPage;
+using rows::kControllerPage;
+using rows::kVrDebugPage;
 
 constexpr Row kSettingsRows[] = {
     {Kind::Heading, -1, "DISPLAY"},
@@ -304,16 +310,31 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kTextureReplacement, "TEXTURE REPLACEMENT"},
     {Kind::Value, kTextureDumping, "TEXTURE DUMPING"},
     {Kind::Value, kDumpFormat, "DUMP FORMAT"},
-    {Kind::Heading, -1, "VR SETTINGS"},
+};
+
+constexpr Row kVrRows[] = {
     {Kind::Value, kVrAimDot, "AIM DOT"},
     {Kind::Value, kVrReloadHints, "RELOAD HINTS"},
-    {Kind::Heading, -1, "VR DEBUG"},
+    {Kind::Page, kVrDebugPage, "VR DEBUG"},
+};
+
+constexpr Row kVrDebugRows[] = {
     {Kind::Value, kDebugGun, "GIVE GUN"},
     {Kind::Value, kDebugSuppressor, "SUPPRESSOR"},
     {Kind::Value, kDebugRefill, "REFILL AMMO"},
     {Kind::Value, kDebugNoDamage, "NO DAMAGE"},
     {Kind::Value, kDebugSmoothing, "AIM SMOOTHING"},
     {Kind::Value, kDebugFlourishes, "DISABLE FLOURISHES"},
+    {Kind::Subheading, -1, "RECOIL: PER GUN"},
+    {Kind::Value, kRecoilGun, "GUN"},
+    {Kind::Value, kRecoilLift, "MUZZLE LIFT"},
+    {Kind::Value, kRecoilBack, "PUSHBACK"},
+    {Kind::Value, kRecoilSpeed, "SPRING SPEED"},
+    {Kind::Value, kRecoilResetGun, "RESET THIS GUN"},
+    {Kind::Subheading, -1, "RECOIL: ALL GUNS"},
+    {Kind::Value, kRecoilTwoHand, "TWO-HAND STRENGTH"},
+    {Kind::Value, kRecoilCap, "ACCUMULATION CAP"},
+    {Kind::Value, kRecoilResetShared, "RESET SHARED VALUES"},
 };
 
 const std::vector<Row>& InputRows() {
@@ -660,6 +681,14 @@ void StepInputRow(int id, int step, char (&text)[64]) {
 bool DebugRow(int id, int step, std::string& text) {
     switch (id) {
         case kDebugGun: text = game::debug::Gun(step); return true;
+        case kRecoilGun: text = game::debug::RecoilGun(step); return true;
+        case kRecoilLift: text = game::debug::Recoil(game::debug::RecoilValue::Lift,step); return true;
+        case kRecoilBack: text = game::debug::Recoil(game::debug::RecoilValue::Pushback,step); return true;
+        case kRecoilSpeed: text = game::debug::Recoil(game::debug::RecoilValue::Speed,step); return true;
+        case kRecoilTwoHand: text = game::debug::Recoil(game::debug::RecoilValue::TwoHand,step); return true;
+        case kRecoilCap: text = game::debug::Recoil(game::debug::RecoilValue::Cap,step); return true;
+        case kRecoilResetGun: text = game::debug::ResetGunRecoil(step); return true;
+        case kRecoilResetShared: text = game::debug::ResetSharedRecoil(step); return true;
         case kDebugSuppressor: text = game::debug::Suppressor(step); return true;
         case kDebugRefill: text = game::debug::Refill(step); return true;
         case kDebugNoDamage: text = game::debug::NoDamage(step); return true;
@@ -692,10 +721,7 @@ std::string KeyText(std::string keys) {
     return keys;
 }
 
-const char* const kPages[] = {"RECOMP SETTINGS", "MOUSE AND KEYBOARD", "CONTROLLER"};
-constexpr int kSettingsPage = 0;
-constexpr int kKeyboardPage = 1;
-constexpr int kControllerPage = 2;
+const char* const kPages[] = {"RECOMP SETTINGS", "VR SETTINGS", "MOUSE AND KEYBOARD", "CONTROLLER"};
 
 // the MOUSE AND KEYBOARD page's values, its binds aside
 void CopyKeyboardValues(game::Options& to, const game::Options& from) {
@@ -724,6 +750,13 @@ void CopyControllerValues(game::Options& to, const game::Options& from) {
 
 void RestoreDefaults(int page) {
     game::Options& o = game::Opt();
+    if (page == kVrDebugPage) return;  // debug rows provide their own explicit resets
+    if (page == kVrPage) {
+        o.vr_aim_dot = game::Options{}.vr_aim_dot;
+        o.vr_reload_hints = game::Options{}.vr_reload_hints;
+        Save();
+        return;
+    }
     if (page == kControllerPage) {
         CopyControllerValues(o, game::Options{});
         Save();
@@ -739,6 +772,8 @@ void RestoreDefaults(int page) {
     Get().custom_textures = game::kCustomTexturesDefault;
     Get().fps_cap = kFpsCapRefresh;
     o = game::Options{};
+    o.vr_aim_dot = keep.vr_aim_dot;
+    o.vr_reload_hints = keep.vr_reload_hints;
     CopyKeyboardValues(o, keep);
     CopyControllerValues(o, keep);
     o.keys = keep.keys;
@@ -752,6 +787,7 @@ int g_hovered_box = -1;  // the box under the mouse or focused with a key in it,
 bool g_capture_armed = false;
 int g_capture_done = 0;  // frame of the last bind, the key that bound must not start another
 int g_page = kSettingsPage;
+int g_subpage = -1;
 // the monitor, display mode and resolution wait for Apply, as Windows' display settings do; closing drops them
 bool g_display_held = false;
 Settings g_display;  // the held display mode and resolution
@@ -872,12 +908,23 @@ void KeyRow(const Row& r) {
 }
 
 void DrawRows(int page) {
+    if (g_subpage >= 0) {
+        if (OptionRow("BACK TO VR SETTINGS", Ui("BACK").c_str())) {
+            g_subpage = -1;
+            return;
+        }
+        Section("VR DEBUG");
+        page = g_subpage;
+    }
     size_t count = 0;
     const Row* list = rows::Page(page, &count);
     for (size_t i = 0; i < count; i++) {
         const Row& r = list[i];
-        if (r.kind == Kind::Heading) Section(r.label);
+        if (r.kind == Kind::Heading || r.kind == Kind::Subheading) Section(r.label);
         else if (r.kind == Kind::Value) ValueRow(r);
+        else if (r.kind == Kind::Page) {
+            if (OptionRow(r.label, Ui("OPEN").c_str())) g_subpage = r.id;
+        }
         else KeyRow(r);
     }
 }
@@ -894,7 +941,7 @@ void DrawTabs() {
     // a selection made here shows from the next frame, the tab drawn this one still reads as selected
     bool set = step && CaptureFree();
     int pages = int(std::size(kPages));
-    if (set) g_page = StepIndex(g_page, step, pages);
+    if (set) { g_page = StepIndex(g_page, step, pages); g_subpage = -1; }
     ImGui::PushStyleColor(ImGuiCol_Tab, kTab);
     ImGui::PushStyleColor(ImGuiCol_TabHovered, kTabHovered);
     ImGui::PushStyleColor(ImGuiCol_TabSelected, kHighlight);
@@ -909,6 +956,7 @@ void DrawTabs() {
             if (ImGui::BeginTabItem(tab.c_str(), nullptr, set && i == g_page ? ImGuiTabItemFlags_SetSelected : 0)) {
                 if (!set && i != g_page) {
                     g_page = i;
+                    g_subpage = -1;
                     g_capture = -1;
                 }
                 ImGui::EndTabItem();
@@ -939,9 +987,14 @@ void DrawFooter(float em) {
     float bw = em * 8;
     float buttons_pad = ImGui::GetContentRegionAvail().x - bw * 3 - ImGui::GetStyle().ItemSpacing.x * 2;
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(buttons_pad, 0.0f));
-    if (ImGui::Button(Ui("Back", false).c_str(), ImVec2(bw, 0))) ToggleMenu();
+    if (ImGui::Button(Ui("Back", false).c_str(), ImVec2(bw, 0))) {
+        if (g_subpage >= 0) g_subpage = -1;
+        else ToggleMenu();
+    }
     ImGui::SameLine();
+    ImGui::BeginDisabled(g_subpage >= 0);
     if (ImGui::Button(Ui("Defaults", false).c_str(), ImVec2(bw, 0))) Defaults();
+    ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(!g_display_held);
     if (ImGui::Button(Ui("Apply", false).c_str(), ImVec2(bw, 0))) Apply();
@@ -978,6 +1031,14 @@ void DrawPanel() {
 }  // namespace
 
 const rows::Row* rows::Page(int page, size_t* count) {
+    if (page == kVrPage) {
+        *count = std::size(kVrRows);
+        return kVrRows;
+    }
+    if (page == kVrDebugPage) {
+        *count = std::size(kVrDebugRows);
+        return kVrDebugRows;
+    }
     if (page == kKeyboardPage) {
         *count = InputRows().size();
         return InputRows().data();
@@ -996,6 +1057,7 @@ const rows::Row* rows::Page(int page, size_t* count) {
 }
 
 std::string rows::Value(const Row& row, int step) {
+    if (row.kind == Kind::Page) return Ui("OPEN");
     return row.kind == Kind::Bind ? KeyText(input::Binding(size_t(row.id))) : RowText(row.id, step);
 }
 
@@ -1016,6 +1078,7 @@ void ToggleMenu() {
     bool open = !MenuOpen();
     g_open.store(open, std::memory_order_relaxed);
     g_capture = -1;
+    g_subpage = -1;
     g_display_held = false;
     if (open) input::ReleaseCursor();
 }

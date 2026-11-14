@@ -205,18 +205,92 @@ class Run:
     def relax(self):
         self.p.left = Hand(REST); self.p.right = Hand(BASE); return self.p.step()
 
+    def debug_give(self, weapon):
+        """Use the restored GIVE GUN selector, including the pause/resume path used in the headset."""
+        self.relax()
+        guest = self.p.guest(); table = guest.u32(guest.u32(0x2D12D0)); entries = guest.u32(table + 4)
+        types = []
+        for index in range(guest.read(table + 1, 1)[0]):
+            key = int.from_bytes(guest.read(entries + index * 0x20, 8), 'little'); name = ''
+            for _ in range(12):
+                key, digit = divmod(key, 40); name = ' -/0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_'[digit] + name
+            types.append(name.rstrip())
+        target = types.index(weapon)
+        def press(button, wait=.5):
+            (self.p.dir / 'pad.txt').write_text(button + ' 180\n'); time.sleep(wait)
+        for _ in range(4):
+            if self.p.state(fresh=False).get('page') == 'PauseMenu': break
+            press('START', 2)
+        if self.p.state(fresh=False).get('page') != 'PauseMenu': raise TimeoutError('could not pause for GIVE GUN')
+        for _ in range(3): press('DOWN')
+        press('A', 1.5)  # Options
+        for _ in range(6): press('DOWN')
+        press('A', 1.5)  # VR Settings, immediately below Recomp Settings
+        press('DOWN'); press('DOWN'); press('A', 1.5)  # VR Debug; GIVE GUN is its first row
+        for _ in range(target + 1): press('RIGHT')  # NONE, then the native type order
+        for _ in range(4): press('B', 1)
+        end = time.monotonic() + 20
+        while time.monotonic() < end:
+            s = self.p.step(.3)
+            if s.get('weapon_name') == weapon and s.get('page') == '' and int(s.get('rig_steady', 0)) >= 10:
+                return s
+        raise TimeoutError(f'{weapon} was not given through VR Debug')
+
+    def owned_give(self):
+        """Re-giving the SPAS used to release its live sound data, breaking fire and a later sniper give."""
+        before = self.p.state(); inventory = self.p.inventory(); held = before['weapon']
+        s = self.debug_give('BG1_SHG')
+        self.check('BG1_SHG', 'give held gun refills without recreating it', s['weapon'] == held and
+                   self.p.inventory() == inventory and s['clip'] == s['capacity'])
+        self.p.right.trigger = .9; self.p.send(.2); self.p.right.trigger = 0; s = self.p.step(.5)
+        self.check('BG1_SHG', 'fires after giving held gun', int(s['clip']) == int(s['capacity']) - 1)
+        partner = next(gun for gun in inventory if gun != 'BG1_SHG')
+        self.debug_give(partner); s = self.debug_give('BG1_SHG')
+        self.check('BG1_SHG', 'give other owned gun switches existing slots', s['weapon'] == held and self.p.inventory() == inventory)
+        s = self.debug_give('BG1_SNR')
+        self.p.right.trigger = .9; self.p.send(.2); self.p.right.trigger = 0; s = self.p.step(.5)
+        self.check('BG1_SNR', 'sniper give and fire after repeated SPAS give', int(s['clip']) == int(s['capacity']) - 1)
+        self.debug_give('BG1_SHG'); self.relax()
+
+    def recoil_grasp(self, weapon):
+        """Keep the rendered shooting grasp attached during recoil; avoid explosive impacts in the test room."""
+        before = self.relax()
+        if not before.flag('can_fire') or int(before['clip']) == 0:
+            self.info('recoil grasp', 'skipped: gun is not ready with a loaded round'); return
+        if weapon in ('BG1_RPG', 'BG1_GRL'):
+            # The recoil detector reads the clip change. Exercise that draw without spawning
+            # an explosive into the room where the preview stands and killing the next test's player.
+            self.p.set_clip(int(before['clip']) - 1); self.p.send(0)
+        else:
+            self.p.right.trigger = .9; self.p.send(.15); self.p.right.trigger = 0; self.p.send(0)
+        end = time.monotonic() + 3
+        while time.monotonic() < end:
+            s = self.p.state(fresh=False)
+            if int(s['clip']) < int(before['clip']) and 'drawn_right_palm' in s: break
+            time.sleep(.02)
+        else: raise TimeoutError(f'{weapon} did not fire for its recoil grasp check')
+        palm = length(sub(s.vec('drawn_right_palm'), before.vec('drawn_right_palm')))
+        turn = qangle(frame(s.vec('drawn_right_y'), s.vec('drawn_right_z')),
+                      frame(before.vec('drawn_right_y'), before.vec('drawn_right_z')))
+        self.check(weapon, 'shooting grasp follows recoil', palm < .005 and turn < 2,
+                   f'palm moved {palm*100:.2f} cm and wrist {turn:.2f} degrees relative to the gun')
+
     def gun_for(self, s, right):
         """The tracked gun for a right controller pose: the rear palm sits on the grip."""
         rear = s.vec('rear_palm') if s.flag('registered') else (0, 0, 0)
         return Pose(sub(right.position, qrot(right.rotation, rear)), right.rotation)
 
     def grip(self, weapon):
-        worst = 0.0
+        worst = worst_turn = 0.0
         for yaw, pitch in [(0, 0), (-25, 5), (20, -15), (10, 20), (-15, -25)]:
             self.p.left = Hand(REST)
             self.p.right = Hand(add(BASE, self.jitter(.03)), qeuler(yaw, pitch, self.rng.uniform(-10, 10)))
             s = self.p.step()
             worst = max(worst, float(s.get('drawn_rear_distance', 'inf')))  # missing counts as a miss
+            worst_turn = max(worst_turn, qangle(frame(s.vec('drawn_right_y'), s.vec('drawn_right_z')),
+                                               frame(s.vec('drawn_right_reference_y'), s.vec('drawn_right_reference_z'))))
+        self.check(weapon, 'shooting wrist preserves native orientation at rest', worst_turn < 2,
+                   f'up to {worst_turn:.2f} degrees from the original native grip while aiming around')
         if s.flag('registered'):
             self.check(weapon, 'grip on controller', worst < GRIP_TOLERANCE, f'drawn rear palm up to {worst*100:.1f} cm from the right grip')
         else:
@@ -611,11 +685,16 @@ class Run:
     def shotgun(self, weapon):
         """Fire, pump while braced, then push shells into the loading gate."""
         s = self.relax(); support = s.vec('support_palm'); right = Pose(BASE); gun = self.gun_for(s, right)
+        rest_wrist = frame(s.vec('drawn_right_y'), s.vec('drawn_right_z'))
         # Braced up to 6 cm off the pump, like a real hand that took hold near it.
         offset = self.across((0, 0, 1), .06); brace = Hand(gun.apply(add(support, offset)), right.rotation, grip=1.0)
         # Fired and pumped within the shot's own wait (1.37 s on BG1_RM1): poses are sent without waiting for state.
         self.p.left = brace; self.p.step(); self.p.right.trigger = .9; self.p.send(.15); self.p.right.trigger = 0; self.p.send(.05); s = self.p.state()
         self.check(weapon, 'shot needs pumping', s.get('reload_phase') == 'operate slide / bolt' and s.flag('two_handed'), s.get('reload_phase', ''))
+        palm_error = length(sub(s.vec('drawn_right_palm'), s.vec('rear_palm')))
+        wrist_turn = qangle(frame(s.vec('drawn_right_y'), s.vec('drawn_right_z')), rest_wrist)
+        self.check(weapon, 'shooting grasp follows recoil', palm_error < .005 and wrist_turn < 2,
+                   f'palm {palm_error*100:.2f} cm off grip, wrist {wrist_turn:.2f} degrees from its resting grasp')
         axis = s.vec('rail_axis'); travel = float(s['rail_travel'])
         # Short of the end, then 40% past it, then most of the way forward (within a hand's 1 cm miss of
         # the 30% that counts as home).
@@ -874,6 +953,7 @@ class Run:
     def weapon(self, weapon):
         print(weapon, flush=True)
         self.equip(weapon)
+        if weapon == 'BG1_SHG': self.owned_give()
         # The first-person gun is not drawn for the first seconds of the level.
         for _ in range(60):
             if 'drawn_rear_distance' in self.relax(): break
@@ -892,6 +972,7 @@ class Run:
         if weapon == 'BG1_SNR': self.sniper_immediate_shot(weapon); self.sniper_scope(weapon); self.sniper_shots(weapon)
         if self.p.state().flag('registered') and weapon != 'BG1_SHG':
             self.equip_cycle(weapon); self.early_support(weapon)
+        if not self.p.state().flag('pump'): self.recoil_grasp(weapon)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

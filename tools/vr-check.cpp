@@ -2189,6 +2189,120 @@ static void CheckScopeSteady() {
     vr::SetScope({});checking="";vr::SetAimSmoothing(false);
 }
 // A shot kicks the drawn gun, not the aim, about the shooting hand, and settles.
+static void CheckRecoilTuning() {
+    checking="live recoil tuning";
+    for(float yaw:{0.f,1.1f,3.14159265f}) {
+        auto native=vr::Rigid({vr::Multiply({.25881905f,0,0,.96592583f},{0,0,.38268343f,.92387953f}),{.03f,-.05f,.4f},true});
+        auto reference=vr::Rigid({{0,std::sin(yaw*.5f),0,std::cos(yaw*.5f)},{.2f,1.3f,-.4f},true});
+        vr::Matrix grasp;
+        Require(vr::CaptureWristGrasp(native,reference,grasp),"the native shooting grasp can be captured in the actual gun model frame");
+        auto restored=vr::Product(grasp,vr::RotationOnly(reference));
+        auto kick=vr::Rigid({{std::sin(.12f),0,0,std::cos(.12f)},{},true});
+        auto moved=vr::Product(grasp,vr::Product(vr::RotationOnly(reference),kick));
+        auto expected=vr::Product(vr::RotationOnly(native),kick);
+        float rest_error=0,kick_error=0;
+        for(int row=0;row<3;row++) for(int axis=0;axis<3;axis++) {
+            rest_error=std::max(rest_error,std::fabs(restored.m[row*4+axis]-native.m[row*4+axis]));
+            kick_error=std::max(kick_error,std::fabs(moved.m[row*4+axis]-expected.m[row*4+axis]));
+        }
+        Require(rest_error<1e-5f,"zero recoil preserves the native wrist and finger directions, including a reversed gun reference");
+        Require(kick_error<1e-5f,"recoil turns the native grasp without adding a half-turn");
+    }
+    for(auto name:{"BG1_PST","BG1_SHG","BG1_AK1","BG1_SMG","BG1_RPG","BG1_SNR","BG1_ASR","BG1_HVY","BG1_BNS",
+                   "BG1_SM3","BG1_P90","BG1_M16","BG1_GK1","BG1_MP1","BG1_GRL","BG1_MGN","BG1_RM1"}) {
+        vr::WeaponFrame weapon;weapon.profile=vr::Profile(name);
+        weapon.aim={{0,.38268343f,0,.92387953f},{.18f,1.3f,-.3f},true};
+        float angle=weapon.profile.kick_turn;
+        weapon.kick={{std::sin(angle*.5f),0,0,std::cos(angle*.5f)},{0,0,weapon.profile.kick_back},true};
+        vr::Pose grasp{{.25881905f,0,0,.96592583f},weapon.profile.support_palm,true};
+        auto attached=vr::Attach(weapon.aim,grasp);
+        auto drawn=vr::DrawnAttachment(weapon,attached),expected=vr::Attach(vr::DrawnAim(weapon),grasp);
+        Require((drawn.position-expected.position).Length()<1e-5f &&
+            (vr::Rotate(drawn.rotation,{0,1,0})-vr::Rotate(expected.rotation,{0,1,0})).Length()<1e-5f,
+            "every gun's attached hand keeps its local position and orientation through recoil and a yawed aim");
+    }
+    // A shooting wrist has a real offset to its knuckle. Its palm and orientation must both
+    // follow the gun through the recoil turn, rather than leaving the knuckle behind the grip.
+    auto knuckle=vr::Matrix::Identity();vr::Position(knuckle,{-.075f,.012f,.025f});
+    for(float turn:{0.f,12.f/57.29578f,14.f/57.29578f}) {
+        vr::Pose pose{{std::sin(turn*.5f),0,0,std::cos(turn*.5f)},{.2f,1.3f,-.4f},true};
+        auto orientation=vr::Rigid(pose);vr::Vec3 palm{.18f,1.32f,-.32f};
+        auto wrist=vr::WristOnPalm(orientation,knuckle,palm);
+        Require(((vr::Position(wrist)+vr::Position(vr::Product(knuckle,wrist)))*.5f-palm).Length()<1e-6f,
+            "the shooting palm remains on the recoiling grip through the wrist turn");
+        Require((vr::Vec3{wrist.m[4],wrist.m[5],wrist.m[6]}-vr::Rotate(pose.rotation,{0,1,0})).Length()<1e-6f,
+            "the shooting hand turns with the recoiling gun");
+    }
+    const auto ak=vr::GetWeaponRecoil("BG1_AK1"),pistol=vr::GetWeaponRecoil("BG1_PST");
+    const auto authored=vr::Profile("BG1_AK1");
+    const auto shared=vr::GetSharedRecoil();
+    Require(ak.turn==authored.kick_turn && ak.back==authored.kick_back && ak.speed==authored.kick_speed && shared.two_hand==.5f && shared.cap==1.5f,
+        "session tuning starts from the authored recoil profile");
+    vr::SetWeaponRecoil("BG1_PST",{.12f,.03f,60});
+    vr::SetWeaponRecoil("BG1_AK1",{.08f,.025f,15});
+    auto independent=vr::GetWeaponRecoil("BG1_PST");
+    Require(independent.turn==.12f && independent.back==.03f && independent.speed==60,
+        "each gun retains its own lift, pushback and speed");
+    vr::Tracking t;t.active=t.focused=true;t.head={{},{0,1.65f,0},true};
+    t.hands[1].aim=t.hands[1].grip={{},{.18f,1.3f,-.2f},true};
+    t.hands[0].grip={{},{-.3f,1,-.1f},true};
+    vr::Ammunition ammo{100,100,100};
+    std::string active_name="BG1_AK1";uint32_t active_id=1600;
+    auto tick=[&] {t.display_seconds+=1/240.;return vr::UpdateWeapon(active_id,active_name,t,ammo);};
+    auto gun=tick();
+    auto lift=[](const vr::WeaponFrame& f) {return 2*std::atan2(f.kick.rotation.x,f.kick.rotation.w);};
+    struct Peak {float turn=0,back=0,time=0,settled=0;};
+    auto shot=[&](bool burst=false) {
+        for(int i=0;i<240;i++) tick();
+        ammo.loaded--;tick();Peak peak;
+        for(int i=1;i<=120;i++) {
+            if(burst && i<24) ammo.loaded--;
+            auto f=tick();float turn=lift(f);
+            if(turn>peak.turn) {
+                auto pivot=f.profile.registered ? f.profile.rear_palm:vr::Vec3{};
+                peak={turn,(f.kick.position-pivot+vr::Rotate(f.kick.rotation,pivot)).z,float(i)/240};
+            }
+            if(!peak.settled && turn<peak.turn*.05f) peak.settled=float(i)/240;
+        }
+        return peak;
+    };
+    auto slow=shot();
+    Require(std::fabs(slow.turn-.08f)<.0002f && std::fabs(slow.back-.025f)<.0001f && std::fabs(slow.time-1/15.f)<.005f,
+        "an isolated shot peaks at its configured lift and travel after 1/speed seconds");
+    vr::SetWeaponRecoil("BG1_AK1",{.12f,.03f,60});
+    auto fast=shot();
+    Require(std::fabs(fast.turn-.12f)<.0002f && std::fabs(fast.back-.03f)<.0001f && std::fabs(fast.time-1/60.f)<.005f,
+        "editing the equipped gun changes both amplitudes and spring timing without re-equipping");
+    gun=tick();t.hands[0].grip=vr::Attach(gun.aim,{{},gun.profile.support_palm,true});tick();
+    t.hands[0].squeeze=1;gun=tick();Require(gun.two_handed,"recoil test takes a two-handed hold");
+    vr::SetSharedRecoil({.25f,1.2f});auto braced=shot();
+    Require(std::fabs(braced.turn-.03f)<.0002f && std::fabs(braced.back-.0075f)<.0001f,
+        "two-hand strength scales lift and travel together");
+    t.hands[0].squeeze=0;tick();auto burst=shot(true);
+    Require(std::fabs(burst.turn-.144f)<.0002f && std::fabs(burst.back-.036f)<.0001f,
+        "rapid shots stop at the shared accumulation cap");
+    vr::ResetWeaponRecoil("BG1_AK1");gun=tick();
+    Require(gun.profile.kick_turn==ak.turn && gun.profile.kick_back==ak.back && vr::GetWeaponRecoil("BG1_AK1").speed==ak.speed &&
+        vr::GetWeaponRecoil("BG1_PST").speed==60 && vr::GetSharedRecoil().two_hand==.25f,
+        "resetting a gun applies immediately and leaves other guns and shared values alone");
+    vr::SetSharedRecoil({});
+    Require(vr::GetSharedRecoil().cap==shared.cap && vr::GetWeaponRecoil("BG1_PST").speed==60,
+        "resetting shared values leaves per-gun edits alone");
+    vr::SetWeaponRecoil("BG1_PST",pistol);vr::SetSharedRecoil(shared);
+    for(auto name:{"BG1_SHG","BG1_RM1"}) {
+        active_name=name;active_id++;ammo={6,24,6};
+        const auto profile=vr::Profile(name);
+        const auto defaults=vr::GetWeaponRecoil(name);auto peak=shot();
+        Require(defaults.speed==profile.kick_speed && std::fabs(peak.time-1/defaults.speed)<.005f &&
+            std::fabs(peak.turn-defaults.turn)<.0005f && std::fabs(peak.back-defaults.back)<.0002f,
+            "shotgun defaults reach their own configured peak and use their authored spring speed");
+        Require(peak.settled>0 && std::fabs(peak.settled-5.744f/defaults.speed)<.005f,
+            "shotgun recoil recovers below 5% on the configured slower spring");
+        std::printf("  %s recoil: %.2f deg, %.1f cm, peak %.0f ms, below 5%% at %.0f ms\n",
+            name,peak.turn*57.29578f,peak.back*100,peak.time*1000,peak.settled*1000);
+    }
+    checking="";
+}
 static void CheckKick() {
     checking="BG1_AK1 kick";vr::SetAimSmoothing(true);
     vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
@@ -2205,8 +2319,9 @@ static void CheckKick() {
     auto before=gun.aim;ammo.loaded--;tick();tick();auto kicked=tick();
     auto muzzle_up=vr::Rotate(vr::DrawnAim(kicked).rotation,{0,0,-1}).y-vr::Rotate(kicked.aim.rotation,{0,0,-1}).y;
     Require(muzzle_up>.03f && angle(kicked.aim.rotation,before.rotation)<1e-4f,"a shot kicks the drawn gun muzzle-up, not the aim");
-    Require((vr::Attach(vr::DrawnAim(kicked),{{},kicked.profile.rear_palm,true}).position-
-        vr::Attach(kicked.aim,{{},kicked.profile.rear_palm,true}).position).Length()<.015f,"the kick turns about the shooting hand");
+    Require(std::fabs((vr::Attach(vr::DrawnAim(kicked),{{},kicked.profile.rear_palm,true}).position-
+        vr::Attach(kicked.aim,{{},kicked.profile.rear_palm,true}).position).Length()-kicked.profile.kick_back)<.0001f,
+        "the kick turns about the shooting hand and moves it back by the configured travel");
     for(int i=0;i<18;i++) gun=tick();
     Require(angle(vr::DrawnAim(gun).rotation,gun.aim.rotation)<.002f,"the kick settles within a third of a second");
     checking="";vr::SetAimSmoothing(false);
@@ -2277,7 +2392,12 @@ static void CheckPunch() {
     vr::Ammunition ammo{30,60,30};
     auto tick=[&] {tracking.display_seconds+=dt;return vr::UpdateWeapon(107,"BG1_AK1",tracking,ammo);};
     auto first=tick();for(int i=0;i<20;i++) tick();
-    left.squeeze=1;for(int i=0;i<20;i++) tick();
+    Require(first.hand_closure<.01f,"an open free hand is drawn open");
+    left.squeeze=.5f;vr::WeaponFrame half;for(int i=0;i<20;i++) half=tick();
+    Require(std::fabs(half.hand_closure-.5f)<.02f && half.left_shape==vr::HandShape::Relaxed,
+        "a free hand closes as far as its grip is squeezed, still free");
+    left.squeeze=1;vr::WeaponFrame closed;for(int i=0;i<20;i++) closed=tick();
+    Require(closed.hand_closure>.98f,"a fully squeezed free hand is a fist");
     uint32_t before=tick().punches;
     for(int i=0;i<9;i++) {left.grip.position.z-=4*dt;tick();}
     auto after=tick();
@@ -2297,7 +2417,10 @@ static void CheckGunStrike() {
     auto ak=vr::Profile("BG1_AK1"),pistol=vr::Profile("BG1_PST"),revolver=vr::Profile("BG1_MGN");
     Require(ak.strikes && ak.strike_face.z==1 && pistol.strikes && pistol.strike_face.y==-1 && revolver.strike_face.y==-1,
         "long guns strike with the butt, pistols and the revolver with the grip");
-    Require(!vr::Profile("BG1_RPG").strikes && !vr::Profile("BG1_GRL").strikes,"launchers don't strike");
+    for(auto name:{"BG1_RPG","BG1_GRL"}) {
+        auto launcher=vr::Profile(name);
+        Require(launcher.strikes && launcher.strike_face.z==1,"launchers strike with their rear end");
+    }
     vr::Pose head{{},{0,1.65f,0},true};
     // The gun moves along `velocity` for `seconds`; returns how many strikes landed.
     auto swing=[&](vr::GunStrikeDetector& d,vr::Pose& gun,const vr::WeaponProfile& p,vr::Vec3 velocity,float seconds,
@@ -2324,7 +2447,18 @@ static void CheckGunStrike() {
     Require(std::fabs(hit.at.z+.2f)<.001f && std::fabs(hit.at.y-.06f)<.001f,
         "at the butt, 20 cm behind the hand");
     swing(d,reversed,ak,{},.5f);
-    Require(swing(d,reversed,ak,{0,0,-2},.3f)==0,"slower than 2.5 m/s doesn't strike");
+    Require(swing(d,reversed,ak,{0,0,-1.8f},.3f)==0,"slower than 2 m/s doesn't strike");
+    swing(d,reversed,ak,{},.5f);
+    Require(swing(d,reversed,ak,{0,0,-2.3f},.3f)==1,"2.3 m/s strikes");
+    swing(d,reversed,ak,{},.5f);
+    // The butt swung round rather than driven along the bore: 60 degrees off its face strikes, 70 doesn't.
+    Require(swing(d,reversed,ak,vr::Rotate(Turn({1,0,0},1.0471976f),{0,0,-4}),.12f)==1,"a butt swung 60 degrees off its face strikes");
+    swing(d,reversed,ak,{},.5f);
+    Require(swing(d,reversed,ak,vr::Rotate(Turn({1,0,0},1.2217305f),{0,0,-4}),.12f)==0,"70 degrees off doesn't");
+    swing(d,reversed,ak,{},.5f);
+    // Across the floor, square to the way from the head, as a horizontal butt stroke swings.
+    vr::Pose across{Turn({0,1,0},1.5707964f),{-.2f,1.3f,-.5f},true};swing(d,across,ak,{},.5f); // the butt straight ahead
+    Require(swing(d,across,ak,{4,0,0},.12f)==1,"a butt swung across in front strikes");
     vr::GunStrikeDetector p;vr::Pose held{{},{.2f,1.4f,-.4f},true};swing(p,held,pistol,{},.3f);
     Require(swing(p,held,pistol,{0,-4,0},.12f,&hit)==1 && std::fabs(hit.at.y+.06f)<.001f,
         "a pistol brought down grip first strikes, at the grip");
@@ -2556,7 +2690,7 @@ int main(int argc,char** argv) {
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});CheckSteerLimit();
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
     CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazineByHand("BG1_SNR",1160);CheckMagazineByHand("BG1_M16",103);CheckMagazineByHand("BG1_BNS",104);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckFeedCover();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperContacts();CheckEmptyRegistration();CheckEmptySwitchKeepsSeat();CheckSniperEveryShot();CheckUziForearm();CheckEarlySupportRegistration();CheckNativeDrawRegistration();CheckFreshGripHold();CheckSupportHolds();
-    CheckReloadHints();CheckMagazineByButton("BG1_SMG",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckScopeSteady();CheckKick();CheckRevolverFlick();CheckRevolverHammer();
+    CheckReloadHints();CheckMagazineByButton("BG1_SMG",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckScopeSteady();CheckKick();CheckRecoilTuning();CheckRevolverFlick();CheckRevolverHammer();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();
     return Finish("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles, suppressor and rig restoration passed");

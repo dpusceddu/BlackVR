@@ -216,6 +216,8 @@ struct DrawnRig {
     bool two_handed=false;
     bool palms=false,held=false,seat=false;
     vr::Vec3 rear_error,support_error;   // drawn palm minus its controller's grip
+    vr::Vec3 right_palm,right_y,right_z; // the shooting grasp in the drawn gun frame
+    vr::Vec3 right_reference_y,right_reference_z; // unmodified native grip, captured before any render patch
     bool support_fingers=false;
     vr::Vec3 support_knuckle,support_tip,support_curl,support_forearm; // the Uzi's drawn grasp, in the gun frame
     vr::Vec3 support_hand_axis;float support_elbow_cos=-1;
@@ -248,6 +250,7 @@ void VrRig(bool begin) {
     if(!begin) {patch.Restore();return;}
     auto gun=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
     if(!gun.id || !tracking.active || !tracking.focused) return;
+    if(gun.two_handed && gun.left_hand.valid) gun.left_hand=vr::DrawnAttachment(gun,gun.left_hand);
     gun.aim=vr::DrawnAim(gun); // the rig is drawn with the shot's kick
     bool pistol_hand=gun.manual && gun.profile.pistol_grasp.enabled;
     bool spas_hand=gun.profile.spas_grasp.enabled;
@@ -469,7 +472,9 @@ void VrRig(bool begin) {
         // The Uzi's sparse rig also supplies a relaxed empty hand and its bolt
         // grasp. Its native fingers still handle loading.
         fingers_ready=finger_mesh==mesh && (full_finger_rig || uzi_support || uzi_bolt_hand || free_hand);
+        // A free hand closes into a fist with its grip, once it has opened from what it last held.
         if(gun.left_shape!=vr::HandShape::Relaxed) finger_shape=gun.left_shape;
+        else if(finger_shape==vr::HandShape::Fist || gun.hand_closure<.1f) finger_shape=vr::HandShape::Fist;
     }
     // A fingertip hook on the sniper handle stays loose; a full fist would curl
     // through the receiver even though the controller remains outside it.
@@ -481,6 +486,25 @@ void VrRig(bool begin) {
     vr::Matrix arm_delta[2][3];bool arm_valid[2]={};
     static uint32_t calibrated_mesh=0,calibrated_instance=0;static uint64_t calibrated_weapon=0;
     static vr::Matrix left_alignment;
+    static uint32_t grasp_mesh=0;static uint64_t grasp_weapon=0;
+    static vr::Matrix grasp_alignment[2];static vr::Vec3 grasp_palm[2];
+    static vr::Vec3 grasp_native_y[2],grasp_native_z[2];
+    static bool grasp_known[2]={},grasp_settled[2]={};
+    vr::Matrix grasp_reference;
+    bool native_grasp=muzzle && drawn_bone(wrist[1]) && drawn_bone(knuckle[1]) && model_pose(gun.aim,grasp_reference);
+    if(native_grasp && (mesh!=grasp_mesh || gun.generation!=grasp_weapon)) {
+        grasp_mesh=mesh;grasp_weapon=gun.generation;
+        grasp_known[0]=grasp_known[1]=grasp_settled[0]=grasp_settled[1]=false;
+    }
+    if(native_grasp) for(int hand=0;hand<2;hand++) if(drawn_bone(wrist[hand]) && drawn_bone(knuckle[hand]) &&
+        (!grasp_known[hand] || (!grasp_settled[hand] && rig_steady>=10))) {
+        // Retain the native grasps in the gun frame. Re-evaluating them during a shot would
+        // carry the flat-screen animation's wrist motion into the independently recoiling VR gun.
+        if(!vr::CaptureWristGrasp(bone(wrist[hand]),grasp_reference,grasp_alignment[hand])) continue;
+        grasp_palm[hand]=(local(wrist[hand])+local(knuckle[hand]))*.5f;
+        local_axes(wrist[hand],grasp_native_y[hand],grasp_native_z[hand]);
+        grasp_known[hand]=true;grasp_settled[hand]=rig_steady>=10;
+    }
     if(mesh!=calibrated_mesh || instance!=calibrated_instance || gun.generation!=calibrated_weapon) {
         calibrated_mesh=calibrated_instance=0;
     }
@@ -497,12 +521,18 @@ void VrRig(bool begin) {
         if(!model_pose(shoulder_pose,shoulder_model) || !model_pose(pole_pose,pole_model)) continue;
         // The right palm stays on the gun grip.
         vr::Matrix desired_w=hand ? old_w:left_model;
-        // A registered gun's shooting palm stays on its rear palm, where the right controller holds the
-        // gun, whatever the native animation's sway does with the hand.
-        if(hand && gun.profile.registered && drawn_bone(knuckle[1])) {
+        // The shooting palm stays on its rear grip, whatever the native animation's sway does with
+        // the hand. The unregistered M9 retains the palm offset authored into its native rig.
+        if(hand && (gun.profile.registered || native_grasp) && drawn_bone(knuckle[1])) {
             vr::Matrix target;
-            if(model_pose(vr::Attach(gun.aim,{{},gun.profile.rear_palm,true}),target))
-                vr::Position(desired_w,vr::Position(target)+(vr::Position(old_w)-vr::Position(bone(knuckle[1])))*.5f);
+            auto palm=gun.profile.registered ? gun.profile.rear_palm:grasp_palm[1];
+            if(model_pose(vr::Attach(gun.aim,{{},palm,true}),target)) {
+                vr::Matrix gun_model,inverse_wrist;
+                if(native_grasp && grasp_known[1] && model_pose(gun.aim,gun_model) && vr::Inverse(old_w,inverse_wrist))
+                    desired_w=vr::WristOnPalm(vr::Product(grasp_alignment[1],gun_model),
+                        vr::Product(bone(knuckle[1]),inverse_wrist),vr::Position(target));
+                else vr::Position(desired_w,vr::Position(target)+(vr::Position(old_w)-vr::Position(bone(knuckle[1])))*.5f);
+            }
         }
         bool native_support=!hand && supporting && gun.profile.registered && gun.profile.native_support && !spas_hand;
         if(native_support) {
@@ -513,8 +543,13 @@ void VrRig(bool begin) {
                 auto palm=gun.profile.support_palm+gun.support_shift;
                 if(gun.profile.pump) palm=palm+gun.profile.rail.axis*(gun.profile.rail.travel*gun.mechanism_pull);
                 vr::Matrix target;
-                if(model_pose(vr::Attach(gun.aim,{{},palm,true}),target))
-                    vr::Position(desired_w,vr::Position(target)+(vr::Position(old_w)-vr::Position(bone(knuckle[0])))*.5f);
+                if(model_pose(vr::Attach(gun.aim,{{},palm,true}),target)) {
+                    vr::Matrix gun_model,inverse_wrist;
+                    if(native_grasp && grasp_known[0] && model_pose(gun.aim,gun_model) && vr::Inverse(old_w,inverse_wrist))
+                        desired_w=vr::WristOnPalm(vr::Product(grasp_alignment[0],gun_model),
+                            vr::Product(bone(knuckle[0]),inverse_wrist),vr::Position(target));
+                    else vr::Position(desired_w,vr::Position(target)+(vr::Position(old_w)-vr::Position(bone(knuckle[0])))*.5f);
+                }
             }
         } else if(!hand && posed_left) {
             desired_w=vr::Product(vr::TrackedWristBasis(),vr::RotationOnly(left_model));
@@ -542,7 +577,7 @@ void VrRig(bool begin) {
             desired_w=vr::Product(left_alignment,vr::RotationOnly(left_model));
             vr::Position(desired_w,vr::Position(left_model));
         }
-        auto solve=(!hand && (posed_left || native_support)) || (hand && gun.profile.registered) ? vr::SolveAttachedArm:vr::SolveArm;
+        auto solve=(!hand && (posed_left || native_support)) || (hand && (gun.profile.registered || native_grasp)) ? vr::SolveAttachedArm:vr::SolveArm;
         auto joints=solve(vr::Position(shoulder_model),vr::Position(desired_w),vr::Position(pole_model),
             (vr::Position(old_e)-vr::Position(old_s)).Length(),(vr::Position(old_w)-vr::Position(old_e)).Length());
         if(!hand && uzi_support) {
@@ -568,7 +603,7 @@ void VrRig(bool begin) {
             // centred on 90 degrees, thumb up, and palm down is half a turn without flipping. It is taken on the
             // turn nearest the last frame's (vr::ContinuousRoll): read from -90 to 270, it jumped a whole turn at
             // either end, which the forearm hides but the upper arm, given half, showed as a half-turn flip.
-            // The right wrist keeps the native animation's, which already matches its forearm.
+            // The shooting wrist keeps its gun-local grasp while the forearm reaches its anchored position.
             vr::Matrix carried_inverse;
             static float last_roll=0;static bool roll_known=false;static uint64_t roll_weapon=0;static uint32_t roll_mesh=0;
             if(gun.generation!=roll_weapon || mesh!=roll_mesh) {roll_known=false;roll_weapon=gun.generation;roll_mesh=mesh;}
@@ -774,6 +809,8 @@ void VrRig(bool begin) {
     auto in_gun=[&](vr::Vec3 p) {return vr::Rotate(vr::Conjugate(gun.aim.rotation),p-gun.aim.position);};
     if(drawn_bone(wrist[0]) && drawn_bone(wrist[1]) && drawn_bone(knuckle[0]) && drawn_bone(knuckle[1])) {
         drawn.palms=true;
+        drawn.right_palm=(local(wrist[1])+local(knuckle[1]))*.5f;local_axes(wrist[1],drawn.right_y,drawn.right_z);
+        drawn.right_reference_y=grasp_native_y[1];drawn.right_reference_z=grasp_native_z[1];
         drawn.rear_error=(local(wrist[1])+local(knuckle[1]))*.5f-in_gun(tracking.hands[1].grip.position);
         drawn.support_error=(local(wrist[0])+local(knuckle[0]))*.5f-in_gun(tracking.hands[0].grip.position);
     }
@@ -924,6 +961,7 @@ static const bool gun_fallback=[] {kernel::SetDiscFallback(GunFromAnyLevel);retu
 
 // The VR DEBUG rows' requests (game/debug.h), taken by the game's tick.
 static std::atomic<int> debug_gun{-1};         // a type to give, -1 none
+static std::atomic<int> debug_selected_gun{-1}; // the tuning target, separate from the queued give
 static std::atomic<int> debug_suppressor{-1};  // a type's suppressor to set, type*2 + 0 or 1, -1 none
 static std::atomic<bool> debug_refill{false},debug_no_damage{false};
 static std::atomic<bool> debug_no_flourishes{true};  // the idles loop their breathing (vr/idle.h)
@@ -947,6 +985,7 @@ static std::string GiveSetting() {
     }
     return wanted;
 }
+static void Refill(uint32_t player,uint32_t weapon);
 static void GiveWeapon(uint32_t player) {
     uint32_t inventory=player+0x278;
     if(!R32(inventory+0x38)) give_pending=false;
@@ -964,6 +1003,18 @@ static void GiveWeapon(uint32_t player) {
     while(type<count && WeaponTypeName(type)!=wanted) type++;
     uint32_t data=type<count ? R32(entries+type*0x20+8) : 0;
     if(!data) {LOGR("VR give: no weapon %s",wanted.c_str());return;}
+    // A native pickup assumes a new type. Recreating an owned type reuses its weapon-manager
+    // object while releasing the old copy's sound bank, leaving live voices pointing at freed data.
+    // Keep an owned gun and refill it; if it is in the other slot, use the native switch request.
+    uint32_t slots=R32(inventory+0x20),slot_count=G<uint8_t>(inventory+0x42);
+    for(uint32_t slot=0;slots && slot<slot_count;slot++) {
+        uint32_t owned=R32(slots+slot*4);
+        if(!owned || G<uint8_t>(owned)!=type) continue;
+        Refill(player,owned);
+        if(owned!=R32(inventory+0x24)) {G<float>(inventory+0x3C)=0;W32(inventory+0x38,2);}
+        LOGR("VR give: %s already owned, refilled%s",wanted.c_str(),owned==R32(inventory+0x24) ? "":" and switching");
+        return;
+    }
     uint32_t capacity=R32(data+0x60),ammo=R32(data+0x64);
     // The pickup reads the type's name key (+0x30), type (+0x44) and rounds (+0x40) once its timer (+0x3C) is spent.
     W32(inventory+0x30,R32(entries+type*0x20));W32(inventory+0x34,R32(entries+type*0x20+4));
@@ -1161,8 +1212,8 @@ static void PutBackEjector(uint32_t player,const Ejector& ejector) {
 // the game's area damage there (sub_001E0970: type 13, 200, radius 1.5 m in xmm2). It reads no other part of the
 // matrix. A punch or a strike with the gun calls it at once, with those two rows set for the call so the point is the
 // fist's knuckles or the gun's striking point and forward is the way it moves; the clip, the state and the button are
-// left alone. `hand` is the controller that buzzes, and `what` names the hit in the log.
-static void Strike(X86Context& ctx,uint32_t player,uint32_t weapon,const vr::Strike& punch,int hand,const char* what) {
+// left alone. `hands` are the controllers that buzz (1 left, 2 right), and `what` names the hit in the log.
+static void Strike(X86Context& ctx,uint32_t player,uint32_t weapon,const vr::Strike& punch,int hands,const char* what) {
     vr::Matrix at,ahead;
     if(!VrPose(player,{{},punch.at,true},at) || !VrPose(player,{{},punch.at+punch.along,true},ahead)) return;
     float* row=&G<float>(player+0xF0);float* origin=&G<float>(player+0x100);
@@ -1175,7 +1226,7 @@ static void Strike(X86Context& ctx,uint32_t player,uint32_t weapon,const vr::Str
     }
     auto saved=ctx;ctx.esi=weapon;CallGuest(ctx,0x1E2D80,{});ctx=saved;
     for(int i=0;i<3;i++) {row[i]=saved_row[i];origin[i]=saved_origin[i];}
-    vr::RequestHaptic(hand,.5f,.04f);
+    for(int hand=0;hand<2;hand++) if(hands>>hand&1) vr::RequestHaptic(hand,.5f,.04f);
     LOGR("VR %s at %.2f,%.2f,%.2f along %.2f,%.2f,%.2f (world %.2f,%.2f,%.2f)",what,punch.at.x,punch.at.y,punch.at.z,
          punch.along.x,punch.along.y,punch.along.z,point.x,point.y,point.z);
 }
@@ -1271,16 +1322,80 @@ static std::string GunName(uint32_t type) {
     for(auto& [key,name]:names) if(code==key) return name;
     return code;
 }
+static int SelectedDebugGun() {
+    uint32_t count;
+    if(!WeaponTypes(count) || !count) return -1;
+    int selected=debug_selected_gun;
+    if(selected<0 || uint32_t(selected)>=count) {
+        uint32_t held=HeldWeapon();
+        selected=held ? G<uint8_t>(held):0;
+        if(uint32_t(selected)>=count) selected=0;
+        debug_selected_gun=selected;
+    }
+    return selected;
+}
 std::string debug::Gun(int step) {
     uint32_t count;
     if(!WeaponTypes(count) || !count) return "NONE";
     int gun=debug_gun;
     if(step) {
-        // NONE, then each type
         gun=(gun+1+step+int(count)+1)%(int(count)+1)-1;
         debug_gun=gun;
     }
-    return gun<0 ? "NONE" : GunName(uint32_t(gun));
+    return gun<0 ? "NONE":GunName(uint32_t(gun));
+}
+std::string debug::RecoilGun(int step) {
+    int gun=SelectedDebugGun();
+    if(gun<0) return "NO GUN";
+    uint32_t count;WeaponTypes(count);
+    if(step) debug_selected_gun=gun=(gun+step%int(count)+int(count))%int(count);
+    return GunName(uint32_t(gun));
+}
+std::string debug::Recoil(RecoilValue value,int step) {
+    char text[32]{};
+    auto shared=vr::GetSharedRecoil();
+    // Round only on a deliberate step, preserving the exact original radians/metres at startup.
+    auto adjust=[&](float current,float unit,int low,int high) {
+        return step ? float(std::clamp(int(std::lround(current/unit))+step,low,high))*unit:current;
+    };
+    if(value==RecoilValue::TwoHand || value==RecoilValue::Cap) {
+        if(value==RecoilValue::TwoHand) {
+            shared.two_hand=adjust(shared.two_hand,.05f,0,20);
+            std::snprintf(text,sizeof text,"%.0f%%",shared.two_hand*100);
+        } else {
+            shared.cap=adjust(shared.cap,.1f,10,50);
+            std::snprintf(text,sizeof text,"%.1fx",shared.cap);
+        }
+        if(step) vr::SetSharedRecoil(shared);
+    } else {
+        int gun=SelectedDebugGun();
+        if(gun<0) return "NO GUN";
+        auto name=WeaponTypeName(uint32_t(gun));auto recoil=vr::GetWeaponRecoil(name);
+        switch(value) {
+        case RecoilValue::Lift:
+            recoil.turn=adjust(recoil.turn,.25f/57.29578f,0,120);
+            std::snprintf(text,sizeof text,"%.2f DEG",recoil.turn*57.29578f);break;
+        case RecoilValue::Pushback:
+            recoil.back=adjust(recoil.back,.001f,0,150);
+            std::snprintf(text,sizeof text,"%.1f CM",recoil.back*100);break;
+        case RecoilValue::Speed:
+            recoil.speed=adjust(recoil.speed,1.f,5,100);
+            std::snprintf(text,sizeof text,"%.0f",recoil.speed);break;
+        default: break;
+        }
+        if(step) vr::SetWeaponRecoil(name,recoil);
+    }
+    return text;
+}
+std::string debug::ResetGunRecoil(int step) {
+    int gun=SelectedDebugGun();
+    if(gun<0) return "NO GUN";
+    if(step) vr::ResetWeaponRecoil(WeaponTypeName(uint32_t(gun)));
+    return "RESET";
+}
+std::string debug::ResetSharedRecoil(int step) {
+    if(step) vr::SetSharedRecoil({});
+    return "RESET";
 }
 // for the gun about to be given, else the held one
 std::string debug::Suppressor(int step) {
@@ -1384,11 +1499,12 @@ void VrTick(X86Context& ctx) {
     bool can_strike=immersive && weapon && tracking.active && R32(weapon+0xD8)!=0x1C;
     if(interaction.punches!=punches_seen) {
         punches_seen=interaction.punches;
-        if(can_strike) Strike(ctx,player,weapon,interaction.punch,0,"punch");
+        if(can_strike) Strike(ctx,player,weapon,interaction.punch,1,"punch");
     }
     if(interaction.gun_strikes!=gun_strikes_seen) {
         gun_strikes_seen=interaction.gun_strikes;
-        if(can_strike) Strike(ctx,player,weapon,interaction.gun_strike,1,"gun strike");
+        // A gun held in both hands buzzes both.
+        if(can_strike) Strike(ctx,player,weapon,interaction.gun_strike,interaction.two_handed ? 3:2,"gun strike");
     }
     vr::SetScope(immersive && weapon ? vr::Scope(interaction,tracking.head,g_zoom) : vr::ScopeView{});
     {
@@ -1536,6 +1652,8 @@ void VrTick(X86Context& ctx) {
             std::fprintf(output,"drawn_ammo=%s\ndrawn_two_handed=%d\n",drawn.ammo.c_str(),drawn.two_handed);pose("drawn_aim",drawn.aim);pose("drawn_left",drawn.left);
             if(drawn.palms) {
                 vec("drawn_rear_error",drawn.rear_error);vec("drawn_support_error",drawn.support_error);
+                vec("drawn_right_palm",drawn.right_palm);vec("drawn_right_y",drawn.right_y);vec("drawn_right_z",drawn.right_z);
+                vec("drawn_right_reference_y",drawn.right_reference_y);vec("drawn_right_reference_z",drawn.right_reference_z);
                 std::fprintf(output,"drawn_rear_distance=%.4f\n",drawn.rear_error.Length());
             }
             if(drawn.support_fingers) {

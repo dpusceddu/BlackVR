@@ -10,6 +10,14 @@
 #include <string>
 
 namespace vr {
+// Session-only recoil tuning. Angles are radians, distances metres, and speed inverse seconds.
+struct WeaponRecoil { float turn=3.f/57.29578f,back=.015f,speed=30.f; };
+struct SharedRecoil { float two_hand=.5f,cap=1.5f; };
+WeaponRecoil GetWeaponRecoil(const std::string& name);
+void SetWeaponRecoil(const std::string& name,WeaponRecoil recoil);
+void ResetWeaponRecoil(const std::string& name);
+SharedRecoil GetSharedRecoil();
+void SetSharedRecoil(SharedRecoil recoil);
 enum class Loader { Magazine, Tube, Single, Unsupported };
 enum class ReloadPhase { Ready, Removed, FreshMagazine, Seating, NeedsRack };
 enum class AmmoPresentation { Hidden, Inserted, Held };
@@ -60,9 +68,9 @@ struct WeaponProfile {
     // the way, it opens it as the eject does.
     bool sliding_barrel=false;
     float seating_seconds=.14f; // remaining travel after the grip opens on a captured item
-    // A shot's drawn kick at its height: radians turned muzzle-up about the shooting hand, and metres back.
-    // Half of it while braced with both hands.
-    float kick_turn=.045f,kick_back=.012f;
+    // A shot's drawn kick at its height: radians muzzle-up about the shooting hand, metres back, spring speed in 1/s.
+    // Defaults; session tuning and the shared two-hand multiplier are applied on each tick.
+    float kick_turn=3.f/57.29578f,kick_back=.015f,kick_speed=30.f;
     PistolGrasp pistol_grasp;
     SpasGrasp spas_grasp;
     P90Grasp p90_grasp;
@@ -175,6 +183,12 @@ struct WeaponFrame {
     LauncherState launcher;bool launcher_ready=false,launcher_hand=false,launcher_support=false;Pose launcher_shell;uint8_t launcher_sounds=0;
 };
 inline Pose DrawnAim(const WeaponFrame& weapon) {return Attach(weapon.aim,weapon.kick);}
+// A hand attached to the gun keeps its local pose as the drawn gun recoils.
+inline Pose DrawnAttachment(const WeaponFrame& weapon,const Pose& attached) {
+    auto inverse=Conjugate(weapon.aim.rotation);
+    return Attach(DrawnAim(weapon),{Multiply(inverse,attached.rotation),
+        Rotate(inverse,attached.position-weapon.aim.position),attached.valid});
+}
 // Called only by the game thread. Ammunition changes are committed to the guest in the same tick.
 WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking&,Ammunition& ammo);
 // The same, where the gun can take a suppressor: the hand takes it off and fits it, and `fit` or

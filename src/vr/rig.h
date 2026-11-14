@@ -64,6 +64,20 @@ inline ArmJoints SolveGraspArm(Vec3 shoulder,Vec3 wrist,Vec3 approach,float uppe
 inline Matrix RotationOnly(Matrix m) {
     Position(m,{});m.m[3]=m.m[7]=m.m[11]=0;m.m[15]=1;return m;
 }
+// Capture against the actual gun transform in the palette's model space. Applying the
+// same reference must reproduce the native wrist exactly, without a coordinate-system flip.
+inline bool CaptureWristGrasp(const Matrix& native_wrist,const Matrix& gun_model,Matrix& grasp) {
+    Matrix inverse;
+    if(!Inverse(RotationOnly(gun_model),inverse)) return false;
+    grasp=RotationOnly(Product(RotationOnly(native_wrist),inverse));return true;
+}
+// Place a wrist at the requested orientation with the wrist/knuckle midpoint on the grip.
+// The knuckle offset is in wrist space, so it must turn with the hand during recoil.
+inline Matrix WristOnPalm(Matrix orientation,const Matrix& knuckle_from_wrist,Vec3 palm) {
+    orientation=RotationOnly(orientation);
+    auto knuckle=Position(Product(knuckle_from_wrist,orientation));
+    Position(orientation,palm-knuckle*.5f);return orientation;
+}
 // The angle a rotation turns by about an axis, right-handed, from -pi to pi: its swing-twist split, so a bend about
 // any axis across this one adds nothing
 inline float TwistAbout(const Matrix& rotation,Vec3 axis) {
@@ -128,8 +142,10 @@ inline std::array<Matrix,15> PoseHandFingers(const std::array<Matrix,15>& refere
     const float shell[]={.95f,2.4f,3.15f};
     // A box held by its side: the fingers flat along it and hooked over its far edge, the thumb half closed.
     const float box[]={.30f,1.25f,1.80f};
+    // The free hand's fist: the fingers rolled in, their tips back against the palm.
+    const float fist[]={1.40f,2.95f,3.95f};
     const float* curled=shape==HandShape::Shell ? shell:shape==HandShape::Magazine ? magazine:shape==HandShape::Slide ? slide:
-        shape==HandShape::Box ? box:support;
+        shape==HandShape::Box ? box:shape==HandShape::Fist ? fist:support;
     closure=shape==HandShape::Relaxed ? 0.f:std::clamp(closure,0.f,1.f);
     for(int digit=0;digit<5;digit++) {
         Vec3 position=Position(reference[digit*3]);

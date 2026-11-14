@@ -1,4 +1,4 @@
-// Recomp settings in the game's own options menus: RECOMP SETTINGS, MOUSE AND KEYBOARD and CONTROLLER buttons under
+// Recomp settings in the game's own options menus: RECOMP SETTINGS, VR SETTINGS, MOUSE AND KEYBOARD and CONTROLLER under
 // the stock ones load the page again with the F10 panel's rows in their place. A row is two copies of a stock button
 // clip, its name and its value; the name's copy stands in for the script's button object, so the script moves the
 // focus and the cursor works. On the pause menu's options our buttons take the prompts' rows: the select prompt goes,
@@ -36,12 +36,14 @@ using flash::Text;
 namespace {
 
 constexpr uint32_t kHashTable = 0x2AC908;
-const char* const kCaptions[] = {"RECOMP SETTINGS", "MOUSE AND KEYBOARD", "CONTROLLER"};
-constexpr int kEntries = int(std::size(kCaptions));
+const char* const kCaptions[] = {"RECOMP SETTINGS", "VR SETTINGS", "MOUSE AND KEYBOARD", "CONTROLLER", "VR DEBUG"};
+constexpr int kEntries = app::rows::kControllerPage + 1;  // VR Debug is reached through VR Settings
 constexpr int kSlots = 8;
 constexpr int kDepth = 100;
 constexpr int kEscape = 0x1B;
 constexpr int kSettingsMode = 1;  // a page's mode: 0 our buttons, else the caption shown plus one
+constexpr int kVrMode = app::rows::kVrPage + 1;
+constexpr int kVrDebugMode = app::rows::kVrDebugPage + 1;
 constexpr int kPrompts = 2;
 
 // the selection bar, Main.ButtonSelector: its parts by depth; once shown it stops on frame 10, its data's frame 9
@@ -109,7 +111,7 @@ constexpr Host kHosts[] = {
       "InvertLookOff_Text", "Vibration", "VibrationOn_Text", "VibrationOff_Text", "SFXVolume", "Sound_Volume",
       "MusicVolume", "Music_Volume"},
      {1.4f, 343.55f, 443.55f, 168.35f},
-     // stage y 458 under the third button's bar (to 441), the screen ends at 480
+     // The four compact entries end at the old third entry; the prompts stay within the 480-high stage.
      {"_level4.Main.ConfirmPrompt", "_level4.Main.BackPrompt"}, {-16.0f, 164.0f}, 306.0f, false},
 };
 
@@ -125,7 +127,7 @@ Field g_fields[kFields];
 
 struct Page {
     const Host* host = nullptr;
-    int mode = -1;  // 0 the stock buttons and ours, 1 and 2 the rows of each caption
+    int mode = -1;  // 0 the stock buttons and ours, otherwise PageId + 1
     bool failed = false;
     uint32_t first = 0;  // our first clip
     uint32_t lead = 0;   // the stock clip ours keep their places from
@@ -203,7 +205,8 @@ void Follow(const Page& p) {
         G<float>(clip + flash::kClipY) = G<float>(p.lead + flash::kClipY) + y;
         std::memcpy(HostPtr(clip + flash::kClipColours), HostPtr(p.lead + flash::kClipColours), flash::kColoursSize);
     };
-    for (int i = 0; i < kEntries; i++) follow(p.entry[i], 0.0f, h.drop + h.pitch * float(i));
+    float entry_pitch = h.hint ? h.pitch * 2 / float(kEntries - 1) : h.pitch;
+    for (int i = 0; i < kEntries; i++) follow(p.entry[i], 0.0f, h.drop + entry_pitch * float(i));
     for (int i = 0; i < kPrompts; i++) follow(p.prompt[i], h.prompt_x[i], h.prompt_y);
     for (int i = 0; i < kSlots; i++) {
         follow(p.name[i], h.name_x, h.pitch * float(i));
@@ -242,6 +245,10 @@ bool Entries(X86Context& ctx, uint32_t root, uint32_t holder) {
         char name[16];
         std::snprintf(name, sizeof(name), "RC_E%d", i);
         if (!(p.entry[i] = Copy(ctx, holder, h.button, name, kDepth + i))) return false;
+        if (h.hint) {
+            G<float>(p.entry[i] + flash::kClipScaleX) = .8f;
+            G<float>(p.entry[i] + flash::kClipScaleY) = .8f;
+        }
         if (!Show(ctx, kEntry + i, p.entry[i], nullptr, app::Ui(kCaptions[i]).c_str())) return false;
     }
     if (!MovePrompts(ctx, holder)) return false;
@@ -261,8 +268,8 @@ bool Entries(X86Context& ctx, uint32_t root, uint32_t holder) {
     return true;
 }
 
-// every page shows a list of its categories first
-bool Grouped(int mode) { return mode != 0; }
+// Recomp, keyboard and controller show categories; VR Settings and its debug child show their rows directly.
+bool Grouped(int mode) { return mode != 0 && mode != kVrMode && mode != kVrDebugMode; }
 
 // a grouped page's categories, each a row
 bool Listing(const Page& p) { return Grouped(p.mode) && !g_group; }
@@ -280,7 +287,7 @@ void Fill(Page& p) {
         if (heading == listing && inside) p.rows.push_back(&list[i]);
     }
     bool defaults = !Grouped(p.mode) || listing;
-    if (p.mode > kSettingsMode && defaults) p.rows.push_back(nullptr);
+    if (p.mode > kSettingsMode && p.mode != kVrDebugMode && defaults) p.rows.push_back(nullptr);
     p.slots = std::min(p.slots, p.rows.size());
     p.top = 0;
 }
@@ -317,8 +324,9 @@ bool Rows(X86Context& ctx, uint32_t root, uint32_t holder, uint32_t menu) {
     for (size_t i = 0; i < p.slots; i++) {
         // a confirm on a button with no action is a back
         if (!Button(ctx, p.name[i], like)) return false;
-        // a category loads the page again, with its rows
-        bool set = Listing(p) ? Set(ctx, p.name[i], "actionSelectPage", String(ctx, h.page))
+        // A category or child-page link loads the host again with the requested rows.
+        bool opens = Listing(p) || (p.rows[i] && p.rows[i]->kind == app::rows::Kind::Page);
+        bool set = opens ? Set(ctx, p.name[i], "actionSelectPage", String(ctx, h.page))
                               : Set(ctx, p.name[i], "actionSelectFunction", nothing);
         if (!set) return false;
         if (i) Link(ctx, p.name[i - 1], p.name[i]);
@@ -339,7 +347,7 @@ std::string NameText(const Row* row) { return app::Ui(row ? row->label : "RESTOR
 std::string ValueText(const Page& p, size_t i) {
     const Row* row = p.rows[i];
     if ((p.capture == 1 || p.capture == 2) && p.bind == i) return app::Ui("PRESS A KEY");
-    if (!row || row->kind == app::rows::Kind::Heading) return " ";
+    if (!row || row->kind == app::rows::Kind::Heading || row->kind == app::rows::Kind::Subheading) return " ";
     std::string value = app::rows::Value(*row);
     // key names as they are
     if (row->kind == app::rows::Kind::Bind && value != "UNBOUND") return value;
@@ -474,6 +482,12 @@ void Build(X86Context& ctx, const Host& host, uint32_t root, uint32_t holder, ui
         back = g_group;
         g_group = nullptr;
         p.mode = g_last;
+    } else if (!p.mode && g_last == kVrDebugMode) {
+        p.mode = kVrMode;
+        size_t count;
+        const Row* list = app::rows::Page(app::rows::kVrPage, &count);
+        for (size_t i = 0; i < count; i++)
+            if (list[i].kind == app::rows::Kind::Page && list[i].id == app::rows::kVrDebugPage) back = &list[i];
     }
     p.failed = !(p.mode ? Rows(ctx, root, holder, menu) : Entries(ctx, root, holder));
     const char* shown = p.mode ? kCaptions[p.mode - 1] : "buttons";
@@ -535,10 +549,13 @@ void ApplyRowInput(size_t slot, uint32_t id, bool locked) {
     } else if (id == kInputConfirm && row && row->kind == app::rows::Kind::Heading) {
         g_group = row;
         g_next = p.mode;
-    } else if (id == kInputConfirm && row) {
+    } else if (id == kInputConfirm && row && row->kind == app::rows::Kind::Page) {
+        g_group = nullptr;
+        g_next = row->id + 1;
+    } else if (id == kInputConfirm && row && row->kind == app::rows::Kind::Bind) {
         p.capture = 1;
         p.bind = p.top + slot;
-    } else if (id == kInputConfirm) {
+    } else if (id == kInputConfirm && !row) {
         app::rows::Defaults(p.mode - 1);
     }
 }

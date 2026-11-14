@@ -10,6 +10,9 @@
 namespace vr {
 namespace {
 std::mutex weapon_lock;
+std::mutex recoil_lock;
+std::map<std::string,WeaponRecoil> weapon_recoil;
+SharedRecoil shared_recoil;
 std::atomic<bool> aim_smoothing{true};
 WeaponFrame published;
 RigReport rig_report;
@@ -53,6 +56,21 @@ Quat Turned(Quat q,Vec3 axis,float angle) {
 }
 void SetAimSmoothing(bool on) {aim_smoothing=on;}
 bool AimSmoothing() {return aim_smoothing;}
+WeaponRecoil GetWeaponRecoil(const std::string& name) {
+    std::lock_guard guard(recoil_lock);
+    auto found=weapon_recoil.find(name);
+    if(found!=weapon_recoil.end()) return found->second;
+    auto profile=Profile(name);
+    return weapon_recoil.emplace(name,WeaponRecoil{profile.kick_turn,profile.kick_back,profile.kick_speed}).first->second;
+}
+void SetWeaponRecoil(const std::string& name,WeaponRecoil recoil) {
+    std::lock_guard guard(recoil_lock);weapon_recoil[name]=recoil;
+}
+void ResetWeaponRecoil(const std::string& name) {
+    std::lock_guard guard(recoil_lock);weapon_recoil.erase(name);
+}
+SharedRecoil GetSharedRecoil() {std::lock_guard guard(recoil_lock);return shared_recoil;}
+void SetSharedRecoil(SharedRecoil recoil) {std::lock_guard guard(recoil_lock);shared_recoil=recoil;}
 bool ManualReloadEnabled() {
     static bool enabled=[] {auto* v=std::getenv("BLACK_VR_MANUAL_RELOAD");return !v || std::string(v)!="0";}();
     return enabled;
@@ -73,12 +91,14 @@ WeaponProfile Profile(const std::string& name) {
     if(code=="RPG" || code=="GRL") {
         p.loader=Loader::Single;p.muzzle={0,.04f,-.65f};p.magazine={0,.04f,-.50f};p.mechanism={0,.04f,-.30f};
     }
-    // Kicks: pistols and the revolver short and sharp, shotguns and launchers hardest, the sniper rifle between.
-    if(p.pistol || code=="MGN") {p.kick_turn=.07f;p.kick_back=.015f;}
-    if(code=="MGN") p.kick_turn=.10f;
-    if(p.loader==Loader::Tube) {p.kick_turn=.16f;p.kick_back=.04f;}
-    if(p.loader==Loader::Single) {p.kick_turn=.12f;p.kick_back=.03f;}
-    if(code=="SNR") {p.kick_turn=.10f;p.kick_back=.03f;p.bolt_action=true;}
+    // Most guns kick a little harder; shotguns carry a larger kick for longer. The pump is the heaviest.
+    // Keep the other guns' sharp spring (30); a shot's peak is independent of its speed.
+    if(p.pistol || code=="MGN") {p.kick_turn=4.75f/57.29578f;p.kick_back=.018f;}
+    if(code=="MGN") p.kick_turn=6.75f/57.29578f;
+    if(p.loader==Loader::Tube) {p.kick_turn=12.f/57.29578f;p.kick_back=.08f;p.kick_speed=18.f;}
+    if(code=="RM1") {p.kick_turn=14.f/57.29578f;p.kick_back=.09f;p.kick_speed=14.f;}
+    if(p.loader==Loader::Single) {p.kick_turn=8.f/57.29578f;p.kick_back=.035f;}
+    if(code=="SNR") {p.kick_turn=6.75f/57.29578f;p.kick_back=.035f;p.bolt_action=true;}
     // The sniper rifle's scope, measured from its first-person mesh (tools/vr-preview/mesh.py): its axis 6.2 cm
     // above the bore, the eyepiece's rear face 76.5 cm and the objective 50 cm behind the muzzle.
     if(code=="SNR") {p.scope=true;p.eyepiece={0,.062f,.765f};p.objective={0,.062f,.50f};p.eyepiece_radius=.018f;}
@@ -93,9 +113,9 @@ WeaponProfile Profile(const std::string& name) {
     // Gun strikes. The game's hit gathers what lies within 0.5 m of its point and damages within 1.5 m, so one point
     // per kind of gun does: a long gun's butt 20 cm behind the shooting hand and 6 cm above it, on the stock's line
     // (four long guns' rear ends lie 16 to 26 cm behind the hand in their meshes, tools/vr-preview/mesh.py), leading
-    // backwards along the bore; a pistol's or the revolver's grip 6 cm below the hand, leading downwards. Launchers
-    // don't strike.
-    if(p.loader!=Loader::Single) {
+    // backwards along the bore, as the launchers' rear ends do; a pistol's or the revolver's grip 6 cm below the hand,
+    // leading downwards.
+    {
         bool grip=p.pistol || code=="MGN";
         p.strikes=true;p.strike_from_palm=grip ? Vec3{0,-.06f,.02f}:Vec3{0,.06f,.20f};
         p.strike_face=grip ? Vec3{0,-1,0}:Vec3{0,0,1};
@@ -333,9 +353,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     struct Drop {float age=-1;Pose pose;Vec3 velocity,spin;};
     static Drop drop;
     static double previous_time=0;
-    // The drawn kick: a critically damped spring, struck by each shot so that it peaks at 1 a thirtieth of a
-    // second later and settles within a fifth.
-    constexpr float kKickRate=30.f;
+    // The drawn kick: a critically damped spring. Each isolated shot peaks at 1 after 1/speed seconds.
     static float kick=0,kick_rate=0;
     // The smoothed turning: the gun's rotation filtered with a cutoff that rises with its filtered turning speed,
     // measured from the unfiltered rotation of the tick before.
@@ -387,10 +405,13 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         launcher={};if(ammo.launcher==0) launcher.shell=LauncherShell::None;
     }
     if(launched && launcher.shell==LauncherShell::Live) launcher.shell=LauncherShell::Spent;
+    const auto recoil=GetWeaponRecoil(name);
+    const auto shared=GetSharedRecoil();
+    frame.profile.kick_turn=recoil.turn;frame.profile.kick_back=recoil.back;frame.profile.kick_speed=recoil.speed;
     {
-        float decay=std::exp(-kKickRate*dt),carry=(kick_rate+kKickRate*kick)*dt;
-        kick=(kick+carry)*decay;kick_rate=(kick_rate-kKickRate*carry)*decay;
-        if(fired || launched) kick_rate+=kKickRate*2.7182818f;
+        float decay=std::exp(-recoil.speed*dt),carry=(kick_rate+recoil.speed*kick)*dt;
+        kick=(kick+carry)*decay;kick_rate=(kick_rate-recoil.speed*carry)*decay;
+        if(fired || launched) kick_rate+=recoil.speed*2.7182818f;
     }
     // Every weapon without a hand-authored grasp registers its palms from the native rig, whatever
     // its loading; rig-seated sockets and rails also take their seat and action from it.
@@ -506,7 +527,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             LOGR("VR gun strike missed: %.1f m/s, at best %.0f degrees off its face",miss.speed,miss.degrees);
         frame.gun_strike=gun_strike;frame.gun_strikes=gun_strike_count;
         frame.punch=punch;frame.punches=punch_count;
-        float target=frame.left_shape==HandShape::Relaxed ? 0.f:1.f;
+        // A free hand closes as far as its grip is squeezed, into a fist; one holding something closes on it.
+        float target=frame.left_shape==HandShape::Relaxed ? std::clamp(fist.squeeze,0.f,1.f):1.f;
         if(tracking.active && tracking.focused) frame.hand_closure+=(target-frame.hand_closure)*std::min(1.f,dt*20.f);
         // A breech swings open from the eject until it is loaded. One with an action then follows the
         // hand closing it, and one without swings shut by itself.
@@ -519,7 +541,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         }
         {
             const auto& profile=frame.profile;
-            float strength=std::min(kick,1.5f)*(frame.two_handed ? .5f:1.f),turn=profile.kick_turn*strength;
+            float strength=std::min(kick,shared.cap)*(frame.two_handed ? shared.two_hand:1.f),turn=profile.kick_turn*strength;
             Quat up{std::sin(turn*.5f),0,0,std::cos(turn*.5f)};
             Vec3 pivot=profile.registered ? profile.rear_palm:Vec3{};
             frame.kick={up,pivot-Rotate(up,pivot)+Vec3{0,0,profile.kick_back*strength},true};
