@@ -107,6 +107,7 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
     - A model names its textures (model+0x4C, model+0x50 of them), and a material's +4 is its texture's number in that list. The fix-up looks the names up among the textures the level has registered (sub_001FBCE0). So afterwards each material is given the copied texture with that name, which a texture carries at +0x44.
     - Measured in the preview: 236 KB with Tom's one texture, copied in 2 to 11 ms, with 6 MB of the 64 MB still free in level 5. With the copy held, a checkpoint restart reloaded the level, and quitting level 5 for a new game loaded and ran level 1.
   - **The model.** Tom's model has 25 bones, 3 parts and 3 materials of 0x1C bytes. Its space is Y up, +Z forward and +X to his left, in metres, with the feet at 0 and the top of the head at 1.80.
+  - **Turning it off.** PLAYER BODY in VR SETTINGS (`vr_player_body`, saved, on by default) off skips the body's draw. Tom's model is copied when the body is first shown, so with it off from the start the copy never happens.
   - **Drawing it.** It is queued after the first-person draw (sub_001D25D0), the way the actors' draw queues a skinned part (sub_001C6150, sub_001C5B40).
     - Each skinned material (types 5 to 7) takes the palette, the bone remap, the inverse binds (model+0x54), 1.0 and the bone count.
     - Each part in the closest detail's mask ([model+0x48]+0x68) goes on its draw list (sub_0015A820, ecx the list, edx the world matrix, esi the material) with the player's lighting block (player+0x2C8).

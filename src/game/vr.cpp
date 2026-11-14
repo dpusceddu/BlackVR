@@ -11,6 +11,7 @@
 #include "game/layout.h"
 #include "xdk/d3d8.h"
 #include "core/log.h"
+#include "common/options.h"
 #include "kernel/disc.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
@@ -1592,6 +1593,7 @@ static uint32_t VrLoadTomModel(X86Context& ctx) {
     return model;
 }
 static void VrDrawBody(X86Context& ctx,uint32_t player) {
+    if(!Opt().vr_player_body) return; // VR SETTINGS: PLAYER BODY off; Tom's model is copied when it is first shown
     uint32_t actors=R32(kActors),model=VrLoadTomModel(ctx);
     if(!model && actors) model=R32(actors+kActorModels+kTomModel*kActorModelSize);
     if(!model) return;

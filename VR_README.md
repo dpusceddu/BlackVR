@@ -156,6 +156,7 @@ Options → RECOMP SETTINGS → **VR SETTINGS**, in the pause menu, the main men
 | --- | --- |
 | AIM DOT | Off by default. On, a dot floats 12 m ahead of the gun as an aim guide. It isn't a predicted hit |
 | RELOAD HINTS | On by default. If you stay on a step of a physical reload for 5 seconds, the next thing to do is written below the view, such as TAKE A MAGAZINE FROM YOUR LEFT HIP. With an empty gun, the 5 seconds start when you pull the trigger. Off, no hints are shown |
+| PLAYER BODY | On by default. On, you see a body below the first-person arms when you look down. Off, only the arms are drawn |
 
 ## VR debug
 
@@ -182,7 +183,7 @@ Options → RECOMP SETTINGS → **VR DEBUG**, in the pause menu, the main menu o
 
 ## Your body
 
-Look down and you see a body below the first-person arms, in every level. It crouches with your head. If your headset sends body tracking, it turns and leans with your chest. Otherwise it follows your head, turning whenever you look aside. Its legs step as you move with the stick, and with body tracking also as you walk in the room. None of this has been tried in a headset yet.
+Look down and you see a body below the first-person arms, in every level. It crouches with your head. If your headset sends body tracking, it turns and leans with your chest. Otherwise it follows your head, turning whenever you look aside. Its legs step as you move with the stick, and with body tracking also as you walk in the room. PLAYER BODY in VR SETTINGS turns it off. None of this has been tried in a headset yet.
 
 ## Known limitations
 

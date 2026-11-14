@@ -53,6 +53,7 @@ struct Options {
     bool menu_animations = true;  // off: menu pages and the pause menu change without sliding in and out
     bool vr_aim_dot = false;  // the aim guide dot 12 m ahead of the gun in VR; off, the gun's own sights
     bool vr_reload_hints = true;  // the next reload step written below the view in VR, once it has lasted 5 s
+    bool vr_player_body = true;  // the body seen below the first-person arms in VR
     std::map<std::string, std::string> keys;  // action id to key names, absent is the default
 };
 Options& Opt();

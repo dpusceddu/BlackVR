@@ -268,7 +268,7 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kGyroCalibrate, kColourBlind, kSensitivityVertical, kAimHorizontal, kAimVertical, kInvertMouseX,
              kControllerVertical, kPadAimHorizontal, kPadAimVertical, kInvertPadX, kTextureReplacement,
              kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing, kDebugFlourishes,
-             kVrAimDot, kVrReloadHints, kDebugBodyTracking };
+             kVrAimDot, kVrReloadHints, kDebugBodyTracking, kVrPlayerBody };
 
 using rows::Kind;
 using rows::Row;
@@ -307,6 +307,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Heading, -1, "VR SETTINGS"},
     {Kind::Value, kVrAimDot, "AIM DOT"},
     {Kind::Value, kVrReloadHints, "RELOAD HINTS"},
+    {Kind::Value, kVrPlayerBody, "PLAYER BODY"},
     {Kind::Heading, -1, "VR DEBUG"},
     {Kind::Value, kDebugGun, "GIVE GUN"},
     {Kind::Value, kDebugSuppressor, "SUPPRESSOR"},
@@ -381,6 +382,7 @@ bool* ToggleFlag(Settings& s, int id) {
         case kAimAssist: return &o.aim_assist;
         case kVrAimDot: return &o.vr_aim_dot;
         case kVrReloadHints: return &o.vr_reload_hints;
+        case kVrPlayerBody: return &o.vr_player_body;
         default: return nullptr;
     }
 }
