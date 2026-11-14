@@ -181,12 +181,20 @@ inline Matrix BodyWorld(Vec3 left,Vec3 forward,float scale,Vec3 origin) {
     for(int r=0;r<3;r++) {m.m[r*4]=axes[r].x;m.m[r*4+1]=axes[r].y;m.m[r*4+2]=axes[r].z;}
     Position(m,origin);return m;
 }
+// The point the head turns about, at the top of the neck: 7.5 cm below the eyes and 8 cm behind them, in the head's
+// own axes, a common neck model for headsets. Looking down 60 degrees lowers the eyes about 10 cm and leaves it put.
+constexpr float kEyesAboveNeck=.075f,kEyesAheadOfNeck=.08f;
+inline Vec3 HeadNeck(const Matrix& head) {
+    const Vec3 up=Normalized(Vec3{head.m[4],head.m[5],head.m[6]},{0,1,0}),forward=Normalized(Vec3{head.m[8],head.m[9],head.m[10]},{0,0,1});
+    return Position(head)-up*kEyesAboveNeck-forward*kEyesAheadOfNeck;
+}
 // The body's world matrix for a head's world matrix, whose rows are its left, up and forward (the game's world is
 // Y up), and the height of the player's feet. The model is scaled so that its shoulders stand where a head at
 // `standing_eye` above the feet puts them. `own_eye` is how high the player's own head stands above the feet (the
 // game's floor is on the real floor, so a shorter player's head is lower than the game's); a head lower than that
 // drops the torso by the difference (`drop`, in the model's metres), so a player of any height stands the body
-// upright. The body turns with the head's yaw, taken from the top of the head when it looks almost straight down
+// upright. The body hangs from the neck (`HeadNeck`), not the eyes, so looking down, which lowers the eyes, doesn't
+// crouch it. The body turns with the head's yaw, taken from the top of the head when it looks almost straight down
 // or up.
 inline BodyPlacement PlaceBody(const BodyRig& rig,const Matrix& head,float feet,float standing_eye,float own_eye=0) {
     BodyPlacement placement;
@@ -199,7 +207,7 @@ inline BodyPlacement PlaceBody(const BodyRig& rig,const Matrix& head,float feet,
     }
     forward=Normalized(forward);
     Vec3 left=Cross(up,forward);
-    Vec3 shoulders=Position(head)-up*kShoulderBelowEyes-forward*kShoulderBehindEyes;
+    Vec3 shoulders=HeadNeck(head)-up*(kShoulderBelowEyes-kEyesAboveNeck)-forward*(kShoulderBehindEyes-kEyesAheadOfNeck);
     Vec3 rest=rig.Shoulders();
     if(rest.y<.5f) return placement;
     float scale=(standing_eye-kShoulderBelowEyes)/rest.y;

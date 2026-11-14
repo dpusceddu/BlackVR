@@ -100,6 +100,22 @@ static void CheckPlayerBody() {
     head.m[13]=11.15f;
     place=vr::PlaceBody(rig,head,10,1.65f,1.55f);
     Require(std::fabs(place.drop*place.world.m[5]-.4f)<1e-3f,"and crouching 40 cm drops it by as much");
+    // That player looking 60 degrees down: the eyes turn down about the neck, which stays where it was.
+    {
+        const float pitch=1.0471976f;
+        const vr::Vec3 neck=vr::Vec3{2,11.55f,3}-vr::Vec3{vr::kEyesAheadOfNeck,vr::kEyesAboveNeck,0};
+        const vr::Vec3 up{std::sin(pitch),std::cos(pitch),0},ahead{std::cos(pitch),-std::sin(pitch),0};
+        const vr::Vec3 eyes=neck+up*vr::kEyesAboveNeck+ahead*vr::kEyesAheadOfNeck;
+        Require(eyes.y<11.55f-.09f,"looking 60 degrees down lowers the eyes about 10 cm");
+        vr::Matrix down=vr::Matrix::Identity();
+        down.m={0,0,-1,0, up.x,up.y,up.z,0, ahead.x,ahead.y,ahead.z,0, eyes.x,eyes.y,eyes.z,1};
+        head.m[13]=11.55f;
+        auto level=vr::PlaceBody(rig,head,10,1.65f,1.55f);
+        place=vr::PlaceBody(rig,down,10,1.65f,1.55f);
+        float most=0;for(int i=0;i<16;i++) most=std::max(most,std::fabs(place.world.m[i]-level.world.m[i]));
+        Require(place.valid && place.drop<1e-3f && most<1e-3f,
+                "looking down leaves the body standing where it stood");
+    }
     // Looking straight down, the top of the head points forward and gives the yaw.
     head.m={0,0,-1,0, 1,0,0,0, 0,-1,0,0, 2,11.65f,3,1};
     place=vr::PlaceBody(rig,head,10,1.65f);
