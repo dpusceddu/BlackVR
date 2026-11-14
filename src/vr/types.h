@@ -73,6 +73,9 @@ void PublishTracking(const Tracking& value);
 // game says so each tick; until it has, -1, the tracker isn't started.
 void WantBodyTracking(bool on);
 int BodyTrackingWanted();
+// The body tracking quality the game asks for (VR SETTINGS: BODY TRACKING QUALITY): 1 high, 0 low, -1 not said yet.
+void WantHighFidelityBody(bool high);
+int HighFidelityBodyWanted();
 void RequestHaptic(int hand, float amplitude, float seconds);
 struct Scene {
     bool gameplay=false;

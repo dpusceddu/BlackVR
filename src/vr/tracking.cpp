@@ -15,6 +15,9 @@ Vec3 origin; float crouch_view=0; bool head_reset=false; ScopeView scope; OpenSi
 std::atomic<int> body_wanted{-1};
 void WantBodyTracking(bool on) {body_wanted=on ? 1:0;}
 int BodyTrackingWanted() {return body_wanted;}
+std::atomic<int> high_fidelity_wanted{-1};
+void WantHighFidelityBody(bool high) {high_fidelity_wanted=high ? 1:0;}
+int HighFidelityBodyWanted() {return high_fidelity_wanted;}
 Tracking ReadTracking() { std::lock_guard guard(lock); return current; }
 Tracking ReadGameTracking() {std::lock_guard guard(lock);return game_tracking;}
 Tracking LatchGameTracking() {std::lock_guard guard(lock);game_tracking=current;return game_tracking;}

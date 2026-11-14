@@ -1288,6 +1288,7 @@ std::string debug::Smoothing(int step) {
 
 void VrTick(X86Context& ctx) {
     vr::WantBodyTracking(Opt().vr_player_body);
+    vr::WantHighFidelityBody(Opt().vr_body_high_fidelity);
     uint32_t world=R32(kWorld),player=world ? world+kWorldPlayer : 0;
     uint32_t state=world ? R32(world+0x5AE0) : 0;
     bool playing=world && state==0x1C && R32(player+0xC4)==2;

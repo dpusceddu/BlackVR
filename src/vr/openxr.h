@@ -111,5 +111,11 @@ private:
     PFN_xrCreateBodyTrackerFB create_body_tracker_=nullptr;
     PFN_xrDestroyBodyTrackerFB destroy_body_tracker_=nullptr;
     PFN_xrLocateBodyJointsFB locate_body_joints_=nullptr;
+    // Its quality, when the runtime also offers XR_META_body_tracking_fidelity: the fidelity last requested of the
+    // tracker (-1 none yet), and the one it last reported.
+    bool fidelity_offered_=false;
+    int fidelity_requested_=-1, fidelity_reported_=-1;
+    uint32_t fidelity_changes_=0;
+    PFN_xrRequestBodyTrackingFidelityMETA request_body_fidelity_=nullptr;
 };
 } // namespace vr

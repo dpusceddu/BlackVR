@@ -268,7 +268,7 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kGyroCalibrate, kColourBlind, kSensitivityVertical, kAimHorizontal, kAimVertical, kInvertMouseX,
              kControllerVertical, kPadAimHorizontal, kPadAimVertical, kInvertPadX, kTextureReplacement,
              kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing, kDebugFlourishes,
-             kVrAimDot, kVrReloadHints, kDebugBodyTracking, kVrPlayerBody };
+             kVrAimDot, kVrReloadHints, kDebugBodyTracking, kVrPlayerBody, kVrBodyQuality };
 
 using rows::Kind;
 using rows::Row;
@@ -308,6 +308,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kVrAimDot, "AIM DOT"},
     {Kind::Value, kVrReloadHints, "RELOAD HINTS"},
     {Kind::Value, kVrPlayerBody, "PLAYER BODY"},
+    {Kind::Value, kVrBodyQuality, "BODY TRACKING QUALITY"},
     {Kind::Heading, -1, "VR DEBUG"},
     {Kind::Value, kDebugGun, "GIVE GUN"},
     {Kind::Value, kDebugSuppressor, "SUPPRESSOR"},
@@ -383,6 +384,7 @@ bool* ToggleFlag(Settings& s, int id) {
         case kVrAimDot: return &o.vr_aim_dot;
         case kVrReloadHints: return &o.vr_reload_hints;
         case kVrPlayerBody: return &o.vr_player_body;
+        case kVrBodyQuality: return &o.vr_body_high_fidelity;
         default: return nullptr;
     }
 }
@@ -680,7 +682,7 @@ std::string RowText(int id, int step, Settings& s = Get()) {
     char text[64] = "";
     if (bool* on = ToggleFlag(s, id)) {
         Flip(*on, step);
-        std::snprintf(text, sizeof(text), "%s", OnOff(*on));
+        std::snprintf(text, sizeof(text), "%s", id == kVrBodyQuality ? (*on ? "HIGH" : "LOW") : OnOff(*on));
     } else if (!StepDisplayRow(id, step, s, text) && !StepGraphicsRow(id, step, s, text)) {
         StepInputRow(id, step, text);
     }
