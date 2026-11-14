@@ -1,0 +1,33 @@
+# The Linux release's build environment (tools/build-linux.sh): Ubuntu 24.04, so the release runs where glibc is 2.39
+# or newer, with the OpenXR loader and shaderc the Windows release has, built from source. The release brings no
+# compiler: the first start uses the player's clang and lld.
+FROM docker.io/library/ubuntu:24.04
+ARG OPENXR_TAG=release-1.1.65
+ARG SHADERC_TAG=v2026.1
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        ca-certificates curl xz-utils git cmake ninja-build pkg-config python3 clang lld binutils file \
+        libvulkan-dev libstdc++-13-dev \
+        libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+        libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev libgl-dev libdrm-dev libgbm-dev \
+        libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev libdbus-1-dev libdecor-0-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN git clone -q --depth 1 --branch $OPENXR_TAG https://github.com/KhronosGroup/OpenXR-SDK.git /tmp/openxr \
+    && cmake -S /tmp/openxr -B /tmp/openxr/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF \
+        -DBUILD_API_LAYERS=OFF -DDYNAMIC_LOADER=ON -DCMAKE_INSTALL_PREFIX=/usr/local \
+    && cmake --build /tmp/openxr/build && cmake --install /tmp/openxr/build \
+    && mkdir -p /usr/local/share/licenses && cp /tmp/openxr/LICENSE /usr/local/share/licenses/openxr-loader.txt \
+    && rm -rf /tmp/openxr
+RUN git clone -q --depth 1 --branch $SHADERC_TAG https://github.com/google/shaderc.git /tmp/shaderc \
+    && cd /tmp/shaderc && python3 utils/git-sync-deps \
+    && cmake -S /tmp/shaderc -B /tmp/shaderc/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHADERC_SKIP_TESTS=ON \
+        -DSHADERC_SKIP_EXAMPLES=ON -DSHADERC_SKIP_COPYRIGHT_CHECK=ON -DSHADERC_ENABLE_WERROR_COMPILE=OFF \
+        -DSPIRV_SKIP_EXECUTABLES=ON -DSPIRV_SKIP_TESTS=ON -DENABLE_GLSLANG_BINARIES=OFF \
+        -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+    && cmake --build /tmp/shaderc/build --target shaderc_combined \
+    && cp /tmp/shaderc/build/libshaderc/libshaderc_combined.a /usr/local/lib/ \
+    && cp -r /tmp/shaderc/libshaderc/include/shaderc /usr/local/include/ \
+    && cp /tmp/shaderc/LICENSE /usr/local/share/licenses/shaderc.txt \
+    && cp /tmp/shaderc/third_party/glslang/LICENSE.txt /usr/local/share/licenses/glslang.txt \
+    && cp /tmp/shaderc/third_party/spirv-tools/LICENSE /usr/local/share/licenses/SPIRV-Tools.txt \
+    && cp /tmp/shaderc/third_party/spirv-headers/LICENSE /usr/local/share/licenses/SPIRV-Headers.txt \
+    && rm -rf /tmp/shaderc

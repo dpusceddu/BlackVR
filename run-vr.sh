@@ -24,8 +24,11 @@ done
 if [[ -z "${XR_RUNTIME_JSON:-}" && -S "$XDG_RUNTIME_DIR/wivrn/comp_ipc" && -f /usr/share/openxr/1/openxr_wivrn.json ]]; then
     export XR_RUNTIME_JSON=/usr/share/openxr/1/openxr_wivrn.json
 fi
-if [[ ! -x ./out/build/release/black ]]; then
-    echo 'Build first: cmake --preset release && cmake --build --preset release -j2' >&2
+# a release has the game beside this script, a build from source under out/
+game=./black
+[[ -x $game ]] || game=./out/build/release/black
+if [[ ! -x $game ]]; then
+    echo 'Build first: ./build.sh' >&2
     exit 1
 fi
 if command -v flock >/dev/null 2>&1; then
@@ -38,6 +41,6 @@ if command -v flock >/dev/null 2>&1; then
     fi
 fi
 if [[ "${BLACK_VR_GAMEMODE:-1}" != 0 ]] && command -v gamemoderun >/dev/null 2>&1; then
-    exec gamemoderun ./out/build/release/black "$@"
+    exec gamemoderun "$game" "$@"
 fi
-exec ./out/build/release/black "$@"
+exec "$game" "$@"
