@@ -1663,15 +1663,25 @@ static void VrDrawBody(X86Context& ctx,uint32_t player) {
     const bool tracked_body=placement.valid;
     // Following the head, the body stands upright with the player's own head height above the game's floor, which
     // vr/tracking.cpp puts on the real floor; a head below 1.45 m keeps the game's 1.45 m, as that does.
+    // The player's own standing height is taken from the highest the neck has stood above the floor: the eyes' highest
+    // (`own`) also counts looking up, which raises the eyes, and in the headset crept 4 cm over a minute. It starts
+    // again when the eyes' highest does, on recentring.
+    static float standing_neck=-1,last_own=0;
+    if(own<last_own-.01f) standing_neck=-1;
+    last_own=own;
+    if(tracking.eye_height>0)
+        standing_neck=std::max(standing_neck,tracking.eye_height-(vr::Position(head).y-vr::HeadNeck(head).y));
+    const float own_eye=standing_neck>0 ? standing_neck+vr::kEyesAboveNeck:own;
     if(!placement.valid) {
-        placement=vr::PlaceBody(rig,head,feet,kStandingHeight,std::clamp(own,1.45f,2.05f));
+        placement=vr::PlaceBody(rig,head,feet,kStandingHeight,std::clamp(own_eye,1.45f,2.05f));
         // How high the head-following body stands, whenever the torso's drop changes by 5 cm, the first 16 times.
         static int height_logs=0;static float logged_drop=-1;
         float down=placement.drop*placement.world.m[5];
         if(placement.valid && height_logs<16 && std::fabs(down-logged_drop)>.05f) {
             height_logs++;logged_drop=down;
-            LOGR("VR body: following the head, own standing eye height %.2f m, eyes %.2f m and neck %.2f m above the feet, torso %.0f cm down",
-                 own,vr::Position(head).y-feet,vr::HeadNeck(head).y-feet,down*100);
+            float pitch=std::asin(std::clamp(vr::Normalized(vr::Vec3{head.m[8],head.m[9],head.m[10]}).y,-1.f,1.f))*57.29578f;
+            LOGR("VR body: following the head, standing eye height %.2f m (eyes' highest %.2f), eyes %.2f m and neck %.2f m above the feet, pitch %.0f degrees, torso %.0f cm down",
+                 own_eye,own,vr::Position(head).y-feet,vr::HeadNeck(head).y-feet,pitch,down*100);
         }
     }
     if(!placement.valid) return;

@@ -116,6 +116,12 @@ static void CheckPlayerBody() {
         Require(place.valid && place.drop<1e-3f && most<1e-3f,
                 "looking down leaves the body standing where it stood");
     }
+    // Lowered 4 cm, a slight bend, the body stands; 8 cm, it catches up; 20 cm, it follows exactly.
+    for(auto [lower,expected]:{std::pair{.04f,0.f},{.08f,.06f},{.2f,.2f}}) {
+        head.m[13]=11.55f-lower;
+        place=vr::PlaceBody(rig,head,10,1.65f,1.55f);
+        Require(std::fabs(place.drop*place.world.m[5]-expected)<1e-3f,"a head a little lower than standing crouches past kCrouchSlack");
+    }
     // Looking straight down, the top of the head points forward and gives the yaw.
     head.m={0,0,-1,0, 1,0,0,0, 0,-1,0,0, 2,11.65f,3,1};
     place=vr::PlaceBody(rig,head,10,1.65f);

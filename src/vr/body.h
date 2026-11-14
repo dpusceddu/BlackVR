@@ -181,9 +181,18 @@ inline Matrix BodyWorld(Vec3 left,Vec3 forward,float scale,Vec3 origin) {
     for(int r=0;r<3;r++) {m.m[r*4]=axes[r].x;m.m[r*4+1]=axes[r].y;m.m[r*4+2]=axes[r].z;}
     Position(m,origin);return m;
 }
-// The point the head turns about, at the top of the neck: 7.5 cm below the eyes and 8 cm behind them, in the head's
-// own axes, a common neck model for headsets. Looking down 60 degrees lowers the eyes about 10 cm and leaves it put.
-constexpr float kEyesAboveNeck=.075f,kEyesAheadOfNeck=.08f;
+// The point the head turns about, in the neck: 10 cm below the eyes and 8 cm behind them, in the head's own axes.
+// Looking far down bends the neck as well as the head, so this sits lower than the 7.5 cm of headsets' usual neck
+// model, which in the headset left the neck 5 cm lower looking about 65 degrees down, where the eyes were 13 cm
+// lower. Looking 60 degrees down lowers the eyes 12 cm and leaves this point put.
+constexpr float kEyesAboveNeck=.1f,kEyesAheadOfNeck=.08f;
+// How far the neck may sit below its standing height before the body crouches: a slight bend, or what the neck
+// model misses, stays standing. Below that the body catches up, following the neck exactly from twice as far down.
+constexpr float kCrouchSlack=.05f;
+inline float CrouchFor(float lowered) {
+    if(lowered<=kCrouchSlack) return 0;
+    return lowered<2*kCrouchSlack ? 2*(lowered-kCrouchSlack):lowered;
+}
 inline Vec3 HeadNeck(const Matrix& head) {
     const Vec3 up=Normalized(Vec3{head.m[4],head.m[5],head.m[6]},{0,1,0}),forward=Normalized(Vec3{head.m[8],head.m[9],head.m[10]},{0,0,1});
     return Position(head)-up*kEyesAboveNeck-forward*kEyesAheadOfNeck;
@@ -192,9 +201,9 @@ inline Vec3 HeadNeck(const Matrix& head) {
 // Y up), and the height of the player's feet. The model is scaled so that its shoulders stand where a head at
 // `standing_eye` above the feet puts them. `own_eye` is how high the player's own head stands above the feet (the
 // game's floor is on the real floor, so a shorter player's head is lower than the game's); a head lower than that
-// drops the torso by the difference (`drop`, in the model's metres), so a player of any height stands the body
-// upright. The body hangs from the neck (`HeadNeck`), not the eyes, so looking down, which lowers the eyes, doesn't
-// crouch it. The body turns with the head's yaw, taken from the top of the head when it looks almost straight down
+// drops the torso by the difference (`drop`, in the model's metres, past kCrouchSlack), so a player of any height
+// stands the body upright. The body hangs from the neck (`HeadNeck`), not the eyes, so looking down, which lowers
+// the eyes, doesn't crouch it. The body turns with the head's yaw, taken from the top of the head when it looks almost straight down
 // or up.
 inline BodyPlacement PlaceBody(const BodyRig& rig,const Matrix& head,float feet,float standing_eye,float own_eye=0) {
     BodyPlacement placement;
@@ -207,12 +216,15 @@ inline BodyPlacement PlaceBody(const BodyRig& rig,const Matrix& head,float feet,
     }
     forward=Normalized(forward);
     Vec3 left=Cross(up,forward);
-    Vec3 shoulders=HeadNeck(head)-up*(kShoulderBelowEyes-kEyesAboveNeck)-forward*(kShoulderBehindEyes-kEyesAheadOfNeck);
+    const Vec3 neck=HeadNeck(head);
+    Vec3 shoulders=neck-up*(kShoulderBelowEyes-kEyesAboveNeck)-forward*(kShoulderBehindEyes-kEyesAheadOfNeck);
     Vec3 rest=rig.Shoulders();
     if(rest.y<.5f) return placement;
     float scale=(standing_eye-kShoulderBelowEyes)/rest.y;
     if(own_eye<=0) own_eye=standing_eye;
-    placement.drop=std::clamp(rest.y-(shoulders.y+standing_eye-own_eye-feet)/scale,0.f,BodyLowestDrop(rig));
+    // How far the neck is below where it stands with the player upright, in the world's metres.
+    float lowered=own_eye-kEyesAboveNeck-(neck.y-feet);
+    placement.drop=std::clamp(CrouchFor(lowered)/scale,0.f,BodyLowestDrop(rig));
     Vec3 origin=shoulders-left*(rest.x*scale)-forward*(rest.z*scale);origin.y=feet;
     placement.world=BodyWorld(left,forward,scale,origin);
     placement.valid=true;return placement;
