@@ -1168,15 +1168,17 @@ static void CheckLauncherReload() {
     for(float m=.01f;m<=.12f;m+=.01f) {left.grip=on_gun(palm+vr::Vec3{0,0,-m});pushed=tick();}
     Require(pushed.two_handed && pushed.launcher.open==0 && !pushed.launcher.opened && pushed.launcher_ready,
         "loaded, its barrel is locked: the hands moving apart don't open it");
-    left.grip=on_gun(palm);tick();
+    // Still 12 cm apart, it fires: the drift while it was locked doesn't open it.
     ammo.launcher=0; // the game fires the shell it was given
     auto fired=tick();
     Require(fired.launcher.shell==vr::LauncherShell::Spent && !fired.launcher_ready && ammo.launcher==0,"fired, it holds a spent case");
-    for(float m=.01f;m<=.05f;m+=.01f) {left.grip=on_gun(palm+vr::Vec3{0,0,-m});pushed=tick();}
+    Require(fired.two_handed && !fired.launcher.opened && fired.launcher.open==0 && !tick().launcher.opened,
+        "fired with the hands 12 cm further apart than when it was braced, the barrel stays shut");
+    for(float m=.01f;m<=.05f;m+=.01f) {left.grip=on_gun(palm+vr::Vec3{0,0,-.12f-m});pushed=tick();}
     Require(pushed.two_handed && std::fabs(pushed.launcher.open-.05f/vr::LauncherTravel(launcher))<.05f &&
         std::fabs(pushed.support_shift.z+.05f)<.005f,"pushed part of the way, the barrel and the hand follow");
     uint8_t sounds=0;
-    for(float m=.06f;m<=.10f;m+=.01f) {left.grip=on_gun(palm+vr::Vec3{0,0,-m});pushed=tick();sounds|=pushed.launcher_sounds;}
+    for(float m=.06f;m<=.10f;m+=.01f) {left.grip=on_gun(palm+vr::Vec3{0,0,-.12f-m});pushed=tick();sounds|=pushed.launcher_sounds;}
     Require(pushed.launcher.opened && pushed.launcher.open==1 && !pushed.two_handed && (sounds&vr::LauncherOpen) &&
         pushed.launcher.shell==vr::LauncherShell::None && pushed.launcher_shell.valid,
         "pushed most of the way, it opens, the hand lets go and the fired case falls out");

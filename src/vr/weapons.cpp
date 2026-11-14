@@ -815,7 +815,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(hold && frame.manual && unlocked && profile.sliding_barrel && travel>0)
             push=std::clamp(span.Length()-support_span,0.f,travel);
         barrel_push=travel>0 ? push/travel:0;
-        // So does an underbarrel launcher's, unlocked once its shell is fired (vr/launcher.h).
+        // So does an underbarrel launcher's, unlocked once its shell is fired (vr/launcher.h), by how far the hands
+        // have moved apart since it fired: drift while it was locked doesn't open it.
+        if(hold && frame.manual && profile.underbarrel && launched) support_span=span.Length();
         if(hold && frame.manual && profile.underbarrel && launcher.shell!=LauncherShell::Live && !launcher.opened)
             push=std::clamp(span.Length()-support_span,0.f,LauncherTravel(profile.launcher));
         if(hold) frame.support_shift={0,0,support_along-push};
