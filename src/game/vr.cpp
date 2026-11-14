@@ -873,6 +873,7 @@ static std::atomic<int> debug_gun{-1};         // a type to give, -1 none
 static std::atomic<int> debug_suppressor{-1};  // a type's suppressor to set, type*2 + 0 or 1, -1 none
 static std::atomic<bool> debug_refill{false},debug_no_damage{false};
 static std::atomic<bool> debug_no_flourishes{true};  // the idles loop their breathing (vr/idle.h)
+static std::atomic<bool> debug_body_tracking{true};  // the seen body placed from body tracking when it runs
 
 // The debug row's gun, or BLACK_VR_GIVE, is handed to the player without walking to its pickup.
 // BLACK_VR_GIVE is either a weapon name (BG1_AK1), given once, or a file naming one, given whenever
@@ -1235,6 +1236,10 @@ std::string debug::NoDamage(int step) {
 std::string debug::Flourishes(int step) {
     if(step) debug_no_flourishes=!debug_no_flourishes;
     return debug_no_flourishes ? "ON" : "OFF";
+}
+std::string debug::BodyTracking(int step) {
+    if(step) debug_body_tracking=!debug_body_tracking;
+    return debug_body_tracking ? "ON" : "OFF";
 }
 std::string debug::Smoothing(int step) {
     if(step) vr::SetAimSmoothing(!vr::AimSmoothing());
@@ -1628,10 +1633,12 @@ static void VrDrawBody(X86Context& ctx,uint32_t player) {
     auto tracking=vr::ReadGameTracking();vr::Matrix head;
     if(!VrPose(player,tracking.head,head)) return;
     const float feet=G<float>(player+0x70+0x34);
-    // With body tracking, the hips and spine come from it. The player's own standing eye height is the stage's eye
-    // height plus how far the head is below the highest it has stood.
+    // With body tracking, the hips and spine come from it, unless the VR DEBUG row has turned it off to show the body
+    // a headset without it gets. The player's own standing eye height is the stage's eye height plus how far the
+    // head is below the highest it has stood.
     vr::BodyPlacement placement;
-    if(tracking.body.valid) {
+    const bool body_tracking=tracking.body.valid && debug_body_tracking;
+    if(body_tracking) {
         auto world=[&](vr::Vec3 p,vr::Vec3& out) {
             vr::Matrix m;if(!VrPose(player,{{},p,true},m)) return false;
             out=vr::Position(m);return true;
@@ -1646,7 +1653,8 @@ static void VrDrawBody(X86Context& ctx,uint32_t player) {
     static int placed_from=-1,changes=0; // 0 the head, 1 body tracking
     if(int(placement.valid)!=placed_from && changes<8) {
         changes++;
-        LOGR("VR body: placed from %s",placement.valid ? "body tracking":tracking.body.valid ? "the head (tracked joints rejected)":"the head");
+        LOGR("VR body: placed from %s",placement.valid ? "body tracking":body_tracking ? "the head (tracked joints rejected)":
+             tracking.body.valid ? "the head (body tracking off in VR DEBUG)":"the head");
     }
     placed_from=int(placement.valid);
     const bool tracked_body=placement.valid;

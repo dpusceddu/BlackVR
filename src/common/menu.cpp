@@ -268,7 +268,7 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kGyroCalibrate, kColourBlind, kSensitivityVertical, kAimHorizontal, kAimVertical, kInvertMouseX,
              kControllerVertical, kPadAimHorizontal, kPadAimVertical, kInvertPadX, kTextureReplacement,
              kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing, kDebugFlourishes,
-             kVrAimDot, kVrReloadHints };
+             kVrAimDot, kVrReloadHints, kDebugBodyTracking };
 
 using rows::Kind;
 using rows::Row;
@@ -314,6 +314,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kDebugNoDamage, "NO DAMAGE"},
     {Kind::Value, kDebugSmoothing, "AIM SMOOTHING"},
     {Kind::Value, kDebugFlourishes, "DISABLE FLOURISHES"},
+    {Kind::Value, kDebugBodyTracking, "BODY TRACKING"},
 };
 
 const std::vector<Row>& InputRows() {
@@ -665,6 +666,7 @@ bool DebugRow(int id, int step, std::string& text) {
         case kDebugNoDamage: text = game::debug::NoDamage(step); return true;
         case kDebugSmoothing: text = game::debug::Smoothing(step); return true;
         case kDebugFlourishes: text = game::debug::Flourishes(step); return true;
+        case kDebugBodyTracking: text = game::debug::BodyTracking(step); return true;
         default: return false;
     }
 }

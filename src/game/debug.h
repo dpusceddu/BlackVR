@@ -11,5 +11,6 @@ std::string Refill(int step);      // fills the held gun's magazine and its ammu
 std::string NoDamage(int step);    // health held at full
 std::string Flourishes(int step);  // whether the guns' idles skip their flourishes (on at start)
 std::string Smoothing(int step);   // the held gun's turning smoothed while the hand is nearly still (on at start)
+std::string BodyTracking(int step);  // whether the seen body follows body tracking when it runs (on at start)
 
 }  // namespace game::debug
