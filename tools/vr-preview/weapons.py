@@ -948,6 +948,9 @@ class Run:
                    f"ready {s.get('launcher_ready')}, counted {s.get('launcher_count')}, drawn {s.get('drawn_launcher_open')} open, braced {s.get('two_handed')}")
         self.p.left.trigger = 1; s = self.p.step(.15); self.p.left.trigger = 0; self.p.step(.8)
         self.check(weapon, 'launcher: fires again', s.get('launcher_shell') == 'spent', s.get('launcher_shell', ''))
+        # In the preview's room this blast hurts the player, and the game pauses behind its hit-ring notice until A
+        # is pressed: the switch and every later gun would wait on it.
+        (self.p.dir / 'pad.txt').write_text('A 250\n'); self.p.step(1)
         self.p.left = Hand(REST); self.p.step()
 
     def weapon(self, weapon):
