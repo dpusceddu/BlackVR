@@ -497,9 +497,12 @@ void VrRig(bool begin) {
         // towards a pole that keeps its place from the shoulder, down and out.
         shoulder_pose.position=tracked_shoulders ? tracking.body.shoulders[size_t(hand)]:vr::HeadShoulder(tracking.head,hand);
         pole_pose.position=shoulder_pose.position+vr::Rotate(body.rotation,{hand ? .24f:-.24f,-.27f,.06f});
-        if(tracked_shoulders && tracking.body.elbows_valid)
-            pole_pose.position=vr::ElbowPole(shoulder_pose.position,tracking.hands[size_t(hand)].grip.position,
-                                             tracking.body.elbows[size_t(hand)],pole_pose.position);
+        bool elbow_tracked=false;
+        if(tracked_shoulders && tracking.body.elbows_valid) {
+            const auto elbow=tracking.body.elbows[size_t(hand)];
+            pole_pose.position=vr::ElbowPole(shoulder_pose.position,tracking.hands[size_t(hand)].grip.position,elbow,pole_pose.position);
+            elbow_tracked=(pole_pose.position-elbow).Length()==0;
+        }
         vr::Matrix shoulder_model,pole_model;
         if(!model_pose(shoulder_pose,shoulder_model) || !model_pose(pole_pose,pole_model)) continue;
         // The right palm stays on the gun grip.
@@ -552,9 +555,10 @@ void VrRig(bool begin) {
         auto solve=(!hand && (posed_left || native_support)) || (hand && gun.profile.registered) ? vr::SolveAttachedArm:vr::SolveArm;
         auto joints=solve(vr::Position(shoulder_model),vr::Position(desired_w),vr::Position(pole_model),
             (vr::Position(old_e)-vr::Position(old_s)).Length(),(vr::Position(old_w)-vr::Position(old_e)).Length());
-        if(!hand && uzi_support) {
+        if(!hand && uzi_support && !elbow_tracked) {
             // Follow the actual wrist-to-palm axis, so changing the elbow cannot
             // leave the wrist pointing crosswise. The solver also bounds elbow bend.
+            // A tracked elbow says which way the player's own forearm runs, so it is followed instead.
             auto hand_axis=vr::Normalized(vr::Position(vr::Product(finger_pose[3],desired_w))-vr::Position(desired_w));
             auto end=gun.aim;end.position=end.position+vr::Rotate(end.rotation,{0,1,0});
             vr::Matrix origin_model,end_model;
