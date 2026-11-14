@@ -6,6 +6,7 @@
 #   tools/vr-slot.sh sync [--label TEXT]   sync only
 #   tools/vr-slot.sh run CMD...            run CMD in the slot's folder on the test PC (e.g. the weapon harness)
 #   tools/vr-slot.sh path                  print the slot's folder on the test PC
+#   tools/vr-slot.sh previews              list this slot's running previews (pid, run time, folder), no others
 #   tools/vr-slot.sh list                  list the slots
 #   tools/vr-slot.sh remove [SLOT]         delete a slot: its tree, build, previews, saves and headset entry
 #   tools/vr-slot.sh gc                    delete the slots whose worktree is gone
@@ -126,6 +127,17 @@ EOF
         cd "$dir"; exec 8>.local/slot.lock; flock -s 8
         exec ./tools/with-display.sh "$@" ;;
 
+    previews) # the previews running from this slot's .local; other slots' are not looked at
+        [[ -n $dir ]] || die "no slot for $key; sync first"
+        local p exe found=0
+        for p in /proc/[0-9]*; do
+            exe=$(readlink "$p/exe" 2>/dev/null) || continue; exe=${exe% (deleted)}
+            [[ $exe == "$dir"/.local/* ]] || continue
+            found=1; exe=${exe#"$dir"/.local/}
+            printf '%s\t%s\t%s\n' "${p#/proc/}" "$(ps -o etime= -p "${p#/proc/}" | tr -d ' ')" "${exe%/*}"
+        done
+        [[ $found == 1 ]] || echo "vr-slot: no previews running in $name" ;;
+
     list)
         for d in "$slots"/*/; do
             d=${d%/}; [[ -f $d/.local/slot.env ]] || continue
@@ -214,6 +226,7 @@ case $command in
         on_host build "$key" "$commit" "$auto" ;;
     run) [[ $# -gt 0 ]] || die "run needs a command"; on_host run "$key" "$@" ;;
     path) on_host prepare "$key" "$folder" "$branch" "$label" ;;
+    previews) on_host previews "$key" ;;
     list) gc; on_host list main ;;
     remove) on_host remove "${1:-$key}" ;;
     gc) gc ;;

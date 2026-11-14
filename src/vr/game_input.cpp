@@ -80,8 +80,10 @@ bool ApplyPad(int port, input::Pad& pad) {
     pad.analog[6]=left.primary ? 255 : 0; // grenade
     if(gameplay && left.squeeze>.8f && left.primary) {pad.analog[6]=0;pad.analog[3]=255;} // suppressor
     if(!gameplay) {pad.analog[2]=0;pad.analog[1]=right.secondary || right.stick_click ? 255:0;} // menu back
-    // Aim (the scope's zoom steps with it) while the left trigger is held or an eye is at the scope.
-    if(left.trigger>0.6f || (gameplay && ReadScope().at_eye>.5f)) pad.buttons|=0x80; // aim/scope
+    // Aim (the scope's zoom steps with it) while the left trigger is held or an eye is at the scope. On a gun with an
+    // underbarrel launcher the left trigger fires the launcher instead (game::VrWeaponUpdate).
+    bool trigger_aims=!(gameplay && weapon.manual && weapon.profile.underbarrel);
+    if((trigger_aims && left.trigger>0.6f) || (gameplay && ReadScope().at_eye>.5f)) pad.buttons|=0x80; // aim/scope
     if(left.stick_click) pad.buttons|=0x40; // crouch
     if(left.secondary && left.squeeze<0.8f) pad.buttons|=4; // next weapon; grip+Y recenters
     if(left.menu) pad.buttons|=left.squeeze>.8f ? 0x20:0x10; // objectives / pause

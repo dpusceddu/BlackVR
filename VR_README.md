@@ -52,8 +52,8 @@ Snap turn is 30 degrees by default; `BLACK_VR_SNAP_DEGREES` sets 15–90.
 | --- | --- |
 | Left stick | Move, menu navigation |
 | Left stick click | Crouch (crouching for real works too) |
-| Left trigger | Aim, scope |
-| Left X | Grenade |
+| Left trigger | Aim, scope; on the M16A2, its grenade launcher instead |
+| Left X | Grenade; on the M16A2, its grenade launcher, as in the game |
 | Left Y | Change weapon |
 | Left menu | Start, pause |
 | Left grip + Y, or hold Meta | Recentre |
@@ -97,7 +97,7 @@ An empty gun clicks when you pull the trigger: with its magazine empty or out, a
 Fresh ammunition comes from a pouch at your **left hip**, about 24 cm left of, 53 cm below and 10 cm behind your recentred head. Grip there to take a magazine, shell, rocket, grenade or speedloader.
 
 **Magazine guns**
-1. **Take out the old magazine.** Hold right A for 0.35 s to eject it; it falls out. On the AK, sniper rifle, heavy machine gun, P90, MP5 and G36 you can also grip the seated magazine and pull it out. It keeps its rounds: push it back in to reload with them, or let go of it away from the gun to drop it (its rounds go back to the pouch).
+1. **Take out the old magazine.** Hold right A for 0.35 s to eject it; it falls out. On the AK, sniper rifle, heavy machine gun, P90, MP5, G36, M16 and M16A2 you can also grip the seated magazine and pull it out. It keeps its rounds: push it back in to reload with them, or let go of it away from the gun to drop it (its rounds go back to the pouch).
    On the P90, open the support grip first, then close your hand around the magazine body and lift it freely. Letting go before lifting leaves it seated. Bring an extracted magazine back towards its place to engage the loading guide.
    On the heavy machine gun, first lift the feed cover: grip it anywhere along the top of the receiver, back to just above your right hand, and swing it up and forward. Let go once it's a third of the way up and it springs open. The box under the left side comes out only with the cover up: hold it from the left, palm on its side, and pull it down. To put one back, bring it up under the gun until it catches, and push it up. Holding A ejects the box and opens the cover too. The gun fires again once you push the cover back down until it latches.
 2. **Take a fresh one** from the hip. The P90 magazine lies across your closed hand, flat with its feed end pointing left when your palm faces down.
@@ -128,13 +128,21 @@ A flick to the right also shuts the cylinder without loading. If the old speedlo
 3. Push a grenade, nose first, into the back of the barrel.
 4. Pull the barrel back to close it. Your hand keeps hold of the gun afterwards.
 
+**M16A2's grenade launcher.** It holds one grenade, and its barrel is locked while loaded.
+1. After a launch, brace the rifle and push your left hand forward about 9 cm. The barrel slides open, the fired case falls out, and your hand keeps hold of the barrel. Open your hand to leave the barrel open; pulling it back shuts it, empty.
+2. Take a grenade from your left hip. While the barrel is open, the pouch gives grenades instead of magazines.
+3. Bring it, nose first, to the back of the open barrel. It slides in by itself.
+4. Grip the barrel and pull it back about 11 cm to close it. Your hand keeps hold of the rifle.
+
+The launcher fires on the left trigger or left X once it is closed on a grenade, whatever the rifle's reload is doing; otherwise it clicks. To take a magazine while the barrel is open, shut it first, loaded or empty.
+
 **RPG.** Push the rocket into the front of the tube, tail first.
 
 Ammunition let go before it's caught goes back to the pouch with a short buzz, and nothing is spent. Rounds move only when ammunition leaves or enters the gun, so switching weapons can't duplicate them. Pausing keeps a reload in progress. Each step plays the gun's own reload sound.
 
 ## Suppressor
 
-The Glock and SM3 come with a suppressor. The AK takes one once you pick up its suppressor on level 2.
+The Glock and SM3 come with a suppressor. The AK takes one once you pick up its suppressor on level 2. The M16A2 comes with one on Black Ops difficulty.
 
 - **Take it off.** Grip it anywhere along its length and pull it forward off the muzzle. It stays in your fist.
 - **Store it.** Let go of it away from the muzzle and it goes to the left of your chest, about 40 cm below your eyes. It turns with your body, not your head: glances leave it in place, and it settles in front of you a couple of seconds after you turn. When you look down for it, it comes in front within a quarter of a second.
@@ -150,7 +158,7 @@ Health and ammunition are on the back of your left forearm, like a watch: raise 
 
 ## VR settings
 
-Options → RECOMP SETTINGS → **VR SETTINGS**, in the pause menu, the main menu or the F10 panel. These are saved with the other settings.
+Options → **VR SETTINGS**, directly below RECOMP SETTINGS in the pause and main menus, or the VR SETTINGS tab in the F10 panel. These are saved with the other settings.
 
 | Row | What it does |
 | --- | --- |
@@ -161,25 +169,45 @@ Options → RECOMP SETTINGS → **VR SETTINGS**, in the pause menu, the main men
 
 ## VR debug
 
-Options → RECOMP SETTINGS → **VR DEBUG**, in the pause menu, the main menu or the F10 panel. Step a row with left, right or A. Nothing is saved.
+Options → VR SETTINGS → **VR DEBUG**, in the pause or main menu. In the F10 panel, open VR DEBUG from the VR SETTINGS tab. Back returns to VR SETTINGS. Step a row with left, right or A. Nothing is saved.
 
 | Row | What it does |
 | --- | --- |
-| GIVE GUN | Puts the chosen gun in your hands with full ammunition when you return to the game. Any of the 17 guns, on any level |
+| GIVE GUN | NONE, then each of the 17 guns. Choose one to receive it with full ammunition on resume. An already-owned gun is refilled and selected, without recreating it. Separate from the recoil tuning selector |
 | SUPPRESSOR | Gives the held (or about-to-be-given) gun a suppressor, waiting on your chest, or takes it away. It shows only on levels that load its model, such as level 2 |
 | REFILL AMMO | Fills the held gun's magazine and reserve |
 | NO DAMAGE | Keeps your health full until the game closes |
 | AIM SMOOTHING | Switches the gun's smoothing off to compare, until the game closes |
 | DISABLE FLOURISHES | On by default. Standing still, a gun's idle breathes and then, every 9 to 37 seconds, plays a flourish: the hands rack the slide, check the magazine or spin the revolver's cylinder. In VR your hands don't do it, so the parts would move by themselves; on, the idle skips it. Off plays them, until the game closes |
 
+The **RECOIL: PER GUN** rows keep separate values for each weapon until the game closes. Selecting another gun does not equip it; changes to the held gun apply as soon as you resume, without re-equipping. The drawn gun and the hands gripping it recoil together on every weapon; bullet aim stays on the tracked muzzle.
+
+| Row | What it does |
+| --- | --- |
+| GUN | Selects the weapon to tune, starting with the held gun if available. Remembers your selection |
+| MUZZLE LIFT | Peak upward rotation from one shot, about the shooting hand. 0–30 degrees, stepped by 0.25 degrees |
+| PUSHBACK | Peak backward movement from one shot. 0–15 cm, stepped by 0.1 cm |
+| SPRING SPEED | Higher means a sharper kick and faster recovery, keeping the same isolated-shot peak. Peaks after roughly 1 / speed seconds. Starts at 18 on the SPAS, 14 on the pump shotgun and 30 on other guns; range 5–100, stepped by 1 |
+| RESET THIS GUN | Restores the selected gun's lift, pushback and spring speed; other guns and shared values stay as they are |
+
+The **RECOIL: ALL GUNS** rows apply to every weapon:
+
+| Row | What it does |
+| --- | --- |
+| TWO-HAND STRENGTH | Percentage of lift and pushback while braced. Starts at 50%; 0–100%, stepped by 5%. 100% gives no reduction |
+| ACCUMULATION CAP | Successive shots can stack before the kick settles. Limits the resulting strength to a multiple of one full kick, before the two-hand reduction. Starts at 1.5x; 1.0–5.0x, stepped by 0.1x |
+| RESET SHARED VALUES | Restores 50% two-hand strength and a 1.5x cap; per-gun values stay as they are |
+
+Record the values you prefer before closing the game; debug tuning is not saved. RESET THIS GUN returns to that weapon's current built-in defaults, including its spring speed.
+
 ## Support
 
 | Weapon | State |
 | --- | --- |
-| M9 pistol, SPAS, AK, Uzi, RPG, RM1, revolver, grenade launcher, P90, SM3, G36, sniper rifle | Played in the headset, and pass the preview weapon checks; the latest fixes are not yet re-checked in the headset |
-| Heavy machine gun, BNS rifle, M16, Glock, MP5 | Pass the preview weapon checks; no headset reports yet |
+| M9 pistol, SPAS, AK, Uzi, RPG, RM1, revolver, grenade launcher, P90, SM3, G36, sniper rifle, M16A2 | Played in the headset, and pass the preview weapon checks; the latest fixes are not yet re-checked in the headset |
+| Heavy machine gun, M16, Glock, MP5 | Pass the preview weapon checks; no headset reports yet |
 | Melee | A punch of the free left hand strikes where the fist is, as the game's melee does. A long gun's butt, a launcher's rear end and a pistol's or the revolver's grip strike too |
-| Grenades, alternate fire | Original button actions |
+| Grenades, alternate fire | Original button actions. The M16A2's grenade launcher also fires on the left trigger, with one hand or two, and is loaded by hand. It can't throw hand grenades |
 
 ## Your body
 

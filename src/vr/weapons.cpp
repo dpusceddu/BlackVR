@@ -10,12 +10,22 @@
 namespace vr {
 namespace {
 std::mutex weapon_lock;
+std::mutex recoil_lock;
+std::map<std::string,WeaponRecoil> weapon_recoil;
+SharedRecoil shared_recoil;
 std::atomic<bool> aim_smoothing{true};
 WeaponFrame published;
 RigReport rig_report;
 // Put the P90 wrist outside the left face so its fist meets the exposed front
 // of the charging handle, rather than the animation bone's internal pivot.
 constexpr Vec3 kP90ChargingWrist{-.060f,-.045f,.030f};
+// The left hip pouch, where fresh ammunition is taken: about 24 cm left of, 53 cm below and 10 cm behind the head,
+// turned with it; the wrist within 28 cm of it.
+bool AtPouch(const Pose& head,const Pose& grip) {
+    float yaw=Yaw(head.rotation);
+    Vec3 pouch=head.position+Rotate({0,std::sin(yaw*.5f),0,std::cos(yaw*.5f)},{-.24f,-.53f,.10f});
+    return (grip.position-pouch).Length()<.28f;
+}
 Vec3 Unit(Vec3 v) {float length=v.Length();return length>.00001f ? v*(1/length) : Vec3{0,0,-1};}
 Quat FromTo(Vec3 a,Vec3 b) {
     a=Unit(a);b=Unit(b);float dot=a.x*b.x+a.y*b.y+a.z*b.z;
@@ -46,6 +56,21 @@ Quat Turned(Quat q,Vec3 axis,float angle) {
 }
 void SetAimSmoothing(bool on) {aim_smoothing=on;}
 bool AimSmoothing() {return aim_smoothing;}
+WeaponRecoil GetWeaponRecoil(const std::string& name) {
+    std::lock_guard guard(recoil_lock);
+    auto found=weapon_recoil.find(name);
+    if(found!=weapon_recoil.end()) return found->second;
+    auto profile=Profile(name);
+    return weapon_recoil.emplace(name,WeaponRecoil{profile.kick_turn,profile.kick_back,profile.kick_speed}).first->second;
+}
+void SetWeaponRecoil(const std::string& name,WeaponRecoil recoil) {
+    std::lock_guard guard(recoil_lock);weapon_recoil[name]=recoil;
+}
+void ResetWeaponRecoil(const std::string& name) {
+    std::lock_guard guard(recoil_lock);weapon_recoil.erase(name);
+}
+SharedRecoil GetSharedRecoil() {std::lock_guard guard(recoil_lock);return shared_recoil;}
+void SetSharedRecoil(SharedRecoil recoil) {std::lock_guard guard(recoil_lock);shared_recoil=recoil;}
 bool ManualReloadEnabled() {
     static bool enabled=[] {auto* v=std::getenv("BLACK_VR_MANUAL_RELOAD");return !v || std::string(v)!="0";}();
     return enabled;
@@ -66,12 +91,14 @@ WeaponProfile Profile(const std::string& name) {
     if(code=="RPG" || code=="GRL") {
         p.loader=Loader::Single;p.muzzle={0,.04f,-.65f};p.magazine={0,.04f,-.50f};p.mechanism={0,.04f,-.30f};
     }
-    // Kicks: pistols and the revolver short and sharp, shotguns and launchers hardest, the sniper rifle between.
-    if(p.pistol || code=="MGN") {p.kick_turn=.07f;p.kick_back=.015f;}
-    if(code=="MGN") p.kick_turn=.10f;
-    if(p.loader==Loader::Tube) {p.kick_turn=.16f;p.kick_back=.04f;}
-    if(p.loader==Loader::Single) {p.kick_turn=.12f;p.kick_back=.03f;}
-    if(code=="SNR") {p.kick_turn=.10f;p.kick_back=.03f;p.bolt_action=true;}
+    // Most guns kick a little harder; shotguns carry a larger kick for longer. The pump is the heaviest.
+    // Keep the other guns' sharp spring (30); a shot's peak is independent of its speed.
+    if(p.pistol || code=="MGN") {p.kick_turn=4.75f/57.29578f;p.kick_back=.018f;}
+    if(code=="MGN") p.kick_turn=6.75f/57.29578f;
+    if(p.loader==Loader::Tube) {p.kick_turn=12.f/57.29578f;p.kick_back=.08f;p.kick_speed=18.f;}
+    if(code=="RM1") {p.kick_turn=14.f/57.29578f;p.kick_back=.09f;p.kick_speed=14.f;}
+    if(p.loader==Loader::Single) {p.kick_turn=8.f/57.29578f;p.kick_back=.035f;}
+    if(code=="SNR") {p.kick_turn=6.75f/57.29578f;p.kick_back=.035f;p.bolt_action=true;}
     // The sniper rifle's scope, measured from its first-person mesh (tools/vr-preview/mesh.py): its axis 6.2 cm
     // above the bore, the eyepiece's rear face 76.5 cm and the objective 50 cm behind the muzzle.
     if(code=="SNR") {p.scope=true;p.eyepiece={0,.062f,.765f};p.objective={0,.062f,.50f};p.eyepiece_radius=.018f;}
@@ -93,6 +120,9 @@ WeaponProfile Profile(const std::string& name) {
         p.strikes=true;p.strike_from_palm=grip ? Vec3{0,-.06f,.02f}:Vec3{0,.06f,.20f};
         p.strike_face=grip ? Vec3{0,-1,0}:Vec3{0,0,1};
     }
+    // Of the guns, only the BNS has an underbarrel launcher (weapon+0xF8, seen in the preview), to which the
+    // player's controls (sub_001EC450, at 0x1ECBF2) send the grenade button.
+    p.underbarrel=code=="BNS";
     if(code=="SNR") p.eject_right=true;
     // The AK's gun part, the second of the mesh's two (the arms are the first), is drawn mirrored, its cases thrown
     // from the mirrored port.
@@ -112,8 +142,9 @@ WeaponProfile Profile(const std::string& name) {
         p.socketed=p.action=p.rig_seat=true;p.feed.key={0,0,-1};p.item_from_hand=PistolGrasp{}.magazine_from_hand;
     }
     // The AK, sniper rifle, heavy machine gun, P90 and MP5 have their magazines taken out by hand, and
-    // the assault rifle (G36) too, though its magazine also drops free on its button.
-    p.magazine_by_hand=code=="AK1" || code=="SNR" || code=="HVY" || code=="P90" || code=="MP1" || code=="ASR";
+    // the assault rifle (G36), M16 and M16A2 (BNS) too, though their magazines also drop free on the button.
+    p.magazine_by_hand=code=="AK1" || code=="SNR" || code=="HVY" || code=="P90" || code=="MP1" || code=="ASR" ||
+        code=="M16" || code=="BNS";
     if(code=="P90") {
         // The fresh magazine lies across the closed fingers, feed end left when palm down.
         // Insertion follows an 8 cm path 30 degrees below level; extraction is free.
@@ -322,9 +353,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     struct Drop {float age=-1;Pose pose;Vec3 velocity,spin;};
     static Drop drop;
     static double previous_time=0;
-    // The drawn kick: a critically damped spring, struck by each shot so that it peaks at 1 a thirtieth of a
-    // second later and settles within a fifth.
-    constexpr float kKickRate=30.f;
+    // The drawn kick: a critically damped spring. Each isolated shot peaks at 1 after 1/speed seconds.
     static float kick=0,kick_rate=0;
     // The smoothed turning: the gun's rotation filtered with a cutoff that rises with its filtered turning speed,
     // measured from the unfiltered rotation of the tick before.
@@ -351,6 +380,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     static bool suppressor_held=false,suppressor_leaving=false;static float suppressor_along=kSuppressorLength*.5f;
     struct Mechanics {SocketState socket;RailState rail;SocketState suppressor;};
     static Mechanics mechanics;
+    static LauncherState launcher;LauncherResult launcher_out; // an underbarrel launcher's, and what its update did
     float dt=float(std::clamp(tracking.display_seconds-previous_time,0.,.05));previous_time=tracking.display_seconds;
     static float body_yaw=0;static bool body_known=false;
     if(tracking.head.valid) {
@@ -359,6 +389,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     }
     frame.sounds=0;frame.shell_out=false;suppressor.fit=suppressor.remove=false;
     bool fired=id==frame.id && name==equipped_name && ammo.loaded<frame.ammo.loaded;
+    // The game's launcher count falls when it fires: it was given one only while loaded and shut.
+    bool launched=id==frame.id && name==equipped_name && frame.profile.underbarrel && ammo.launcher>=0 && ammo.launcher<frame.ammo.launcher;
     // Native pickups can replace the weapon in the same object. Address alone is not identity.
     if(id!=frame.id || name!=equipped_name) {
         equipped_name=name;frame={};frame.id=id;frame.generation=++generation;frame.profile=Profile(name);mechanics={};drop={};
@@ -369,11 +401,17 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         p90_grasp={};p90_extraction_peak=-1;cover=0;cover_held=false;
         kick=kick_rate=0;steady_known=right_known=false;flick_steps=0;flick_roll=0;flick_age=flick_peak=flick_pause=flick_span=0;flick_still[0]=flick_still[1]=flick_wait=0;flick_noted=false;flick_short[0]=flick_short[1]={};cylinder_rounds=0;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=tracking.hands[0].grip.valid;
+        // A launcher drawn again keeps a shell only where the game still counts one.
+        launcher={};if(ammo.launcher==0) launcher.shell=LauncherShell::None;
     }
+    if(launched && launcher.shell==LauncherShell::Live) launcher.shell=LauncherShell::Spent;
+    const auto recoil=GetWeaponRecoil(name);
+    const auto shared=GetSharedRecoil();
+    frame.profile.kick_turn=recoil.turn;frame.profile.kick_back=recoil.back;frame.profile.kick_speed=recoil.speed;
     {
-        float decay=std::exp(-kKickRate*dt),carry=(kick_rate+kKickRate*kick)*dt;
-        kick=(kick+carry)*decay;kick_rate=(kick_rate-kKickRate*carry)*decay;
-        if(fired) kick_rate+=kKickRate*2.7182818f;
+        float decay=std::exp(-recoil.speed*dt),carry=(kick_rate+recoil.speed*kick)*dt;
+        kick=(kick+carry)*decay;kick_rate=(kick_rate-recoil.speed*carry)*decay;
+        if(fired || launched) kick_rate+=recoil.speed*2.7182818f;
     }
     // Every weapon without a hand-authored grasp registers its palms from the native rig, whatever
     // its loading; rig-seated sockets and rails also take their seat and action from it.
@@ -453,25 +491,36 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         frame.two_handed=frame.two_handed && (frame.can_fire || hammer_down ||
             ((frame.profile.pump || frame.profile.bolt_action) && frame.phase==ReloadPhase::NeedsRack));
         frame.slide_grabbed=racking;
-        if(!gripped || racking || suppressor_held || cover_held || frame.magazine_in_hand) support_pending=false;
+        if(!gripped || racking || suppressor_held || cover_held || frame.magazine_in_hand || launcher_out.hand || launcher_out.barrel) support_pending=false;
         bool spas=frame.profile.spas_grasp.enabled;
         bool shell=spas || (frame.magazine_in_hand && frame.profile.loader==Loader::Tube);
         frame.left_shape=frame.magazine_in_hand || suppressor_held ? (shell ? HandShape::Shell:
                 frame.magazine_in_hand ? frame.profile.magazine_shape:HandShape::Magazine):
             racking || cover_held ? (spas ? HandShape::Pump:HandShape::Slide):
             frame.two_handed ? (spas ? HandShape::Pump:HandShape::Support):HandShape::Relaxed;
+        // An underbarrel launcher's shell or barrel in the hand.
+        frame.launcher=launcher;frame.launcher_ready=LauncherReady(launcher);frame.launcher_hand=launcher_out.hand;
+        frame.launcher_shell=launcher_out.shell;frame.launcher_sounds=launcher_out.sounds;
+        if(launcher_out.hand) {frame.left_shape=launcher_out.shape;frame.left_hand=launcher_out.hand_pose;frame.magazine_guided|=launcher_out.guided;}
+        frame.launcher_support=launcher_out.barrel;
+        if(launcher_out.barrel) {
+            frame.support_shift={0,0,launcher_out.barrel_shift};
+            if(!frame.profile.native_support) frame.left_hand={frame.profile.support_grasp.valid ? Multiply(frame.aim.rotation,frame.profile.support_grasp.rotation):tracking.hands[0].grip.rotation,
+                Attach(frame.aim,{{},frame.profile.support_palm+frame.support_shift,true}).position,true};
+        }
+        if(frame.profile.underbarrel && frame.manual && ammo.launcher>=0) ammo.launcher=frame.launcher_ready ? 1:0;
         // A closed left hand that braces, holds or works nothing punches.
         static PunchDetector punches;static Strike punch;static uint32_t punch_count=0; // kept across weapon changes
         const auto& fist=tracking.hands[0];
         bool free_fist=tracking.active && tracking.focused && fist.squeeze>.65f && frame.left_shape==HandShape::Relaxed &&
-            !frame.magazine_guided;
+            !frame.magazine_guided && !frame.launcher_support;
         if(punches.Update(fist.grip,fist.aim,free_fist,dt,punch)) punch_count++;
         if(MissedStrike miss;punches.Missed(miss))
             LOGR("VR punch missed: closed fist at %.1f m/s, at best %.0f degrees off its aim",miss.speed,miss.degrees);
         // The held gun strikes while no hand works its action, ammunition, cover or suppressor.
         static GunStrikeDetector gun_strikes;static Strike gun_strike;static uint32_t gun_strike_count=0;
         bool armed=frame.profile.strikes && tracking.active && tracking.focused && !racking && !cover_held &&
-            !suppressor_held && !frame.magazine_in_hand && !frame.magazine_guided;
+            !suppressor_held && !frame.magazine_in_hand && !frame.magazine_guided && !launcher_out.hand && !launcher_out.barrel;
         if(gun_strikes.Update(frame.aim,frame.profile.rear_palm+frame.profile.strike_from_palm,frame.profile.strike_face,
                 tracking.head,armed,dt,gun_strike)) gun_strike_count++;
         if(MissedStrike miss;gun_strikes.Missed(miss))
@@ -492,7 +541,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         }
         {
             const auto& profile=frame.profile;
-            float strength=std::min(kick,1.5f)*(frame.two_handed ? .5f:1.f),turn=profile.kick_turn*strength;
+            float strength=std::min(kick,shared.cap)*(frame.two_handed ? shared.two_hand:1.f),turn=profile.kick_turn*strength;
             Quat up{std::sin(turn*.5f),0,0,std::cos(turn*.5f)};
             Vec3 pivot=profile.registered ? profile.rear_palm:Vec3{};
             frame.kick={up,pivot-Rotate(up,pivot)+Vec3{0,0,profile.kick_back*strength},true};
@@ -774,7 +823,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         const auto& profile=frame.profile;
         auto span=left.grip.position-right.grip.position; // the rear palm sits on the right grip
         bool phase=frame.phase==ReloadPhase::Ready || ((profile.pump || profile.bolt_action) && frame.phase==ReloadPhase::NeedsRack);
-        bool hold=profile.support && profile.support_ready && left.grip.valid && grip && phase;
+        bool launcher_open=profile.underbarrel && frame.manual && launcher.opened; // the barrel is taken hold of instead
+        bool hold=profile.support && profile.support_ready && left.grip.valid && grip && phase && !launcher_open;
         // Only a fresh grip takes hold: a hand still closed from pushing ammunition home must open first.
         if(hold && !supported) {
             auto local=Rotate(Conjugate(frame.aim.rotation),span);
@@ -794,6 +844,11 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(hold && frame.manual && unlocked && profile.sliding_barrel && travel>0)
             push=std::clamp(span.Length()-support_span,0.f,travel);
         barrel_push=travel>0 ? push/travel:0;
+        // So does an underbarrel launcher's, unlocked once its shell is fired (vr/launcher.h), by how far the hands
+        // have moved apart since it fired: drift while it was locked doesn't open it.
+        if(hold && frame.manual && profile.underbarrel && launched) support_span=span.Length();
+        if(hold && frame.manual && profile.underbarrel && launcher.shell!=LauncherShell::Live && !launcher.opened)
+            push=std::clamp(span.Length()-support_span,0.f,LauncherTravel(profile.launcher));
         if(hold) frame.support_shift={0,0,support_along-push};
         if(hold && barrel_push>=.8f) eject=true;
         if(frame.two_handed) {
@@ -827,6 +882,20 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             // fingers, whatever the controller's angle: turned with the controller, its fingers went into the frame.
             frame.left_hand={Multiply(frame.aim.rotation,{-.38268343f,0,0,.92387953f}),Attach(frame.aim,{{},support,true}).position,true};
         }
+    }
+    if(frame.profile.underbarrel && frame.manual) {
+        const auto& profile=frame.profile;
+        LauncherHands hands;
+        hands.gun=frame.aim;hands.grip=left.grip;hands.drawn_grip=TrackedHandReach(tracking.head,left.grip);
+        hands.at_pouch=AtPouch(tracking.head,left.grip); // shells before magazines while the barrel is open
+        hands.closed=grip && left.grip.valid;hands.grab=grab && left.grip.valid && tracking.head.valid;
+        hands.free=!frame.two_handed && !racking && !cover_held && frame.phase!=ReloadPhase::FreshMagazine && frame.phase!=ReloadPhase::Seating;
+        hands.braced=frame.two_handed;hands.apart=(left.grip.position-right.grip.position).Length()-support_span;
+        hands.support_palm=profile.support_palm;hands.support_along=support_along;hands.dt=dt;
+        launcher_out=UpdateLauncher(profile.launcher,launcher,hands);
+        if(launcher_out.took) grab=false;
+        if(launcher_out.let_go) frame.two_handed=false;
+        if(launcher_out.rehold) rehold=true;
     }
     if(!left.grip.valid) {
         racking=pump_back=support_pending=false;mechanics.rail={};frame.mechanism_pull=0;
@@ -913,8 +982,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         }
         frame.sounds|=SoundUnload;RequestHaptic(0,.25f,.035f);
     }
-    Vec3 pouch=tracking.head.position+Rotate({0,std::sin(Yaw(tracking.head.rotation)*.5f),0,std::cos(Yaw(tracking.head.rotation)*.5f)},{-.24f,-.53f,.10f});
-    bool at_pouch=(left.grip.position-pouch).Length()<.28f;
+    bool at_pouch=AtPouch(tracking.head,left.grip);
     bool can_take=(frame.phase==ReloadPhase::Removed && !frame.spent_in) ||
         ((frame.phase==ReloadPhase::Ready || (profile.socketed && frame.phase==ReloadPhase::NeedsRack && !racking)) &&
          profile.loader!=Loader::Magazine && !profile.breech && ammo.loaded<ammo.capacity);

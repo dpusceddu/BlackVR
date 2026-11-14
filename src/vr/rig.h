@@ -94,6 +94,20 @@ inline float LeftPronation(Vec3 forearm,Vec3 hinge,const Matrix& wrist) {
     const Vec3 up=Cross(hinge,forearm),thumb{-wrist.m[4],-wrist.m[5],-wrist.m[6]};
     return std::atan2(Dot(Cross(up,thumb),forearm),Dot(up,thumb));
 }
+// Capture against the actual gun transform in the palette's model space. Applying the
+// same reference must reproduce the native wrist exactly, without a coordinate-system flip.
+inline bool CaptureWristGrasp(const Matrix& native_wrist,const Matrix& gun_model,Matrix& grasp) {
+    Matrix inverse;
+    if(!Inverse(RotationOnly(gun_model),inverse)) return false;
+    grasp=RotationOnly(Product(RotationOnly(native_wrist),inverse));return true;
+}
+// Place a wrist at the requested orientation with the wrist/knuckle midpoint on the grip.
+// The knuckle offset is in wrist space, so it must turn with the hand during recoil.
+inline Matrix WristOnPalm(Matrix orientation,const Matrix& knuckle_from_wrist,Vec3 palm) {
+    orientation=RotationOnly(orientation);
+    auto knuckle=Position(Product(knuckle_from_wrist,orientation));
+    Position(orientation,palm-knuckle*.5f);return orientation;
+}
 // The angle a rotation turns by about an axis, right-handed, from -pi to pi: its swing-twist split, so a bend about
 // any axis across this one adds nothing
 inline float TwistAbout(const Matrix& rotation,Vec3 axis) {
