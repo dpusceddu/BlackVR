@@ -37,12 +37,11 @@ To build the release zip on Linux, run `tools/build-windows.sh --accept-microsof
 ./run-vr.sh --button-reload   # the original timed reload instead of physical reloads
 ./run-vr.sh --screen          # the floating screen throughout
 ./run-vr.sh --smooth-turn     # smooth turning, 90 degrees a second at full stick
-./run-vr.sh --hand-movement   # move relative to the left controller instead of the head
 ./run-vr.sh --auto-pump       # the SPAS pumps itself after ordinary shots
 ./run-vr.sh --plane-hud       # health and ammunition on the floating HUD instead of the wrist
 ```
 
-Snap turn is 30 degrees by default; `BLACK_VR_SNAP_DEGREES` sets 15–90.
+Snap turn is 30 degrees by default; `BLACK_VR_SNAP_DEGREES` sets 15–90. Which way the left stick moves you is the MOVEMENT row in [VR settings](#vr-settings).
 
 **Recentring.** Recentre (left grip + Y, or hold the Meta button) standing up. Recentring also matches your height: the game's eyes are 1.45 m above its floor, so the view and hands are raised by the difference to your eye height above the real floor. Seated, or below 1.45 m, the game's height is kept.
 
@@ -162,6 +161,7 @@ Options → **VR SETTINGS**, directly below RECOMP SETTINGS in the pause and mai
 
 | Row | What it does |
 | --- | --- |
+| MOVEMENT | What pushing the left stick forward moves you along. HEAD (the default): where you look, changing as you look around. HEAD, LATCHED: where you looked as you pushed the stick, kept until you let it go back to the centre, so you can look around while moving; turning with the right stick still turns it. LEFT HAND: where the left controller points. Pointed within 30 degrees of straight up or down, as when taking a magazine from the hip, it keeps the way it last pointed |
 | AIM DOT | Off by default. On, a dot floats 12 m ahead of the gun as an aim guide. It isn't a predicted hit |
 | RELOAD HINTS | On by default. If you stay on a step of a physical reload for 5 seconds, the next thing to do is written below the view, such as TAKE A MAGAZINE FROM YOUR LEFT HIP. With an empty gun, the 5 seconds start when you pull the trigger. Off, no hints are shown |
 | PLAYER BODY | On by default. On, you see a body below the first-person arms when you look down. Off, only the arms are drawn, and the headset's body tracking is stopped |

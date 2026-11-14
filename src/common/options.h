@@ -51,6 +51,7 @@ struct Options {
     uint32_t rumble_intensity = 100;  // percent of the game's vibration
     gyro::Settings gyro;  // the controller's gyro turns the view, beside the right stick
     bool menu_animations = true;  // off: menu pages and the pause menu change without sliding in and out
+    uint32_t vr_movement = 0;  // what the left stick moves along in VR: 0 the head, 1 the head as the stick left its centre, 2 the left controller
     bool vr_aim_dot = false;  // the aim guide dot 12 m ahead of the gun in VR; off, the gun's own sights
     bool vr_reload_hints = true;  // the next reload step written below the view in VR, once it has lasted 5 s
     bool vr_player_body = true;  // the body seen below the first-person arms in VR

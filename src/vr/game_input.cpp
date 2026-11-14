@@ -3,6 +3,7 @@
 #include "vr/weapons.h"
 #include "core/input.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <chrono>
 #include <cstdlib>
@@ -50,6 +51,8 @@ static bool CommandPad(input::Pad& pad) {
     if(now>=until) return false;
     pad=held;pad.connected=true;return true;
 }
+static std::atomic<Movement> movement{Movement::Head};
+void SetMovement(Movement value) {movement=value;}
 bool ApplyPad(int port, input::Pad& pad) {
     if(port!=0) return false;
     if(CommandPad(pad)) return true;
@@ -61,9 +64,26 @@ bool ApplyPad(int port, input::Pad& pad) {
     bool gameplay=ReadScene().gameplay;
     auto axis=[](float v) { return int16_t(std::lround(std::clamp(v,-1.f,1.f)*32767)); };
     pad.lx=axis(left.stick_x); pad.ly=axis(left.stick_y);
-    static bool hand_move=[] {auto* value=std::getenv("BLACK_VR_MOVE");return value && std::string(value)=="hand";}();
-    if(hand_move && ReadScene().gameplay && left.aim.valid && tracking.head.valid) {
-        float yaw=Yaw(left.aim.rotation)-Yaw(tracking.head.rotation);
+    // Latched head: the head's yaw as the stick leaves the game's dead zone (0.2), kept until it is back inside, so
+    // looking around while moving doesn't steer. Turning with the right stick still does: the yaw is the tracking
+    // space's, which turns with the game camera. A recentre by the runtime moves that space, so it takes the head anew.
+    static bool latched=false,hand_known=false;static float latched_yaw=0,hand_yaw=0;static uint32_t recenters=0;
+    bool moved=tracking.recenters!=recenters;recenters=tracking.recenters;
+    float push=std::hypot(left.stick_x,left.stick_y);
+    if(movement!=Movement::LatchedHead || !gameplay || !tracking.head.valid || push<.2f) latched=false;
+    else if(!latched || moved) {latched_yaw=Yaw(tracking.head.rotation);latched=true;}
+    // Left hand: the left controller's yaw. Within 30 degrees of straight up or down it has no steady one (at 10
+    // degrees, a 5 degree wobble of the wrist swings it by 27; at 30, by 10), so the last is kept, in tracking space as
+    // the latched head's is. Until the controller has had one since the mode, gameplay or the tracking space began,
+    // the stick follows the head.
+    bool hand=movement==Movement::Hand && gameplay && left.aim.valid && tracking.head.valid;
+    if(!hand || moved) hand_known=false;
+    if(hand) {
+        Vec3 pointing=Rotate(left.aim.rotation,{0,0,-1});
+        if(std::fabs(pointing.y)<.866f) {hand_yaw=std::atan2(-pointing.x,-pointing.z);hand_known=true;}
+    }
+    if((hand && hand_known) || latched) {
+        float yaw=(hand ? hand_yaw:latched_yaw)-Yaw(tracking.head.rotation);
         pad.lx=axis(std::cos(yaw)*left.stick_x-std::sin(yaw)*left.stick_y);
         pad.ly=axis(std::sin(yaw)*left.stick_x+std::cos(yaw)*left.stick_y);
     }

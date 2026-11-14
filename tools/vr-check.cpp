@@ -2458,6 +2458,54 @@ static void CheckScopeSteady() {
     vr::SetScope({});checking="";vr::SetAimSmoothing(false);
 }
 // A shot kicks the drawn gun, not the aim, about the shooting hand, and settles.
+// The left stick moves along the head, as the game's camera does; along the head as the stick left its centre; or along
+// the left controller. Menus take it as it is.
+static void CheckMovement() {
+    checking="movement";
+    auto scene=vr::ReadScene();
+    auto turned=[](float degrees) {float half=degrees*.008726646f;return vr::Quat{0,std::sin(half),0,std::cos(half)};};
+    vr::Tracking tracking;tracking.active=tracking.focused=true;
+    tracking.head={{},{0,1.6f,0},true};
+    auto& left=tracking.hands[0];
+    left.aim={turned(90),{-.2f,1.2f,-.3f},true};  // pointing left
+    left.stick_y=1;
+    auto stick=[&](vr::Movement movement,bool gameplay) {
+        vr::SetMovement(movement);vr::SetGameplay(gameplay,1);vr::PublishTracking(tracking);
+        input::Pad pad;Require(vr::ApplyPad(0,pad),"tracking drives the pad");return pad;
+    };
+    auto forward=[](const input::Pad& pad) {return std::abs(pad.lx)<=1 && pad.ly==32767;};
+    auto right=[](const input::Pad& pad) {return pad.lx==32767 && std::abs(pad.ly)<=1;};
+    Require(forward(stick(vr::Movement::Head,true)),"head movement leaves the stick as it is");
+    auto hand=stick(vr::Movement::Hand,true);
+    Require(hand.lx==-32767 && std::abs(hand.ly)<=1,"hand movement turns forward to where the left controller points");
+    auto pitched=[&](float yaw,float pitch) {float half=pitch*.008726646f;return vr::Multiply(turned(yaw),vr::Quat{std::sin(half),0,0,std::cos(half)});};
+    left.aim.rotation=pitched(-120,-80);  // down at the hip, its tip towards the back right
+    hand=stick(vr::Movement::Hand,true);
+    Require(hand.lx==-32767 && std::abs(hand.ly)<=1,"a left controller pointing near straight down keeps its last heading");
+    left.aim.rotation=pitched(-90,-50);
+    Require(right(stick(vr::Movement::Hand,true)),"40 degrees from straight down, the left controller leads again");
+    left.aim.rotation=pitched(90,75);
+    stick(vr::Movement::Head,true);
+    Require(forward(stick(vr::Movement::Hand,true)),"with no heading yet, a left controller pointing near straight up leaves the head's");
+    left.aim.rotation=turned(90);
+    Require(forward(stick(vr::Movement::Hand,false)),"menus take the stick as it is");
+    Require(forward(stick(vr::Movement::LatchedHead,true)),"latched movement starts along the head");
+    tracking.head.rotation=turned(90);
+    Require(right(stick(vr::Movement::LatchedHead,true)),"looking left while moving keeps the heading: forward is now to the right");
+    left.stick_y=.15f;
+    stick(vr::Movement::LatchedHead,true);
+    left.stick_y=1;
+    Require(forward(stick(vr::Movement::LatchedHead,true)),"back in the dead zone, the next push takes the head anew");
+    tracking.head.rotation={};
+    auto back=stick(vr::Movement::LatchedHead,true);
+    Require(back.lx==-32767 && std::abs(back.ly)<=1,"looking back right keeps that heading: forward is now to the left");
+    tracking.recenters++;
+    Require(forward(stick(vr::Movement::LatchedHead,true)),"a recentre by the runtime takes the head anew");
+    tracking.head.rotation=turned(90);
+    stick(vr::Movement::LatchedHead,false);
+    Require(forward(stick(vr::Movement::LatchedHead,true)),"after a menu the next push takes the head anew");
+    vr::SetMovement(vr::Movement::Head);vr::SetGameplay(scene.gameplay,scene.weapon);vr::PublishTracking({});
+}
 static void CheckRecoilTuning() {
     checking="live recoil tuning";
     for(float yaw:{0.f,1.1f,3.14159265f}) {
@@ -2960,7 +3008,7 @@ int main(int argc,char** argv) {
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});CheckSteerLimit();
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
     CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazineByHand("BG1_SNR",1160);CheckMagazineByHand("BG1_M16",103);CheckMagazineByHand("BG1_BNS",104);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckFeedCover();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperContacts();CheckEmptyRegistration();CheckEmptySwitchKeepsSeat();CheckSniperEveryShot();CheckUziForearm();CheckEarlySupportRegistration();CheckNativeDrawRegistration();CheckFreshGripHold();CheckSupportHolds();
-    CheckReloadHints();CheckMagazineByButton("BG1_SMG",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckScopeSteady();CheckKick();CheckRecoilTuning();CheckRevolverFlick();CheckRevolverHammer();
+    CheckReloadHints();CheckMagazineByButton("BG1_SMG",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckScopeSteady();CheckKick();CheckRecoilTuning();CheckMovement();CheckRevolverFlick();CheckRevolverHammer();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();
     return Finish("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles, suppressor and rig restoration passed");

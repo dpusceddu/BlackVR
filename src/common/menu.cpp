@@ -74,6 +74,8 @@ constexpr uint32_t kFmvScales[] = {0, 1};
 const char* const kFmvScaleNames[] = {"FILL", "4:3"};
 constexpr uint32_t kColourBlindModes[] = {0, 1, 2, 3};
 const char* const kColourBlindNames[] = {"OFF", "PROTANOPIA", "DEUTERANOPIA", "TRITANOPIA"};
+// game::Options::vr_movement
+const char* const kVrMovementNames[] = {"HEAD", "HEAD, LATCHED", "LEFT HAND"};
 constexpr uint32_t kDumpFormats[] = {0, 1};
 const char* const kDumpFormatNames[] = {"PNG", "DDS"};
 constexpr uint32_t kAudioOutputs[] = {audio::kOutputAuto, audio::kOutputMono, audio::kOutputStereo,
@@ -271,7 +273,7 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kControllerVertical, kPadAimHorizontal, kPadAimVertical, kInvertPadX, kTextureReplacement,
              kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing, kDebugFlourishes,
              kVrAimDot, kVrReloadHints, kRecoilGun, kRecoilLift, kRecoilBack, kRecoilSpeed,
-             kRecoilTwoHand, kRecoilCap, kRecoilResetGun, kRecoilResetShared, kVrPlayerBody, kVrBodyTracking };
+             kRecoilTwoHand, kRecoilCap, kRecoilResetGun, kRecoilResetShared, kVrPlayerBody, kVrBodyTracking, kVrMovement };
 
 using rows::Kind;
 using rows::Row;
@@ -315,6 +317,7 @@ constexpr Row kSettingsRows[] = {
 };
 
 constexpr Row kVrRows[] = {
+    {Kind::Value, kVrMovement, "MOVEMENT"},
     {Kind::Value, kVrAimDot, "AIM DOT"},
     {Kind::Value, kVrReloadHints, "RELOAD HINTS"},
     {Kind::Value, kVrPlayerBody, "PLAYER BODY"},
@@ -631,7 +634,7 @@ float* Sensitivity(game::Options& o, int id) {
     }
 }
 
-// the general, mouse and keyboard and controller rows that are no ON / OFF, stepped first
+// the general, mouse and keyboard, controller and VR rows that are no ON / OFF, stepped first
 void StepInputRow(int id, int step, char (&text)[64]) {
     game::Options& o = game::Opt();
     if (float* sensitivity = Sensitivity(o, id)) {
@@ -640,6 +643,9 @@ void StepInputRow(int id, int step, char (&text)[64]) {
         return;
     }
     switch (id) {
+        case kVrMovement:
+            StepName(o.vr_movement, kVrMovementNames, step, text);
+            break;
         case kDeadZone: {
             float zone = o.controller_dead_zone > 0.0f ? o.controller_dead_zone : game::kGameDeadZone;
             // 0.1 to 1.0 in steps of 0.1
@@ -771,6 +777,7 @@ void RestoreDefaults(int page) {
     game::Options& o = game::Opt();
     if (page == kVrDebugPage) return;  // debug rows provide their own explicit resets
     if (page == kVrPage) {
+        o.vr_movement = game::Options{}.vr_movement;
         o.vr_aim_dot = game::Options{}.vr_aim_dot;
         o.vr_reload_hints = game::Options{}.vr_reload_hints;
         o.vr_player_body = game::Options{}.vr_player_body;
@@ -793,6 +800,7 @@ void RestoreDefaults(int page) {
     Get().custom_textures = game::kCustomTexturesDefault;
     Get().fps_cap = kFpsCapRefresh;
     o = game::Options{};
+    o.vr_movement = keep.vr_movement;
     o.vr_aim_dot = keep.vr_aim_dot;
     o.vr_reload_hints = keep.vr_reload_hints;
     o.vr_player_body = keep.vr_player_body;
