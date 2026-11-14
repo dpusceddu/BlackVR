@@ -4,7 +4,7 @@
 namespace vr {
 // BG1_BNS's underbarrel launcher, an M203, loaded by hand one shell at a time. Its barrel slides forward to open, as
 // BG1_GRL's does. It stays locked while it holds a live shell; after a shot the bracing hand opens it by pushing it
-// forward, and the fired case falls out. A fresh shell is taken from the hip pouch, which gives shells instead of
+// forward, the fired case falls out, and the hand keeps hold of the open barrel until the grip opens. A fresh shell is taken from the hip pouch, which gives shells instead of
 // magazines while the barrel is open, brought nose first to the open barrel's back, where it slides in, and the barrel
 // is pulled back shut. The game counts the launcher's shells (game/vr.cpp): one while it is shut on a live shell, none otherwise,
 // so it fires only then.
@@ -61,7 +61,7 @@ struct LauncherHands {
 };
 struct LauncherResult {
     bool took=false;      // the grab went to the launcher
-    bool let_go=false;    // the barrel opened under the bracing hand, which lets go of the gun
+    bool let_go=false;    // the barrel opened under the bracing hand, which now holds the barrel instead of the gun
     bool rehold=false;    // the hand that shut the barrel braces the gun there
     float push=0;         // how far the bracing hand pushes the barrel, metres
     bool hand=false,guided=false;Pose hand_pose; // the left hand, drawn holding a shell or the barrel
@@ -88,6 +88,12 @@ inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const La
             }
             s.opened=true;s.open=1;s.shell=LauncherShell::None;out.let_go=true;out.push=0;out.sounds|=LauncherOpen;
             RequestHaptic(0,.35f,.04f);RequestHaptic(1,.25f,.04f);
+            // The hand stays on the barrel it pushed: opened, it leaves it open; pulled back, it shuts it.
+            if(in.closed) {
+                auto rail=LauncherRail(l,in.support_palm);
+                s.rail={true,false,ReadRail(rail,in.gun,in.grip.position).along,0};
+                s.rail_hand=Rotate(Conjugate(in.gun.rotation),in.grip.position-in.gun.position);
+            }
         }
     }
     if(s.drop_age>=0) {

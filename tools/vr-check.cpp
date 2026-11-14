@@ -1181,7 +1181,20 @@ static void CheckLauncherReload() {
     for(float m=.06f;m<=.10f;m+=.01f) {left.grip=on_gun(palm+vr::Vec3{0,0,-.12f-m});pushed=tick();sounds|=pushed.launcher_sounds;}
     Require(pushed.launcher.opened && pushed.launcher.open==1 && !pushed.two_handed && (sounds&vr::LauncherOpen) &&
         pushed.launcher.shell==vr::LauncherShell::None && pushed.launcher_shell.valid,
-        "pushed most of the way, it opens, the hand lets go and the fired case falls out");
+        "pushed most of the way, it opens, the hand stops bracing the gun and the fired case falls out");
+    Require(pushed.launcher.rail.held && pushed.launcher_hand && pushed.left_shape==vr::HandShape::Slide,"the hand keeps hold of the open barrel");
+    {
+        auto at=palm+vr::Vec3{0,0,-.22f};
+        left.grip=on_gun(at+vr::Vec3{0,0,.04f});auto back=tick();
+        // It opened 3 cm back from there, at 80% of its travel.
+        Require(back.launcher.rail.held && back.launcher.opened && back.launcher.open>.6f && back.launcher.open<.85f,
+            "drawn back a little, the held barrel follows the hand");
+        left.grip=on_gun(at);auto again=tick();
+        Require(again.launcher.open==1,"pushed forward again, it is open");
+        left.squeeze=0;auto released=tick();
+        Require(released.launcher.opened && released.launcher.open==1 && !released.launcher_hand,"let go, the barrel stays open");
+        left.squeeze=1;
+    }
     Require(!pushed.launcher_ready && ammo.launcher==0,"open, it can't fire");
     left.squeeze=0;tick();left.squeeze=1;
     Require(!tick().two_handed,"while it is open, the hand doesn't brace the gun");

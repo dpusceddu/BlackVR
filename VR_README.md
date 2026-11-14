@@ -129,7 +129,7 @@ A flick to the right also shuts the cylinder without loading. If the old speedlo
 4. Pull the barrel back to close it. Your hand keeps hold of the gun afterwards.
 
 **M16A2's grenade launcher.** It holds one grenade, and its barrel is locked while loaded.
-1. After a launch, brace the rifle and push your left hand forward about 9 cm. The barrel slides open, your hand lets go, and the fired case falls out.
+1. After a launch, brace the rifle and push your left hand forward about 9 cm. The barrel slides open, the fired case falls out, and your hand keeps hold of the barrel. Open your hand to leave the barrel open; pulling it back shuts it, empty.
 2. Take a grenade from your left hip. While the barrel is open, the pouch gives grenades instead of magazines.
 3. Bring it, nose first, to the back of the open barrel. It slides in by itself.
 4. Grip the barrel and pull it back about 11 cm to close it. Your hand keeps hold of the rifle.
