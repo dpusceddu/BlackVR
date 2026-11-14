@@ -1260,7 +1260,7 @@ static uint32_t HeldWeapon() {
 static std::string GunName(uint32_t type) {
     static const std::pair<const char*,const char*> names[]={{"BG1_PST","PISTOL"},{"BG1_GK1","GLOCK"},{"BG1_SHG","SPAS-12"},
         {"BG1_RM1","SHOTGUN"},{"BG1_SMG","UZI"},{"BG1_MP1","MP5"},{"BG1_SM3","SM3"},{"BG1_P90","P90"},{"BG1_AK1","AK47"},
-        {"BG1_ASR","ASSAULT RIFLE"},{"BG1_M16","M16"},{"BG1_BNS","BNS RIFLE"},{"BG1_SNR","SNIPER RIFLE"},
+        {"BG1_ASR","ASSAULT RIFLE"},{"BG1_M16","M16"},{"BG1_BNS","M16A2"},{"BG1_SNR","SNIPER RIFLE"},
         {"BG1_HVY","HEAVY MACHINE GUN"},{"BG1_MGN","REVOLVER"},{"BG1_RPG","RPG"},{"BG1_GRL","GRENADE LAUNCHER"}};
     std::string code=WeaponTypeName(type);
     for(auto& [key,name]:names) if(code==key) return name;
