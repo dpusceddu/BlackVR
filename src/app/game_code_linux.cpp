@@ -1,6 +1,7 @@
-// The recompiled game code on Linux, as game_code.cpp builds it on Windows: xbe_recomp translates the xbe to C++, clang
-// compiles that and ld.lld links it into <image>.so beside the executable, all from the compiler folder, behind a
-// progress window. A build from source makes the shared object itself (cmake/XbeRecomp.cmake), so only a release's
+// The recompiled game code on Linux, as game_code.cpp builds it on Windows: xbe_recomp from the compiler folder translates
+// the xbe to C++, the player's own clang compiles that and their ld.lld links it into <image>.so beside the executable,
+// behind a progress window. Every distribution packages clang and lld, and LLVM's own Linux builds need libraries newer
+// distributions have dropped, so the release brings no compiler of its own. A build from source makes the shared object itself (cmake/XbeRecomp.cmake), so only a release's
 // first start compiles. Finished objects are kept, so a closed window or a crash loses only the files in progress.
 #include <fcntl.h>
 #include <signal.h>
@@ -15,6 +16,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <string_view>
@@ -76,6 +78,24 @@ int64_t NowMs() {
 }
 
 fs::path CompilerDir() { return ExeDir() / "compiler"; }
+
+// a program on PATH, as the shell finds it; empty when there is none
+fs::path FindTool(std::string_view name) {
+    const char* path = std::getenv("PATH");
+    std::string_view dirs = path ? path : "/usr/local/bin:/usr/bin:/bin";
+    while (!dirs.empty()) {
+        size_t end = std::min(dirs.find(':'), dirs.size());
+        fs::path tool = fs::path(dirs.substr(0, end)) / name;
+        if (end) {
+            std::error_code ec;
+            if (fs::is_regular_file(tool, ec) && access(tool.c_str(), X_OK) == 0) return tool;
+        }
+        dirs.remove_prefix(std::min(end + 1, dirs.size()));
+    }
+    return {};
+}
+fs::path Clang() { return FindTool("clang"); }
+fs::path Lld() { return FindTool("ld.lld"); }
 fs::path SelfExe() {
     std::error_code ec;
     return fs::read_symlink("/proc/self/exe", ec);
@@ -189,7 +209,7 @@ uint32_t PartitionCount(const Image& image) {
 fs::file_time_type SharedInputsTime(const Image& image) {
     std::error_code ec;
     fs::file_time_type newest = fs::last_write_time(WorkDir(image) / "x86_recomp_shared.h", ec);
-    newest = std::max(newest, fs::last_write_time(CompilerDir() / "clang", ec));
+    newest = std::max(newest, fs::last_write_time(Clang(), ec));
     newest = std::max(newest, fs::last_write_time(HookedHeader(image), ec));
     for (auto& e : fs::recursive_directory_iterator(CompilerDir() / "include", ec))
         newest = std::max(newest, e.last_write_time(ec));
@@ -325,7 +345,7 @@ bool Translate(std::vector<Target>& targets, Processes& run) {
 
 std::vector<std::string> CompileCommand(const Job& job, const Image& image) {
     fs::path include = CompilerDir() / "include";
-    std::vector<std::string> command{(CompilerDir() / "clang").string()};
+    std::vector<std::string> command{Clang().string()};
     command.insert(command.end(), std::begin(kClangFlags), std::end(kClangFlags));
     command.insert(command.end(), {"-isystem", (include / "freestanding").string(), "-I", include.string(), "-include",
                                    HookedHeader(image).string(), "-c", job.source.filename().string(), "-o",
@@ -393,7 +413,7 @@ bool Link(const Target& target, Processes& run) {
     fs::path so = CodeSo(image);
     fs::path temp = so;
     temp += ".tmp";
-    std::vector<std::string> command{(CompilerDir() / "ld.lld").string(), "-shared", "-Bsymbolic-functions",
+    std::vector<std::string> command{Lld().string(), "-shared", "-Bsymbolic-functions",
                                      "--eh-frame-hdr", "--hash-style=both", "-o", temp.string(), "x86_func_mapping.o"};
     for (uint32_t i = 0; i < PartitionCount(image); i++) command.push_back("x86_recomp." + std::to_string(i) + ".o");
     pid_t process = run.Start(command, work);
@@ -427,12 +447,15 @@ bool Build(std::vector<Target>& targets) {
 // what stops a build before it starts, for the player to fix; empty when nothing does
 std::string Blocker(const std::vector<Target>& targets) {
     const char* missing = "The compiler folder is missing files. Extract the whole release again, then start the game.";
-    for (const char* tool : {"clang", "ld.lld", "xbe_recomp"}) {
-        std::error_code ec;
-        if (!fs::exists(CompilerDir() / tool, ec)) return missing;
-    }
+    std::error_code ec;
+    if (!fs::exists(CompilerDir() / "xbe_recomp", ec)) return missing;
+    if (Clang().empty() || Lld().empty())
+        return "The first start compiles the game's code for your PC with clang and lld. Install them, then start the "
+               "game again:\n\n"
+               "  Fedora:          sudo dnf install clang lld\n"
+               "  Ubuntu, Debian:  sudo apt install clang lld\n"
+               "  Arch:            sudo pacman -S clang lld";
     for (const Target& target : targets) {
-        std::error_code ec;
         if (target.image->config.empty() || !fs::exists(HookedHeader(*target.image), ec)) return missing;
         fs::create_directories(WorkDir(*target.image), ec);
         if (ec) return "The game's folder cannot be written to. Move it somewhere you can write to, such as your home folder.";
@@ -523,10 +546,11 @@ std::string CompileLogTail() {
     return tail;
 }
 
+// in the log too, for a player who started the game from the headset and can't see the desktop
 void ShowMessage(const std::string& text) {
+    LOGE("Game code: %s", text.c_str());
     std::string title = Utf8(kGame.title);
-    if (!SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title.c_str(), text.c_str(), nullptr))
-        LOGE("Game code: %s", text.c_str());
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title.c_str(), text.c_str(), nullptr);
 }
 
 void ShowFailure() {
