@@ -21,8 +21,8 @@ else()
     set(SDK ${xbe_sdk_SOURCE_DIR})
 endif()
 include(${SDK}/cmake/XbeRecomp.cmake)
-# src/sound, src/d3d, src/audio, src/app/game_code.cpp and src/common/game_files.cpp replace the SDK ones
-list(FILTER XBE_RUNTIME_SOURCES EXCLUDE REGEX "/(xdk/dsound|xdk/d3d8|gpu/d3d12|gpu/render_thread|audio/xaudio2|app/game_code|app/game_files)\\.cpp$")
+# src/sound, src/d3d, src/audio, src/app/game_code*.cpp and src/common/game_files.cpp replace the SDK ones
+list(FILTER XBE_RUNTIME_SOURCES EXCLUDE REGEX "/(xdk/dsound|xdk/d3d8|gpu/d3d12|gpu/render_thread|audio/xaudio2|app/game_code|app/game_code_linux|app/game_files)\\.cpp$")
 
 # these game sources are Windows': Linux has src/*/*_linux.cpp in their place
 string(APPEND XBE_WINDOWS_ONLY "|/src/app/game_code\\.cpp$|/src/(audio/xaudio2|common/(cursor|monitor))\\.cpp$")

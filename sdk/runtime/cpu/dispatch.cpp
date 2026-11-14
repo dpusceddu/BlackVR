@@ -24,6 +24,7 @@
 #ifdef _WIN32
 #include <intrin.h>
 #else
+#include <dlfcn.h>
 #include <x86intrin.h>
 #endif
 
@@ -79,6 +80,11 @@ uint32_t g_lo = 0, g_hi = 0;
 const X86FuncMapping* g_mappings = nullptr;
 const uint32_t* g_continuations = nullptr;
 uint32_t g_entry = 0;
+#elif defined(XBE_GAME_CODE_SO)
+// the recompiled code's tables, from the game code shared object
+const X86FuncMapping* g_mappings = nullptr;
+const uint32_t* g_continuations = nullptr;
+uint32_t g_entry = 0;
 #else
 // the headless harness links them in
 const X86FuncMapping* g_mappings = X86FuncMappings;
@@ -116,13 +122,49 @@ bool Load(const std::filesystem::path& dll) {
     g_entry = *entry;
     return true;
 }
+#elif defined(XBE_GAME_CODE_SO)
+// the executable's stubs for the game code's functions (x86_imports.S, written by xbe_recomp) and their slots
+extern "C" {
+extern const unsigned x86_import_count;
+extern void* x86_import_slots[];
+extern const char* const x86_import_names[];
+}
+
+// a slot whose function the shared object lacks: only an override of the executable's has none, and its stub is unused
+static void MissingImport(X86Context&, uint8_t*) {
+    LOGE("dispatch: a game code function missing from the shared object was called");
+    std::abort();
+}
+
+// the game code shared object, its tables, and every slot of the executable's stubs
+bool Load(const std::filesystem::path& so) {
+    void* m = dlopen(so.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!m) {
+        LOGE("dispatch: %s", dlerror());
+        return false;
+    }
+    g_mappings = static_cast<const X86FuncMapping*>(dlsym(m, "X86FuncMappings"));
+    g_continuations = static_cast<const uint32_t*>(dlsym(m, "X86Continuations"));
+    auto* lo = static_cast<const uint32_t*>(dlsym(m, "X86CodeBase"));
+    auto* hi = static_cast<const uint32_t*>(dlsym(m, "X86CodeEnd"));
+    auto* entry = static_cast<const uint32_t*>(dlsym(m, "X86EntryPoint"));
+    if (!g_mappings || !g_continuations || !lo || !hi || !entry) return false;
+    g_lo = *lo;
+    g_hi = *hi;
+    g_entry = *entry;
+    for (unsigned i = 0; i < x86_import_count; i++) {
+        void* fn = dlsym(m, x86_import_names[i]);
+        x86_import_slots[i] = fn ? fn : reinterpret_cast<void*>(&MissingImport);
+    }
+    return true;
+}
 #endif
 
 uint32_t EntryPoint() { return g_entry; }
 bool InCode(uint32_t va) { return va >= g_lo && va < g_hi; }
 
 void Init() {
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(XBE_GAME_CODE_SO)
     g_lo = X86CodeBase;
     g_hi = X86CodeEnd;
 #endif

@@ -62,8 +62,16 @@ if(WIN32)
         ${XBE_COPY_LAYOUTS}
         VERBATIM)
 else()
-    # Linux links the game code into the executable at build time: nothing is compiled on the player's PC
-    add_custom_target(compiler_files)
+    # clang and ld.lld are not copied: a build makes the game code itself, and a release brings LLVM's own
+    add_custom_target(compiler_files ALL
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${XBE_COMPILER_DIR}/config ${XBE_COMPILER_DIR}/include/cpu
+                ${XBE_COMPILER_DIR}/include/freestanding
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${XBE_SDK_DIR}/tools/LLVM-LICENSE.txt ${XBE_COMPILER_DIR}
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${XBE_GAME_CONFIGS} ${XBE_COMPILER_DIR}/config
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${XBE_COMPILER_HEADERS} ${XBE_COMPILER_DIR}/include/cpu
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${XBE_FREESTANDING_HEADERS} ${XBE_COMPILER_DIR}/include/freestanding
+        ${XBE_COPY_LAYOUTS}
+        VERBATIM)
 endif()
 
 # x86 to C++ recompiler
@@ -107,6 +115,8 @@ endfunction()
 file(GLOB XBE_RUNTIME_SOURCES CONFIGURE_DEPENDS ${XBE_SDK_DIR}/runtime/*/*.cpp)
 xbe_platform_sources(XBE_RUNTIME_SOURCES)
 if(NOT WIN32)
+    # the executable's stubs into the game code (x86_imports.S)
+    enable_language(ASM)
     # the window and the Linux app layer reach SDL directly
     file(GLOB XBE_SDL_SOURCES ${XBE_SDK_DIR}/runtime/app/*_linux.cpp)
     set_source_files_properties(${XBE_SDL_SOURCES} PROPERTIES INCLUDE_DIRECTORIES "${sdl3_SOURCE_DIR}/include")
@@ -118,7 +128,8 @@ set_source_files_properties(${XBE_SDK_DIR}/runtime/core/input.cpp PROPERTIES INC
 # src/<game_dir> hooks only this image has. On Windows the image's code goes to <target>.dll beside it, which the
 # executable delay loads: built here from config/<config> (partitions as that config sets them, library =
 # "<target>.dll"), while a release leaves it out and the executable builds it from the player's xbe
-# (runtime/app/game_code.cpp, which compiles with the same flags). On Linux the code is linked into the executable.
+# (runtime/app/game_code.cpp, which compiles with the same flags). Linux does the same with <target>.so, loaded
+# rather than delay loaded (the game's app/game_code_linux.cpp).
 # Expects assets/<xbe> and the config's out = "generated/<game_dir>". At run time the game may be a disc image instead.
 function(add_xbe_image target xbe config partitions game_dir)
     set(GEN ${CMAKE_CURRENT_SOURCE_DIR}/generated/${game_dir})
@@ -129,7 +140,7 @@ function(add_xbe_image target xbe config partitions game_dir)
     endforeach()
     file(GLOB configs CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/config/*.toml ${XBE_SDK_DIR}/xdk/*/*.toml)
     set(GEN_BYPRODUCTS ${GEN_SOURCES} ${GEN}/x86_recomp_shared.h ${GEN}/image_symbols.h ${GEN}/hook_exports.h
-                       ${GEN}/exports.def ${GEN}/imports.def)
+                       ${GEN}/exports.def ${GEN}/imports.def ${GEN}/x86_imports.S ${GEN}/x86_imports.cpp)
     set(IMPORT_LIB_COMMAND)
     if(WIN32)
         list(APPEND GEN_BYPRODUCTS ${GEN}/code.lib)
@@ -158,15 +169,14 @@ function(add_xbe_image target xbe config partitions game_dir)
     set_source_files_properties(${GEN_SOURCES} PROPERTIES GENERATED TRUE)
 
     if(NOT WIN32)
-        # the generated code as the headless harness builds it, linked in: overrides are strong symbols beside its weak
-        # ones
-        add_library(${target}_code OBJECT ${GEN_SOURCES})
-        add_dependencies(${target}_code recompile_${target})
-        target_include_directories(${target}_code PRIVATE ${XBE_SDK_DIR}/runtime ${GEN})
-        target_compile_options(${target}_code PRIVATE -O2 -fno-strict-aliasing -w)
+        # The executable reaches the game code through the stubs xbe_recomp writes (x86_imports.S) and exports the
+        # runtime and its overrides, which the game code shared object binds to when loaded (app/game_code_linux.cpp)
+        set_source_files_properties(${GEN}/x86_imports.S ${GEN}/x86_imports.cpp PROPERTIES GENERATED TRUE)
         add_executable(${target} ${XBE_RUNTIME_SOURCES} ${XBE_HOST_SOURCES} ${GAME_SOURCES} ${XBE_IMGUI_SOURCES}
-                       ${XBE_HASH} $<TARGET_OBJECTS:${target}_code>)
-        add_dependencies(${target} recompile_${target})
+                       ${XBE_HASH} ${GEN}/x86_imports.S ${GEN}/x86_imports.cpp)
+        add_dependencies(${target} recompile_${target} compiler_files)
+        set_target_properties(${target} PROPERTIES ENABLE_EXPORTS ON)
+        target_compile_definitions(${target} PRIVATE XBE_GAME_CODE_SO)
         target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${XBE_SDK_DIR}/runtime ${GEN})
         target_include_directories(${target} SYSTEM PRIVATE ${imgui_SOURCE_DIR} ${vma_SOURCE_DIR}/include)
         target_compile_options(${target} PRIVATE -fno-strict-aliasing)
@@ -176,6 +186,29 @@ function(add_xbe_image target xbe config partitions game_dir)
         # (release.sh): DT_RPATH, which unlike RUNPATH also finds shaderc's own dependencies there
         target_link_options(${target} PRIVATE -fuse-ld=lld -Wl,--disable-new-dtags)
         set_target_properties(${target} PROPERTIES BUILD_RPATH "\$ORIGIN/lib")
+        # the functions the executable overrides, as the game code's compile takes them (x86_ops.h): its strong text
+        # symbols, beside the stubs' weak ones
+        set(HOOKED ${XBE_COMPILER_DIR}/${target}.hooked.h)
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM} -DEXE=$<TARGET_FILE:${target}> -DOUT=${HOOKED}
+                    -P ${XBE_SDK_DIR}/cmake/hooked.cmake
+            BYPRODUCTS ${HOOKED}
+            VERBATIM)
+
+        # the game code as a player's first start builds it, made here too so a build runs at once (named apart from
+        # Windows' ${target}_code: build trees from when Linux linked the code into the executable keep that name in
+        # their link records)
+        add_library(${target}_so SHARED ${GEN_SOURCES})
+        set_target_properties(${target}_so PROPERTIES OUTPUT_NAME ${target} PREFIX "" CXX_EXTENSIONS OFF
+                              LINK_DEPENDS $<TARGET_FILE:${target}>)
+        add_dependencies(${target}_so recompile_${target} ${target})
+        target_include_directories(${target}_so PRIVATE ${XBE_SDK_DIR}/runtime ${GEN})
+        target_include_directories(${target}_so SYSTEM PRIVATE ${XBE_SDK_DIR}/runtime/cpu/freestanding)
+        target_compile_definitions(${target}_so PRIVATE X86_GAME_CODE)
+        target_compile_options(${target}_so PRIVATE -O2 -fno-strict-aliasing -nostdinc -nostdinc++ -w
+                               -include ${HOOKED})
+        set_source_files_properties(${GEN_SOURCES} PROPERTIES OBJECT_DEPENDS ${HOOKED})
+        target_link_options(${target}_so PRIVATE -fuse-ld=lld -nostdlib -Wl,-Bsymbolic-functions)
         return()
     endif()
 

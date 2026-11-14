@@ -23,13 +23,29 @@ typedef double __attribute__((aligned(1), may_alias)) x86_f64u;
 
 // The recompiled code is built on the player's PC into a DLL beside the executable (app/game_code.cpp). The executable
 // exports the runtime and its overrides, which the DLL imports; a function with no override links to its body.
-#ifdef X86_GAME_CODE
+#if defined(X86_GAME_CODE) && defined(_WIN32)
 #define X86_HOST_API __declspec(dllimport)
 #define X86_HOST_EXPORT
 #define X86_WEAK_FUNC(name, impl) __pragma(comment(linker, "/alternatename:" #name "=" #impl))
 // the DLL links without a C runtime: the two symbols clang expects from one
 extern "C" __attribute__((used)) inline int _fltused = 0;
 #pragma comment(linker, "/alternatename:??_7type_info@@6B@=_fltused")  // catch clauses only compare type names
+#elif defined(X86_GAME_CODE)
+// Linux: the same code as a shared object beside the executable (app/game_code_linux.cpp), linked with
+// -Bsymbolic-functions so its calls bind to its own bodies. The functions the executable overrides are named in the
+// header passed with -include (X86_HOOKED_<name>, written when the executable is built): those get no body here, so
+// they resolve to the executable's.
+#define X86_HOST_API
+#define X86_HOST_EXPORT
+#define X86_PROBE(x) x, 1,
+#define X86_CHECK_N(x, n, ...) n
+#define X86_CHECK(...) X86_CHECK_N(__VA_ARGS__, 0, )
+#define X86_CAT(a, b) X86_CAT_I(a, b)
+#define X86_CAT_I(a, b) a##b
+#define X86_WEAK_FUNC(name, impl) X86_CAT(X86_WEAK_FUNC_, X86_CHECK(X86_HOOKED_##name))(name, impl)
+#define X86_WEAK_FUNC_0(name, impl) \
+    extern "C" __attribute__((noinline)) void name(X86Context& __restrict ctx, uint8_t* base) { impl(ctx, base); }
+#define X86_WEAK_FUNC_1(name, impl)
 #elif defined(_WIN32)
 #define X86_HOST_API __declspec(dllexport)
 #define X86_HOST_EXPORT __declspec(dllexport)

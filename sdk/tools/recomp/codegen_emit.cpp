@@ -309,6 +309,32 @@ bool CodeGen::Run() {
     WriteIfChanged(out_ / "exports.def", library + exports);
     WriteIfChanged(out_ / "imports.def", library + exports + aliases);
 
+    // Linux's counterpart of the import library: the executable reaches the game code shared object through a slot a
+    // name, filled from it once loaded (app/game_code_linux.cpp). The stubs are weak, so the executable's own override
+    // of a function wins, and sit between two labels, so the loader can tell an override from a stub.
+    std::vector<std::string> imports;
+    for (const std::vector<uint32_t>* list : {&funcs, &absent}) {
+        for (uint32_t f : *list) {
+            imports.push_back("__imp__" + FuncName(f));
+            imports.push_back(FuncName(f));
+        }
+    }
+    std::string stubs = "\t.section .text.x86_imports,\"ax\",@progbits\n\t.globl x86_imports_begin\nx86_imports_begin:\n";
+    std::string names = "extern \"C\" {\n";
+    names += F("extern const unsigned x86_import_count = %zuu;\n", imports.size());
+    names += F("void* x86_import_slots[%zu];\n", imports.size());
+    names += "extern const char* const x86_import_names[] = {\n";
+    for (size_t i = 0; i < imports.size(); i++) {
+        const std::string& name = imports[i];
+        stubs += F("\t.weak %s\n\t.type %s,@function\n%s:\n\tjmp *x86_import_slots+%zu(%%rip)\n", name.c_str(),
+                   name.c_str(), name.c_str(), i * 8);
+        names += F("\t\"%s\",\n", name.c_str());
+    }
+    stubs += "\t.globl x86_imports_end\nx86_imports_end:\n\t.section .note.GNU-stack,\"\",@progbits\n";
+    names += "};\n}\n";
+    WriteIfChanged(out_ / "x86_imports.S", stubs);
+    WriteIfChanged(out_ / "x86_imports.cpp", names);
+
     std::string stats = F("functions %zu\ninstructions %zu\n", funcs.size(), insn_count_);
     for (auto& [k, v] : unimpl_) stats += F("unimplemented %s %zu\n", k.c_str(), v);
     WriteIfChanged(out_ / "x86_recomp_stats.txt", stats);
