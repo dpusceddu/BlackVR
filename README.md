@@ -5,8 +5,6 @@ This port was created using the [Xbox XBE Recomp](https://github.com/TGP482/Xbox
 
 This branch adds **PC VR** through OpenXR, with tracked aiming and physical reloads, and a native Linux build. See [VR setup, controls and limitations](VR_README.md).
 
-This branch draws with Vulkan on Windows as on Linux, which VR needs. The original Direct3D 12 renderer, with HDR output but no VR, is built with `-DBLACK_D3D12=ON`.
-
 > [!NOTE]
 > This project does not include any game assets. You must provide the files from your own legally acquired copy of the game to install or build.
 
@@ -27,7 +25,7 @@ This branch draws with Vulkan on Windows as on Linux, which VR needs. The origin
 - **Viewmodel Field of View** - Adjusts the first-person weapon and arms field of view.
 - **Max Frame Rate** - Caps the frame rate to your monitor's refresh rate or a custom value, or removes the cap entirely, replacing the Xbox's 30 FPS limiter.
 - **V-Sync** - Reduces screen tearing.
-- **HDR Output** - Enables HDR10 output on displays with Windows HDR turned on, detected automatically. Highlights extend up to the display's peak brightness. On Windows, only in the Direct3D 12 build; on Linux, see [Linux](#linux).
+- **HDR Output** - HDR10 output on Linux, where the compositor reports HDR headroom (see [Linux](#linux)).
 - **FPS Counter** - Displays the frame rate on screen.
 - **FMV Scale** - Choose between Fill, which zooms the 4:3 FMVs to fill widescreen displays, and 4:3, which keeps them at their original aspect ratio.
 - **Colour Blind Mode** - Adjusts the colours for Protanopia, Deuteranopia or Tritanopia.
@@ -78,11 +76,7 @@ The game also runs natively on Linux, drawn with Vulkan through the same rendere
 - **CPU** with 2 cores and support for SSE4.2 and POPCNT
   - Intel Nehalem (Intel Core 1st Generation)
   - AMD Bulldozer (AMD FX series)
-- **GPU** with a Vulkan 1.3 driver supporting `VK_KHR_push_descriptor` (the default build, with VR)
-- **GPU** with support for Direct3D 12 (the `BLACK_D3D12` build)
-  - NVIDIA GeForce GT 630 (Kepler)
-  - AMD Radeon HD 7750
-  - Intel HD Graphics 510 (Skylake)
+- **GPU** with a Vulkan 1.3 driver supporting `VK_KHR_push_descriptor`
 - **Memory**
   - 4 GB
 - **Storage**

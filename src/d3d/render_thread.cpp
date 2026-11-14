@@ -63,7 +63,7 @@ struct Batch {
 };
 
 // the plain data in State, around its shader pointers and the resource headers (sent as copies); of the transforms only
-// view, projection, texture and world are drawn with, of the simple render states only those src/d3d/d3d12.cpp and
+// view, projection, texture and world are drawn with, of the simple render states only those src/d3d/vulkan.cpp and
 // MakePixelKey read: alpha test to depth offset, the combiner constants and the final combiner constants
 struct Range {
     size_t off;

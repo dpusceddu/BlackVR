@@ -25,20 +25,12 @@ include(${SDK}/cmake/XbeRecomp.cmake)
 list(FILTER XBE_RUNTIME_SOURCES EXCLUDE REGEX "/(xdk/dsound|xdk/d3d8|gpu/d3d12|gpu/render_thread|audio/xaudio2|app/game_code|app/game_files)\\.cpp$")
 
 # these game sources are Windows': Linux has src/*/*_linux.cpp in their place
-string(APPEND XBE_WINDOWS_ONLY "|/src/app/game_code\\.cpp$|/src/(d3d/d3d12|audio/xaudio2|common/(cursor|monitor))\\.cpp$")
-# Windows draws with Vulkan as Linux does, so OpenXR has its renderer there too; BLACK_D3D12 keeps the D3D12 renderer
-# (HDR output, no VR) in its place
-option(BLACK_D3D12 "Draw with Direct3D 12 on Windows, without VR" OFF)
+string(APPEND XBE_WINDOWS_ONLY "|/src/app/game_code\\.cpp$|/src/(audio/xaudio2|common/(cursor|monitor))\\.cpp$")
 if(NOT WIN32)
     list(FILTER XBE_RUNTIME_SOURCES EXCLUDE REGEX "/gpu/texturedumper\\.cpp$")
 endif()
 file(GLOB XBE_HOST_SOURCES CONFIGURE_DEPENDS src/*/*.cpp)
 list(FILTER XBE_HOST_SOURCES EXCLUDE REGEX "/src/game/")
-if(WIN32 AND BLACK_D3D12)
-    list(FILTER XBE_HOST_SOURCES EXCLUDE REGEX "/src/(d3d/vulkan|vr/openxr)\\.cpp$")
-elseif(WIN32)
-    list(FILTER XBE_HOST_SOURCES EXCLUDE REGEX "/src/d3d/d3d12\\.cpp$")
-endif()
 xbe_platform_sources(XBE_HOST_SOURCES)
 set_source_files_properties(src/common/gyro.cpp src/app/game_code.cpp
     PROPERTIES INCLUDE_DIRECTORIES "${sdl3_SOURCE_DIR}/include")
@@ -65,7 +57,7 @@ if(NOT WIN32)
     find_library(OPENXR_LOADER openxr_loader REQUIRED)
     target_include_directories(Black PRIVATE ${OPENXR_INCLUDE_DIR})
     target_link_libraries(Black PRIVATE ${OPENXR_LOADER})
-elseif(NOT BLACK_D3D12)
+else()
     # Vulkan and shaderc from the Vulkan SDK (VULKAN_SDK), VMA as the SDK takes it on Linux, and the Khronos OpenXR
     # loader built here: openxr_loader.dll goes beside the executable, and finds the runtime the player has active
     find_package(Vulkan REQUIRED)

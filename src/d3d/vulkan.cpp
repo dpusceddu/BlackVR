@@ -1,5 +1,5 @@
-// The title's Direct3D 8 calls drawn with Vulkan: d3d12.cpp's renderer on Linux, and on Windows for VR (OpenXR
-// takes Vulkan on every runtime), the same passes, targets and read-backs, its HLSL compiled to SPIR-V at run time by
+// The title's Direct3D 8 calls drawn with Vulkan on Linux and Windows (OpenXR takes Vulkan on every runtime): the
+// passes, targets and read-backs of the original Direct3D 12 renderer, its HLSL compiled to SPIR-V at run time by
 // shaderc
 #include <algorithm>
 #include <array>
@@ -1497,7 +1497,7 @@ bool VulkanBackend::CreateInstance() {
     for (auto& e : have)
         if (!std::strcmp(e.extensionName, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME)) ext.push_back(e.extensionName);
     std::vector<const char*> layers;
-    // XBE_VK_DEBUG: the validation layer, as XBE_D3D12_DEBUG has D3D12's
+    // XBE_VK_DEBUG: the validation layer
     if (std::getenv("XBE_VK_DEBUG")) layers.push_back("VK_LAYER_KHRONOS_validation");
     VkApplicationInfo ai{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     std::string name = Utf8(app::kGame.title);
@@ -4232,7 +4232,7 @@ void VulkanBackend::UpdateHdrDisplay() {
         return f.format == kHdr10Format && f.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT;
     });
 #ifdef _WIN32
-    // HDR output on Windows stays with the D3D12 build (BLACK_D3D12), which reads the monitor through DXGI
+    // no HDR output on Windows: only the Linux path below reads the display's HDR headroom
     bool headroom_on = false;
     float headroom = 1.0f;
 #else

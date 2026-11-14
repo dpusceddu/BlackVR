@@ -1,6 +1,6 @@
 #pragma once
 
-// SMAA's reference shader (github.com/iryoku/smaa), licence below. d3d12.cpp puts the configuration before it
+// SMAA's reference shader (github.com/iryoku/smaa), licence below. vulkan.cpp puts the configuration before it
 // and the passes after.
 
 namespace gpu {
