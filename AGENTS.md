@@ -29,7 +29,6 @@ These rules apply to anyone changing this repository, human or agent.
 
 | File | Contents |
 | --- | --- |
-| [README.md](README.md) | The port: features, requirements, building |
-| [VR_README.md](VR_README.md) | Players: setup, controls, support, limitations |
+| [README.md](README.md) | Playing, controls, what works, requirements, building |
 
 Keep machine names, local paths and personal notes out of these files. `.local/` is ignored and is the place for captures, logs and private notes. Game assets and generated code never go into Git.

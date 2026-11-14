@@ -1,119 +1,197 @@
-# Black - XBE Recomp
-An unofficial native PC port of the original Xbox version of Black, with extended graphics options, keyboard and mouse support, and other enhancements.
+# Black VR
 
-This port was created using the [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp) tool.
+Black, the 2006 Xbox shooter, in PC VR. You aim with the gun in your hand, hold long guns with both hands, and reload by hand: magazines from your hip, pumps, bolts, the revolver's cylinder and the grenade launcher's barrel. It runs natively on Linux and Windows through OpenXR and Vulkan.
 
-This branch adds **PC VR** through OpenXR, with tracked aiming and physical reloads, and a native Linux build. See [VR setup, controls and limitations](VR_README.md).
+It is built on [TGP482's native PC port](https://github.com/TGP482/BLACK-XBERecomp), made with the [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp) static recompiler, and [datfooldive's Linux port](https://github.com/datfooldive/BLACK-XBERecomp-Linux) of it.
 
 > [!NOTE]
-> This project does not include any game assets. You must provide the files from your own legally acquired copy of the game to install or build.
+> No game files are included. You need your own copy of Black for the Xbox, USA or Europe release.
 
-## Installation
-- Put your game files in the `assets` folder. This can be an ISO, or the extracted data files, of the USA or Europe release.
-- Run `BLACK.exe`. The first start compiles the game's code for your PC, this only happens once.
-- Recomp settings can be adjusted in the in-game options menu while the game is running, or through the Settings overlay, which is opened with F10 by default.
-<img width="1920" height="1080" alt="{5852D359-24A0-48C8-9319-07C3A619E355}" src="https://github.com/user-attachments/assets/e0156eb8-c1b5-49d9-ab93-3abb46bf5f47" />
+Black VR is developed on Linux with a Quest 3 streamed through [WiVRn](https://github.com/WiVRn/WiVRn). The Windows build uses the same renderer and VR code, but nobody has played it in a headset yet.
 
+## Playing
 
-## Features
-### Display
-- **Monitor** - Picks the monitor the game shows on, for Fullscreen and Borderless (and where Windowed opens). Lists every connected monitor by its Windows number and desktop resolution.
-- **Display Mode** - Switch between Fullscreen, Borderless and Windowed.
-- **Resolution** - Lists every mode your monitor reports and defaults to your desktop resolution, replacing the original 640x480 resolution.
-- **Render Resolution** - Renders the game at 20% to 200% of the output resolution, allowing supersampling or downscaling independent of the window size.
-- **Field of View** - Sets the horizontal field of view during gameplay from 45 to 140 degrees, with 70 being the game's default.
-- **Viewmodel Field of View** - Adjusts the first-person weapon and arms field of view.
-- **Max Frame Rate** - Caps the frame rate to your monitor's refresh rate or a custom value, or removes the cap entirely, replacing the Xbox's 30 FPS limiter.
-- **V-Sync** - Reduces screen tearing.
-- **HDR Output** - HDR10 output on Linux, where the compositor reports HDR headroom (see [Linux](#linux)).
-- **FPS Counter** - Displays the frame rate on screen.
-- **FMV Scale** - Choose between Fill, which zooms the 4:3 FMVs to fill widescreen displays, and 4:3, which keeps them at their original aspect ratio.
-- **Colour Blind Mode** - Adjusts the colours for Protanopia, Deuteranopia or Tritanopia.
+1. Download the release for your system from the [Releases](../../releases) page and unpack it.
+2. Put your game in the `assets` folder: the disc image (`.iso`), or the extracted files with `default.xbe` among them.
+3. Start the game (see below). The first start compiles the game's code for your PC, behind a progress window: under a minute on a fast PC, several on a slow one. It happens once; a different copy of the game compiles again.
 
-### Graphics
-- **Multisample Antialiasing (MSAA)** - Enables 2x, 4x or 8x MSAA to smooth jagged edges while preserving a sharp image.
-- **Subpixel Morphological Antialiasing (SMAA)** - Enables SMAA to smooth jagged edges across the whole frame with a softer image. SMAA also smooths alpha-tested edges such as fences and foliage, and can be combined with MSAA.
-- **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures.
-- **Draw Distance** - Increases the level of detail and draw distances past the game's values: 2x, 4x, 8x, 12x or 16x.
-- **Ambient Occlusion** - Adds screen space ambient occlusion, creating soft contact shadows where surfaces meet. Choose between SSAO and GTAO.
-- **Reload Blur** - Toggles the blur effect while reloading.
+Saves (`hdd`), logs (`logs`) and settings (`black.toml`) are written in the game's folder.
 
-### Textures
-- **Texture Replacement** - Replaces the game's textures with the `.dds` or `.png` images in the `textures\replacement` folder beside the exe.
-- **Texture Dumping** - Saves every texture the game uses into the `textures\dumps` folder beside the exe.
-- **Dump Format** - Choose between PNG or DDS, which keeps the original compression and mipmaps.
+### Linux
 
-### Input
-- **Mouse and Keyboard** - Full keyboard and mouse support with raw input, adjustable horizontal and vertical sensitivity, inverted look and rebindable controls.
-- **Controller** - Controller with SDL3 support and additional features.
-- **Gyro Aiming** - Adds gyro aiming for controllers with motion sensors, such as the DualSense, DualShock 4 and Switch Pro Controller, with adjustable sensitivity. Works together with the right stick.
+The first start compiles with your distribution's clang and lld, so install them first:
 
-### General
-- **Skip Intro** - Skips the intro logos.
-- **Pause On Focus Loss** - Pauses the game and its sound while the window is in the background or minimized.
-
-### Miscellaneous
-- **Custom Menu Cursor** - Place a `cursor.png` (or `cursor.dds`) beside the exe to replace the Windows arrow in the game's menus.
-
-## Linux
-The game also runs natively on Linux, drawn with Vulkan through the same renderer features as on Windows. Linux builds from source: the recompiled game code is linked into the executable when it is built, so there is no first-start compile.
-
-- Build with `./build.sh` (see [Building on Linux](#building-on-linux)), then run `out/build/release/black`. The `assets` folder is found beside the executable or in any folder above it.
-- Window, keyboard, mouse, controllers and sound go through SDL3, on Wayland or X11. Saves (`hdd`), logs and `black.toml` are written beside the executable.
-- **HDR Output** is offered when the compositor reports HDR headroom for the window's display and the Vulkan driver takes HDR10 for the window. Set `XBE_HDR_PAPER_NITS` and `XBE_HDR_PEAK_NITS` to override the SDR white level and peak brightness.
-- **Monitor** lists displays by their model name. Wayland does not let a game place its own window, so on Wayland the choice applies to fullscreen and borderless.
-- **Custom Menu Cursor** takes `cursor.png` or `cursor.bmp` on Linux; `cursor.dds` is Windows only.
-- Diagnostics: `XBE_VK_DEBUG` turns on the Vulkan validation layer. `XBE_PERF` and `XBE_CAPTURE_DIR` work as on Windows.
-
-### Linux Requirements
-- A 64-bit distribution with a Vulkan 1.3 driver supporting `VK_KHR_push_descriptor` (Mesa 23 or newer, NVIDIA 535 or newer)
-- The same CPU and memory as Windows
-
-## System Requirements
-### Minimum
-- **OS**
-  - Windows 10 64-bit
-- **CPU** with 2 cores and support for SSE4.2 and POPCNT
-  - Intel Nehalem (Intel Core 1st Generation)
-  - AMD Bulldozer (AMD FX series)
-- **GPU** with a Vulkan 1.3 driver supporting `VK_KHR_push_descriptor`
-- **Memory**
-  - 4 GB
-- **Storage**
-  - 3 GB for the game files, the compiled game code and saves
-
-## Building
-### 1. Clone the Repository
-Clone this repository using [Git](https://git-scm.com/).
-```
-git clone https://github.com/TGP482/BLACK-XBERecomp.git
+```sh
+sudo dnf install clang lld      # Fedora
+sudo apt install clang lld      # Ubuntu, Debian
+sudo pacman -S clang lld        # Arch
 ```
 
-### 2. Add the Required Game Files
-Place your extracted game data files in the `assets` folder. `default.xbe` from the USA release must be there, with the rest of the game's files beside it.
+Start `./run-vr.sh`. `./black` alone plays on the desktop, without VR.
 
+With WiVRn, install the launcher once:
 
-### 3. Install Dependencies
-Install [Visual Studio 2022](https://visualstudio.microsoft.com/downloads/) and select the following **Workloads** and **Individual components**:
-- Desktop development with C++
-- C++ Clang tools for Windows
-- C++ CMake tools for Windows
+```sh
+tools/install-vr-launcher.sh --wivrn
+```
 
-> [!TIP]
-> `build.bat` offers to install the Clang and CMake components for you if they're missing.
+It adds **Black VR** to WiVRn's headset launcher and the desktop's application menu, makes the game start when the headset connects, and enables WiVRn's user service. Your WiVRn settings are kept, with a backup when they change. Without `--wivrn`, only the application menu entry is added. Then start WiVRn on the PC, connect from the headset, and Black starts by itself; after quitting, start it again from WiVRn's launcher.
 
-Also install the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows): the default build draws with Vulkan on Windows (see [VR_README.md](VR_README.md#windows-untested-in-a-headset)), and takes shaderc from it.
+With WiVRn, sound goes to the headset, whatever the PC's default output is. Quitting from WiVRn closes the game; so does leaving the headset off or closing WiVRn on it for 10 minutes. If OpenXR doesn't start, the launcher closes the game instead of leaving it on the desktop. GameMode is used when it is installed; `BLACK_VR_GAMEMODE=0` turns it off.
 
-### 4. Build the Project
-- Run `build.bat`. The first build recompiles the entire game and can take 30 to 90 minutes on weaker systems.
-- When it finishes, run `out\build\release\BLACK.exe`.
+Other OpenXR runtimes with Vulkan support, such as Monado or SteamVR, should work with `./run-vr.sh` but haven't been tried.
 
-### Building on Linux
-1. Clone the repository and add the game files to `assets`, as above.
-2. Install Clang, LLD, CMake, Ninja, Git, pkg-config, the Vulkan loader and headers, and shaderc, plus SDL3's build dependencies (X11, Wayland, xkbcommon, PipeWire/PulseAudio/ALSA, udev). `build.sh` lists the packages for Arch, Debian/Ubuntu and Fedora when something is missing.
-3. Run `./build.sh` (`./build.sh debug` for full logs). The first build recompiles the entire game, 15 to 60 minutes on weaker systems.
-4. Run `out/build/release/black`.
+### Windows (not yet tried in a headset)
+
+Make your headset's runtime the active OpenXR runtime (Quest Link or Air Link, Virtual Desktop, Steam Link or SteamVR), connect the headset and start `BLACK.exe`. VR starts whenever the runtime has a headset; without one, or with `--no-vr`, the game runs on the desktop. Sound comes from the headset when the runtime makes it the Windows default, as Link and Virtual Desktop do.
+
+### Options
+
+The same options go on `./run-vr.sh` or on `BLACK.exe`'s command line (in a shortcut, for example):
+
+| Option | Effect |
+| --- | --- |
+| `--button-reload` | The original timed reload on a button instead of reloading by hand |
+| `--screen` | Play on the floating screen instead of in immersive stereo |
+| `--smooth-turn` | Smooth turning, 90 degrees a second at full stick, instead of 30-degree snap turns |
+| `--auto-pump` | The SPAS pumps itself after ordinary shots |
+| `--plane-hud` | Health and ammunition on the floating HUD instead of your wrist |
+
+`BLACK_VR_SNAP_DEGREES` sets the snap turn between 15 and 90 degrees.
+
+## In the headset
+
+Menus and films show on a large screen that stays in place in the room; gameplay is in immersive stereo. The screen comes up in front of you whenever play gives way to a menu, a film or loading. The desktop window mirrors the left eye.
+
+**Recentre standing up** (left grip + Y, or hold the Meta button). Recentring also matches your height: the game's eyes are 1.45 m above its floor, so the view is raised by the difference to your own eye height. Seated, or below 1.45 m, the game's height is kept.
+
+### Controls
+
+| Control | Action |
+| --- | --- |
+| Left stick | Move, menu navigation |
+| Left stick click | Crouch (crouching for real works too) |
+| Left trigger | Aim or scope; on the M16A2, its grenade launcher |
+| Left X | Grenade; on the M16A2, its grenade launcher |
+| Left Y | Change weapon |
+| Left menu | Start, pause |
+| Left grip + Y, or hold Meta | Recentre |
+| Left grip + X | Fit or remove the suppressor with the game's animation |
+| Left grip + menu | Objectives |
+| Left grip near the gun | Hold the gun with both hands, until you open the grip |
+| Left grip closed, then punch | Melee with the left fist |
+| Swing the gun's butt or a pistol's grip | Melee with the gun |
+| Right stick left/right | Turn |
+| Right stick up | Firing mode, scope zoom |
+| Right stick down | Health pack |
+| Right stick click | Melee |
+| Right trigger | Fire |
+| Right A tap | Confirm menus and notices; cock the revolver after a shot |
+| Right A hold (0.35 s) | Eject the magazine; release a cocked pump |
+| Right B | Interact; back in menus |
+
+Aiming follows the right controller and is right-handed only. Aim with the gun's own sights; the game's spread still applies and aim assist is off. The sniper scope works as a real one: bring your eye 5 to 16 cm behind the eyepiece and the magnified picture shows in the lens. Right stick up steps the zoom from X2 to X5.
+
+### Holding a gun
+
+Your right hand holds the gun's grip. To hold it with both hands, close the left grip within 12 cm of the support spot: the fore-end on long guns, under the barrel on the Uzi, and beside the grip on pistols and the revolver. The hold lasts until you open your hand. On long guns and the Uzi the left hand steers, turning the gun about your right hand; pistols keep the right controller's aim. Two hands also halve the drawn recoil, which doesn't move where shots go.
+
+Health and ammunition are on the back of your left forearm, like a watch. Crouch or kneel for real and your body in the game goes down with you, down to 60 cm below the height you recentred at. Look down and you see your body; if the headset sends body tracking (a Quest 3 through WiVRn does), it turns and leans with your chest.
+
+### Reloading
+
+Fresh ammunition comes from a pouch at your **left hip**: grip there to take a magazine, shell, rocket, grenade or speedloader. Ammunition you let go before it reaches the gun goes back to the pouch. An empty gun clicks when you pull the trigger. If you stay on a step for 5 seconds, a hint shows the next one (RELOAD HINTS in VR SETTINGS).
+
+**Magazine guns**
+1. Hold right A to eject the magazine, or grip it and pull it out (AK, sniper rifle, heavy machine gun, P90, MP5, G36, M16, M16A2). A magazine you pull out keeps its rounds.
+2. Take a fresh one from your hip.
+3. Bring it to the magazine well, top first, and push it in, or let go once it's caught and it seats itself. The P90's magazine lies on top of the gun: lay it on a few centimetres behind its place and slide it forward.
+4. After an empty reload, grip the slide or bolt and pull it back about 8 cm. The sniper rifle needs this after every shot.
+
+On the heavy machine gun, first lift the feed cover along the top of the receiver; the box under the left side comes out only with the cover up. Push the cover back down to fire again.
+
+**Shotguns** (SPAS, RM1). Push shells in at the loading port under the receiver. After each shot, pump with your supporting hand: pull back, then push forward. Hold right A to release a cocked pump.
+
+**Revolver.** Tap A to cock the hammer after each shot.
+1. Flick the gun to the left, or hold A, to swing the cylinder out.
+2. Tip the muzzle up to drop the old speedloader.
+3. Push a speedloader from your hip into the back of the cylinder.
+4. Flick the gun to the right to close it.
+
+**Grenade launcher**
+1. Grip it along the barrel and push forward about 14 cm to open it. While it is loaded, hold right A as you push.
+2. Tip the muzzle up to drop the fired shell.
+3. Push a grenade, nose first, into the back of the barrel.
+4. Pull the barrel back to close it.
+
+**M16A2's grenade launcher.** After a launch, push your left hand forward about 9 cm to slide the barrel open. Take a grenade from your hip (while the barrel is open the pouch gives grenades), bring it nose first to the back of the barrel, then pull the barrel back about 11 cm to close it.
+
+**RPG.** Push the rocket into the front of the tube, tail first.
+
+**Suppressor.** The Glock and SM3 come with one, the AK takes one from level 2, and the M16A2 has one on Black Ops difficulty. Pull it forward off the muzzle; let go of it and it waits on the left of your chest. Bring it back along the barrel to fit it.
+
+### VR settings
+
+Options → **VR SETTINGS**, in the pause and main menus, or the F10 panel. They are saved with the other settings.
+
+| Setting | Effect |
+| --- | --- |
+| MOVEMENT | What the left stick moves you along: where you look (the default), where you looked when you pushed the stick, or where the left controller points |
+| AIM DOT | A dot 12 m ahead of the gun as an aim guide (off by default) |
+| RELOAD HINTS | The next reload step after 5 seconds on one (on by default) |
+| PLAYER BODY | Your body below the arms when you look down (on by default) |
+| BODY TRACKING | HIGH has the headset follow your arms and chest with its cameras, LOW works them out from your head and hands, OFF stops it |
+
+VR SETTINGS → **VR DEBUG** gives any gun, refills ammunition, turns damage off and tunes recoil per gun. Nothing there is saved.
+
+The flat-screen port's display, graphics and input settings are under Options → RECOMP SETTINGS.
+
+## What works
+
+| Weapons | State |
+| --- | --- |
+| M9 pistol, SPAS, AK, Uzi, RPG, RM1, revolver, grenade launcher, P90, SM3, G36, sniper rifle, M16A2 | Played in the headset |
+| Heavy machine gun, M16, Glock, MP5 | Work the same way; not yet played in the headset |
+| Hand grenades, alternate fire | The original buttons |
+
+Known limitations:
+- About 51 to 54 fps in the first room on an RTX 3060 Laptop GPU, held back by the CPU; 72 fps is the goal.
+- The latest recoil, smoothing and weapon changes, the sniper scope, and crouching behind cover have not been tried in the headset.
+- Dropped magazines fall for a second and vanish.
+- Only the pistol magazine and the SPAS shell are held with posed fingers.
+- Nothing stops you leaning through walls.
+- Losing the OpenXR runtime can need a restart of the game.
+- Playing on the desktop, without VR, works but isn't what this port is for.
+
+## Requirements
+
+- **Linux**: a 64-bit distribution with glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40, Arch or newer), with clang and lld installed. **Windows**: Windows 10 64-bit.
+- A CPU with SSE4.2 and POPCNT (Intel Core 1st generation, AMD FX or newer).
+- A GPU with a Vulkan 1.3 driver supporting `VK_KHR_push_descriptor` (Mesa 23, NVIDIA 535 or newer).
+- 4 GB of memory, and 3 GB of disk for the game, its compiled code and saves.
+- A PC VR headset and an OpenXR runtime that takes Vulkan.
+
+## Building from source
+
+Put the extracted game in `assets`, with `default.xbe` from the USA release. `tools/prepare_assets.py` extracts an ISO:
+
+```sh
+python3 tools/prepare_assets.py 'Black (USA).iso' --compact
+```
+
+**Linux.** Install Clang, LLD, CMake, Ninja, Git, pkg-config, the Vulkan loader and headers, shaderc and the OpenXR loader, plus SDL3's build dependencies. `./build.sh` lists the packages for Arch, Debian/Ubuntu and Fedora when something is missing. Run `./build.sh`, then `./run-vr.sh`. The first build recompiles the whole game, 15 to 60 minutes on a slower PC.
+
+**Windows.** Install [Visual Studio 2022](https://visualstudio.microsoft.com/downloads/) with Desktop development with C++, C++ Clang tools and C++ CMake tools, and the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows). Run `build.bat`, then `out\build\release\BLACK.exe`.
+
+**Releases** are built on Linux. `tools/build-linux.sh` builds in a podman container, so the archive runs on older distributions too. `tools/build-windows.sh --accept-microsoft-license` cross-compiles the Windows zip; the flag accepts Microsoft's licence for the C++ runtime and Windows SDK it fetches through [xwin](https://github.com/Jake-Shadle/xwin). Neither archive contains game code: players' first start compiles it from their own copy.
+
+`BLACK_VR_GIVE=BG1_AK1` hands a gun over once gameplay starts, for trying one quickly. The rules for changing this repository are in [AGENTS.md](AGENTS.md). The recompiler's provenance is in [sdk/UPSTREAM.md](sdk/UPSTREAM.md).
 
 ## Credits
+
 - [TGP482](https://github.com/TGP482) for the [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp) tool and the original PC port.
-- [datfooldive](https://github.com/datfooldive) for the native Linux port ([BLACK-XBERecomp-Linux](https://github.com/datfooldive/BLACK-XBERecomp-Linux)), which the Linux and VR builds start from.
+- [datfooldive](https://github.com/datfooldive) for the [native Linux port](https://github.com/datfooldive/BLACK-XBERecomp-Linux) this one starts from.
+
+## Licence
+
+[MIT](LICENSE). Black belongs to Electronic Arts and Criterion Games; this project isn't affiliated with them.
