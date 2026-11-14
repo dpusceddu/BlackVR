@@ -181,11 +181,11 @@ inline Matrix BodyWorld(Vec3 left,Vec3 forward,float scale,Vec3 origin) {
     for(int r=0;r<3;r++) {m.m[r*4]=axes[r].x;m.m[r*4+1]=axes[r].y;m.m[r*4+2]=axes[r].z;}
     Position(m,origin);return m;
 }
-// The point the head turns about, in the neck: 10 cm below the eyes and 8 cm behind them, in the head's own axes.
-// Looking far down bends the neck as well as the head, so this sits lower than the 7.5 cm of headsets' usual neck
-// model, which in the headset left the neck 5 cm lower looking about 65 degrees down, where the eyes were 13 cm
-// lower. Looking 60 degrees down lowers the eyes 12 cm and leaves this point put.
-constexpr float kEyesAboveNeck=.1f,kEyesAheadOfNeck=.08f;
+// The point the head turns about, at the base of the neck: 18 cm below the eyes and 8 cm behind them, in the head's
+// own axes. Looking far down bends the whole neck, not just the head on it. In the headset, from 11 degrees down,
+// looking 57 degrees down lowered the eyes 13 cm and 67 degrees 17 cm; both fit this point. Headsets' usual neck
+// model, 7.5 cm below the eyes, left 5 cm of that as a crouch, and 10 cm left 4 cm at 67 degrees.
+constexpr float kEyesAboveNeck=.18f,kEyesAheadOfNeck=.08f;
 // How far the neck may sit below its standing height before the body crouches: a slight bend, or what the neck
 // model misses, stays standing. Below that the body catches up, following the neck exactly from twice as far down.
 constexpr float kCrouchSlack=.05f;
