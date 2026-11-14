@@ -219,7 +219,7 @@ Pose OpenXR::Locate(XrSpace space) {
             {p.position.x,p.position.y,p.position.z},(location.locationFlags&valid)==valid};
 }
 void OpenXR::ClearTracking() { PublishTracking({}); }
-// The body tracker runs only while the game shows the body, as tracking costs the headset's processor time; on a
+// The body tracker runs only while the game wants it (it shows the body, and BODY TRACKING isn't OFF), as tracking costs the headset's processor time; on a
 // standalone headset that is the game's own. It starts once the game first says it wants it.
 void OpenXR::UpdateBodyTracker() {
     if(!body_offered_ || !session_) return;
@@ -230,7 +230,7 @@ void OpenXR::UpdateBodyTracker() {
         LOGR("VR: %s",body_tracker_ ? "body tracker started":"no body tracker");
     } else if(wanted==0 && body_tracker_) {
         destroy_body_tracker_(body_tracker_);body_tracker_=XR_NULL_HANDLE;body_tracked_=false;fidelity_requested_=-1;
-        LOGR("VR: body tracker stopped, as the body isn't shown");
+        LOGR("VR: body tracker stopped, as the game no longer wants it");
     }
     // High fidelity lets a headset that can follow the arms and torso with its cameras (Meta's Quest 3) do so, at a
     // cost in the headset's processor time; low fidelity infers them from the head and hands. The runtime may give

@@ -384,7 +384,7 @@ const app::GameInfo app::kGame = {
                 {"vr_aim_dot", &game::Opt().vr_aim_dot, nullptr},
                 {"vr_reload_hints", &game::Opt().vr_reload_hints, nullptr},
                 {"vr_player_body", &game::Opt().vr_player_body, nullptr},
-                {"vr_body_high_fidelity", &game::Opt().vr_body_high_fidelity, nullptr}},
+                {"vr_body_tracking", nullptr, &game::Opt().vr_body_tracking}},
     .load = game::Load,
     .save = game::Save,
     .init = game::Init,

@@ -69,11 +69,12 @@ Tracking ReadGameTracking();
 // Latch once per native game frame; rendering may use a newer prediction.
 Tracking LatchGameTracking();
 void PublishTracking(const Tracking& value);
-// Whether the game shows the body (VR SETTINGS: PLAYER BODY), and so wants the runtime's body tracking running. The
-// game says so each tick; until it has, -1, the tracker isn't started.
+// Whether the game wants the runtime's body tracking running: it shows the body (VR SETTINGS: PLAYER BODY) and BODY
+// TRACKING isn't OFF. The game says so each tick; until it has, -1, the tracker isn't started.
 void WantBodyTracking(bool on);
 int BodyTrackingWanted();
-// The body tracking quality the game asks for (VR SETTINGS: BODY TRACKING QUALITY): 1 high, 0 low, -1 not said yet.
+// The body tracking fidelity the game asks for (VR SETTINGS: BODY TRACKING HIGH or LOW): 1 high, 0 low, -1 not
+// said yet.
 void WantHighFidelityBody(bool high);
 int HighFidelityBodyWanted();
 void RequestHaptic(int hand, float amplitude, float seconds);

@@ -242,8 +242,6 @@ struct ShotReport {
     vr::Vec3 origin,native_origin,direction,muzzle,forward;
 };
 static ShotReport shot_report;
-// The VR DEBUG row BODY TRACKING: off, the seen body and the arms' shoulders ignore the tracked joints.
-static std::atomic<bool> debug_body_tracking{true};
 void VrRig(bool begin) {
     static thread_local vr::RigPatch patch;
     if(!begin) {patch.Restore();return;}
@@ -482,7 +480,7 @@ void VrRig(bool begin) {
         calibrated_mesh=calibrated_instance=0;
     }
     // Tracked shoulders more than 45 cm from the eyes (a level head's are 30 cm away) are not to be trusted.
-    bool tracked_shoulders=tracking.body.valid && debug_body_tracking;
+    bool tracked_shoulders=tracking.body.valid;
     for(auto p:tracking.body.shoulders) tracked_shoulders=tracked_shoulders && (p-tracking.head.position).Length()<.45f;
     for(int hand=0;hand<2;hand++) {
         if(shoulder[hand]<0 || elbow[hand]<0 || wrist[hand]<0 ||
@@ -1278,21 +1276,16 @@ std::string debug::Flourishes(int step) {
     if(step) debug_no_flourishes=!debug_no_flourishes;
     return debug_no_flourishes ? "ON" : "OFF";
 }
-std::string debug::BodyTracking(int step) {
-    // A headset running without the runtime's body tracking can't turn it on.
-    auto tracking=vr::ReadGameTracking();
-    if(tracking.active && !tracking.body.offered) return "OFF (UNSUPPORTED HEADSET)";
-    if(step) debug_body_tracking=!debug_body_tracking;
-    return debug_body_tracking ? "ON" : "OFF";
-}
 std::string debug::Smoothing(int step) {
     if(step) vr::SetAimSmoothing(!vr::AimSmoothing());
     return vr::AimSmoothing() ? "ON" : "OFF";
 }
 
 void VrTick(X86Context& ctx) {
-    vr::WantBodyTracking(Opt().vr_player_body);
-    vr::WantHighFidelityBody(Opt().vr_body_high_fidelity);
+    // VR SETTINGS: the body tracker runs while the body is shown and BODY TRACKING is LOW or HIGH.
+    vr::WantBodyTracking(Opt().vr_player_body && Opt().vr_body_tracking>0);
+    vr::WantHighFidelityBody(Opt().vr_body_tracking>=2);
+    {auto tracking=vr::ReadGameTracking();g_body_tracking_unsupported=tracking.active && !tracking.body.offered;}
     uint32_t world=R32(kWorld),player=world ? world+kWorldPlayer : 0;
     uint32_t state=world ? R32(world+0x5AE0) : 0;
     bool playing=world && state==0x1C && R32(player+0xC4)==2;
@@ -1680,11 +1673,11 @@ static void VrDrawBody(X86Context& ctx,uint32_t player) {
     auto tracking=vr::ReadGameTracking();vr::Matrix head;
     if(!VrPose(player,tracking.head,head)) return;
     const float feet=G<float>(player+0x70+0x34);
-    // With body tracking, the hips and spine come from it, unless the VR DEBUG row has turned it off to show the body
-    // a headset without it gets. The player's own standing eye height is the stage's eye height plus how far the
+    // With body tracking, the hips and spine come from it; with BODY TRACKING OFF in VR SETTINGS, the tracker
+    // doesn't run and the body is the one a headset without it gets. The player's own standing eye height is the stage's eye height plus how far the
     // head is below the highest it has stood.
     vr::BodyPlacement placement;
-    const bool body_tracking=tracking.body.valid && debug_body_tracking;
+    const bool body_tracking=tracking.body.valid;
     const float own=tracking.eye_height>0 ? tracking.eye_height+vr::ReadScene().crouch:kStandingHeight;
     if(body_tracking) {
         auto world=[&](vr::Vec3 p,vr::Vec3& out) {
@@ -1700,8 +1693,7 @@ static void VrDrawBody(X86Context& ctx,uint32_t player) {
     static int placed_from=-1,changes=0; // 0 the head, 1 body tracking
     if(int(placement.valid)!=placed_from && changes<8) {
         changes++;
-        LOGR("VR body: placed from %s",placement.valid ? "body tracking":body_tracking ? "the head (tracked joints rejected)":
-             tracking.body.valid ? "the head (body tracking off in VR DEBUG)":"the head");
+        LOGR("VR body: placed from %s",placement.valid ? "body tracking":body_tracking ? "the head (tracked joints rejected)":"the head");
     }
     placed_from=int(placement.valid);
     const bool tracked_body=placement.valid;

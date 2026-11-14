@@ -157,7 +157,7 @@ Options → RECOMP SETTINGS → **VR SETTINGS**, in the pause menu, the main men
 | AIM DOT | Off by default. On, a dot floats 12 m ahead of the gun as an aim guide. It isn't a predicted hit |
 | RELOAD HINTS | On by default. If you stay on a step of a physical reload for 5 seconds, the next thing to do is written below the view, such as TAKE A MAGAZINE FROM YOUR LEFT HIP. With an empty gun, the 5 seconds start when you pull the trigger. Off, no hints are shown |
 | PLAYER BODY | On by default. On, you see a body below the first-person arms when you look down. Off, only the arms are drawn, and the headset's body tracking is stopped |
-| BODY TRACKING QUALITY | HIGH by default. HIGH asks a headset that can follow your arms and chest with its cameras, such as the Quest 3, to do so; it uses more of the headset's processor. LOW works them out from your head and hands. Headsets and runtimes that offer no choice ignore it |
+| BODY TRACKING | HIGH by default. If your headset sends body tracking, the body you see when looking down turns and leans with your chest, and the arms hang from your shoulders and bend at your elbows. HIGH asks a headset that can follow your arms and chest with its cameras, such as the Quest 3, to do so; it uses more of the headset's processor. LOW works them out from your head and hands; headsets and runtimes that offer no choice give the same either way. OFF stops body tracking, and the body follows your head. A headset that doesn't send body tracking shows OFF (UNSUPPORTED HEADSET) |
 
 ## VR debug
 
@@ -171,7 +171,6 @@ Options → RECOMP SETTINGS → **VR DEBUG**, in the pause menu, the main menu o
 | NO DAMAGE | Keeps your health full until the game closes |
 | AIM SMOOTHING | Switches the gun's smoothing off to compare, until the game closes |
 | DISABLE FLOURISHES | On by default. Standing still, a gun's idle breathes and then, every 9 to 37 seconds, plays a flourish: the hands rack the slide, check the magazine or spin the revolver's cylinder. In VR your hands don't do it, so the parts would move by themselves; on, the idle skips it. Off plays them, until the game closes |
-| BODY TRACKING | On by default. If your headset sends body tracking, the body you see when looking down turns and leans with your chest. Off, it follows your head instead, as on a headset without body tracking, until the game closes. A headset that doesn't send body tracking shows OFF (UNSUPPORTED HEADSET) |
 
 ## Support
 

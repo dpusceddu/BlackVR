@@ -68,6 +68,8 @@ constexpr uint32_t kMsaaValues[] = {0, 2, 4, 8};
 const char* const kMsaaNames[] = {"OFF", "2x", "4x", "8x"};
 constexpr uint32_t kAoValues[] = {0, 1, 2};
 const char* const kAoNames[] = {"OFF", "SSAO", "GTAO"};
+constexpr uint32_t kBodyTrackingValues[] = {0, 1, 2};
+const char* const kBodyTrackingNames[] = {"OFF", "LOW", "HIGH"};
 constexpr uint32_t kFmvScales[] = {0, 1};
 const char* const kFmvScaleNames[] = {"FILL", "4:3"};
 constexpr uint32_t kColourBlindModes[] = {0, 1, 2, 3};
@@ -268,7 +270,7 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kGyroCalibrate, kColourBlind, kSensitivityVertical, kAimHorizontal, kAimVertical, kInvertMouseX,
              kControllerVertical, kPadAimHorizontal, kPadAimVertical, kInvertPadX, kTextureReplacement,
              kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing, kDebugFlourishes,
-             kVrAimDot, kVrReloadHints, kDebugBodyTracking, kVrPlayerBody, kVrBodyQuality };
+             kVrAimDot, kVrReloadHints, kVrPlayerBody, kVrBodyTracking };
 
 using rows::Kind;
 using rows::Row;
@@ -308,7 +310,7 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kVrAimDot, "AIM DOT"},
     {Kind::Value, kVrReloadHints, "RELOAD HINTS"},
     {Kind::Value, kVrPlayerBody, "PLAYER BODY"},
-    {Kind::Value, kVrBodyQuality, "BODY TRACKING QUALITY"},
+    {Kind::Value, kVrBodyTracking, "BODY TRACKING"},
     {Kind::Heading, -1, "VR DEBUG"},
     {Kind::Value, kDebugGun, "GIVE GUN"},
     {Kind::Value, kDebugSuppressor, "SUPPRESSOR"},
@@ -316,7 +318,6 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kDebugNoDamage, "NO DAMAGE"},
     {Kind::Value, kDebugSmoothing, "AIM SMOOTHING"},
     {Kind::Value, kDebugFlourishes, "DISABLE FLOURISHES"},
-    {Kind::Value, kDebugBodyTracking, "BODY TRACKING"},
 };
 
 const std::vector<Row>& InputRows() {
@@ -384,7 +385,6 @@ bool* ToggleFlag(Settings& s, int id) {
         case kVrAimDot: return &o.vr_aim_dot;
         case kVrReloadHints: return &o.vr_reload_hints;
         case kVrPlayerBody: return &o.vr_player_body;
-        case kVrBodyQuality: return &o.vr_body_high_fidelity;
         default: return nullptr;
     }
 }
@@ -546,6 +546,14 @@ bool StepGraphicsRow(int id, int step, Settings& s, char (&text)[64]) {
         case kDrawDistance:
             std::snprintf(text, sizeof(text), "%s", kDistanceNames[StepTable(kDistances, o.draw_distance, step)]);
             return true;
+        case kVrBodyTracking:
+            // A headset running without the runtime's body tracking can't turn it on.
+            if (game::g_body_tracking_unsupported) {
+                std::snprintf(text, sizeof(text), "OFF (UNSUPPORTED HEADSET)");
+                return true;
+            }
+            std::snprintf(text, sizeof(text), "%s", kBodyTrackingNames[StepTable(kBodyTrackingValues, o.vr_body_tracking, step)]);
+            return true;
         default:
             return false;
     }
@@ -670,7 +678,6 @@ bool DebugRow(int id, int step, std::string& text) {
         case kDebugNoDamage: text = game::debug::NoDamage(step); return true;
         case kDebugSmoothing: text = game::debug::Smoothing(step); return true;
         case kDebugFlourishes: text = game::debug::Flourishes(step); return true;
-        case kDebugBodyTracking: text = game::debug::BodyTracking(step); return true;
         default: return false;
     }
 }
@@ -682,7 +689,7 @@ std::string RowText(int id, int step, Settings& s = Get()) {
     char text[64] = "";
     if (bool* on = ToggleFlag(s, id)) {
         Flip(*on, step);
-        std::snprintf(text, sizeof(text), "%s", id == kVrBodyQuality ? (*on ? "HIGH" : "LOW") : OnOff(*on));
+        std::snprintf(text, sizeof(text), "%s", OnOff(*on));
     } else if (!StepDisplayRow(id, step, s, text) && !StepGraphicsRow(id, step, s, text)) {
         StepInputRow(id, step, text);
     }
