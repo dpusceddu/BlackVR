@@ -238,6 +238,7 @@ void OpenXR::LocateBody(TrackedBody& body) {
     };
     body.valid=active && at(XR_BODY_JOINT_HIPS_FB,body.hips) && at(XR_BODY_JOINT_NECK_FB,body.neck) &&
                at(XR_BODY_JOINT_LEFT_ARM_UPPER_FB,body.shoulders[0]) && at(XR_BODY_JOINT_RIGHT_ARM_UPPER_FB,body.shoulders[1]);
+    body.elbows_valid=body.valid && at(XR_BODY_JOINT_LEFT_ARM_LOWER_FB,body.elbows[0]) && at(XR_BODY_JOINT_RIGHT_ARM_LOWER_FB,body.elbows[1]);
     if(body.valid!=body_tracked_ && body_changes_<8) {
         body_changes_++;
         LOGR("VR: body %s (confidence %.2f)%s",body.valid ? "tracked":"no longer tracked",located.confidence,

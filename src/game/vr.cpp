@@ -492,9 +492,14 @@ void VrRig(bool begin) {
         body.rotation={0,std::sin(yaw*.5f),0,std::cos(yaw*.5f)};
         auto shoulder_pose=body,pole_pose=body;
         // The shoulder is the tracked root of the upper arm while body tracking runs, and otherwise hangs from the
-        // base of the neck, so looking down leaves it in place. The elbow's pole keeps its place from the shoulder.
+        // base of the neck, so looking down leaves it in place. The elbow bends towards the tracked elbow (the
+        // forearm's root) while that stands at least 3 cm off the line from the shoulder to the hand; otherwise
+        // towards a pole that keeps its place from the shoulder, down and out.
         shoulder_pose.position=tracked_shoulders ? tracking.body.shoulders[size_t(hand)]:vr::HeadShoulder(tracking.head,hand);
         pole_pose.position=shoulder_pose.position+vr::Rotate(body.rotation,{hand ? .24f:-.24f,-.27f,.06f});
+        if(tracked_shoulders && tracking.body.elbows_valid)
+            pole_pose.position=vr::ElbowPole(shoulder_pose.position,tracking.hands[size_t(hand)].grip.position,
+                                             tracking.body.elbows[size_t(hand)],pole_pose.position);
         vr::Matrix shoulder_model,pole_model;
         if(!model_pose(shoulder_pose,shoulder_model) || !model_pose(pole_pose,pole_model)) continue;
         // The right palm stays on the gun grip.

@@ -38,6 +38,12 @@ inline ArmJoints SolveArm(Vec3 shoulder,Vec3 target,Vec3 pole,float upper,float 
     float out=std::sqrt(std::max(0.f,upper*upper-along*along));
     return {shoulder,shoulder+axis*along+bend*out,shoulder+axis*distance};
 }
+// The pole an arm bends towards: a tracked elbow, while it stands at least 3 cm off the line from the shoulder to the
+// hand, as then it says which way the elbow points; otherwise `fallback`.
+inline Vec3 ElbowPole(Vec3 shoulder,Vec3 hand,Vec3 elbow,Vec3 fallback) {
+    const Vec3 line=Normalized(hand-shoulder),off=elbow-shoulder-line*Dot(elbow-shoulder,line);
+    return off.Length()>=.03f ? elbow:fallback;
+}
 // Keep a held object's wrist attachment exact. At extreme reach let the shoulder
 // yield, rather than stretching the bones or detaching the hand from its object.
 inline ArmJoints SolveAttachedArm(Vec3 shoulder,Vec3 target,Vec3 pole,float upper,float lower) {

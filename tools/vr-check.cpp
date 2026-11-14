@@ -2075,6 +2075,15 @@ static void CheckForearmTwist() {
         Require(std::fabs(vr::TwistAbout(vr::Product(inverse,carry_fore),to_upper))<1e-3f,
                 "so the forearm turns against the upper arm about the hinge alone, with no roll about the upper arm");
     }
+    // A tracked elbow 10 cm out from a straight reach bends the solved elbow its way; one 1 cm off the line says
+    // nothing, and the arm bends towards the usual pole.
+    {
+        const vr::Vec3 shoulder{0,1.4f,0},hand{0,1.0f,-.4f},fallback{-.3f,.9f,.1f},out{.1f,1.2f,-.2f};
+        auto pole=vr::ElbowPole(shoulder,hand,out,fallback);
+        auto joints=vr::SolveArm(shoulder,hand,pole,.3f,.3f);
+        Require(joints.elbow.x>.05f,"a tracked elbow off the reach bends the arm its way");
+        Require(vr::ElbowPole(shoulder,hand,{.01f,1.2f,-.2f},fallback).x==fallback.x,"one on the reach leaves the usual pole");
+    }
     // A left forearm held forward from an upper arm hanging down: thumb up is no pronation, and the thumb turned in,
     // palm down, a quarter turn of it; palm up a quarter turn the other way.
     {

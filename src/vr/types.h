@@ -49,7 +49,8 @@ struct Hand {
 struct TrackedBody {
     Vec3 hips, neck;
     std::array<Vec3,2> shoulders; // left, right
-    bool valid=false, offered=false;
+    std::array<Vec3,2> elbows;    // left, right: the roots of the forearms, while `elbows_valid`
+    bool valid=false, offered=false, elbows_valid=false;
 };
 struct Tracking {
     Pose head;
