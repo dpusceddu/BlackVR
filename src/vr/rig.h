@@ -38,6 +38,12 @@ inline ArmJoints SolveArm(Vec3 shoulder,Vec3 target,Vec3 pole,float upper,float 
     float out=std::sqrt(std::max(0.f,upper*upper-along*along));
     return {shoulder,shoulder+axis*along+bend*out,shoulder+axis*distance};
 }
+// The pole an arm bends towards: a tracked elbow, while it stands at least 3 cm off the line from the shoulder to the
+// hand, as then it says which way the elbow points; otherwise `fallback`.
+inline Vec3 ElbowPole(Vec3 shoulder,Vec3 hand,Vec3 elbow,Vec3 fallback) {
+    const Vec3 line=Normalized(hand-shoulder),off=elbow-shoulder-line*Dot(elbow-shoulder,line);
+    return off.Length()>=.03f ? elbow:fallback;
+}
 // Keep a held object's wrist attachment exact. At extreme reach let the shoulder
 // yield, rather than stretching the bones or detaching the hand from its object.
 inline ArmJoints SolveAttachedArm(Vec3 shoulder,Vec3 target,Vec3 pole,float upper,float lower) {
@@ -63,6 +69,30 @@ inline ArmJoints SolveGraspArm(Vec3 shoulder,Vec3 wrist,Vec3 approach,float uppe
 }
 inline Matrix RotationOnly(Matrix m) {
     Position(m,{});m.m[3]=m.m[7]=m.m[11]=0;m.m[15]=1;return m;
+}
+// The rotation carrying a bone lying along `from` onto `to`, and the hinge `from_hinge` across it onto `to_hinge`. Two
+// bones carried with the same hinges turn against each other about the hinge alone, as an elbow does.
+inline Matrix AlignWithHinge(Vec3 from,Vec3 from_hinge,Vec3 to,Vec3 to_hinge) {
+    auto frame=[](Vec3 along,Vec3 hinge,Vec3* axes) {
+        axes[0]=Normalized(along);axes[1]=Normalized(hinge-axes[0]*Dot(hinge,axes[0]));axes[2]=Cross(axes[0],axes[1]);
+    };
+    Vec3 a[3],b[3];frame(from,from_hinge,a);frame(to,to_hinge,b);
+    auto at=[](Vec3 v,int i) {return i==0 ? v.x:i==1 ? v.y:v.z;};
+    Matrix m=Matrix::Identity();
+    for(int i=0;i<3;i++) for(int j=0;j<3;j++) {
+        float sum=0;for(int k=0;k<3;k++) sum+=at(a[k],i)*at(b[k],j);
+        m.m[i*4+j]=sum;
+    }
+    return m;
+}
+// How far a left hand is turned palm down (pronated) about its forearm, in radians: from where it stands thumb up
+// across the elbow's hinge, its thumb square to the hinge and the forearm (a forearm held forward from an upper arm
+// hanging down, thumb up, palm facing in). `forearm` runs from elbow to wrist, `hinge` is the upper arm crossed with
+// the forearm, and `wrist` a native wrist frame, whose -Y points to the thumb (TrackedWristBasis).
+inline float LeftPronation(Vec3 forearm,Vec3 hinge,const Matrix& wrist) {
+    forearm=Normalized(forearm);hinge=Normalized(hinge-forearm*Dot(hinge,forearm));
+    const Vec3 up=Cross(hinge,forearm),thumb{-wrist.m[4],-wrist.m[5],-wrist.m[6]};
+    return std::atan2(Dot(Cross(up,thumb),forearm),Dot(up,thumb));
 }
 // Capture against the actual gun transform in the palette's model space. Applying the
 // same reference must reproduce the native wrist exactly, without a coordinate-system flip.

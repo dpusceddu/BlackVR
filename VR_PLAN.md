@@ -14,10 +14,10 @@ How the finished parts work is in [docs/vr-notes.md](docs/vr-notes.md); how to p
 | 2 | **Diagnostics:** simulated poses, state file, preview copy, focused checks, weapon harness | Done |
 | 3 | **OpenXR:** session lifecycle, swapchains, Touch actions, haptics, recentring, quit and relaunch | Done; recovery after a runtime loss may still need a restart |
 | 4 | **Stereo:** per-eye targets, direct draws, glow buffers, first-person depth, menus and films on a virtual screen | Done; particles, shadow cameras, damage effects and scene transitions not yet checked visually |
-| 5 | **Player:** snap and smooth turn, head-, latched head- or hand-relative movement (VR settings), eye height, physical crouch, arms | Done, except collision-aware leaning and going prone |
+| 5 | **Player:** snap and smooth turn, head-, latched head- or hand-relative movement (VR settings), eye height, physical crouch, arms, a body seen looking down | Done, except collision-aware leaning and going prone |
 | 6 | **Weapons:** tracked aim and shots, registered grips, two hands on every gun, recoil, smoothing, effects on the drawn gun | Done; aim feel needs the headset |
 | 7 | **Reloads:** physical removal, retrieval, insertion and actions for all 17 types, with game-authoritative ammunition | Done; five types have no headset reports yet |
-| 8 | **Arsenal:** suppressor by hand; scopes, alternate fire, grenades and melee | Suppressor, sniper scope, the left punch and gun strikes done; grenades and alternate fire keep their original button actions |
+| 8 | **Arsenal:** suppressor by hand; scopes, alternate fire, grenades and melee | Suppressor, sniper scope, the left punch and gun strikes done; grenades keep their original button; the M16A2's launcher also fires on the left trigger and is loaded by hand |
 | 9 | **Presentation:** HUD plane, watch, title card, Quest prompts, VR settings and debug rows | Partly done; pointer menus, subtitles and comfort options open |
 | 10 | **Performance and delivery:** 72 Hz, adjustable resolution, launcher, Windows release | Launcher and Windows build done; performance open |
 
@@ -35,7 +35,7 @@ Standalone Quest execution, native macOS gameplay, full-body IK and general worl
 ## Open work
 
 Needs the headset:
-- The heavy machine gun, BNS rifle, M16, Glock and MP5, which have no headset reports yet.
+- The heavy machine gun, M16A2, M16, Glock and MP5, which have no headset reports yet.
 - The latest fixes to the M9, grenade launcher, revolver and P90.
 - The heavy machine gun's feed cover and its box held from the side.
 - Recoil and smoothing feel.
@@ -43,17 +43,19 @@ Needs the headset:
 - Tipping the grenade launcher's fired shell out.
 - The P90's slide-on magazine.
 - The chest suppressor's position.
+- Body tracking on runtimes other than WiVRn: whether Virtual Desktop sends it, and the BODY TRACKING row where a runtime has no body tracking or no choice of its quality.
 - The watch's readability.
 - Gun strikes: whether a butt or grip strike lands on enemies, their 2.5 m/s threshold, and whether fast aiming sets one off.
 - Eye height on WiVRn's stage floor.
 - Physical crouching behind cover: whether enemies stop hitting.
 - The sniper scope: the picture, where the eye has to be, and the aim it holds.
+- The M16A2's grenade launcher on the left trigger, with one hand and two, and loaded by hand: the 8.6 cm push that opens it, the shell's grasp from the hip pouch and its slide in at the barrel's mouth, and the pull that shuts it.
 - The idles without their flourishes: standing still with a gun through its loop, whether the jump back shows.
 - The title card after a restart or a death, on the flat screen as on a first start (a death not reached in the preview).
 
 Gameplay:
 - Grenades by hand: taken from a pouch at the right hip and thrown when the grip opens, with the hand's speed and direction. Not started: the game's throw (where its grenade gets its start, speed and direction) is not yet found. The hand's grenade locators are `J_B_Grenade_Loc` and `Grenade_Loc`.
-- Alternate fire.
+- Hand grenades with the M16A2: it has no throw clip of its own, and with the fallback (`SH_AR_S_104`) the throw stays in weapon state 0xD and never leaves the hand.
 - A left-handed mode.
 - Collision-aware leaning.
 - Going prone: the body stops at 60 cm, and standing up under something low isn't checked.

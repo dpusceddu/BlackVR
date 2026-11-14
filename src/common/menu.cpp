@@ -68,6 +68,8 @@ constexpr uint32_t kMsaaValues[] = {0, 2, 4, 8};
 const char* const kMsaaNames[] = {"OFF", "2x", "4x", "8x"};
 constexpr uint32_t kAoValues[] = {0, 1, 2};
 const char* const kAoNames[] = {"OFF", "SSAO", "GTAO"};
+constexpr uint32_t kBodyTrackingValues[] = {0, 1, 2};
+const char* const kBodyTrackingNames[] = {"OFF", "LOW", "HIGH"};
 constexpr uint32_t kFmvScales[] = {0, 1};
 const char* const kFmvScaleNames[] = {"FILL", "4:3"};
 constexpr uint32_t kColourBlindModes[] = {0, 1, 2, 3};
@@ -271,7 +273,7 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kControllerVertical, kPadAimHorizontal, kPadAimVertical, kInvertPadX, kTextureReplacement,
              kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing, kDebugFlourishes,
              kVrAimDot, kVrReloadHints, kRecoilGun, kRecoilLift, kRecoilBack, kRecoilSpeed,
-             kRecoilTwoHand, kRecoilCap, kRecoilResetGun, kRecoilResetShared, kVrMovement };
+             kRecoilTwoHand, kRecoilCap, kRecoilResetGun, kRecoilResetShared, kVrPlayerBody, kVrBodyTracking, kVrMovement };
 
 using rows::Kind;
 using rows::Row;
@@ -318,6 +320,8 @@ constexpr Row kVrRows[] = {
     {Kind::Value, kVrMovement, "MOVEMENT"},
     {Kind::Value, kVrAimDot, "AIM DOT"},
     {Kind::Value, kVrReloadHints, "RELOAD HINTS"},
+    {Kind::Value, kVrPlayerBody, "PLAYER BODY"},
+    {Kind::Value, kVrBodyTracking, "BODY TRACKING"},
     {Kind::Page, kVrDebugPage, "VR DEBUG"},
 };
 
@@ -404,6 +408,7 @@ bool* ToggleFlag(Settings& s, int id) {
         case kAimAssist: return &o.aim_assist;
         case kVrAimDot: return &o.vr_aim_dot;
         case kVrReloadHints: return &o.vr_reload_hints;
+        case kVrPlayerBody: return &o.vr_player_body;
         default: return nullptr;
     }
 }
@@ -564,6 +569,20 @@ bool StepGraphicsRow(int id, int step, Settings& s, char (&text)[64]) {
             return true;
         case kDrawDistance:
             std::snprintf(text, sizeof(text), "%s", kDistanceNames[StepTable(kDistances, o.draw_distance, step)]);
+            return true;
+        case kVrBodyTracking:
+            // A headset running without the runtime's body tracking can't turn it on.
+            if (game::g_body_tracking_unsupported) {
+                std::snprintf(text, sizeof(text), "OFF (UNSUPPORTED HEADSET)");
+                return true;
+            }
+            // Body tracking whose fidelity can't be chosen is only on or off; on is kept as HIGH, the default.
+            if (game::g_body_fidelity_fixed) {
+                if (step) o.vr_body_tracking = o.vr_body_tracking ? 0 : 2;
+                std::snprintf(text, sizeof(text), "%s", OnOff(o.vr_body_tracking != 0));
+                return true;
+            }
+            std::snprintf(text, sizeof(text), "%s", kBodyTrackingNames[StepTable(kBodyTrackingValues, o.vr_body_tracking, step)]);
             return true;
         default:
             return false;
@@ -761,6 +780,8 @@ void RestoreDefaults(int page) {
         o.vr_movement = game::Options{}.vr_movement;
         o.vr_aim_dot = game::Options{}.vr_aim_dot;
         o.vr_reload_hints = game::Options{}.vr_reload_hints;
+        o.vr_player_body = game::Options{}.vr_player_body;
+        o.vr_body_tracking = game::Options{}.vr_body_tracking;
         Save();
         return;
     }
@@ -782,6 +803,8 @@ void RestoreDefaults(int page) {
     o.vr_movement = keep.vr_movement;
     o.vr_aim_dot = keep.vr_aim_dot;
     o.vr_reload_hints = keep.vr_reload_hints;
+    o.vr_player_body = keep.vr_player_body;
+    o.vr_body_tracking = keep.vr_body_tracking;
     CopyKeyboardValues(o, keep);
     CopyControllerValues(o, keep);
     o.keys = keep.keys;

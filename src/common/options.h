@@ -54,6 +54,8 @@ struct Options {
     uint32_t vr_movement = 0;  // what the left stick moves along in VR: 0 the head, 1 the head as the stick left its centre, 2 the left controller
     bool vr_aim_dot = false;  // the aim guide dot 12 m ahead of the gun in VR; off, the gun's own sights
     bool vr_reload_hints = true;  // the next reload step written below the view in VR, once it has lasted 5 s
+    bool vr_player_body = true;  // the body seen below the first-person arms in VR
+    uint32_t vr_body_tracking = 2;  // the headset's body tracking in VR: 0 off, 1 low fidelity, 2 high fidelity
     std::map<std::string, std::string> keys;  // action id to key names, absent is the default
 };
 Options& Opt();
@@ -64,6 +66,8 @@ const std::string& BootLanguage();
 bool HasLanguages();  // language.cpp
 inline std::atomic<float> g_fps{0};  // from the host, for the game's own counter
 inline std::atomic<bool> g_hdr_display{false};  // the window's display has Windows HDR on, from the renderer
+inline std::atomic<bool> g_body_tracking_unsupported{false};  // a headset runs without the runtime's body tracking
+inline std::atomic<bool> g_body_fidelity_fixed{false};  // a headset runs body tracking whose fidelity can't be chosen
 inline std::atomic<bool> g_hide_hud{false};  // the toggle HUD key: the gameplay HUD is not drawn
 inline std::atomic<bool> g_focus_paused{false};  // the game thread waits for the window's focus
 inline std::atomic<uint32_t> g_focus_pauses{0};  // focus pauses ended so far

@@ -6,6 +6,7 @@
 #include "vr/p90.h"
 #include "vr/suppressor.h"
 #include "vr/cover.h"
+#include "vr/launcher.h"
 #include <string>
 
 namespace vr {
@@ -95,8 +96,25 @@ struct WeaponProfile {
     bool eject_right=false;
     // A strike with the gun (vr/melee.h): its point, from the rear palm in the gun frame, and the way its face points.
     bool strikes=false;Vec3 strike_from_palm,strike_face;
+    // A grenade launcher under the barrel (BG1_BNS), fired by the left trigger, which doesn't aim this gun, and loaded
+    // by hand (vr/launcher.h).
+    bool underbarrel=false;Launcher launcher;
 };
 WeaponProfile Profile(const std::string& name);
+// The grenade requests the game's weapon update takes: its alternate fire, which is an underbarrel launcher, and a
+// hand grenade. On a gun with a launcher the game sends the grenade button (left X) to the launcher, and in VR the
+// left trigger fires it too, as left grip + X is the suppressor's button while both hands hold the gun. Like the
+// game's own request, the trigger's is made only on the update it is pulled, so a held trigger fires once.
+// The grenade button can't throw a hand grenade with the BNS: it has no throw clip of its own, and with the
+// fallback the game plays (SH_AR_S_104) the weapon stays in its throw (state 0xD) and the grenade is never thrown.
+struct GrenadeRequests {bool launcher=false,hand=false;};
+struct GrenadeButtons {
+    bool pulled=false; // the left trigger, past kTriggerPulled on the last update
+    GrenadeRequests Update(const WeaponProfile& profile,bool game_alternate,bool game_grenade,bool trigger_pulled) {
+        bool pull=trigger_pulled && !pulled;pulled=trigger_pulled;
+        return {game_alternate || (profile.underbarrel && pull),game_grenade};
+    }
+};
 // Take registered palms. An authored support grasp follows the rear palm; otherwise a native support
 // palm counts only where it lies on the gun, more than `native_reach` ahead of the rear palm. The fallback
 // braces beside a pistol's grip, where the left hand wraps the right, or under the barrel 14 cm ahead.
@@ -116,7 +134,8 @@ inline int RestingRigSamples(int previous,bool matching,uint32_t native_state) {
 }
 void PublishRig(const RigReport& report);
 RigReport ReadRig();
-struct Ammunition { int loaded=0,reserve=0,capacity=0; };
+// `launcher`: the underbarrel launcher's count (its +0x14), -1 without one.
+struct Ammunition { int loaded=0,reserve=0,capacity=0,launcher=-1; };
 // Steps of a physical reload that stand in for the native reload animation's sound events: the
 // magazine out, ammunition entering and seated, an action pulled and returned, a breech closing.
 enum WeaponSound : uint8_t {SoundUnload=1,SoundLoad=2,SoundSeat=4,SoundCock=8,SoundCockReturn=16,SoundClose=32};
@@ -158,6 +177,10 @@ struct WeaponFrame {
     // The free left hand's last punch and the held gun's last strike (vr/melee.h), in tracking space, and how many
     // there have been of each: one more on the update it lands.
     Strike punch,gun_strike;uint32_t punches=0,gun_strikes=0;
+    // The underbarrel launcher: its state, whether it can fire, the left hand holding its shell or barrel, a shell out
+    // of the gun (held or falling) in tracking space, and its LauncherSound steps taken on this update.
+    // launcher_support: the left hand holds the launcher's open barrel, drawn as the bracing hand at support_shift.
+    LauncherState launcher;bool launcher_ready=false,launcher_hand=false,launcher_support=false;Pose launcher_shell;uint8_t launcher_sounds=0;
 };
 inline Pose DrawnAim(const WeaponFrame& weapon) {return Attach(weapon.aim,weapon.kick);}
 // A hand attached to the gun keeps its local pose as the drawn gun recoils.

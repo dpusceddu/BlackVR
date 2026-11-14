@@ -36,11 +36,36 @@ bool OpenXR::Initialize() {
     std::strcpy(info.applicationInfo.applicationName,"Black VR");
     std::strcpy(info.applicationInfo.engineName,"XboxXBE-Recomp");
     info.applicationInfo.apiVersion=XR_MAKE_VERSION(1,0,0);
-    const char* extensions[]={XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME};
-    info.enabledExtensionCount=1; info.enabledExtensionNames=extensions;
+    uint32_t offered=0; xrEnumerateInstanceExtensionProperties(nullptr,0,&offered,nullptr);
+    std::vector<XrExtensionProperties> offers(offered,{XR_TYPE_EXTENSION_PROPERTIES});
+    xrEnumerateInstanceExtensionProperties(nullptr,offered,&offered,offers.data());
+    std::vector<const char*> extensions{XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME};
+    body_offered_=std::any_of(offers.begin(),offers.end(),[](const XrExtensionProperties& e) {
+        return std::strcmp(e.extensionName,XR_FB_BODY_TRACKING_EXTENSION_NAME)==0;
+    });
+    if(body_offered_) extensions.push_back(XR_FB_BODY_TRACKING_EXTENSION_NAME);
+    fidelity_offered_=body_offered_ && std::any_of(offers.begin(),offers.end(),[](const XrExtensionProperties& e) {
+        return std::strcmp(e.extensionName,XR_META_BODY_TRACKING_FIDELITY_EXTENSION_NAME)==0;
+    });
+    if(fidelity_offered_) extensions.push_back(XR_META_BODY_TRACKING_FIDELITY_EXTENSION_NAME);
+    info.enabledExtensionCount=uint32_t(extensions.size()); info.enabledExtensionNames=extensions.data();
     if(!Check(xrCreateInstance(&info,&instance_),"create instance")) return false;
     XrSystemGetInfo system{XR_TYPE_SYSTEM_GET_INFO}; system.formFactor=XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
     if(!Check(xrGetSystem(instance_,&system,&system_),"find headset")) return false;
+    if(body_offered_) {
+        XrSystemPropertiesBodyTrackingFidelityMETA fidelity{XR_TYPE_SYSTEM_PROPERTIES_BODY_TRACKING_FIDELITY_META};
+        XrSystemBodyTrackingPropertiesFB body{XR_TYPE_SYSTEM_BODY_TRACKING_PROPERTIES_FB};
+        if(fidelity_offered_) body.next=&fidelity;
+        XrSystemProperties system_properties{XR_TYPE_SYSTEM_PROPERTIES}; system_properties.next=&body;
+        xrGetInstanceProcAddr(instance_,"xrCreateBodyTrackerFB",reinterpret_cast<PFN_xrVoidFunction*>(&create_body_tracker_));
+        xrGetInstanceProcAddr(instance_,"xrDestroyBodyTrackerFB",reinterpret_cast<PFN_xrVoidFunction*>(&destroy_body_tracker_));
+        xrGetInstanceProcAddr(instance_,"xrLocateBodyJointsFB",reinterpret_cast<PFN_xrVoidFunction*>(&locate_body_joints_));
+        body_offered_=XR_SUCCEEDED(xrGetSystemProperties(instance_,system_,&system_properties)) && body.supportsBodyTracking &&
+                      create_body_tracker_ && destroy_body_tracker_ && locate_body_joints_;
+        if(fidelity_offered_)
+            xrGetInstanceProcAddr(instance_,"xrRequestBodyTrackingFidelityMETA",reinterpret_cast<PFN_xrVoidFunction*>(&request_body_fidelity_));
+        fidelity_offered_=body_offered_ && fidelity.supportsBodyTrackingFidelity && request_body_fidelity_;
+    }
     xrGetInstanceProcAddr(instance_,"xrCreateVulkanInstanceKHR",reinterpret_cast<PFN_xrVoidFunction*>(&create_instance_));
     xrGetInstanceProcAddr(instance_,"xrGetVulkanGraphicsDevice2KHR",reinterpret_cast<PFN_xrVoidFunction*>(&graphics_device_));
     xrGetInstanceProcAddr(instance_,"xrCreateVulkanDeviceKHR",reinterpret_cast<PFN_xrVoidFunction*>(&create_device_));
@@ -146,6 +171,8 @@ bool OpenXR::Bind(VkInstance instance,VkPhysicalDevice physical,VkDevice device,
     }
     LOGR("VR: %s",stage_ ? "floor height from the stage space":"no stage space, the game's eye height is kept");
     if(!CreateInput()) return false;
+    LOGR("VR: %s%s",body_offered_ ? "body tracking offered; its tracker runs while the body is shown":"the runtime offers no body tracking",
+         fidelity_offered_ ? ", at the fidelity asked for":"");
     uint32_t count=0; if(!Check(xrEnumerateSwapchainFormats(session_,0,&count,nullptr),"query image formats")) return false;
     std::vector<int64_t> formats(count); xrEnumerateSwapchainFormats(session_,count,&count,formats.data());
     // The runtime takes a UNORM swapchain's values as linear light and encodes them for the display; the game's
@@ -192,6 +219,62 @@ Pose OpenXR::Locate(XrSpace space) {
             {p.position.x,p.position.y,p.position.z},(location.locationFlags&valid)==valid};
 }
 void OpenXR::ClearTracking() { PublishTracking({}); }
+// The body tracker runs only while the game wants it (it shows the body, and BODY TRACKING isn't OFF), as tracking costs the headset's processor time; on a
+// standalone headset that is the game's own. It starts once the game first says it wants it.
+void OpenXR::UpdateBodyTracker() {
+    if(!body_offered_ || !session_) return;
+    int wanted=BodyTrackingWanted();
+    if(wanted==1 && !body_tracker_ && !body_failed_) {
+        XrBodyTrackerCreateInfoFB body{XR_TYPE_BODY_TRACKER_CREATE_INFO_FB}; body.bodyJointSet=XR_BODY_JOINT_SET_DEFAULT_FB;
+        if(!Check(create_body_tracker_(session_,&body,&body_tracker_),"create body tracker")) {body_tracker_=XR_NULL_HANDLE;body_failed_=true;}
+        LOGR("VR: %s",body_tracker_ ? "body tracker started":"no body tracker");
+    } else if(wanted==0 && body_tracker_) {
+        destroy_body_tracker_(body_tracker_);body_tracker_=XR_NULL_HANDLE;body_tracked_=false;fidelity_requested_=-1;
+        LOGR("VR: body tracker stopped, as the game no longer wants it");
+    }
+    // High fidelity lets a headset that can follow the arms and torso with its cameras (Meta's Quest 3) do so, at a
+    // cost in the headset's processor time; low fidelity infers them from the head and hands. The runtime may give
+    // less than was asked, which the located joints report.
+    int high=HighFidelityBodyWanted();
+    if(fidelity_offered_ && body_tracker_ && high>=0 && high!=fidelity_requested_) {
+        fidelity_requested_=high;
+        Check(request_body_fidelity_(body_tracker_,high ? XR_BODY_TRACKING_FIDELITY_HIGH_META:XR_BODY_TRACKING_FIDELITY_LOW_META),
+              "request body tracking fidelity");
+        LOGR("VR: %s fidelity body tracking requested",high ? "high":"low");
+    }
+}
+void OpenXR::LocateBody(TrackedBody& body) {
+    body.offered=body_offered_ && !body_failed_;
+    body.fidelity_offered=body.offered && fidelity_offered_;
+    UpdateBodyTracker();
+    if(!body_tracker_) return;
+    std::array<XrBodyJointLocationFB,XR_BODY_JOINT_COUNT_FB> joints{};
+    XrBodyJointsLocateInfoFB info{XR_TYPE_BODY_JOINTS_LOCATE_INFO_FB}; info.baseSpace=local_; info.time=frame_.predictedDisplayTime;
+    XrBodyJointLocationsFB located{XR_TYPE_BODY_JOINT_LOCATIONS_FB};
+    located.jointCount=uint32_t(joints.size()); located.jointLocations=joints.data();
+    XrBodyTrackingFidelityStatusMETA fidelity{XR_TYPE_BODY_TRACKING_FIDELITY_STATUS_META};
+    if(fidelity_offered_) located.next=&fidelity;
+    bool active=XR_SUCCEEDED(locate_body_joints_(body_tracker_,&info,&located)) && located.isActive;
+    int reported=!active || !fidelity_offered_ ? -1:fidelity.fidelity==XR_BODY_TRACKING_FIDELITY_HIGH_META ? 1:0;
+    if(reported>=0 && reported!=fidelity_reported_ && fidelity_changes_<8) {
+        fidelity_changes_++;
+        LOGR("VR: body tracked at %s fidelity",reported ? "high":"low");
+    }
+    if(reported>=0) fidelity_reported_=reported;
+    auto at=[&](XrBodyJointFB joint,Vec3& out) {
+        const auto& j=joints[joint];out={j.pose.position.x,j.pose.position.y,j.pose.position.z};
+        return (j.locationFlags&XR_SPACE_LOCATION_POSITION_VALID_BIT)!=0;
+    };
+    body.valid=active && at(XR_BODY_JOINT_HIPS_FB,body.hips) && at(XR_BODY_JOINT_NECK_FB,body.neck) &&
+               at(XR_BODY_JOINT_LEFT_ARM_UPPER_FB,body.shoulders[0]) && at(XR_BODY_JOINT_RIGHT_ARM_UPPER_FB,body.shoulders[1]);
+    body.elbows_valid=body.valid && at(XR_BODY_JOINT_LEFT_ARM_LOWER_FB,body.elbows[0]) && at(XR_BODY_JOINT_RIGHT_ARM_LOWER_FB,body.elbows[1]);
+    if(body.valid!=body_tracked_ && body_changes_<8) {
+        body_changes_++;
+        LOGR("VR: body %s (confidence %.2f)%s",body.valid ? "tracked":"no longer tracked",located.confidence,
+             body_changes_==8 ? "; further changes are not logged":"");
+    }
+    body_tracked_=body.valid;
+}
 void OpenXR::PollInput() {
     Tracking tracking;
     static uint64_t serial=0;
@@ -203,6 +286,7 @@ void OpenXR::PollInput() {
         if(XR_SUCCEEDED(xrLocateSpace(view_,stage_,frame_.predictedDisplayTime,&location)) &&
            (location.locationFlags&XR_SPACE_LOCATION_POSITION_VALID_BIT)) tracking.eye_height=location.pose.position.y;
     }
+    LocateBody(tracking.body);
     XrActiveActionSet active{actions_,XR_NULL_PATH}; XrActionsSyncInfo sync{XR_TYPE_ACTIONS_SYNC_INFO};
     sync.countActiveActionSets=1; sync.activeActionSets=&active;
     if(XR_FAILED(xrSyncActions(session_,&sync))) { PublishTracking(tracking); return; }
@@ -438,6 +522,7 @@ OpenXR::~OpenXR() {
     for(auto& eye:eyes_) if(eye.handle) xrDestroySwapchain(eye.handle);
     for(auto space:grip_spaces_) if(space) xrDestroySpace(space);
     for(auto space:aim_spaces_) if(space) xrDestroySpace(space);
+    if(body_tracker_) destroy_body_tracker_(body_tracker_);
     if(local_) xrDestroySpace(local_); if(view_) xrDestroySpace(view_); if(stage_) xrDestroySpace(stage_);
     if(session_) xrDestroySession(session_);
     if(actions_) xrDestroyActionSet(actions_);
