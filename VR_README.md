@@ -52,8 +52,8 @@ Snap turn is 30 degrees by default; `BLACK_VR_SNAP_DEGREES` sets 15–90.
 | --- | --- |
 | Left stick | Move, menu navigation |
 | Left stick click | Crouch (crouching for real works too) |
-| Left trigger | Aim, scope |
-| Left X | Grenade |
+| Left trigger | Aim, scope; on the M16A2, its grenade launcher instead |
+| Left X | Grenade; on the M16A2, its grenade launcher, as in the game |
 | Left Y | Change weapon |
 | Left menu | Start, pause |
 | Left grip + Y, or hold Meta | Recentre |
@@ -97,7 +97,7 @@ An empty gun clicks when you pull the trigger: with its magazine empty or out, a
 Fresh ammunition comes from a pouch at your **left hip**, about 24 cm left of, 53 cm below and 10 cm behind your recentred head. Grip there to take a magazine, shell, rocket, grenade or speedloader.
 
 **Magazine guns**
-1. **Take out the old magazine.** Hold right A for 0.35 s to eject it; it falls out. On the AK, sniper rifle, heavy machine gun, P90, MP5 and G36 you can also grip the seated magazine and pull it out. It keeps its rounds: push it back in to reload with them, or let go of it away from the gun to drop it (its rounds go back to the pouch).
+1. **Take out the old magazine.** Hold right A for 0.35 s to eject it; it falls out. On the AK, sniper rifle, heavy machine gun, P90, MP5, G36, M16 and M16A2 you can also grip the seated magazine and pull it out. It keeps its rounds: push it back in to reload with them, or let go of it away from the gun to drop it (its rounds go back to the pouch).
    On the P90, open the support grip first, then close your hand around the magazine body and lift it freely. Letting go before lifting leaves it seated. Bring an extracted magazine back towards its place to engage the loading guide.
    On the heavy machine gun, first lift the feed cover: grip it anywhere along the top of the receiver, back to just above your right hand, and swing it up and forward. Let go once it's a third of the way up and it springs open. The box under the left side comes out only with the cover up: hold it from the left, palm on its side, and pull it down. To put one back, bring it up under the gun until it catches, and push it up. Holding A ejects the box and opens the cover too. The gun fires again once you push the cover back down until it latches.
 2. **Take a fresh one** from the hip. The P90 magazine lies across your closed hand, flat with its feed end pointing left when your palm faces down.
@@ -128,13 +128,21 @@ A flick to the right also shuts the cylinder without loading. If the old speedlo
 3. Push a grenade, nose first, into the back of the barrel.
 4. Pull the barrel back to close it. Your hand keeps hold of the gun afterwards.
 
+**M16A2's grenade launcher.** It holds one grenade, and its barrel is locked while loaded.
+1. After a launch, brace the rifle and push your left hand forward about 9 cm. The barrel slides open, the fired case falls out, and your hand keeps hold of the barrel. Open your hand to leave the barrel open; pulling it back shuts it, empty.
+2. Take a grenade from your left hip. While the barrel is open, the pouch gives grenades instead of magazines.
+3. Bring it, nose first, to the back of the open barrel. It slides in by itself.
+4. Grip the barrel and pull it back about 11 cm to close it. Your hand keeps hold of the rifle.
+
+The launcher fires on the left trigger or left X once it is closed on a grenade, whatever the rifle's reload is doing; otherwise it clicks. To take a magazine while the barrel is open, shut it first, loaded or empty.
+
 **RPG.** Push the rocket into the front of the tube, tail first.
 
 Ammunition let go before it's caught goes back to the pouch with a short buzz, and nothing is spent. Rounds move only when ammunition leaves or enters the gun, so switching weapons can't duplicate them. Pausing keeps a reload in progress. Each step plays the gun's own reload sound.
 
 ## Suppressor
 
-The Glock and SM3 come with a suppressor. The AK takes one once you pick up its suppressor on level 2.
+The Glock and SM3 come with a suppressor. The AK takes one once you pick up its suppressor on level 2. The M16A2 comes with one on Black Ops difficulty.
 
 - **Take it off.** Grip it anywhere along its length and pull it forward off the muzzle. It stays in your fist.
 - **Store it.** Let go of it away from the muzzle and it goes to the left of your chest, about 40 cm below your eyes. It turns with your body, not your head: glances leave it in place, and it settles in front of you a couple of seconds after you turn. When you look down for it, it comes in front within a quarter of a second.
@@ -194,10 +202,10 @@ Record the values you prefer before closing the game; debug tuning is not saved.
 
 | Weapon | State |
 | --- | --- |
-| M9 pistol, SPAS, AK, Uzi, RPG, RM1, revolver, grenade launcher, P90, SM3, G36, sniper rifle | Played in the headset, and pass the preview weapon checks; the latest fixes are not yet re-checked in the headset |
-| Heavy machine gun, BNS rifle, M16, Glock, MP5 | Pass the preview weapon checks; no headset reports yet |
+| M9 pistol, SPAS, AK, Uzi, RPG, RM1, revolver, grenade launcher, P90, SM3, G36, sniper rifle, M16A2 | Played in the headset, and pass the preview weapon checks; the latest fixes are not yet re-checked in the headset |
+| Heavy machine gun, M16, Glock, MP5 | Pass the preview weapon checks; no headset reports yet |
 | Melee | A punch of the free left hand strikes where the fist is, as the game's melee does. A long gun's butt, a launcher's rear end and a pistol's or the revolver's grip strike too |
-| Grenades, alternate fire | Original button actions |
+| Grenades, alternate fire | Original button actions. The M16A2's grenade launcher also fires on the left trigger, with one hand or two, and is loaded by hand. It can't throw hand grenades |
 
 ## Known limitations
 

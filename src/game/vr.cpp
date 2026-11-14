@@ -230,6 +230,9 @@ struct DrawnRig {
     vr::Vec3 seat_at,seat_y,seat_z;      // the same while the native rig draws it inserted
     float held_error=-1,rigid_error=0;   // against the interaction's ammunition, and its parts' spread
     float breech=-1;                     // how far the drawn breech stands open, as a fraction of the profile's
+    float launcher_open=-1;              // and the BNS's launcher barrel, as a fraction of its travel
+    bool barrel=false;vr::Vec3 barrel_at; // that barrel's drawn origin, where its shell's back end seats
+    bool shell=false;vr::Vec3 shell_at;  // its drawn shell's origin, when drawn
     bool cover=false;vr::Vec3 cover_at;  // a drawn feed cover's bone origin, its rear edge
     std::string ammo;                    // bones drawn as ammunition
     vr::Pose aim,left;                   // the gun and left grip these were measured against
@@ -275,10 +278,14 @@ void VrRig(bool begin) {
     bool uzi_bolt_hand=gun.profile.support_grasp.valid && gun.slide_grabbed && !gun.two_handed;
     // And the hand lifting or shutting a feed cover, carried on its edge.
     bool cover_hand=gun.cover_held;
+    // And the hand holding the BNS launcher's shell. One holding its open barrel is drawn as the bracing hand is,
+    // carried by the barrel (support_shift).
+    bool launcher_hand=gun.launcher_hand;
+    bool supporting=gun.two_handed || gun.launcher_support;
     // An empty hand follows the controller with relaxed fingers, rather than
     // carrying the native animation's fore-end grasp away from the weapon.
-    bool free_hand=!gun.two_handed && gun.left_shape==vr::HandShape::Relaxed;
-    bool posed_left=tracked_hand || magazine_hand || loader_hand || suppressor_hand || barrel_hand || p90_hand || sniper_hand || uzi_bolt_hand || cover_hand || free_hand || (gun.two_handed && !gun.profile.native_support && !spas_hand);
+    bool free_hand=!supporting && gun.left_shape==vr::HandShape::Relaxed;
+    bool posed_left=tracked_hand || magazine_hand || loader_hand || suppressor_hand || barrel_hand || p90_hand || sniper_hand || uzi_bolt_hand || cover_hand || launcher_hand || free_hand || (supporting && !gun.profile.native_support && !spas_hand);
     static vr::Pose last_left;
     if(tracking.hands[0].grip.valid) last_left=tracking.hands[0].grip;
     else if(last_left.valid) tracking.hands[0].grip=last_left;
@@ -343,8 +350,10 @@ void VrRig(bool begin) {
     };
     int primary=-1;
     for(uint32_t i=0;i<count && primary<0;i++) if(indices[i]<count && primary_ammo(bone_names[i])) primary=int(i);
-    // BG1_RM1's bolt ("Shotgun_Door") rides with its pump; the pump is the action the hand works.
+    // BG1_RM1's bolt ("Shotgun_Door") rides with its pump; the pump is the action the hand works. The BNS's launcher
+    // barrel ("G_Slide") is not the rifle's action.
     auto slide_bone=[&](const std::string& name) {
+        if(gun.profile.underbarrel && name=="G_Slide") return false;
         return name.find("Slide")!=std::string::npos || name.find("Bolt")!=std::string::npos || name.find("Pumpgrip")!=std::string::npos ||
             name=="Shotgun_Door";
     };
@@ -525,7 +534,7 @@ void VrRig(bool begin) {
                 else vr::Position(desired_w,vr::Position(target)+(vr::Position(old_w)-vr::Position(bone(knuckle[1])))*.5f);
             }
         }
-        bool native_support=!hand && gun.two_handed && gun.profile.registered && gun.profile.native_support && !spas_hand;
+        bool native_support=!hand && supporting && gun.profile.registered && gun.profile.native_support && !spas_hand;
         if(native_support) {
             // The native support hand stays on its palm on the gun, carried along by a pump, whatever
             // the animation does with the arm.
@@ -690,6 +699,37 @@ void VrRig(bool begin) {
         cover_turned=model_pose(gun.aim,at) && model_pose(vr::Attach(gun.aim,vr::CoverTurn(profile.cover,gun.cover_open)),cover_to) &&
             vr::Inverse(at,cover_from);
     }
+    // The BNS's launcher loaded by hand (vr/launcher.h): its barrel ("G_Slide") is drawn from where it rests on the gun,
+    // measured once the idle rig holds still, slid open as far as the hand has it; the launch clip's own stroke does
+    // not show. Its shell ("GrenadeShell", which the rig parks below the gun) is drawn as the clip holds it seated in
+    // the open barrel (frames 114 to 128): its matrix that one times the barrel's, rolled 48 degrees and 10.6 cm back
+    // along the bore. In the barrel it is carried along; held or falling, it is moved from its seat to where it is.
+    int launcher_barrel=-1,launcher_shell=-1;
+    for(uint32_t i=0;i<count && gun.profile.underbarrel && gun.manual && muzzle;i++) if(indices[i]<count) {
+        if(bone_names[i]=="G_Slide") launcher_barrel=int(i);
+        if(bone_names[i]=="GrenadeShell") launcher_shell=int(i);
+    }
+    static uint64_t barrel_weapon=0;static vr::Matrix barrel_rest;
+    if(launcher_barrel>=0 && gun.generation!=barrel_weapon && G<uint32_t>(gun.id+0xD8)==0 && rig_steady>=10) {
+        barrel_rest=vr::Product(bone(launcher_barrel),muzzle_inverse);barrel_weapon=gun.generation;
+    }
+    vr::Matrix barrel_model[2];
+    if(launcher_barrel>=0) {
+        auto open=moved(gun.profile.launcher.shift*gun.launcher.open);
+        for(int p=0;p<2;p++) {
+            barrel_model[p]=barrel_weapon==gun.generation ? vr::Product(barrel_rest,muzzle_matrix):ReadMatrix(palettes[p]+indices[size_t(launcher_barrel)]*64);
+            vr::Position(barrel_model[p],vr::Position(barrel_model[p])+open);
+        }
+    }
+    static const vr::Matrix kShellInBarrel{{-.7450f,-.6667f,-.0172f,0, .6664f,-.7452f,.0194f,0, -.0258f,.0030f,.9997f,0, .0010f,.0017f,-.1061f,1}};
+    vr::Matrix shell_move;bool shell_out=false; // from its seat in the barrel to where it is held or falls
+    if(launcher_shell>=0 && launcher_barrel>=0 && gun.launcher_shell.valid) {
+        vr::Matrix seated,at,seated_inverse;
+        shell_out=model_pose(vr::Attach(gun.aim,vr::LauncherShellInGun(gun.profile.launcher,gun.launcher)),seated) &&
+            model_pose(gun.launcher_shell,at) && vr::Inverse(seated,seated_inverse);
+        if(shell_out) shell_move=vr::Product(seated_inverse,at);
+    }
+    bool shell_in=vr::LauncherShellInBarrel(gun.launcher);
     // The drawn breech is measured against the bone that shows it, as the rig left it.
     int breech_bone=profile.breech_swing ? crane_pivot:-1;vr::Vec3 breech_at,breech_y,breech_z;
     for(uint32_t i=0;i<count && profile.breech && !profile.breech_swing && breech_bone<0;i++)
@@ -705,7 +745,8 @@ void VrRig(bool begin) {
         // A part the native rig parks out of its camera's sight hangs about 30 cm below the gun, in view in
         // VR (the revolver's speedloader and its rounds once loaded, the BNS's grenade shell): it is not drawn.
         bool parked=hand<0 && !crane && muzzle && local(int(i)).y<-.20f;
-        if(hand<0 && !magazine && !slide && !crane && !cover && !parked) continue;
+        bool launcher_part=int(i)==launcher_barrel || (int(i)==launcher_shell && launcher_barrel>=0);
+        if(hand<0 && !magazine && !slide && !crane && !cover && !parked && !launcher_part) continue;
         for(int p=0;p<2;p++) {
             if(p && palettes[1]==palettes[0]) continue;
             uint32_t address=palettes[p]+indices[i]*64;
@@ -748,7 +789,13 @@ void VrRig(bool begin) {
             }
             if(crane) matrix=vr::Product(matrix,crane_turn[p]);
             if(cover) matrix=vr::Product(vr::Product(matrix,cover_from),cover_to);
-            if(parked && !(magazine && gun.manual && ammo_presentation==vr::AmmoPresentation::Held)) for(int j=0;j<12;j++) matrix.m[j]=0;
+            if(parked && !launcher_part && !(magazine && gun.manual && ammo_presentation==vr::AmmoPresentation::Held)) for(int j=0;j<12;j++) matrix.m[j]=0;
+            if(int(i)==launcher_barrel) matrix=barrel_model[p];
+            if(int(i)==launcher_shell && launcher_part) {
+                if(shell_out) matrix=vr::Product(vr::Product(kShellInBarrel,barrel_model[p]),shell_move);
+                else if(shell_in) matrix=vr::Product(kShellInBarrel,barrel_model[p]);
+                else for(int j=0;j<12;j++) matrix.m[j]=0;
+            }
             patch.Apply(&G<float>(address),matrix);
         }
     }
@@ -796,6 +843,16 @@ void VrRig(bool begin) {
         vr::Vec3 y,z;local_axes(breech_bone,y,z);
         drawn.breech=profile.breech_swing ? std::acos(std::clamp(vr::Dot(y,breech_y),-1.f,1.f))/profile.breech_swing:
             vr::Dot(local(breech_bone)-breech_at,profile.breech_shift)/vr::Dot(profile.breech_shift,profile.breech_shift);
+    }
+    if(launcher_barrel>=0) {drawn.barrel=true;drawn.barrel_at=local(launcher_barrel);}
+    if(launcher_barrel>=0 && barrel_weapon==gun.generation) {
+        const auto& m=barrel_rest.m;auto shift=profile.launcher.shift;
+        drawn.launcher_open=vr::Dot(local(launcher_barrel)-(profile.muzzle+vr::Vec3{-m[12],m[13],-m[14]}),shift)/vr::Dot(shift,shift);
+    }
+    if(launcher_shell>=0 && launcher_barrel>=0) {
+        auto m=bone(launcher_shell);
+        drawn.shell=std::any_of(m.m.begin(),m.m.begin()+12,[](float v) {return v!=0;});
+        if(drawn.shell) drawn.shell_at=local(launcher_shell);
     }
     if(profile.cover.enabled) for(uint32_t i=0;i<count;i++) if(drawn_bone(int(i)) && bone_names[i]==profile.cover.edge_bone) {
         drawn.cover=true;drawn.cover_at=local(int(i));
@@ -1031,7 +1088,10 @@ static uint64_t NameKey(const char* name) {
 // high, animation), which plays the named sound on the player. Steps taken on one update follow
 // each other 0.25 s apart, as the native animations space them.
 static const ReloadSounds* held_sounds=nullptr; // the held weapon's
-static void PlayReloadSounds(X86Context& ctx,const std::string& name,uint8_t steps,uint32_t anim) {
+// The BNS's launcher by hand (vr::LauncherSound): its barrel opening and its shell going in, as its launch clip
+// (FP_bns_S_126) fires them, and the barrel shutting, which that clip does silently, as BG1_GRL's does.
+static constexpr const char* kLauncherSounds[3]={"M16LD0","GRDLCH-LD0","GRDLCH-COCK"};
+static void PlayReloadSounds(X86Context& ctx,const std::string& name,uint8_t steps,uint8_t launcher_steps,uint32_t anim) {
     struct Pending {std::chrono::steady_clock::time_point at;uint64_t key;};
     static std::vector<Pending> pending;
     auto now=std::chrono::steady_clock::now();
@@ -1041,6 +1101,8 @@ static void PlayReloadSounds(X86Context& ctx,const std::string& name,uint8_t ste
     int queued=0;
     for(int step=0;step<6 && sounds;step++)
         if(steps&(1<<step) && sounds->steps[step]) pending.push_back({now+std::chrono::milliseconds(250*queued++),NameKey(sounds->steps[step])});
+    for(int step=0;step<3;step++)
+        if(launcher_steps&(1<<step)) pending.push_back({now+std::chrono::milliseconds(250*queued++),NameKey(kLauncherSounds[step])});
     for(auto it=pending.begin();it!=pending.end();) {
         if(it->at>now) {++it;continue;}
         CallGuest(ctx,0x14D600,{uint32_t(it->key),uint32_t(it->key>>32),anim});it=pending.erase(it);
@@ -1086,8 +1148,18 @@ static bool HandCycled() {
 X86_EXTERN_FUNC(__imp__sub_0014D600);
 X86_FUNC(sub_0014D600) {
     // Sound events from the animation dispatcher (return address 0x179884), key low and high words.
+    uint64_t key=uint64_t(R32(ctx.esp+8))<<32|R32(ctx.esp+4);
+    // The BNS's launch clip, ended early when its launcher is loaded by hand (VrWeaponUpdate), opens the barrel and
+    // pushes a shell in, which the hand does instead.
+    if(R32(ctx.esp)==0x179884) {
+        auto gun=vr::ReadWeapon();
+        if(gun.id && gun.manual && gun.profile.underbarrel && (key==NameKey(kLauncherSounds[0]) || key==NameKey(kLauncherSounds[1])) &&
+           vr::ReadGameTracking().active && vr::ReadScene().gameplay) {
+            LOGR("VR launcher: its clip's sound %s left out",key==NameKey(kLauncherSounds[0]) ? kLauncherSounds[0]:kLauncherSounds[1]);
+            Return(ctx,0,0);return;
+        }
+    }
     if(R32(ctx.esp)==0x179884 && HandCycled() && held_sounds) {
-        uint64_t key=uint64_t(R32(ctx.esp+8))<<32|R32(ctx.esp+4);
         for(int step=3;step<5;step++)
             if(held_sounds->steps[step] && key==NameKey(held_sounds->steps[step])) {Return(ctx,0,0);return;}
     }
@@ -1244,7 +1316,7 @@ static uint32_t HeldWeapon() {
 static std::string GunName(uint32_t type) {
     static const std::pair<const char*,const char*> names[]={{"BG1_PST","PISTOL"},{"BG1_GK1","GLOCK"},{"BG1_SHG","SPAS-12"},
         {"BG1_RM1","SHOTGUN"},{"BG1_SMG","UZI"},{"BG1_MP1","MP5"},{"BG1_SM3","SM3"},{"BG1_P90","P90"},{"BG1_AK1","AK47"},
-        {"BG1_ASR","ASSAULT RIFLE"},{"BG1_M16","M16"},{"BG1_BNS","BNS RIFLE"},{"BG1_SNR","SNIPER RIFLE"},
+        {"BG1_ASR","ASSAULT RIFLE"},{"BG1_M16","M16"},{"BG1_BNS","M16A2"},{"BG1_SNR","SNIPER RIFLE"},
         {"BG1_HVY","HEAVY MACHINE GUN"},{"BG1_MGN","REVOLVER"},{"BG1_RPG","RPG"},{"BG1_GRL","GRENADE LAUNCHER"}};
     std::string code=WeaponTypeName(type);
     for(auto& [key,name]:names) if(code==key) return name;
@@ -1381,7 +1453,9 @@ void VrTick(X86Context& ctx) {
     uint32_t clip=magazine ? G<uint16_t>(magazine+0x18) : 0;
     uint32_t reserve=data && type<10 ? G<uint16_t>(player+0x278+type*2) : 0;
     std::string name=weapon ? DecodeWeapon(weapon) : "";
-    vr::Ammunition ammo{int(clip),int(reserve),data ? int(R32(data+0x60)) : 0};
+    // An underbarrel launcher (weapon+0xF8) counts its shells at its +0x14.
+    uint32_t launcher=weapon ? R32(weapon+0xF8) : 0;
+    vr::Ammunition ammo{int(clip),int(reserve),data ? int(R32(data+0x60)) : 0,launcher ? int(R32(launcher+0x14)) : -1};
     auto tracking=vr::LatchGameTracking();
     // The level can begin drawing its first gun before immersive play starts.
     // Finish that one in-progress draw when VR takes over, rather than replaying
@@ -1407,7 +1481,7 @@ void VrTick(X86Context& ctx) {
         FitSuppressor(ctx,weapon,suppressor.fit);
         LOGR("VR suppressor %s by hand",suppressor.fit ? "fitted" : "taken off");
     }
-    if(immersive && weapon) PlayReloadSounds(ctx,name,interaction.sounds,R32(player+0x328));
+    if(immersive && weapon) PlayReloadSounds(ctx,name,interaction.sounds,interaction.launcher_sounds,R32(player+0x328));
     if(immersive && weapon) RevolverShot(player,weapon,interaction);
     if(immersive && weapon && tracking.active) CutFlourish(player);
     // Each first-person clip the gun starts, so one that shouldn't play can be named from the log.
@@ -1476,6 +1550,12 @@ void VrTick(X86Context& ctx) {
             }
             LOGR("VR reload %s: %u/%u -> %d/%d (%s)",name.c_str(),clip,reserve,ammo.loaded,ammo.reserve,vr::PhaseName(interaction.phase));
         }
+        // A launcher loaded by hand is given one shell while it is shut on a live one, and none otherwise, so the game
+        // fires it only then; with none it fires nothing (0x1EFDD8).
+        if(launcher && interaction.manual && interaction.profile.underbarrel && ammo.launcher>=0 &&
+           ammo.launcher!=int(R32(launcher+0x14))) {
+            LOGR("VR launcher %s: %u -> %d",name.c_str(),R32(launcher+0x14),ammo.launcher);W32(launcher+0x14,uint32_t(ammo.launcher));
+        }
         static uint64_t last_weapon=0;static uint32_t last_clip=0;
         if(last_weapon==interaction.generation && clip<last_clip) vr::RequestHaptic(1,interaction.two_handed ?.45f:.7f,.045f);
         last_weapon=interaction.generation;last_clip=uint32_t(ammo.loaded);
@@ -1514,6 +1594,21 @@ void VrTick(X86Context& ctx) {
         std::fprintf(output,"suppressor=%d\nsuppressor_fitted=%d\nsuppressor_pose=%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",int(interaction.suppressor),
                      weapon ? G<uint8_t>(weapon+0x108) : 0,muffler.position.x,muffler.position.y,muffler.position.z,
                      muffler.rotation.x,muffler.rotation.y,muffler.rotation.z,muffler.rotation.w);
+        std::fprintf(output,"underbarrel=%d\n",interaction.profile.underbarrel);
+        if(interaction.profile.underbarrel) {
+            const auto& l=interaction.launcher;
+            static const char* shells[]={"none","live","spent"};
+            uint32_t count=weapon && R32(weapon+0xF8) ? R32(R32(weapon+0xF8)+0x14) : 0;
+            std::fprintf(output,"launcher_shell=%s\nlauncher_open=%.3f\nlauncher_opened=%d\nlauncher_held=%d\nlauncher_closing=%d\n"
+                "launcher_ready=%d\nlauncher_count=%u\nlauncher_hand=%d\n",shells[int(l.shell)],l.open,l.opened,l.held || l.seating>=0,
+                l.rail.held,interaction.launcher_ready,count,interaction.launcher_hand);
+            const auto& aim=interaction.aim;auto shell=interaction.launcher_shell;
+            vr::Vec3 at=shell.valid ? vr::Rotate(vr::Conjugate(aim.rotation),shell.position-aim.position):
+                vr::LauncherShellInBarrel(l) ? vr::LauncherShellInGun(interaction.profile.launcher,l).position:vr::Vec3{};
+            std::fprintf(output,"launcher_shell_shown=%d\nlauncher_shell_at=%.4f,%.4f,%.4f\n",shell.valid || vr::LauncherShellInBarrel(l),at.x,at.y,at.z);
+            const auto& mouth=interaction.profile.launcher.mouth;
+            std::fprintf(output,"launcher_mouth=%.4f,%.4f,%.4f\n",mouth.x,mouth.y,mouth.z);
+        }
         const auto& ammunition=interaction.magazine.position;
         std::fprintf(output,"magazine_dropping=%d\nspent_in=%d\nmagazine_at=%.4f,%.4f,%.4f\nmechanism_pull=%.3f\nslide_grabbed=%d\n",
                      interaction.magazine_dropping,interaction.spent_in,ammunition.x,ammunition.y,ammunition.z,
@@ -1582,6 +1677,10 @@ void VrTick(X86Context& ctx) {
                 std::fprintf(output,"drawn_held_error=%.4f\ndrawn_rigid_error=%.4f\n",drawn.held_error,drawn.rigid_error);
             }
             if(drawn.breech>=0) std::fprintf(output,"drawn_breech=%.3f\n",drawn.breech);
+            if(drawn.launcher_open>=-.5f) std::fprintf(output,"drawn_launcher_open=%.3f\n",drawn.launcher_open);
+            std::fprintf(output,"drawn_shell=%d\n",drawn.shell);
+            if(drawn.barrel) vec("drawn_launcher_barrel",drawn.barrel_at);
+            if(drawn.shell) vec("drawn_shell_at",drawn.shell_at);
             if(drawn.seat) {
                 // An open breech carries its seat with the drawn action.
                 drawn.seat_at=drawn.seat_at+interaction.profile.breech_shift*std::max(0.f,drawn.breech);
@@ -1705,6 +1804,10 @@ X86_FUNC(sub_001F0210) {
     if(EquipWaiting(ctx.esi)) ctx.ebx&=0xFFFFFF00u;
     __imp__sub_001F0210(ctx,base);ctx.ebx=fire;
 }
+// Its requests are the player's controls (sub_001EC450, through sub_001F0650 and sub_001F0210): fire, alternate
+// fire (+0x42, weapon state 2 when the gun has a launcher at weapon+0xF8), a hand grenade (+0x43, state 0xC with
+// one in the inventory's count at weapon+0xFC +0xE) and reload. On a gun with an underbarrel launcher VR also
+// fires it with the left trigger (vr::GrenadeButtons). The launcher's grenades are counted at its +0x14.
 X86_EXTERN_FUNC(__imp__sub_001EEFD0);
 void VrWeaponUpdate(X86Context& ctx,uint8_t* base) {
     uint32_t stack=ctx.esp,weapon=R32(stack+4);
@@ -1712,23 +1815,52 @@ void VrWeaponUpdate(X86Context& ctx,uint8_t* base) {
     bool waiting=EquipWaiting(weapon);
     if(!physical && !waiting) {__imp__sub_001EEFD0(ctx,base);return;}
     auto interaction=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
-    uint32_t fire=R32(stack+8),alternate=R32(stack+12),reload=R32(stack+20);
+    uint32_t fire=R32(stack+8),alternate=R32(stack+12),grenade=R32(stack+16),reload=R32(stack+20);
+    static vr::GrenadeButtons grenade_buttons;
+    auto requests=grenade_buttons.Update(interaction.profile,alternate&0xFF,grenade&0xFF,
+                                         tracking.focused && tracking.hands[0].trigger>vr::kTriggerPulled);
+    W32(stack+12,requests.launcher);W32(stack+16,requests.hand);
+    if(requests.launcher && !(alternate&0xFF)) LOGR("VR launcher: left trigger");
     if(physical) W32(stack+20,0);
     if(waiting) ctx.eax&=0xFFFFFF00u; // defer scope entry too, until its eyepiece is placed
     bool focused=tracking.focused && tracking.hands[1].aim.valid;
-    if(waiting || !interaction.can_fire || !focused) {W32(stack+8,0);W32(stack+12,0);}
+    // A launcher loaded by hand fires whatever the rifle's reload is doing, once it is shut on a live shell.
+    bool hand_launcher=interaction.manual && interaction.profile.underbarrel;
+    bool launcher_ready=hand_launcher ? interaction.launcher_ready : interaction.can_fire;
+    if(waiting || !interaction.can_fire || !focused) W32(stack+8,0);
+    if(waiting || !launcher_ready || !focused) W32(stack+12,0);
     // The game clicks a trigger pulled on an empty magazine (0x1EFCB1) only with no reserve left; with rounds left
     // it starts the timed reload, blocked here, and a gun that can't fire never gets the trigger (game_input.cpp).
     // So the click (sub_0014C6F0 on [[0x2D0D60]+0xD3C8]+0xC) is played here while the right trigger is pulled
     // (kTriggerPulled) on a dry gun. Like the game it asks on every update: the click's own count
     // (+0x1320, set to 3 by each call) keeps a held trigger to one click.
     uint32_t sounds=R32(0x2D0D60),bank=sounds ? R32(sounds+0xD3C8) : 0,owner=bank ? R32(bank+0xC) : 0;
-    if(physical && !waiting && focused && tracking.hands[1].trigger>vr::kTriggerPulled && interaction.dry && owner) {
+    // So is a launcher pulled while it can't fire, once a pull.
+    bool dry_launcher=hand_launcher && requests.launcher && !interaction.launcher_ready;
+    if(physical && !waiting && focused && ((tracking.hands[1].trigger>vr::kTriggerPulled && interaction.dry) || dry_launcher) && owner) {
         auto saved=ctx;ctx.ecx=sounds;ctx.edx=bank;ctx.eax=owner;
         CallGuest(ctx,0x14C6F0,{});ctx=saved;
     }
+    // The launch clip (FP_bns_S_126, the shot's 2.7 s wait at the launcher's [+0xC]+0x20) also reloads it: the barrel
+    // opens 0.55 s in. Loaded by hand, the launch ends 0.4 s in, when the grenade has long left (sub_001E8540, on the
+    // update it is asked for). Its state (2) ends only once its clip has too (0x1EF06D), and a clip that ends while the
+    // state goes on starts again, so the state is ended as its handler does (0x1EF0D1) and the clip jumped to its end,
+    // after which the idle plays.
+    uint32_t launcher=hand_launcher ? R32(weapon+0xF8) : 0,shells=launcher ? R32(launcher+0x14) : 0;
+    uint32_t player=R32(weapon+0xF0),anim=player ? R32(player+0x328) : 0,clip=anim ? R32(anim+0x54) : 0;
+    if(launcher && R32(weapon+0xD8)==2 && G<float>(weapon+0xDC)<=0 && owner && clip && ReadCString(anim+0x5C,13)=="FP_bns_S_126") {
+        auto saved=ctx;ctx.esi=owner;ctx.ecx=R32(owner+0x12C4);ctx.edx=R32(owner+0x35C);ctx.eax=(R32(owner+0x358)&0xFFFFFF00u)|1;
+        CallGuest(ctx,0x147FD0,{ctx.ecx,ctx.eax,ctx.edx});ctx=saved;
+        G<uint8_t>(weapon+0x10A)=0;W32(weapon+0xD8,0);
+        float end=G<float>(clip+0x1C)-.5f;G<float>(clip+0x14)=G<float>(clip+0x18)=end;
+        LOGR("VR launcher: launch ended, its clip jumped to frame %.1f",end);
+    }
     __imp__sub_001EEFD0(ctx,base);
-    W32(stack+8,fire);W32(stack+12,alternate);W32(stack+20,reload);
+    if(launcher && R32(launcher+0x14)<shells) {
+        float& wait=G<float>(weapon+0xDC);wait=std::min(wait,.4f);
+        LOGR("VR launcher: fired, its clip cut to %.2f s",wait);
+    }
+    W32(stack+8,fire);W32(stack+12,alternate);W32(stack+16,grenade);W32(stack+20,reload);
 }
 X86_EXTERN_FUNC(__imp__sub_001BB340);
 X86_FUNC(sub_001BB340) {

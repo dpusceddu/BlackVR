@@ -1144,6 +1144,125 @@ static void CheckSuppressor() {
         "gripping BG1_SM3's support spot braces it and leaves its suppressor on");
     checking="";
 }
+// The BNS's launcher is loaded by hand (vr/launcher.h), with the palms its native rig reports: locked while loaded, its
+// barrel is pushed open after a shot, and a shell from the hip pouch is brought to it before it is pulled shut. The
+// game is given one shell only while the barrel is shut on a live one. Its suppressor waits on the chest, as other guns'.
+static void CheckLauncherReload() {
+    checking="BG1_BNS launcher reload";
+    vr::Tracking tracking;tracking.active=tracking.focused=true;tracking.head={{},{0,1.65f,0},true};
+    auto& right=tracking.hands[1];auto& left=tracking.hands[0];
+    right.aim=right.grip={{},{.18f,1.3f,-.2f},true};left.grip={{},{-.3f,1.0f,-.1f},true};left.squeeze=0;
+    vr::Ammunition ammo{30,60,30,3};vr::Suppressor suppressor{true,false};
+    auto tick=[&] {tracking.display_seconds+=.05;return vr::UpdateWeapon(130,"BG1_BNS",tracking,ammo,suppressor);};
+    auto first=tick();
+    vr::RigReport rig{first.generation,false,false,true};rig.rear_palm={.0219f,-.0745f,.4183f};rig.support_palm={-.0044f,-.0755f,.1116f};
+    vr::PublishRig(rig);
+    auto ready=tick();const auto& launcher=ready.profile.launcher;
+    Require(ready.launcher_ready && ammo.launcher==1,"given loaded, it is shut on a live shell and the game counts one");
+    Require(ready.suppressor==vr::SuppressorPlace::Chest,"its suppressor waits on the chest, as other guns' do");
+    auto gun=ready.aim;auto palm=ready.profile.support_palm;
+    auto on_gun=[&](vr::Vec3 at) {return vr::Pose{gun.rotation,vr::Attach(gun,{{},at,true}).position,true};};
+    left.grip=on_gun(palm);tick();left.squeeze=1;
+    Require(tick().two_handed,"it is braced at its support palm");
+    vr::WeaponFrame pushed;
+    for(float m=.01f;m<=.12f;m+=.01f) {left.grip=on_gun(palm+vr::Vec3{0,0,-m});pushed=tick();}
+    Require(pushed.two_handed && pushed.launcher.open==0 && !pushed.launcher.opened && pushed.launcher_ready,
+        "loaded, its barrel is locked: the hands moving apart don't open it");
+    // Still 12 cm apart, it fires: the drift while it was locked doesn't open it.
+    ammo.launcher=0; // the game fires the shell it was given
+    auto fired=tick();
+    Require(fired.launcher.shell==vr::LauncherShell::Spent && !fired.launcher_ready && ammo.launcher==0,"fired, it holds a spent case");
+    Require(fired.two_handed && !fired.launcher.opened && fired.launcher.open==0 && !tick().launcher.opened,
+        "fired with the hands 12 cm further apart than when it was braced, the barrel stays shut");
+    for(float m=.01f;m<=.05f;m+=.01f) {left.grip=on_gun(palm+vr::Vec3{0,0,-.12f-m});pushed=tick();}
+    Require(pushed.two_handed && std::fabs(pushed.launcher.open-.05f/vr::LauncherTravel(launcher))<.05f &&
+        std::fabs(pushed.support_shift.z+.05f)<.005f,"pushed part of the way, the barrel and the hand follow");
+    uint8_t sounds=0;
+    for(float m=.06f;m<=.10f;m+=.01f) {left.grip=on_gun(palm+vr::Vec3{0,0,-.12f-m});pushed=tick();sounds|=pushed.launcher_sounds;}
+    Require(pushed.launcher.opened && pushed.launcher.open==1 && !pushed.two_handed && (sounds&vr::LauncherOpen) &&
+        pushed.launcher.shell==vr::LauncherShell::None && pushed.launcher_shell.valid,
+        "pushed most of the way, it opens, the hand stops bracing the gun and the fired case falls out");
+    Require(pushed.launcher.rail.held && pushed.launcher_support && !pushed.launcher_hand && std::fabs(pushed.support_shift.z-launcher.shift.z)<.002f,
+        "the hand keeps hold of the open barrel, drawn as the bracing hand where the barrel carried it");
+    {
+        auto at=palm+vr::Vec3{0,0,-.22f};
+        left.grip=on_gun(at+vr::Vec3{0,0,.04f});auto back=tick();
+        // It opened 3 cm back from there, at 80% of its travel.
+        Require(back.launcher.rail.held && back.launcher.opened && back.launcher.open>.6f && back.launcher.open<.85f,
+            "drawn back a little, the held barrel follows the hand");
+        left.grip=on_gun(at);auto again=tick();
+        Require(again.launcher.open==1,"pushed forward again, it is open");
+        left.grip=on_gun(at+vr::Vec3{.15f,.05f,-.20f});auto far=tick();
+        Require(far.launcher.rail.held && far.launcher_support && far.launcher.open==1,
+            "pushed 20 cm further and 15 cm aside, the hand still holds the open barrel");
+        left.grip=on_gun(at);tick();
+        left.squeeze=0;auto released=tick();
+        Require(released.launcher.opened && released.launcher.open==1 && !released.launcher_support,"let go, the barrel stays open");
+        left.squeeze=1;
+    }
+    Require(!pushed.launcher_ready && ammo.launcher==0,"open, it can't fire");
+    left.squeeze=0;tick();left.squeeze=1;
+    Require(!tick().two_handed,"while it is open, the hand doesn't brace the gun");
+    left.squeeze=0;tick();
+    // The chest still gives the suppressor, with the barrel open.
+    auto chest=vr::Attach(vr::SuppressorOnChest(tracking.head,0),{{},{0,0,-vr::kSuppressorLength*.5f},true}).position;
+    left.grip=vr::Detach({{},chest,true},{{},vr::kSuppressorFist,true});tick();left.squeeze=1;
+    auto suppressed=tick();
+    Require(suppressed.suppressor==vr::SuppressorPlace::Hand && !suppressed.launcher.held,"gripping the chest takes the suppressor, not a shell");
+    left.squeeze=0;tick();
+    Require(tick().suppressor==vr::SuppressorPlace::Chest,"let go there, the suppressor goes back to the chest");
+    // A shell from the hip pouch, where magazines are taken.
+    vr::Pose pouch{{},tracking.head.position+vr::Vec3{-.24f,-.53f,.10f},true};
+    left.grip=pouch;tick();left.squeeze=1;
+    auto taken=tick();
+    Require(taken.launcher.held && taken.launcher_hand && taken.left_shape==vr::HandShape::Shell && taken.launcher_shell.valid &&
+        taken.phase!=vr::ReloadPhase::FreshMagazine,"gripping the hip pouch while the barrel is open takes a shell");
+    left.squeeze=0;auto dropped=tick();
+    Require(!dropped.launcher.held && !dropped.launcher_shell.valid && dropped.launcher.shell==vr::LauncherShell::None,
+        "let go away from the barrel, the shell goes back");
+    tick();left.squeeze=1;tick();
+    gun=tick().aim;
+    auto socket=vr::LauncherSocket(launcher);
+    auto shell_at=[&](float depth) {
+        auto at=socket.open.position+(socket.seated.position-socket.open.position)*depth;
+        return vr::Detach({gun.rotation,vr::Attach(gun,{{},at,true}).position,true},launcher.shell_from_hand);
+    };
+    sounds=0;vr::WeaponFrame loading;
+    // The shell is 7.2 cm long and seats flush with the barrel's mouth, 4 cm along its path.
+    left.grip=shell_at(-1.25f);loading=tick();
+    Require(loading.launcher.held && !loading.launcher.socket.captured,"its nose 2 cm short of the barrel's mouth, the shell stays in the hand");
+    // Its nose half a centimetre short of the mouth, held still: the shell slides in by itself.
+    left.grip=shell_at(-.9f);
+    for(int i=0;i<6;i++) {loading=tick();sounds|=loading.launcher_sounds;}
+    Require(loading.launcher.shell==vr::LauncherShell::Live && loading.launcher.opened && !loading.launcher_ready && (sounds&vr::LauncherLoad),
+        "brought to the open barrel's mouth, the shell slides in, and it can't fire until shut");
+    left.squeeze=0;tick();
+    left.grip=on_gun(palm+launcher.shift);tick();left.squeeze=1;
+    auto closing=tick();
+    Require(closing.launcher.rail.held && closing.launcher_support && closing.launcher.open==1,"gripping the open barrel takes hold of it");
+    sounds=0;
+    for(float m=.02f;m<=.12f;m+=.02f) {left.grip=on_gun(palm+launcher.shift+vr::Vec3{0,0,m});closing=tick();sounds|=closing.launcher_sounds;}
+    Require(!closing.launcher.opened && closing.launcher.open==0 && closing.launcher_ready && ammo.launcher==1 && (sounds&vr::LauncherClose),
+        "pulled back shut, it is ready and the game counts one shell");
+    Require(tick().two_handed,"the hand that shut it braces the gun");
+    // Fired and opened again with the rifle's magazine out too, the pouch gives a shell first, and a magazine once
+    // the barrel is shut.
+    ammo.launcher=0;tick();
+    for(float m=.01f;m<=.10f;m+=.01f) {left.grip=on_gun(palm+vr::Vec3{0,0,-m});pushed=tick();}
+    Require(pushed.launcher.opened,"fired again, it is pushed open again");
+    left.squeeze=0;tick();
+    right.primary=true;for(int i=0;i<10;i++) tick();right.primary=false;
+    Require(tick().phase==vr::ReloadPhase::Removed,"held A takes the rifle's magazine out");
+    left.grip=pouch;tick();left.squeeze=1;taken=tick();
+    Require(taken.launcher.held && taken.phase==vr::ReloadPhase::Removed,"with both empty and the barrel open, the pouch gives a shell, not a magazine");
+    left.squeeze=0;tick();
+    left.grip=on_gun(palm+launcher.shift);tick();left.squeeze=1;tick();
+    for(float m=.02f;m<=.12f;m+=.02f) {left.grip=on_gun(palm+launcher.shift+vr::Vec3{0,0,m});closing=tick();}
+    Require(!closing.launcher.opened && !closing.launcher_ready,"shut empty, it can't fire");
+    left.squeeze=0;tick();left.grip=pouch;tick();left.squeeze=1;
+    Require(tick().phase==vr::ReloadPhase::FreshMagazine,"shut, the hip pouch gives a magazine");
+    checking="";
+}
 // The support hand takes hold where the gun is held, with the palms the native rigs report: BG1_SM3's
 // native support hand under the receiver, also near the trigger, and BG1_GRL's anywhere from its grip
 // along the barrel, drawn where it holds; its barrel pushed forward opens the breech.
@@ -2371,6 +2490,41 @@ static void CheckIdleCut() {
     for(const auto& idle:vr::kIdleCuts) Require(idle.back>=0 && idle.cut-idle.back>200,idle.clip);
     checking="";
 }
+// The BNS's underbarrel launcher fires on the left trigger, once a pull, as well as on its grenade button, and the
+// left trigger doesn't aim it. Other guns keep the left trigger's aim and the game's own requests.
+static void CheckUnderbarrel() {
+    checking="underbarrel launcher";
+    auto bns=vr::Profile("BG1_BNS"),m16=vr::Profile("BG1_M16");
+    Require(bns.underbarrel && !m16.underbarrel && !vr::Profile("BG1_GRL").underbarrel,"only the BNS has an underbarrel launcher");
+    vr::GrenadeButtons buttons;
+    auto x=buttons.Update(bns,true,false,false);
+    Require(x.launcher && !x.hand,"the BNS's grenade button still fires its launcher");
+    Require(buttons.Update(bns,false,false,true).launcher,"the left trigger fires the BNS's launcher");
+    auto held=buttons.Update(bns,false,false,true);
+    Require(!held.launcher && !held.hand,"a held left trigger fires the launcher once");
+    buttons.Update(bns,false,false,false);
+    Require(buttons.Update(bns,false,false,true).launcher,"a second pull fires it again");
+    buttons.Update(m16,false,false,false);
+    auto other=buttons.Update(m16,false,true,true);
+    Require(!other.launcher && other.hand,"other guns ignore the left trigger and keep their grenade");
+
+    vr::Tracking tracking;tracking.active=tracking.focused=true;
+    tracking.head={{},{0,1.65f,0},true};
+    tracking.hands[1].aim=tracking.hands[1].grip={{},{.25f,1.3f,-.4f},true};
+    tracking.hands[0].grip=tracking.hands[0].aim={{},{-.25f,1.3f,-.4f},true};
+    auto pad_for=[&](const char* name,uint32_t id) {
+        vr::Ammunition ammo{30,60,30};vr::UpdateWeapon(id,name,tracking,ammo);
+        vr::PublishTracking(tracking);vr::LatchGameTracking();vr::SetGameplay(true,id);
+        input::Pad pad;Require(vr::ApplyPad(0,pad),"the pad follows the controllers");return pad;
+    };
+    tracking.hands[0].trigger=1;
+    Require(!(pad_for("BG1_BNS",120).buttons&0x80),"the left trigger doesn't aim the BNS");
+    Require(pad_for("BG1_M16",121).buttons&0x80,"the left trigger aims other guns");
+    tracking.hands[0].trigger=0;tracking.hands[0].primary=true;
+    Require(pad_for("BG1_BNS",120).analog[6]==255,"left X is the BNS's grenade button");
+    tracking.hands[0].primary=false;pad_for("BG1_M16",121);
+    checking="";
+}
 int main(int argc,char** argv) {
     // The other checks place the gun exactly where the controller is; smoothing is checked on its own.
     vr::SetAimSmoothing(false);
@@ -2385,7 +2539,7 @@ int main(int argc,char** argv) {
     setenv("BLACK_VR_MANUAL_PUMP","1",1);
     CheckWristFace();
     CheckForearmTwist();
-    CheckIdleCut();CheckPunch();CheckGunStrike();
+    CheckIdleCut();CheckPunch();CheckGunStrike();CheckUnderbarrel();CheckLauncherReload();
     vr::Matrix p;p.m={1.3f,0,0,0,0,1.7f,0,0,0,0,1.001f,1,0,0,-.08008f,0};
     vr::Matrix inverse;Require(vr::Inverse(p,inverse),"projection is invertible");
     auto identity=vr::Product(p,inverse);
@@ -2535,8 +2689,8 @@ int main(int argc,char** argv) {
     CheckLiveReload("BG1_MGN",77,{0,18,6});CheckLiveReload("BG1_GRL",78,{0,3,1});CheckLiveReload("BG1_RM1",79,{0,16,8});
     CheckSupportSliding("BG1_SHG",75,{6,24,6});CheckSupportSliding("BG1_AK1",76,{60,120,60});CheckSteerLimit();
     CheckChamberedRack("BG1_AK1",83);CheckChamberedRack("BG1_PST",84);CheckChamberedRack("BG1_SHG",85);CheckChamberedRack("BG1_RM1",86);
-    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazineByHand("BG1_SNR",1160);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckFeedCover();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperContacts();CheckEmptyRegistration();CheckEmptySwitchKeepsSeat();CheckSniperEveryShot();CheckUziForearm();CheckEarlySupportRegistration();CheckNativeDrawRegistration();CheckFreshGripHold();CheckSupportHolds();
-    CheckReloadHints();CheckMagazineByButton("BG1_M16",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckScopeSteady();CheckKick();CheckRecoilTuning();CheckRevolverFlick();CheckRevolverHammer();
+    CheckMagazineByHand("BG1_AK1",88);CheckMagazineByHand("BG1_MP1",89);CheckMagazineByHand("BG1_ASR",101);CheckMagazineByHand("BG1_P90",102);CheckMagazineByHand("BG1_SNR",1160);CheckMagazineByHand("BG1_M16",103);CheckMagazineByHand("BG1_BNS",104);CheckMp5MagazineGrasp();CheckMagazinePickupAngles();CheckFeedCover();CheckTopMagazine();CheckP90MagazineHandling();CheckP90ChargingHandle();CheckP90GripChoice();CheckUziBoltRest();CheckSniperContacts();CheckEmptyRegistration();CheckEmptySwitchKeepsSeat();CheckSniperEveryShot();CheckUziForearm();CheckEarlySupportRegistration();CheckNativeDrawRegistration();CheckFreshGripHold();CheckSupportHolds();
+    CheckReloadHints();CheckMagazineByButton("BG1_SMG",90);CheckMagazineByButton("BG1_GK1",91);CheckSuppressor();CheckChest();CheckSteady();CheckScopeSteady();CheckKick();CheckRecoilTuning();CheckRevolverFlick();CheckRevolverHammer();
     CheckBracedOffNative("BG1_SMG",80);CheckBracedOffNative("BG1_GK1",81);CheckBracedOffNative("BG1_MGN",82);
     CheckSpasGrasp();CheckSpasPalmRegistration();CheckPalmRegistration();CheckUziForeendHand();
     return Finish("VR: stereo, pistol/SPAS grasps, seating, support, ammunition, pump cycles, suppressor and rig restoration passed");

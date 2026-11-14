@@ -890,6 +890,69 @@ class Run:
             self.take(weapon); s = self.insert(weapon, f'rocket {trial + 1}')
             self.check(weapon, f'rocket loads {trial + 1}', s.get('clip') == '1', s.get('clip', ''))
 
+    def underbarrel(self, weapon):
+        """The BNS's launcher loaded by hand: locked while loaded, fired with the left trigger, its barrel pushed open by
+        the bracing hand, a shell from the hip pouch brought to the drawn barrel, and the barrel pulled back shut."""
+        s = self.relax(); support = s.vec('support_palm'); gun = s.pose('drawn_aim')
+        if 'drawn_launcher_barrel' not in s:
+            self.check(weapon, 'launcher barrel drawn', False, 'no drawn barrel'); return
+        rest = s.vec('drawn_launcher_barrel')
+        def brace(at, grip): return Hand(gun.apply(add(at, self.jitter(.01))), qmul(gun.rotation, self.twist(10)), grip=grip)
+        self.p.left = brace(support, 0); self.p.step(); self.p.left = brace(support, 1); s = self.p.step()
+        if not self.check(weapon, 'launcher: braced', s.flag('two_handed'), 'left hand within 1 cm of the support palm'): return
+        for m in (.04, .08, .12): self.p.left = brace(add(support, (0, 0, -m)), 1); s = self.p.step(.15)
+        self.check(weapon, 'launcher: locked while loaded', s.flag('launcher_ready') and float(s['launcher_open']) == 0 and s.flag('two_handed'),
+                   f"hands 12 cm further apart: barrel open {s.get('launcher_open')}, ready {s.get('launcher_ready')}")
+        self.p.left = brace(support, 1); self.p.step()
+        self.p.left.trigger = 1; s = self.p.step(.15); self.p.left.trigger = 0
+        fired = s.get('launcher_shell') == 'spent' and s.get('launcher_count') == '0'
+        s = self.p.step(.8)
+        self.check(weapon, 'launcher: fires on the left trigger', fired and s.get('weapon_state') == '0' and s.get('weapon_animation', '').endswith('_001'),
+                   f"spent and counted 0: {fired}; 0.95 s later weapon state {s.get('weapon_state')}, clip {s.get('weapon_animation')}")
+        for m in (.03, .06, .09, .11): self.p.left = brace(add(support, (0, 0, -m)), 1); s = self.p.step(.15)
+        opened = s.vec('drawn_launcher_barrel')
+        self.check(weapon, 'launcher: pushed open', s.flag('launcher_opened') and not s.flag('two_handed') and s.get('launcher_shell') == 'none',
+                   f"opened {s.get('launcher_opened')}, braced {s.get('two_handed')}, shell {s.get('launcher_shell')}")
+        self.check(weapon, 'launcher: barrel drawn open', abs(float(s.get('drawn_launcher_open', 'nan')) - 1) < .05,
+                   f"drawn {s.get('drawn_launcher_open')} of fully open, {length(sub(opened, rest))*100:.1f} cm from rest")
+        self.p.left = Hand(REST); self.p.step()
+        self.p.left.trigger = 1; s = self.p.step(.15); self.p.left.trigger = 0; self.p.step()
+        self.check(weapon, 'launcher: open, it does not fire', s.get('launcher_count') == '0' and s.get('weapon_state') == '0',
+                   f"count {s.get('launcher_count')}, weapon state {s.get('weapon_state')}")
+        pouch = add(POUCH, self.jitter(.03))
+        self.p.left = Hand(pouch, grip=0); self.p.step(); self.p.left = Hand(pouch, grip=1); s = self.p.step()
+        if not self.check(weapon, 'launcher: shell from the pouch', s.flag('launcher_held') and s.get('reload_phase') == 'ready',
+                          f"held {s.get('launcher_held')}, rifle {s.get('reload_phase')}"): return
+        # To the drawn barrel's mouth, along the bore, from 6 cm behind, a little off and twisted.
+        s = self.p.state(); gun = s.pose('drawn_aim'); seat = add(s.vec('drawn_launcher_barrel'), s.vec('launcher_mouth')); from_hand = Pose((0, -.015, -.06))
+        miss = self.twist(15); offset = self.across((0, 0, -1), .012); worst = 0.0
+        for depth in (-.5, 0, .4, .8, 1.0):
+            target = Pose(add(seat, (0, 0, .06 * (1 - depth)), offset), miss)
+            hand = gun * target * from_hand.inverse(); self.p.left = Hand(hand.position, hand.rotation, grip=1); s = self.p.step(.1)
+            if s.flag('launcher_held') and 'drawn_shell_at' in s and 'launcher_shell_at' in s:
+                worst = max(worst, length(sub(s.vec('drawn_shell_at'), s.vec('launcher_shell_at'))))
+        s = self.p.step(.3)
+        self.check(weapon, 'launcher: drawn shell matches the logic', worst < .01, f'{worst*100:.1f} cm apart in the hand')
+        self.check(weapon, 'launcher: shell pushed in', s.get('launcher_shell') == 'live' and s.flag('launcher_opened') and not s.flag('launcher_ready'),
+                   f"shell {s.get('launcher_shell')}, open {s.get('launcher_opened')}, aimed at the drawn barrel {qangle(miss, (0, 0, 0, 1)):.0f} degrees "
+                   f"and {length(offset)*100:.1f} cm off")
+        self.p.left = Hand(self.p.left.pose.position, self.p.left.pose.rotation, grip=0); self.p.step()
+        # The hand takes the barrel where it pushed it open, and pulls it back by as far as it is drawn open.
+        grab = add(support, sub(opened, rest)); back = sub(rest, opened)
+        for f in (0, .4, .8, 1.15):
+            self.p.left = brace(add(grab, scale(back, f)), 0 if f == 0 else 1)
+            if f == 0: self.p.step(); self.p.left.grip = 1
+            s = self.p.step(.15)
+        self.check(weapon, 'launcher: pulled shut', s.flag('launcher_ready') and s.get('launcher_count') == '1' and
+                   abs(float(s.get('drawn_launcher_open', 'nan'))) < .05 and s.flag('two_handed'),
+                   f"ready {s.get('launcher_ready')}, counted {s.get('launcher_count')}, drawn {s.get('drawn_launcher_open')} open, braced {s.get('two_handed')}")
+        self.p.left.trigger = 1; s = self.p.step(.15); self.p.left.trigger = 0; self.p.step(.8)
+        self.check(weapon, 'launcher: fires again', s.get('launcher_shell') == 'spent', s.get('launcher_shell', ''))
+        # In the preview's room this blast hurts the player, and the game pauses behind its hit-ring notice until A
+        # is pressed: the switch and every later gun would wait on it.
+        (self.p.dir / 'pad.txt').write_text('A 250\n'); self.p.step(1)
+        self.p.left = Hand(REST); self.p.step()
+
     def weapon(self, weapon):
         print(weapon, flush=True)
         self.equip(weapon)
@@ -908,6 +971,7 @@ class Run:
             self.info('loading', 'skipped: this weapon still loads by releasing the grip near the well'); return
         if s.flag('pump'): self.shotgun(weapon)
         else: {'BG1_RPG': self.launcher}.get(weapon, self.magazine)(weapon)
+        if self.p.state().flag('underbarrel'): self.underbarrel(weapon)
         if weapon == 'BG1_SNR': self.sniper_immediate_shot(weapon); self.sniper_scope(weapon); self.sniper_shots(weapon)
         if self.p.state().flag('registered') and weapon != 'BG1_SHG':
             self.equip_cycle(weapon); self.early_support(weapon)
