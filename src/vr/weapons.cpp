@@ -122,8 +122,9 @@ WeaponProfile Profile(const std::string& name) {
         p.socketed=p.action=p.rig_seat=true;p.feed.key={0,0,-1};p.item_from_hand=PistolGrasp{}.magazine_from_hand;
     }
     // The AK, sniper rifle, heavy machine gun, P90 and MP5 have their magazines taken out by hand, and
-    // the assault rifle (G36) too, though its magazine also drops free on its button.
-    p.magazine_by_hand=code=="AK1" || code=="SNR" || code=="HVY" || code=="P90" || code=="MP1" || code=="ASR";
+    // the assault rifle (G36), M16 and M16A2 (BNS) too, though their magazines also drop free on the button.
+    p.magazine_by_hand=code=="AK1" || code=="SNR" || code=="HVY" || code=="P90" || code=="MP1" || code=="ASR" ||
+        code=="M16" || code=="BNS";
     if(code=="P90") {
         // The fresh magazine lies across the closed fingers, feed end left when palm down.
         // Insertion follows an 8 cm path 30 degrees below level; extraction is free.
