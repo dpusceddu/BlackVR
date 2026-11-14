@@ -92,6 +92,14 @@ static void CheckPlayerBody() {
     head.m[13]=11.65f-.4f;
     place=vr::PlaceBody(rig,head,10,1.65f);
     Require(std::fabs(place.drop*place.world.m[5]-.4f)<1e-3f,"a head 40 cm lower drops the torso by as much");
+    // A player whose own eyes stand 1.55 m up, on the game's floor: standing leaves the body standing, and a head
+    // 40 cm below that drops it by as much.
+    head.m[13]=11.55f;
+    place=vr::PlaceBody(rig,head,10,1.65f,1.55f);
+    Require(place.valid && place.drop<1e-3f,"a shorter player standing leaves the body standing");
+    head.m[13]=11.15f;
+    place=vr::PlaceBody(rig,head,10,1.65f,1.55f);
+    Require(std::fabs(place.drop*place.world.m[5]-.4f)<1e-3f,"and crouching 40 cm drops it by as much");
     // Looking straight down, the top of the head points forward and gives the yaw.
     head.m={0,0,-1,0, 1,0,0,0, 0,-1,0,0, 2,11.65f,3,1};
     place=vr::PlaceBody(rig,head,10,1.65f);

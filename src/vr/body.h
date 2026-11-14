@@ -183,10 +183,12 @@ inline Matrix BodyWorld(Vec3 left,Vec3 forward,float scale,Vec3 origin) {
 }
 // The body's world matrix for a head's world matrix, whose rows are its left, up and forward (the game's world is
 // Y up), and the height of the player's feet. The model is scaled so that its shoulders stand where a head at
-// `standing_eye` above the feet puts them; a lower head drops the torso by the difference (`drop`, in the model's
-// metres). The body turns with the head's yaw, taken from the top of the head when it looks almost straight down
+// `standing_eye` above the feet puts them. `own_eye` is how high the player's own head stands above the feet (the
+// game's floor is on the real floor, so a shorter player's head is lower than the game's); a head lower than that
+// drops the torso by the difference (`drop`, in the model's metres), so a player of any height stands the body
+// upright. The body turns with the head's yaw, taken from the top of the head when it looks almost straight down
 // or up.
-inline BodyPlacement PlaceBody(const BodyRig& rig,const Matrix& head,float feet,float standing_eye) {
+inline BodyPlacement PlaceBody(const BodyRig& rig,const Matrix& head,float feet,float standing_eye,float own_eye=0) {
     BodyPlacement placement;
     if(!rig.valid) return placement;
     const Vec3 up{0,1,0};
@@ -201,7 +203,8 @@ inline BodyPlacement PlaceBody(const BodyRig& rig,const Matrix& head,float feet,
     Vec3 rest=rig.Shoulders();
     if(rest.y<.5f) return placement;
     float scale=(standing_eye-kShoulderBelowEyes)/rest.y;
-    placement.drop=std::clamp(rest.y-(shoulders.y-feet)/scale,0.f,BodyLowestDrop(rig));
+    if(own_eye<=0) own_eye=standing_eye;
+    placement.drop=std::clamp(rest.y-(shoulders.y+standing_eye-own_eye-feet)/scale,0.f,BodyLowestDrop(rig));
     Vec3 origin=shoulders-left*(rest.x*scale)-forward*(rest.z*scale);origin.y=feet;
     placement.world=BodyWorld(left,forward,scale,origin);
     placement.valid=true;return placement;

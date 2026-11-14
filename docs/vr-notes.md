@@ -119,7 +119,7 @@ Positions are metres and rotations are quaternions. The "gun frame" is the track
   - **Hiding the arms.** The arms are shrunk into the shoulders, because the first-person arms are drawn from there.
   - **Following the head.** Without body tracking the body follows the head (`PlaceBody`).
     - It is scaled so its shoulders stand 23 cm below and 6 cm behind a head 1.65 m above the feet, and it turns with the head's yaw.
-    - A lower head drops the torso by the difference, down to 30 cm above the ankles. The feet stay planted and the knees bend forward, in each knee's own rest plane, so standing is the rest pose exactly.
+    - The game's floor is on the real floor, so a shorter player's head stands lower than 1.65 m. The body stands upright with the head at the player's own standing eye height (the stage's eye height plus the crouch, as body tracking uses, with the 1.45 m the world keeps for lower heads). A head below that drops the torso by the difference, down to 30 cm above the ankles. Measured from 1.65 m instead, a player with eyes at 1.55 m saw the body half-crouched, its torso 10 cm down. The feet stay planted and the knees bend forward, in each knee's own rest plane, so standing is the rest pose exactly.
   - **Body tracking.** When the runtime offers `XR_FB_body_tracking` and the system supports it, a body tracker for the default joint set is created with the session.
     - Each frame publishes the hips, the neck's base and the roots of the upper arms (`TrackedBody`), only while the tracker is active and all four positions are valid. WiVRn 26.9 offers the extension.
     - While they are tracked, `PlaceTrackedBody` turns the body square to the line between the upper arms and stands its hips under the tracked hips.

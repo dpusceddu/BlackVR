@@ -1641,6 +1641,7 @@ static void VrDrawBody(X86Context& ctx,uint32_t player) {
     // head is below the highest it has stood.
     vr::BodyPlacement placement;
     const bool body_tracking=tracking.body.valid && debug_body_tracking;
+    const float own=tracking.eye_height>0 ? tracking.eye_height+vr::ReadScene().crouch:kStandingHeight;
     if(body_tracking) {
         auto world=[&](vr::Vec3 p,vr::Vec3& out) {
             vr::Matrix m;if(!VrPose(player,{{},p,true},m)) return false;
@@ -1649,7 +1650,6 @@ static void VrDrawBody(X86Context& ctx,uint32_t player) {
         vr::BodyJoints joints;
         if(world(tracking.body.hips,joints.hips) && world(tracking.body.neck,joints.neck) &&
            world(tracking.body.shoulders[0],joints.shoulders[0]) && world(tracking.body.shoulders[1],joints.shoulders[1])) {
-            float own=tracking.eye_height>0 ? tracking.eye_height+vr::ReadScene().crouch:kStandingHeight;
             placement=vr::PlaceTrackedBody(rig,head,joints,feet,kStandingHeight,std::clamp(kStandingHeight/own,.8f,1.25f));
         }
     }
@@ -1661,7 +1661,9 @@ static void VrDrawBody(X86Context& ctx,uint32_t player) {
     }
     placed_from=int(placement.valid);
     const bool tracked_body=placement.valid;
-    if(!placement.valid) placement=vr::PlaceBody(rig,head,feet,kStandingHeight);
+    // Following the head, the body stands upright with the player's own head height above the game's floor, which
+    // vr/tracking.cpp puts on the real floor; a head below 1.45 m keeps the game's 1.45 m, as that does.
+    if(!placement.valid) placement=vr::PlaceBody(rig,head,feet,kStandingHeight,std::clamp(own,1.45f,2.05f));
     if(!placement.valid) return;
     // The legs step with how far the player's feet (player+0x70's place) have moved since the last frame, in the
     // model's own axes and metres. While body tracking places the hips, they are followed instead, so walking in the
