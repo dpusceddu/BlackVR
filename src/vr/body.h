@@ -226,9 +226,10 @@ inline std::vector<Vec3> TorsoFront(const BodyRig& rig,const std::vector<std::pa
 // How far the eyes stay ahead of the torso's front, along the body's facing. The model's chest stands out further
 // than a player's, so a body hung from the head at a player's proportions put the vest 17 cm ahead of the eyes:
 // looking down showed only the vest, and a lean brought it inside the 8 cm near plane, which cut it open. With the
-// eyes 10 cm ahead of it, looking straight down from standing shows the whole of both feet past the belly's pouches
-// (5 cm showed only the toes), and the head's own tip forward as it looks down shows more.
-constexpr float kEyesAheadOfChest=.1f;
+// eyes 10 cm ahead of it, the chest showed only when looking far down. At 4 cm, a head held level over its neck
+// sees the toes past the belly's pouches looking straight down, and a real head, whose eyes move about 5 cm further
+// forward as it tips down, sees the feet.
+constexpr float kEyesAheadOfChest=.04f;
 // Moves the placed body straight back along its facing, as far as it takes for every point of the torso's front, as
 // posed (`drop`, `lean`), to be kEyesAheadOfChest behind the eyes. A body already that far back stays where it is.
 inline void KeepBehindEyes(BodyPlacement& placement,const BodyRig& rig,Vec3 eyes) {
