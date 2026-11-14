@@ -664,8 +664,9 @@ void VrRig(bool begin) {
     }
     // The BNS's launcher loaded by hand (vr/launcher.h): its barrel ("G_Slide") is drawn from where it rests on the gun,
     // measured once the idle rig holds still, slid open as far as the hand has it; the launch clip's own stroke does
-    // not show. Its shell ("GrenadeShell", which the rig parks below the gun) is drawn with the barrel's axes, which
-    // are its own but for its roll: in the barrel at its seat, carried along, or held or falling out of the gun.
+    // not show. Its shell ("GrenadeShell", which the rig parks below the gun) is drawn as the clip holds it seated in
+    // the open barrel (frames 114 to 128): its matrix that one times the barrel's, rolled 48 degrees and 10.6 cm back
+    // along the bore. In the barrel it is carried along; held or falling, it is moved from its seat to where it is.
     int launcher_barrel=-1,launcher_shell=-1;
     for(uint32_t i=0;i<count && gun.profile.underbarrel && gun.manual && muzzle;i++) if(indices[i]<count) {
         if(bone_names[i]=="G_Slide") launcher_barrel=int(i);
@@ -675,19 +676,21 @@ void VrRig(bool begin) {
     if(launcher_barrel>=0 && gun.generation!=barrel_weapon && G<uint32_t>(gun.id+0xD8)==0 && rig_steady>=10) {
         barrel_rest=vr::Product(bone(launcher_barrel),muzzle_inverse);barrel_weapon=gun.generation;
     }
-    vr::Matrix barrel_model[2],shell_rotation;
+    vr::Matrix barrel_model[2];
     if(launcher_barrel>=0) {
         auto open=moved(gun.profile.launcher.shift*gun.launcher.open);
         for(int p=0;p<2;p++) {
             barrel_model[p]=barrel_weapon==gun.generation ? vr::Product(barrel_rest,muzzle_matrix):ReadMatrix(palettes[p]+indices[size_t(launcher_barrel)]*64);
             vr::Position(barrel_model[p],vr::Position(barrel_model[p])+open);
         }
-        shell_rotation=vr::RotationOnly(barrel_weapon==gun.generation ? barrel_rest:vr::Product(bone(launcher_barrel),muzzle_inverse));
     }
-    vr::Matrix shell_model;bool shell_out=false;
-    if(launcher_shell>=0 && launcher_barrel>=0 && gun.launcher_shell.valid && model_pose(gun.launcher_shell,shell_model)) {
-        shell_out=true;auto at=vr::Position(shell_model);shell_model=vr::Product(shell_rotation,vr::RotationOnly(shell_model));
-        vr::Position(shell_model,at);
+    static const vr::Matrix kShellInBarrel{{-.7450f,-.6667f,-.0172f,0, .6664f,-.7452f,.0194f,0, -.0258f,.0030f,.9997f,0, .0010f,.0017f,-.1061f,1}};
+    vr::Matrix shell_move;bool shell_out=false; // from its seat in the barrel to where it is held or falls
+    if(launcher_shell>=0 && launcher_barrel>=0 && gun.launcher_shell.valid) {
+        vr::Matrix seated,at,seated_inverse;
+        shell_out=model_pose(vr::Attach(gun.aim,vr::LauncherShellInGun(gun.profile.launcher,gun.launcher)),seated) &&
+            model_pose(gun.launcher_shell,at) && vr::Inverse(seated,seated_inverse);
+        if(shell_out) shell_move=vr::Product(seated_inverse,at);
     }
     bool shell_in=vr::LauncherShellInBarrel(gun.launcher);
     // The drawn breech is measured against the bone that shows it, as the rig left it.
@@ -752,8 +755,8 @@ void VrRig(bool begin) {
             if(parked && !launcher_part && !(magazine && gun.manual && ammo_presentation==vr::AmmoPresentation::Held)) for(int j=0;j<12;j++) matrix.m[j]=0;
             if(int(i)==launcher_barrel) matrix=barrel_model[p];
             if(int(i)==launcher_shell && launcher_part) {
-                if(shell_out) matrix=shell_model;
-                else if(shell_in) matrix=barrel_model[p];
+                if(shell_out) matrix=vr::Product(vr::Product(kShellInBarrel,barrel_model[p]),shell_move);
+                else if(shell_in) matrix=vr::Product(kShellInBarrel,barrel_model[p]);
                 else for(int j=0;j<12;j++) matrix.m[j]=0;
             }
             patch.Apply(&G<float>(address),matrix);
@@ -1485,6 +1488,8 @@ void VrTick(X86Context& ctx) {
             vr::Vec3 at=shell.valid ? vr::Rotate(vr::Conjugate(aim.rotation),shell.position-aim.position):
                 vr::LauncherShellInBarrel(l) ? vr::LauncherShellInGun(interaction.profile.launcher,l).position:vr::Vec3{};
             std::fprintf(output,"launcher_shell_shown=%d\nlauncher_shell_at=%.4f,%.4f,%.4f\n",shell.valid || vr::LauncherShellInBarrel(l),at.x,at.y,at.z);
+            const auto& mouth=interaction.profile.launcher.mouth;
+            std::fprintf(output,"launcher_mouth=%.4f,%.4f,%.4f\n",mouth.x,mouth.y,mouth.z);
         }
         const auto& ammunition=interaction.magazine.position;
         std::fprintf(output,"magazine_dropping=%d\nspent_in=%d\nmagazine_at=%.4f,%.4f,%.4f\nmechanism_pull=%.3f\nslide_grabbed=%d\n",

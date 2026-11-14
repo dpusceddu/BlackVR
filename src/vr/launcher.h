@@ -12,10 +12,13 @@ enum class LauncherShell : uint8_t {None,Live,Spent};
 enum LauncherSound : uint8_t {LauncherOpen=1,LauncherLoad=2,LauncherClose=4};
 struct Launcher {
     // In the gun frame, measured in the preview through the game's launch clip (FP_bns_S_126): the barrel's bone
-    // (G_Slide) at rest, where the clip seats the shell's back end (GrenadeShell, whose axes are the barrel's but for
-    // its roll), and the barrel's travel open.
-    Vec3 seat{0,-.0293f,.0176f},shift{0,0,-.1072f};
-    float entry=.06f;     // a shell goes in along the last 6 cm behind its seat in the open barrel
+    // (G_Slide) at rest, and the barrel's travel open. The clip seats the shell (GrenadeShell, whose axes are the
+    // barrel's but for its roll, its origin its back end, 7.2 cm from its nose) 10.6 cm behind the open barrel's
+    // bone: its back end flush with the barrel's mouth.
+    Vec3 seat{0,-.0293f,.0176f},shift{0,0,-.1072f},mouth{0,.0023f,.1056f};
+    // A shell is caught on a path from 4 cm behind its seat, and up to 4 cm short of that: from where its nose
+    // is a centimetre short of the mouth.
+    float entry=.04f;
     float opens=.8f;      // pushed this far, the barrel opens all the way and stays open
     // The open barrel is taken hold of anywhere from the support palm to this far ahead of where the hand pushed it
     // open, and this near that line.
@@ -26,7 +29,7 @@ struct Launcher {
 inline float LauncherTravel(const Launcher& l) {return l.shift.Length();}
 inline Socket LauncherSocket(const Launcher& l) {
     Socket s;
-    s.seated={{},l.seat+l.shift,true};s.open={{},l.seat+l.shift+Vec3{0,0,l.entry},true};
+    s.seated={{},l.seat+l.shift+l.mouth,true};s.open={{},l.seat+l.shift+l.mouth+Vec3{0,0,l.entry},true};
     return s;
 }
 // Shutting it, the hand pulls the barrel back from where it pushed it open.
@@ -67,7 +70,7 @@ struct LauncherResult {
     Pose shell;           // a shell out of the gun, in the hand or falling, in tracking space; invalid when none
 };
 // The shell's pose in the gun frame while it is in the barrel, which carries it.
-inline Pose LauncherShellInGun(const Launcher& l,const LauncherState& s) {return {{},l.seat+l.shift*s.open,true};}
+inline Pose LauncherShellInGun(const Launcher& l,const LauncherState& s) {return {{},l.seat+l.shift*s.open+l.mouth,true};}
 inline bool LauncherShellInBarrel(const LauncherState& s) {return s.shell!=LauncherShell::None && !s.held && s.seating<0;}
 
 inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const LauncherHands& in) {
@@ -80,7 +83,7 @@ inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const La
         if(s.open>=l.opens) {
             if(s.shell==LauncherShell::Spent) {
                 // Out of the back of the barrel, downwards.
-                s.drop_age=0;s.drop=Attach(in.gun,{{},l.seat+l.shift,true});
+                s.drop_age=0;s.drop=Attach(in.gun,{{},l.seat+l.shift+l.mouth,true});
                 s.drop_velocity=Rotate(in.gun.rotation,{0,-.4f,.3f});
             }
             s.opened=true;s.open=1;s.shell=LauncherShell::None;out.let_go=true;out.push=0;out.sounds|=LauncherOpen;

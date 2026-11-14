@@ -844,8 +844,8 @@ class Run:
         self.p.left = Hand(pouch, grip=0); self.p.step(); self.p.left = Hand(pouch, grip=1); s = self.p.step()
         if not self.check(weapon, 'launcher: shell from the pouch', s.flag('launcher_held') and s.get('reload_phase') == 'ready',
                           f"held {s.get('launcher_held')}, rifle {s.get('reload_phase')}"): return
-        # Into the drawn barrel's back, along the bore, from 6 cm behind, a little off and twisted.
-        s = self.p.state(); gun = s.pose('drawn_aim'); seat = s.vec('drawn_launcher_barrel'); from_hand = Pose((0, -.015, -.06))
+        # To the drawn barrel's mouth, along the bore, from 6 cm behind, a little off and twisted.
+        s = self.p.state(); gun = s.pose('drawn_aim'); seat = add(s.vec('drawn_launcher_barrel'), s.vec('launcher_mouth')); from_hand = Pose((0, -.015, -.06))
         miss = self.twist(15); offset = self.across((0, 0, -1), .012); worst = 0.0
         for depth in (-.5, 0, .4, .8, 1.0):
             target = Pose(add(seat, (0, 0, .06 * (1 - depth)), offset), miss)
