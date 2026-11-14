@@ -153,6 +153,35 @@ static void CheckPlayerBody() {
     vr::Vec3 resting=vr::Normalized(joints[6]-pelvis);
     Require(std::fabs(std::acos(std::clamp(vr::Dot(apply(tracked.lean,resting),resting),-1.f,1.f))-vr::kMostLean)<1e-3f,
             "a lean is held to kMostLean");
+    // The torso's front: Tom's belly pouches and upper chest, with a head vertex and a knee vertex that don't count.
+    rig.front=vr::TorsoFront(rig,{{{.02f,1.26f,.205f},3},{{.05f,1.22f,.15f},4},{{0,1.45f,.151f},5},{{0,1.7f,.4f},16},
+                                   {{.1f,.5f,.3f},18}});
+    Require(rig.front.size()==2 && rig.front[0].z==.205f && rig.front[1].z==.151f,
+            "the torso's front is its furthest-forward skin at each height");
+    auto ahead_of_eyes=[&](const vr::BodyPlacement& p,vr::Vec3 eyes) {
+        vr::Vec3 forward=vr::Normalized({p.world.m[8],0,p.world.m[10]});
+        auto torso=vr::TorsoMove(rig,p.drop,p.lean);float most=-1e9f,nearest=1e9f;
+        for(vr::Vec3 q:rig.front) {
+            vr::Vec3 w=apply(p.world,apply(torso,q));
+            most=std::max(most,vr::Dot(w-eyes,forward));nearest=std::min(nearest,(w-eyes).Length());
+        }
+        return std::pair{most,nearest};
+    };
+    place=vr::PlaceBody(rig,head,10,1.65f);
+    Require(ahead_of_eyes(place,eye).first>.1f,"hung from the head, the vest stands ahead of the eyes");
+    vr::Vec3 feet_before=apply(place.world,joints[20]);
+    vr::KeepBehindEyes(place,rig,eye);
+    Require(std::fabs(ahead_of_eyes(place,eye).first+vr::kEyesAheadOfChest)<1e-4f,"so the body moves back until it is behind them");
+    vr::Vec3 moved=apply(place.world,joints[20])-feet_before;
+    Require(std::fabs(moved.y)<1e-5f && std::fabs(moved.z)<1e-5f && moved.x<-.1f,"straight back along its facing, the feet still on the ground");
+    auto kept=place;vr::KeepBehindEyes(kept,rig,eye);
+    Require(same_world(kept.world,place.world),"a body already behind the eyes stays where it is");
+    for(float angle:{.5235988f,1.0471976f,1.5707963f}) {
+        tracked=vr::PlaceTrackedBody(rig,head,bend(angle),10,1.65f,1);
+        vr::KeepBehindEyes(tracked,rig,eye);
+        auto [most,nearest]=ahead_of_eyes(tracked,eye);
+        Require(most<-vr::kEyesAheadOfChest+1e-4f && nearest>.08f,"a tracked bend keeps the leaning chest behind the eyes, past the near plane");
+    }
     // Walking at 1.4 m/s, 60 frames a second.
     vr::BodyGait gait;const float dt=1/60.f,speed=1.4f;
     for(int i=0;i<120;i++) vr::AdvanceGait(gait,{0,0,speed*dt},dt);

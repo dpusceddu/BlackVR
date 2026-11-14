@@ -1,5 +1,6 @@
 #pragma once
 #include "vr/rig.h"
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -15,6 +16,7 @@ struct BodyRig {
     std::vector<int> sides;       // by bone: 0 left, 1 right, -1 neither
     std::vector<Vec3> joints;     // rest joint positions, by bone
     int hip[2]={-1,-1},knee[2]={-1,-1},ankle[2]={-1,-1},shoulder[2]={-1,-1},neck_base=-1;
+    std::vector<Vec3> front;      // the torso's front by height (TorsoFront), measured from the mesh
     bool valid=false;
     Vec3 Shoulders() const {return (joints[size_t(shoulder[0])]+joints[size_t(shoulder[1])])*.5f;}
 };
@@ -123,6 +125,11 @@ inline Vec3 GaitFoot(const BodyGait& gait,int side) {
     }
     return (gait.direction*along+Vec3{0,lift,0})*gait.amount;
 }
+// The torso's move in the model's space: turned by `lean` about the point between the hips, then dropped by `drop`.
+inline Matrix TorsoMove(const BodyRig& rig,float drop,const Matrix& lean) {
+    const Vec3 pelvis=Pelvis(rig);
+    return MoveAbout(lean,pelvis,pelvis-Vec3{0,std::clamp(drop,0.f,BodyLowestDrop(rig)),0});
+}
 // Each bone's move in the model's space. The torso turns by `lean` about the point between the hips and drops by
 // `drop` metres straight down, with the feet kept where they stand, so the knees bend forward. Walking, each foot
 // goes where the step cycle puts it (`GaitFoot`), as far as the leg reaches. The head, the neck and the neck's base are shrunk together into the base's
@@ -135,8 +142,7 @@ inline std::vector<Matrix> PoseBody(const BodyRig& rig,float drop,const Matrix& 
     std::vector<Matrix> moves(rig.joints.size(),Matrix::Identity());
     if(!rig.valid) return moves;
     drop=std::clamp(drop,0.f,BodyLowestDrop(rig));
-    const Vec3 down{0,-drop,0},pelvis=Pelvis(rig);
-    const Matrix torso=MoveAbout(lean,pelvis,pelvis+down);
+    const Matrix torso=TorsoMove(rig,drop,lean);
     Vec3 knees[2];Matrix thighs[2],shins[2],feet[2];
     for(int side=0;side<2;side++) {
         Vec3 hip=rig.joints[size_t(rig.hip[side])],knee=rig.joints[size_t(rig.knee[side])],ankle=rig.joints[size_t(rig.ankle[side])];
@@ -199,6 +205,41 @@ inline BodyPlacement PlaceBody(const BodyRig& rig,const Matrix& head,float feet,
     Vec3 origin=shoulders-left*(rest.x*scale)-forward*(rest.z*scale);origin.y=feet;
     placement.world=BodyWorld(left,forward,scale,origin);
     placement.valid=true;return placement;
+}
+// The torso's front, by height: for each 10 cm from the point between the hips up, the furthest-forward vertex whose
+// heaviest bone is the torso's, in the model's space. `skin` is each vertex with that bone. Tom's vest and pouches
+// reach 20 cm ahead of his spine at the belly, 23 cm ahead of his shoulder joints.
+inline std::vector<Vec3> TorsoFront(const BodyRig& rig,const std::vector<std::pair<Vec3,int>>& skin) {
+    std::vector<Vec3> front;
+    if(!rig.valid) return front;
+    const float from=Pelvis(rig).y;
+    std::vector<std::optional<Vec3>> bands;
+    for(const auto& [p,bone]:skin) {
+        if(bone<0 || size_t(bone)>=rig.parts.size() || rig.parts[size_t(bone)]!=BodyPart::Torso || p.y<from) continue;
+        size_t band=size_t((p.y-from)/.1f);
+        if(band>=bands.size()) bands.resize(band+1);
+        if(!bands[band] || p.z>bands[band]->z) bands[band]=p;
+    }
+    for(auto& p:bands) if(p) front.push_back(*p);
+    return front;
+}
+// How far the eyes stay ahead of the torso's front, along the body's facing. The model's chest stands out further
+// than a player's, so a body hung from the head at a player's proportions put the vest 17 cm ahead of the eyes:
+// looking down showed only the vest, and a lean brought it inside the 8 cm near plane, which cut it open. With the
+// eyes 10 cm ahead of it, looking straight down from standing shows the whole of both feet past the belly's pouches
+// (5 cm showed only the toes), and the head's own tip forward as it looks down shows more.
+constexpr float kEyesAheadOfChest=.1f;
+// Moves the placed body straight back along its facing, as far as it takes for every point of the torso's front, as
+// posed (`drop`, `lean`), to be kEyesAheadOfChest behind the eyes. A body already that far back stays where it is.
+inline void KeepBehindEyes(BodyPlacement& placement,const BodyRig& rig,Vec3 eyes) {
+    if(!placement.valid || rig.front.empty()) return;
+    const auto& w=placement.world.m;
+    const Vec3 forward=Normalized(Vec3{w[8],0,w[10]},{0,0,1});
+    const Matrix torso=TorsoMove(rig,placement.drop,placement.lean);
+    float most=-1e9f;
+    for(Vec3 p:rig.front) most=std::max(most,Dot(Carry(placement.world,Carry(torso,p))-eyes,forward));
+    float back=most+kEyesAheadOfChest;
+    if(back>0) Position(placement.world,Position(placement.world)-forward*back);
 }
 // Tracked joints in the game's world, from the runtime's body tracking.
 struct BodyJoints {Vec3 hips,neck;std::array<Vec3,2> shoulders;}; // shoulders: left, right

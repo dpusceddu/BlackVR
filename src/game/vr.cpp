@@ -1602,6 +1602,26 @@ static void VrDrawBody(X86Context& ctx,uint32_t player) {
         }
         for(auto& name:names) views.push_back(name);
         rig=vr::MakeBodyRig(views,inverse);rig_model=model;
+        // The torso's front, from the drawn parts' vertices: a position, two weights at +12 and their bones'
+        // registers at +16, three registers a bone.
+        std::vector<std::pair<vr::Vec3,int>> skin;
+        uint32_t drawn=R32(R32(model+0x48)+0x68);
+        for(uint32_t i=0;i<parts && i<32;i++) {
+            if(!(drawn>>i&1)) continue;
+            uint32_t part=R32(model+0x1C)+i*0x1C,vertices=R32(part+4)|0x80000000,stride=R32(part+20),draw=R32(part+12);
+            uint32_t count=draw ? G<uint16_t>(draw+0x24):0,indices=draw ? R32(draw+0x28):0,used=0;
+            if(stride<20 || !count || !indices) continue;
+            for(uint32_t k=0;k<count;k++) used=std::max<uint32_t>(used,G<uint16_t>(indices+k*2)+1u);
+            for(uint32_t k=0;k<used;k++) {
+                uint32_t at=vertices+k*stride;
+                int bone=(G<uint8_t>(at+12)>=G<uint8_t>(at+13) ? G<uint16_t>(at+16):G<uint16_t>(at+18))/3;
+                skin.push_back({{G<float>(at),G<float>(at+4),G<float>(at+8)},bone});
+            }
+        }
+        rig.front=vr::TorsoFront(rig,skin);
+        float front=-1;for(auto p:rig.front) front=std::max(front,p.z);
+        LOGR("VR body: torso front measured at %zu heights from %zu vertices, %.0f cm ahead of the shoulders",
+             rig.front.size(),skin.size(),(front-rig.Shoulders().z)*100);
         LOGR("VR body: Tom's model at %08X, %u bones, %s",model,bones,rig.valid ? "rigged":"missing a joint");
     }
     if(!rig.valid) return;
@@ -1657,6 +1677,8 @@ static void VrDrawBody(X86Context& ctx,uint32_t player) {
         }
         stepping=gait.amount>0;
     }
+    // After the step cycle has its movement, so how far this moves the body back doesn't count as walking.
+    vr::KeepBehindEyes(placement,rig,vr::Position(head));
     auto moves=vr::PoseBody(rig,placement.drop,placement.lean,gait);
     static const uint32_t world=mem::AllocSystem(64,16),palette=mem::AllocSystem(64*kMaxBodyBones,16),
         remap=mem::AllocSystem(4*kMaxBodyBones,16),materials=mem::AllocSystem(kMaxBodyMaterials,16),
