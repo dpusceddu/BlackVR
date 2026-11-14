@@ -3,7 +3,7 @@ An unofficial native PC port of the original Xbox version of Black, with extende
 
 This port was created using the [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp) tool.
 
-This branch adds **PC VR** through OpenXR, with tracked aiming and physical reloads, and a native Linux build. See [VR setup, controls and limitations](VR_README.md) and the [plan](VR_PLAN.md).
+This branch adds **PC VR** through OpenXR, with tracked aiming and physical reloads, and a native Linux build. See [VR setup, controls and limitations](VR_README.md).
 
 This branch draws with Vulkan on Windows as on Linux, which VR needs. The original Direct3D 12 renderer, with HDR output but no VR, is built with `-DBLACK_D3D12=ON`.
 

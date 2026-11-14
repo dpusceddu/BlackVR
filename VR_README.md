@@ -2,8 +2,6 @@
 
 Black in PC VR, with tracked aiming and physical reloads, through OpenXR and the Vulkan renderer. It was developed on Linux with a Quest 3 streamed through [WiVRn](https://github.com/WiVRn/WiVRn), on an RTX 3060 Laptop GPU. Windows builds exist but have not been tried in a headset.
 
-What is planned and unfinished is in [VR_PLAN.md](VR_PLAN.md), and how it works is in [docs/vr-notes.md](docs/vr-notes.md).
-
 ## Play on Linux with WiVRn
 
 1. Build the game (see [README.md](README.md#building-on-linux)).
@@ -241,7 +239,7 @@ tools/check-vr.sh
 - **Diagnostics.** `--diagnostics` writes `.local/game-state.txt` and logs reloads and shots; `--perf` logs frame timings once a second. To press buttons in that game only, write commands such as `START 250`, `A 250`, `LY=1 1000` or `RT 500` to `.local/pad-command`.
 - **Testing a weapon.** `BLACK_VR_GIVE=BG1_AK1` hands that gun over once gameplay starts. Set it to a file path to give whichever gun the file names each time it changes.
 - **`BLACK_AUDIO_DEVICE`** selects another SDL playback device by name.
-- **Weapon harness.** `tools/vr-preview/weapons.py` runs every weapon type through a private preview copy on Linux (see [docs/vr-notes.md](docs/vr-notes.md#testing)).
+- **Weapon harness.** `tools/vr-preview/weapons.py` runs every weapon type through a private preview copy on Linux.
   `tools/vr-slot.sh run` supplies a private X display when needed. For a direct
   run without a desktop, use `tools/with-display.sh python3 tools/vr-preview/weapons.py ...`.
 - **Rules.** Working rules for changes are in [AGENTS.md](AGENTS.md).
