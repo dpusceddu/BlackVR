@@ -43,9 +43,20 @@ struct Hand {
     float trigger=0, squeeze=0, stick_x=0, stick_y=0;
     bool primary=false, secondary=false, stick_click=false, menu=false;
 };
+// The upper body from the runtime's body tracking (XR_FB_body_tracking), in tracking space: the hips, the base of the
+// neck and the roots of the upper arms. Set only while the runtime tracks the body and locates all four. `offered`
+// says the headset supports body tracking at all, whether or not the tracker is running, and `fidelity_offered` that
+// the game may also choose its fidelity (XR_META_body_tracking_fidelity).
+struct TrackedBody {
+    Vec3 hips, neck;
+    std::array<Vec3,2> shoulders; // left, right
+    std::array<Vec3,2> elbows;    // left, right: the roots of the forearms, while `elbows_valid`
+    bool valid=false, offered=false, elbows_valid=false, fidelity_offered=false;
+};
 struct Tracking {
     Pose head;
     std::array<Hand,2> hands;
+    TrackedBody body;
     double display_seconds=0;
     uint64_t serial=0;
     bool active=false, focused=false, external_pacing=false;
@@ -59,6 +70,14 @@ Tracking ReadGameTracking();
 // Latch once per native game frame; rendering may use a newer prediction.
 Tracking LatchGameTracking();
 void PublishTracking(const Tracking& value);
+// Whether the game wants the runtime's body tracking running: it shows the body (VR SETTINGS: PLAYER BODY) and BODY
+// TRACKING isn't OFF. The game says so each tick; until it has, -1, the tracker isn't started.
+void WantBodyTracking(bool on);
+int BodyTrackingWanted();
+// The body tracking fidelity the game asks for (VR SETTINGS: BODY TRACKING HIGH or LOW): 1 high, 0 low, -1 not
+// said yet.
+void WantHighFidelityBody(bool high);
+int HighFidelityBodyWanted();
 void RequestHaptic(int hand, float amplitude, float seconds);
 struct Scene {
     bool gameplay=false;

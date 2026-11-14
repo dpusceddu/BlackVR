@@ -5,11 +5,13 @@
 #include "vr/sniper.h"
 #include "vr/equip.h"
 #include "vr/idle.h"
+#include "vr/body.h"
 #include "game/vr.h"
 #include "game/debug.h"
 #include "game/layout.h"
 #include "xdk/d3d8.h"
 #include "core/log.h"
+#include "common/options.h"
 #include "kernel/disc.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
@@ -483,7 +485,7 @@ void VrRig(bool begin) {
     if(uzi_support && fingers_ready)
         finger_pose=vr::PoseUziSupportFingers(finger_reference,gun.profile.support_grasp.rotation,gun.profile.support_palm,gun.hand_closure);
     vr::Matrix posed_left_wrist;
-    vr::Matrix arm_delta[2][3];bool arm_valid[2]={};
+    vr::Matrix arm_delta[2][4];bool arm_valid[2]={};
     static uint32_t calibrated_mesh=0,calibrated_instance=0;static uint64_t calibrated_weapon=0;
     static vr::Matrix left_alignment;
     static uint32_t grasp_mesh=0;static uint64_t grasp_weapon=0;
@@ -508,6 +510,9 @@ void VrRig(bool begin) {
     if(mesh!=calibrated_mesh || instance!=calibrated_instance || gun.generation!=calibrated_weapon) {
         calibrated_mesh=calibrated_instance=0;
     }
+    // Tracked shoulders more than 45 cm from the eyes (a level head's are 30 cm away) are not to be trusted.
+    bool tracked_shoulders=tracking.body.valid;
+    for(auto p:tracking.body.shoulders) tracked_shoulders=tracked_shoulders && (p-tracking.head.position).Length()<.45f;
     for(int hand=0;hand<2;hand++) {
         if(shoulder[hand]<0 || elbow[hand]<0 || wrist[hand]<0 ||
            indices[size_t(shoulder[hand])]>=count || indices[size_t(elbow[hand])]>=count || indices[size_t(wrist[hand])]>=count) continue;
@@ -515,8 +520,18 @@ void VrRig(bool begin) {
         auto body=tracking.head;float yaw=vr::Yaw(body.rotation);
         body.rotation={0,std::sin(yaw*.5f),0,std::cos(yaw*.5f)};
         auto shoulder_pose=body,pole_pose=body;
-        shoulder_pose.position=body.position+vr::Rotate(body.rotation,{hand ? .18f:-.18f,-.23f,.06f});
-        pole_pose.position=body.position+vr::Rotate(body.rotation,{hand ? .42f:-.42f,-.50f,.12f});
+        // The shoulder is the tracked root of the upper arm while body tracking runs, and otherwise hangs from the
+        // base of the neck, so looking down leaves it in place. The elbow bends towards the tracked elbow (the
+        // forearm's root) while that stands at least 3 cm off the line from the shoulder to the hand; otherwise
+        // towards a pole that keeps its place from the shoulder, down and out.
+        shoulder_pose.position=tracked_shoulders ? tracking.body.shoulders[size_t(hand)]:vr::HeadShoulder(tracking.head,hand);
+        pole_pose.position=shoulder_pose.position+vr::Rotate(body.rotation,{hand ? .24f:-.24f,-.27f,.06f});
+        bool elbow_tracked=false;
+        if(tracked_shoulders && tracking.body.elbows_valid) {
+            const auto elbow=tracking.body.elbows[size_t(hand)];
+            pole_pose.position=vr::ElbowPole(shoulder_pose.position,tracking.hands[size_t(hand)].grip.position,elbow,pole_pose.position);
+            elbow_tracked=(pole_pose.position-elbow).Length()==0;
+        }
         vr::Matrix shoulder_model,pole_model;
         if(!model_pose(shoulder_pose,shoulder_model) || !model_pose(pole_pose,pole_model)) continue;
         // The right palm stays on the gun grip.
@@ -580,9 +595,10 @@ void VrRig(bool begin) {
         auto solve=(!hand && (posed_left || native_support)) || (hand && (gun.profile.registered || native_grasp)) ? vr::SolveAttachedArm:vr::SolveArm;
         auto joints=solve(vr::Position(shoulder_model),vr::Position(desired_w),vr::Position(pole_model),
             (vr::Position(old_e)-vr::Position(old_s)).Length(),(vr::Position(old_w)-vr::Position(old_e)).Length());
-        if(!hand && uzi_support) {
+        if(!hand && uzi_support && !elbow_tracked) {
             // Follow the actual wrist-to-palm axis, so changing the elbow cannot
             // leave the wrist pointing crosswise. The solver also bounds elbow bend.
+            // A tracked elbow says which way the player's own forearm runs, so it is followed instead.
             auto hand_axis=vr::Normalized(vr::Position(vr::Product(finger_pose[3],desired_w))-vr::Position(desired_w));
             auto end=gun.aim;end.position=end.position+vr::Rotate(end.rotation,{0,1,0});
             vr::Matrix origin_model,end_model;
@@ -593,33 +609,60 @@ void VrRig(bool begin) {
         }
         auto new_s=vr::Product(vr::RotationOnly(old_s),vr::RotateFromTo(vr::Position(old_e)-vr::Position(old_s),joints.elbow-joints.shoulder));
         auto swing=vr::RotateFromTo(vr::Position(old_w)-vr::Position(old_e),joints.wrist-joints.elbow);
+        // The empty left hand's arm is carried with the native elbow's hinge (vr::AlignWithHinge): the upper arm and
+        // forearm are each swung onto their solved directions, and the native hinge onto the solved one (from the
+        // pole when the solved arm is straight). Swung each by the shortest turn, the two bones lost the hinge
+        // between them, the forearm's roll was read against a frame that wandered with the arm's pose, and the
+        // sleeve wrung at the elbow. A native arm bent less than 6 degrees has no hinge to keep.
+        const vr::Vec3 native_upper=vr::Position(old_e)-vr::Position(old_s),native_fore=vr::Position(old_w)-vr::Position(old_e);
+        const vr::Vec3 upper=joints.elbow-joints.shoulder,fore=joints.wrist-joints.elbow;
+        vr::Vec3 native_hinge=vr::Cross(native_upper,native_fore),hinge=vr::Cross(upper,fore);
+        const bool hinged=!hand && free_hand && native_hinge.Length()>.1f*native_upper.Length()*native_fore.Length();
+        if(hinged) {
+            if(hinge.Length()<.1f*upper.Length()*fore.Length())
+                hinge=vr::Cross(vr::Position(pole_model)-joints.shoulder,joints.wrist-joints.shoulder);
+            swing=vr::AlignWithHinge(native_fore,native_hinge,fore,hinge);
+            new_s=vr::Product(vr::RotationOnly(old_s),vr::AlignWithHinge(native_upper,native_hinge,upper,hinge));
+        }
         auto new_e=vr::Product(vr::RotationOnly(old_e),swing);
+        auto new_t=new_e; // the twist joint (Joint_wrist_twist), at the cuff
         if(!hand) {
-            // The left forearm rolls with the hand. Swinging the forearm onto the wrist carries the native wrist along;
-            // what the tracked wrist turns beyond that about the forearm goes to the whole forearm (the elbow and its
-            // twist joint, which follows it), and half of it to the upper arm about its own length, so no part of the
-            // sleeve is wrung: given only to the twist joint the sleeve pinched between it and the elbow, and only to
-            // the forearm it folded at the elbow. The native left hand rests palm up under the gun, so the roll is
-            // centred on 90 degrees, thumb up, and palm down is half a turn without flipping. It is taken on the
-            // turn nearest the last frame's (vr::ContinuousRoll): read from -90 to 270, it jumped a whole turn at
-            // either end, which the forearm hides but the upper arm, given half, showed as a half-turn flip.
+            // The left forearm rolls with the hand: what the tracked wrist turns about the forearm beyond the carried
+            // native wrist. It is taken on the turn nearest the last frame's (vr::ContinuousRoll), wrapping only 225
+            // degrees from a centre, so it never jumps by a turn.
+            // - The empty hand's roll is centred where the hand stands thumb up across the hinge (vr::LeftPronation).
+            //   The pistol's native hand is 30 degrees from that, so the old centre, 90 degrees for a hand resting palm
+            //   up under a gun, wrapped once the real hand turned palm up, and the wring grew until it did. The hand
+            //   takes the whole roll, the cuff two thirds and the forearm one third, so the sleeve twists evenly along
+            //   the forearm, as a real one does, and the upper arm none, as its roll is the hinge's. Turned palm up,
+            //   twice as far from the pistol's native hand as palm down, a half at the forearm and the whole at the
+            //   cuff narrowed the sleeve towards the wrist.
+            // - Otherwise the roll is centred on 90 degrees, as such a hand rests palm up; the forearm and the cuff
+            //   take it and the upper arm half: given only to the cuff the sleeve pinched between it and the elbow,
+            //   and only to the forearm it folded at the elbow.
             // The shooting wrist keeps its gun-local grasp while the forearm reaches its anchored position.
             vr::Matrix carried_inverse;
-            static float last_roll=0;static bool roll_known=false;static uint64_t roll_weapon=0;static uint32_t roll_mesh=0;
-            if(gun.generation!=roll_weapon || mesh!=roll_mesh) {roll_known=false;roll_weapon=gun.generation;roll_mesh=mesh;}
+            static float last_roll=0;static bool roll_known=false,roll_hinged=false;static uint64_t roll_weapon=0;static uint32_t roll_mesh=0;
+            if(gun.generation!=roll_weapon || mesh!=roll_mesh || hinged!=roll_hinged) {
+                roll_known=false;roll_weapon=gun.generation;roll_mesh=mesh;roll_hinged=hinged;
+            }
             if(vr::Inverse(vr::Product(vr::RotationOnly(old_w),swing),carried_inverse)) {
                 auto axis=joints.wrist-joints.elbow;
                 constexpr float quarter=1.5707963f;
+                float centre=hinged ? -vr::LeftPronation(native_fore,native_hinge,old_w):quarter;
                 float roll=vr::TwistAbout(vr::Product(carried_inverse,vr::RotationOnly(desired_w)),axis);
-                roll=vr::ContinuousRoll(roll,quarter,last_roll,roll_known);last_roll=roll;roll_known=true;
-                new_e=vr::Product(new_e,vr::TurnAbout(axis,roll));
-                new_s=vr::Product(new_s,vr::TurnAbout(joints.elbow-joints.shoulder,roll*.5f));
+                roll=vr::ContinuousRoll(roll,centre,last_roll,roll_known);last_roll=roll;roll_known=true;
+                new_t=vr::Product(new_e,vr::TurnAbout(axis,roll*(hinged ? 2.f/3:1.f)));
+                new_e=vr::Product(new_e,vr::TurnAbout(axis,roll*(hinged ? 1.f/3:1.f)));
+                if(!hinged) new_s=vr::Product(new_s,vr::TurnAbout(joints.elbow-joints.shoulder,roll*.5f));
             }
             // A native support forearm the solve straightens can show its sleeve twisted against the upper arm's.
-            if(native_support && gun.profile.support_forearm_roll)
+            if(native_support && gun.profile.support_forearm_roll) {
                 new_e=vr::Product(new_e,vr::TurnAbout(joints.wrist-joints.elbow,gun.profile.support_forearm_roll));
+                new_t=new_e;
+            }
         }
-        vr::Position(new_s,joints.shoulder);vr::Position(new_e,joints.elbow);
+        vr::Position(new_s,joints.shoulder);vr::Position(new_e,joints.elbow);vr::Position(new_t,joints.elbow);
         vr::Position(desired_w,joints.wrist);
         if(!hand) {
             posed_left_wrist=desired_w;
@@ -636,9 +679,9 @@ void VrRig(bool begin) {
                 vr::PublishLeftForearm({tracked(joints.wrist),tracked(joints.elbow),true});
             }
         }
-        vr::Matrix previous[]={old_s,old_e,old_w},next[]={new_s,new_e,desired_w};
+        vr::Matrix previous[]={old_s,old_e,old_w,old_e},next[]={new_s,new_e,desired_w,new_t};
         arm_valid[hand]=true;
-        for(int part=0;part<3;part++) {
+        for(int part=0;part<4;part++) {
             vr::Matrix inverse;
             if(!vr::Inverse(previous[part],inverse)) {arm_valid[hand]=false;break;}
             arm_delta[hand][part]=vr::Product(inverse,next[part]);
@@ -741,7 +784,7 @@ void VrRig(bool begin) {
         if(indices[i]>=count && !(crane && mem::IsCommitted(palettes[0]+indices[i]*64+63) && mem::IsCommitted(palettes[1]+indices[i]*64+63))) continue;
         bool magazine=ammo_bone(name),slide=slide_bone(name),cover=cover_turned && (name==profile.cover.bone || name==profile.cover.edge_bone);
         int hand=name.find("_lft")!=std::string::npos || name=="Joint_wrist_twist" ? 0:name.find("_rt")!=std::string::npos ? 1:-1;
-        int part=name.find("Shoulder")!=std::string::npos ? 0:name.find("Elbow")!=std::string::npos || name=="Joint_wrist_twist" ? 1:2;
+        int part=name=="Joint_wrist_twist" ? 3:name.find("Shoulder")!=std::string::npos ? 0:name.find("Elbow")!=std::string::npos ? 1:2;
         // A part the native rig parks out of its camera's sight hangs about 30 cm below the gun, in view in
         // VR (the revolver's speedloader and its rounds once loaded, the BNS's grenade shell): it is not drawn.
         bool parked=hand<0 && !crane && muzzle && local(int(i)).y<-.20f;
@@ -1426,6 +1469,14 @@ std::string debug::Smoothing(int step) {
 }
 
 void VrTick(X86Context& ctx) {
+    // VR SETTINGS: the body tracker runs while the body is shown and BODY TRACKING is LOW or HIGH.
+    vr::WantBodyTracking(Opt().vr_player_body && Opt().vr_body_tracking>0);
+    vr::WantHighFidelityBody(Opt().vr_body_tracking>=2);
+    {
+        auto tracking=vr::ReadGameTracking();
+        g_body_tracking_unsupported=tracking.active && !tracking.body.offered;
+        g_body_fidelity_fixed=tracking.active && tracking.body.offered && !tracking.body.fidelity_offered;
+    }
     uint32_t world=R32(kWorld),player=world ? world+kWorldPlayer : 0;
     uint32_t state=world ? R32(world+0x5AE0) : 0;
     bool playing=world && state==0x1C && R32(player+0xC4)==2;
@@ -1692,9 +1743,269 @@ void VrTick(X86Context& ctx) {
     }
 }
 
+// The player's body (vr/body.h), drawn with Tom's model where the level loads it. A level's character models sit in
+// the actor manager's table ([0x2D1980]+0x7A20, 0x40 bytes an entry, the model first; reset by 0x1E69C6), filled
+// by name from the table at 0x288A10, where BC1_TOM is entry 0x1E. It is queued as the actors' draw does
+// (sub_001C6150, sub_001C5B40): each skinned material (types 5 to 7) takes the palette, the bone remap, the inverse
+// binds, 1.0 and the bone count, and each part shown goes on its draw list (sub_0015A820) with the world matrix and
+// the lighting block, here the player's own (+0x2C8). Part masks come from the model's table at +0x48 (+0x68 for the
+// closest detail). The draw lists keep pointers, so everything lives in buffers of its own.
+constexpr uint32_t kActors=0x2D1980,kActorModels=0x7A20,kActorModelSize=0x40,kTomModel=0x1E;
+constexpr uint32_t kCharacterNames=0x288A10; // 8 bytes a name, by the table's entry
+constexpr uint32_t kMaxBodyBones=32,kMaxBodyMaterials=0x200,kMaxBodyParams=0x400;
+
+// Only levels 4, 6 and 7 carry Tom's model, so the body brings its own: a copy of the model and its textures out of
+// level 4's level file, made once and kept for the whole run. A level file starts with the offset of its model
+// container (+0xC), whose directories (+0x1C textures, +0x20 models, +0x24 characters, offsets from the container)
+// count their entries at +8 and list them from the offset at +0xC, 16 bytes each: a 64-bit name, then the object's
+// offset from the directory. A model's and a texture's own pointers are offsets from themselves, so each is copied
+// whole, up to the next object any directory lists, and fixed up by the game's own code: the model by sub_001640B0
+// and a texture by sub_000B2940, which also turn vertex and pixel data into physical addresses. A model names its
+// textures (model+0x4C, model+0x50 of them), and a material's +4 is its texture's number in that list; the game
+// finds them by name among the textures the level has registered (sub_001FBCE0), so the copy's materials are given
+// the copied textures afterwards, matched by the name a texture carries at +0x44. Everything goes in contiguous
+// memory, which the GPU reads by physical address, each object at the same offset from a 4 KB page as in the file.
+static uint32_t VrLoadTomModel(X86Context& ctx) {
+    static uint32_t model=0;static bool tried=false;
+    if(tried) return model;
+    tried=true;
+    auto started=std::chrono::steady_clock::now();
+    const char* path="D:\\levels\\level_04\\stg_0001\\StLevel.bin";
+    std::vector<uint8_t> file;
+    if(!kernel::ReadGameFile(path,file)) {LOGR("VR body: %s not found; the body is drawn only where a level loads Tom",path);return 0;}
+    auto u=[&](size_t at)->uint32_t {
+        if(at+4>file.size()) return 0;
+        uint32_t v;std::memcpy(&v,file.data()+at,4);return v;
+    };
+    struct Entry {uint32_t low,high;size_t at;};
+    auto entries=[&](size_t directory) {
+        std::vector<Entry> list;
+        size_t first=directory+u(directory+0xC);
+        for(uint32_t i=0,n=u(directory+8);i<n && i<4096 && first+i*16+16<=file.size();i++)
+            list.push_back({u(first+i*16),u(first+i*16+4),directory+u(first+i*16+8)});
+        return list;
+    };
+    size_t container=u(0xC);
+    auto textures=entries(container+u(container+0x1C)),models=entries(container+u(container+0x20)),
+         characters=entries(container+u(container+0x24));
+    auto find=[](const std::vector<Entry>& list,uint32_t low,uint32_t high)->size_t {
+        for(auto& e:list) if(e.low==low && e.high==high) return e.at;
+        return 0;
+    };
+    size_t character=find(characters,R32(kCharacterNames+kTomModel*8),R32(kCharacterNames+kTomModel*8+4));
+    size_t found=character ? find(models,u(character),u(character+4)):0;
+    if(!found) {LOGR("VR body: Tom's model is not in %s",path);return 0;}
+    // where each object ends: at the next one any directory lists, or the file's end
+    std::vector<size_t> starts{file.size()};
+    for(auto* list:{&textures,&models,&characters}) for(auto& e:*list) starts.push_back(e.at);
+    for(uint32_t field=0x1C;field<=0x34;field+=4) starts.push_back(container+u(container+field));
+    auto span=[&](size_t at) {
+        size_t end=file.size();
+        for(size_t s:starts) if(s>at && s<end) end=s;
+        return end-at;
+    };
+    struct Piece {size_t at,size;uint32_t offset;std::string name;};
+    std::vector<Piece> pieces{{found,span(found),0,{}}};
+    auto string_at=[&](size_t at) {
+        std::string text;
+        while(at<file.size() && file[at] && text.size()<32) text+=char(file[at++]);
+        return text;
+    };
+    std::vector<std::string> wanted;
+    for(uint32_t i=0,n=u(found+0x50);i<n && i<16;i++) wanted.push_back(string_at(found+u(found+u(found+0x4C)+i*4)));
+    for(auto& name:wanted)
+        for(auto& e:textures) if(string_at(e.at+0x44)==name) {pieces.push_back({e.at,span(e.at),0,name});break;}
+    uint32_t total=0;
+    for(auto& piece:pieces) {
+        uint32_t page=uint32_t(piece.at&0xFFF);
+        piece.offset=total+page;total=(piece.offset+uint32_t(piece.size)+0xFFF)&~0xFFFu;
+    }
+    uint32_t base=mem::AllocContiguous(total,0,0xFFFFFFFF,0x1000);
+    if(!base) {LOGR("VR body: no room for Tom's model (%u KB)",total>>10);return 0;}
+    for(auto& piece:pieces) std::memcpy(HostPtr(base+piece.offset),file.data()+piece.at,piece.size);
+    uint32_t copy=base+pieces[0].offset;
+    // the materials' texture numbers, which the model's fix-up replaces with what the level's textures give
+    std::vector<std::pair<uint32_t,uint32_t>> numbers;
+    for(uint32_t i=0,parts=R32(copy+0x24);i<parts && i<64;i++) {
+        uint32_t material=copy+R32(copy+0x38)+uint32_t(int32_t(G<int16_t>(copy+R32(copy+0x20)+i*6)));
+        numbers.push_back({material,R32(material+4)});
+    }
+    auto saved=ctx;
+    for(size_t i=1;i<pieces.size();i++) {ctx.ecx=base+pieces[i].offset;CallGuest(ctx,0xB2940,{});}
+    ctx.edi=copy;CallGuest(ctx,0x1640B0,{});
+    ctx=saved;
+    for(auto& [material,number]:numbers) {
+        if(!number || number>wanted.size()) continue;
+        uint32_t texture=0;
+        for(size_t i=1;i<pieces.size();i++) if(pieces[i].name==wanted[number-1]) texture=base+pieces[i].offset;
+        W32(material+4,texture);
+    }
+    model=copy;
+    auto memory=mem::Query();
+    LOGR("VR body: Tom's model copied from level 4 with %zu texture(s), %u KB at %08X, in %.1f ms; %u KB of memory left",
+         pieces.size()-1,total>>10,base,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count(),
+         memory.available_pages*4);
+    return model;
+}
+static void VrDrawBody(X86Context& ctx,uint32_t player) {
+    if(!Opt().vr_player_body) return; // VR SETTINGS: PLAYER BODY off; Tom's model is copied when it is first shown
+    uint32_t actors=R32(kActors),model=VrLoadTomModel(ctx);
+    if(!model && actors) model=R32(actors+kActorModels+kTomModel*kActorModelSize);
+    if(!model) return;
+    uint32_t bones=R32(model+0x5C),materials_size=R32(model+0x3C),params_size=R32(model+0x44),parts=R32(model+0x24);
+    if(!bones || bones>kMaxBodyBones || materials_size>kMaxBodyMaterials || params_size>kMaxBodyParams || parts>64) return;
+    static uint32_t rig_model=0;static vr::BodyRig rig;static std::vector<vr::Matrix> binds;
+    if(model!=rig_model) {
+        std::vector<std::string> names;std::vector<std::string_view> views;std::vector<vr::Matrix> inverse;
+        binds.clear();
+        for(uint32_t i=0;i<bones;i++) {
+            names.push_back(ReadCString(R32(R32(model+0x60)+i*4),32));
+            inverse.push_back(ReadMatrix(R32(model+0x54)+i*64));
+            vr::Matrix bind;
+            if(!vr::Inverse(inverse.back(),bind)) bind=vr::Matrix::Identity();
+            binds.push_back(bind);
+        }
+        for(auto& name:names) views.push_back(name);
+        rig=vr::MakeBodyRig(views,inverse);rig_model=model;
+        // The torso's front, from the drawn parts' vertices: a position, two weights at +12 and their bones'
+        // registers at +16, three registers a bone.
+        std::vector<std::pair<vr::Vec3,int>> skin;
+        uint32_t drawn=R32(R32(model+0x48)+0x68);
+        for(uint32_t i=0;i<parts && i<32;i++) {
+            if(!(drawn>>i&1)) continue;
+            uint32_t part=R32(model+0x1C)+i*0x1C,vertices=R32(part+4)|0x80000000,stride=R32(part+20),draw=R32(part+12);
+            uint32_t count=draw ? G<uint16_t>(draw+0x24):0,indices=draw ? R32(draw+0x28):0,used=0;
+            if(stride<20 || !count || !indices) continue;
+            for(uint32_t k=0;k<count;k++) used=std::max<uint32_t>(used,G<uint16_t>(indices+k*2)+1u);
+            for(uint32_t k=0;k<used;k++) {
+                uint32_t at=vertices+k*stride;
+                int bone=(G<uint8_t>(at+12)>=G<uint8_t>(at+13) ? G<uint16_t>(at+16):G<uint16_t>(at+18))/3;
+                skin.push_back({{G<float>(at),G<float>(at+4),G<float>(at+8)},bone});
+            }
+        }
+        rig.front=vr::TorsoFront(rig,skin);
+        float front=-1;for(auto p:rig.front) front=std::max(front,p.z);
+        LOGR("VR body: torso front measured at %zu heights from %zu vertices, %.0f cm ahead of the shoulders",
+             rig.front.size(),skin.size(),(front-rig.Shoulders().z)*100);
+        LOGR("VR body: Tom's model at %08X, %u bones, %s",model,bones,rig.valid ? "rigged":"missing a joint");
+    }
+    if(!rig.valid) return;
+    auto tracking=vr::ReadGameTracking();vr::Matrix head;
+    if(!VrPose(player,tracking.head,head)) return;
+    const float feet=G<float>(player+0x70+0x34);
+    // With body tracking, the hips and spine come from it; with BODY TRACKING OFF in VR SETTINGS, the tracker
+    // doesn't run and the body is the one a headset without it gets. The player's own standing eye height is the stage's eye height plus how far the
+    // head is below the highest it has stood.
+    vr::BodyPlacement placement;
+    const bool body_tracking=tracking.body.valid;
+    const float own=tracking.eye_height>0 ? tracking.eye_height+vr::ReadScene().crouch:kStandingHeight;
+    if(body_tracking) {
+        auto world=[&](vr::Vec3 p,vr::Vec3& out) {
+            vr::Matrix m;if(!VrPose(player,{{},p,true},m)) return false;
+            out=vr::Position(m);return true;
+        };
+        vr::BodyJoints joints;
+        if(world(tracking.body.hips,joints.hips) && world(tracking.body.neck,joints.neck) &&
+           world(tracking.body.shoulders[0],joints.shoulders[0]) && world(tracking.body.shoulders[1],joints.shoulders[1])) {
+            placement=vr::PlaceTrackedBody(rig,head,joints,feet,kStandingHeight,std::clamp(kStandingHeight/own,.8f,1.25f));
+        }
+    }
+    static int placed_from=-1,changes=0; // 0 the head, 1 body tracking
+    if(int(placement.valid)!=placed_from && changes<8) {
+        changes++;
+        LOGR("VR body: placed from %s",placement.valid ? "body tracking":body_tracking ? "the head (tracked joints rejected)":"the head");
+    }
+    placed_from=int(placement.valid);
+    const bool tracked_body=placement.valid;
+    // Following the head, the body stands upright with the player's own head height above the game's floor, which
+    // vr/tracking.cpp puts on the real floor; a head below 1.45 m keeps the game's 1.45 m, as that does.
+    // The player's own standing height is taken from the highest the neck has stood above the floor: the eyes' highest
+    // (`own`) also counts looking up, which raises the eyes, and in the headset crept 4 cm over a minute. It starts
+    // again when the eyes' highest does, on recentring.
+    static float standing_neck=-1,last_own=0;
+    if(own<last_own-.01f) standing_neck=-1;
+    last_own=own;
+    if(tracking.eye_height>0)
+        standing_neck=std::max(standing_neck,tracking.eye_height-(vr::Position(head).y-vr::HeadNeck(head).y));
+    const float own_eye=standing_neck>0 ? standing_neck+vr::kEyesAboveNeck:own;
+    if(!placement.valid) {
+        placement=vr::PlaceBody(rig,head,feet,kStandingHeight,std::clamp(own_eye,1.45f,2.05f));
+        // How high the head-following body stands, whenever the torso's drop changes by 5 cm, the first 16 times.
+        static int height_logs=0;static float logged_drop=-1;
+        float down=placement.drop*placement.world.m[5];
+        if(placement.valid && height_logs<16 && std::fabs(down-logged_drop)>.05f) {
+            height_logs++;logged_drop=down;
+            float pitch=std::asin(std::clamp(vr::Normalized(vr::Vec3{head.m[8],head.m[9],head.m[10]}).y,-1.f,1.f))*57.29578f;
+            LOGR("VR body: following the head, standing eye height %.2f m (eyes' highest %.2f), eyes %.2f m and neck %.2f m above the feet, pitch %.0f degrees, torso %.0f cm down",
+                 own_eye,own,vr::Position(head).y-feet,vr::HeadNeck(head).y-feet,pitch,down*100);
+        }
+    }
+    if(!placement.valid) return;
+    // The legs step with how far the player's feet (player+0x70's place) have moved since the last frame, in the
+    // model's own axes and metres. While body tracking places the hips, they are followed instead, so walking in the
+    // room steps too. Following the head, the hips would move with every nod, so then only the game's own movement
+    // counts.
+    static vr::BodyGait gait;static vr::Vec3 last_at{};static auto last_time=std::chrono::steady_clock::now();
+    static int last_source=-1;
+    auto now=std::chrono::steady_clock::now();
+    float seconds=std::chrono::duration<float>(now-last_time).count();
+    int source=tracked_body ? 1:0;
+    vr::Vec3 at=source ? vr::Carry(placement.world,vr::Pelvis(rig)):
+        vr::Vec3{G<float>(player+0x70+0x30),G<float>(player+0x70+0x34),G<float>(player+0x70+0x38)};
+    if(seconds>.002f || source!=last_source) { // a second draw in the same frame adds nothing
+        const auto& w=placement.world.m;
+        float scale=std::hypot(w[0],w[1],w[2]);
+        vr::Vec3 moved=at-last_at,left{w[0],w[1],w[2]},ahead{w[8],w[9],w[10]};
+        if(source==last_source && scale>0)
+            vr::AdvanceGait(gait,{vr::Dot(moved,left)/(scale*scale),0,vr::Dot(moved,ahead)/(scale*scale)},seconds);
+        last_at=at;last_time=now;last_source=source;
+        static bool stepping=false;static int logged=0;
+        if((gait.amount>0)!=stepping && logged<16) {
+            logged++;
+            LOGR("VR body: legs %s at %.2f m/s, %.2f m steps",gait.amount>0 ? "stepping":"standing",gait.velocity.Length(),gait.stride);
+        }
+        stepping=gait.amount>0;
+    }
+    // After the step cycle has its movement, so how far this moves the body back doesn't count as walking.
+    vr::KeepBehindEyes(placement,rig,vr::Position(head));
+    auto moves=vr::PoseBody(rig,placement.drop,placement.lean,gait);
+    static const uint32_t world=mem::AllocSystem(64,16),palette=mem::AllocSystem(64*kMaxBodyBones,16),
+        remap=mem::AllocSystem(4*kMaxBodyBones,16),materials=mem::AllocSystem(kMaxBodyMaterials,16),
+        params=mem::AllocSystem(kMaxBodyParams,16);
+    std::memcpy(HostPtr(world),placement.world.m.data(),64);
+    for(uint32_t i=0;i<bones;i++) {
+        auto entry=vr::Product(binds[i],moves[i]);
+        entry.m[3]=entry.m[7]=entry.m[11]=0;entry.m[15]=1;
+        std::memcpy(HostPtr(palette+i*64),entry.m.data(),64);W32(remap+i*4,i);
+    }
+    std::memcpy(HostPtr(materials),HostPtr(R32(model+0x38)),materials_size);
+    std::memcpy(HostPtr(params),HostPtr(R32(model+0x40)),params_size);
+    uint32_t shown=R32(R32(model+0x48)+0x68);
+    for(uint32_t i=0;i<parts && i<32;i++) {
+        if(!(shown>>i&1)) continue;
+        uint32_t part=R32(model+0x1C)+i*0x1C,pair=R32(model+0x20)+i*6;
+        uint32_t material=materials+uint32_t(int32_t(G<int16_t>(pair))),param=params+uint32_t(int32_t(G<int16_t>(pair+2)));
+        uint8_t type=G<uint8_t>(material);
+        if(type<5 || type>7) continue; // only skinned parts follow the pose
+        W32(material+0x08,palette);W32(material+0x0C,remap);W32(material+0x10,R32(model+0x54));
+        G<float>(material+0x14)=1;G<uint8_t>(material+0x18)=uint8_t(bones);
+        uint32_t list=R32(kDisplay)+kDisplayDrawLists+G<uint8_t>(part+0x19)*kDrawListSize;
+        auto saved=ctx;
+        ctx.ecx=list;ctx.edx=world;ctx.esi=material;ctx.xmm[0].f[0]=0;
+        CallGuest(ctx,0x15A820,{part,param,player+0x2C8});
+        ctx=saved;
+    }
+}
+
 // Match the gun mesh to the controller by replacing the first-person root only while submitting it.
+static void SubmitFirstPerson(X86Context& ctx,uint8_t* base);
 X86_EXTERN_FUNC(__imp__sub_001D25D0);
 X86_FUNC(sub_001D25D0) {
+    uint32_t player=ctx.ecx;
+    SubmitFirstPerson(ctx,base);
+    VrDrawBody(ctx,player);
+}
+static void SubmitFirstPerson(X86Context& ctx,uint8_t* base) {
     uint32_t player=ctx.ecx,anim=R32(player+0x328);
     vr::Matrix muzzle,local_inverse,player_inverse;
     if(!anim || !VrMuzzle(player,muzzle,true) || !R32(anim+0x44) ||

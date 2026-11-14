@@ -14,7 +14,7 @@ How the finished parts work is in [docs/vr-notes.md](docs/vr-notes.md); how to p
 | 2 | **Diagnostics:** simulated poses, state file, preview copy, focused checks, weapon harness | Done |
 | 3 | **OpenXR:** session lifecycle, swapchains, Touch actions, haptics, recentring, quit and relaunch | Done; recovery after a runtime loss may still need a restart |
 | 4 | **Stereo:** per-eye targets, direct draws, glow buffers, first-person depth, menus and films on a virtual screen | Done; particles, shadow cameras, damage effects and scene transitions not yet checked visually |
-| 5 | **Player:** snap and smooth turn, head- or hand-relative movement, eye height, physical crouch, arms | Done, except collision-aware leaning and going prone |
+| 5 | **Player:** snap and smooth turn, head- or hand-relative movement, eye height, physical crouch, arms, a body seen looking down | Done, except collision-aware leaning and going prone |
 | 6 | **Weapons:** tracked aim and shots, registered grips, two hands on every gun, recoil, smoothing, effects on the drawn gun | Done; aim feel needs the headset |
 | 7 | **Reloads:** physical removal, retrieval, insertion and actions for all 17 types, with game-authoritative ammunition | Done; five types have no headset reports yet |
 | 8 | **Arsenal:** suppressor by hand; scopes, alternate fire, grenades and melee | Suppressor, sniper scope, the left punch and gun strikes done; grenades keep their original button; the M16A2's launcher also fires on the left trigger and is loaded by hand |
@@ -43,6 +43,7 @@ Needs the headset:
 - Tipping the grenade launcher's fired shell out.
 - The P90's slide-on magazine.
 - The chest suppressor's position.
+- Body tracking on runtimes other than WiVRn: whether Virtual Desktop sends it, and the BODY TRACKING row where a runtime has no body tracking or no choice of its quality.
 - The watch's readability.
 - Gun strikes: whether a butt or grip strike lands on enemies, their 2.5 m/s threshold, and whether fast aiming sets one off.
 - Eye height on WiVRn's stage floor.

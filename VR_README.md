@@ -164,6 +164,8 @@ Options → **VR SETTINGS**, directly below RECOMP SETTINGS in the pause and mai
 | --- | --- |
 | AIM DOT | Off by default. On, a dot floats 12 m ahead of the gun as an aim guide. It isn't a predicted hit |
 | RELOAD HINTS | On by default. If you stay on a step of a physical reload for 5 seconds, the next thing to do is written below the view, such as TAKE A MAGAZINE FROM YOUR LEFT HIP. With an empty gun, the 5 seconds start when you pull the trigger. Off, no hints are shown |
+| PLAYER BODY | On by default. On, you see a body below the first-person arms when you look down. Off, only the arms are drawn, and the headset's body tracking is stopped |
+| BODY TRACKING | HIGH by default. If your headset sends body tracking, the body you see when looking down turns and leans with your chest, and the arms hang from your shoulders and bend at your elbows. HIGH asks a headset that can follow your arms and chest with its cameras, such as the Quest 3, to do so; it uses more of the headset's processor. LOW works them out from your head and hands. Where the headset or runtime offers no choice of quality, the row is ON or OFF instead. OFF stops body tracking, and the body follows your head. A headset that doesn't send body tracking shows OFF (UNSUPPORTED HEADSET) |
 
 ## VR debug
 
@@ -206,6 +208,10 @@ Record the values you prefer before closing the game; debug tuning is not saved.
 | Heavy machine gun, M16, Glock, MP5 | Pass the preview weapon checks; no headset reports yet |
 | Melee | A punch of the free left hand strikes where the fist is, as the game's melee does. A long gun's butt, a launcher's rear end and a pistol's or the revolver's grip strike too |
 | Grenades, alternate fire | Original button actions. The M16A2's grenade launcher also fires on the left trigger, with one hand or two, and is loaded by hand. It can't throw hand grenades |
+
+## Your body
+
+Look down and you see a body below the first-person arms, in every level. It crouches with your head. If your headset sends body tracking, it turns and leans with your chest, and the arms hang from your shoulders and bend towards your elbows. Otherwise it follows your head, turning whenever you look aside, and the arms hang from the base of your neck. Its legs step as you move with the stick, and with body tracking also as you walk in the room. PLAYER BODY in VR SETTINGS turns it off, and BODY TRACKING chooses the tracking's quality or turns it off. Body tracking has been tried on a Quest 3 through WiVRn; other headsets and runtimes haven't been tried.
 
 ## Known limitations
 
