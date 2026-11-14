@@ -475,7 +475,7 @@ void VrRig(bool begin) {
     if(uzi_support && fingers_ready)
         finger_pose=vr::PoseUziSupportFingers(finger_reference,gun.profile.support_grasp.rotation,gun.profile.support_palm,gun.hand_closure);
     vr::Matrix posed_left_wrist;
-    vr::Matrix arm_delta[2][3];bool arm_valid[2]={};
+    vr::Matrix arm_delta[2][4];bool arm_valid[2]={};
     static uint32_t calibrated_mesh=0,calibrated_instance=0;static uint64_t calibrated_weapon=0;
     static vr::Matrix left_alignment;
     if(mesh!=calibrated_mesh || instance!=calibrated_instance || gun.generation!=calibrated_weapon) {
@@ -560,33 +560,58 @@ void VrRig(bool begin) {
         }
         auto new_s=vr::Product(vr::RotationOnly(old_s),vr::RotateFromTo(vr::Position(old_e)-vr::Position(old_s),joints.elbow-joints.shoulder));
         auto swing=vr::RotateFromTo(vr::Position(old_w)-vr::Position(old_e),joints.wrist-joints.elbow);
+        // The empty left hand's arm is carried with the native elbow's hinge (vr::AlignWithHinge): the upper arm and
+        // forearm are each swung onto their solved directions, and the native hinge onto the solved one (from the
+        // pole when the solved arm is straight). Swung each by the shortest turn, the two bones lost the hinge
+        // between them, the forearm's roll was read against a frame that wandered with the arm's pose, and the
+        // sleeve wrung at the elbow. A native arm bent less than 6 degrees has no hinge to keep.
+        const vr::Vec3 native_upper=vr::Position(old_e)-vr::Position(old_s),native_fore=vr::Position(old_w)-vr::Position(old_e);
+        const vr::Vec3 upper=joints.elbow-joints.shoulder,fore=joints.wrist-joints.elbow;
+        vr::Vec3 native_hinge=vr::Cross(native_upper,native_fore),hinge=vr::Cross(upper,fore);
+        const bool hinged=!hand && free_hand && native_hinge.Length()>.1f*native_upper.Length()*native_fore.Length();
+        if(hinged) {
+            if(hinge.Length()<.1f*upper.Length()*fore.Length())
+                hinge=vr::Cross(vr::Position(pole_model)-joints.shoulder,joints.wrist-joints.shoulder);
+            swing=vr::AlignWithHinge(native_fore,native_hinge,fore,hinge);
+            new_s=vr::Product(vr::RotationOnly(old_s),vr::AlignWithHinge(native_upper,native_hinge,upper,hinge));
+        }
         auto new_e=vr::Product(vr::RotationOnly(old_e),swing);
+        auto new_t=new_e; // the twist joint (Joint_wrist_twist), at the cuff
         if(!hand) {
-            // The left forearm rolls with the hand. Swinging the forearm onto the wrist carries the native wrist along;
-            // what the tracked wrist turns beyond that about the forearm goes to the whole forearm (the elbow and its
-            // twist joint, which follows it), and half of it to the upper arm about its own length, so no part of the
-            // sleeve is wrung: given only to the twist joint the sleeve pinched between it and the elbow, and only to
-            // the forearm it folded at the elbow. The native left hand rests palm up under the gun, so the roll is
-            // centred on 90 degrees, thumb up, and palm down is half a turn without flipping. It is taken on the
-            // turn nearest the last frame's (vr::ContinuousRoll): read from -90 to 270, it jumped a whole turn at
-            // either end, which the forearm hides but the upper arm, given half, showed as a half-turn flip.
+            // The left forearm rolls with the hand: what the tracked wrist turns about the forearm beyond the carried
+            // native wrist. It is taken on the turn nearest the last frame's (vr::ContinuousRoll), wrapping only 225
+            // degrees from a centre, so it never jumps by a turn.
+            // - The empty hand's roll is centred where the hand stands thumb up across the hinge (vr::LeftPronation).
+            //   The pistol's native hand is 30 degrees from that, so the old centre, 90 degrees for a hand resting palm
+            //   up under a gun, wrapped once the real hand turned palm up, and the wring grew until it did. The cuff
+            //   takes the whole roll and the forearm half, so the sleeve twists along the forearm, as a real one does,
+            //   and the upper arm none, as its roll is the hinge's.
+            // - Otherwise the roll is centred on 90 degrees, as such a hand rests palm up; the forearm and the cuff
+            //   take it and the upper arm half: given only to the cuff the sleeve pinched between it and the elbow,
+            //   and only to the forearm it folded at the elbow.
             // The right wrist keeps the native animation's, which already matches its forearm.
             vr::Matrix carried_inverse;
-            static float last_roll=0;static bool roll_known=false;static uint64_t roll_weapon=0;static uint32_t roll_mesh=0;
-            if(gun.generation!=roll_weapon || mesh!=roll_mesh) {roll_known=false;roll_weapon=gun.generation;roll_mesh=mesh;}
+            static float last_roll=0;static bool roll_known=false,roll_hinged=false;static uint64_t roll_weapon=0;static uint32_t roll_mesh=0;
+            if(gun.generation!=roll_weapon || mesh!=roll_mesh || hinged!=roll_hinged) {
+                roll_known=false;roll_weapon=gun.generation;roll_mesh=mesh;roll_hinged=hinged;
+            }
             if(vr::Inverse(vr::Product(vr::RotationOnly(old_w),swing),carried_inverse)) {
                 auto axis=joints.wrist-joints.elbow;
                 constexpr float quarter=1.5707963f;
+                float centre=hinged ? -vr::LeftPronation(native_fore,native_hinge,old_w):quarter;
                 float roll=vr::TwistAbout(vr::Product(carried_inverse,vr::RotationOnly(desired_w)),axis);
-                roll=vr::ContinuousRoll(roll,quarter,last_roll,roll_known);last_roll=roll;roll_known=true;
-                new_e=vr::Product(new_e,vr::TurnAbout(axis,roll));
-                new_s=vr::Product(new_s,vr::TurnAbout(joints.elbow-joints.shoulder,roll*.5f));
+                roll=vr::ContinuousRoll(roll,centre,last_roll,roll_known);last_roll=roll;roll_known=true;
+                new_t=vr::Product(new_e,vr::TurnAbout(axis,roll));
+                new_e=vr::Product(new_e,vr::TurnAbout(axis,roll*(hinged ? .5f:1.f)));
+                if(!hinged) new_s=vr::Product(new_s,vr::TurnAbout(joints.elbow-joints.shoulder,roll*.5f));
             }
             // A native support forearm the solve straightens can show its sleeve twisted against the upper arm's.
-            if(native_support && gun.profile.support_forearm_roll)
+            if(native_support && gun.profile.support_forearm_roll) {
                 new_e=vr::Product(new_e,vr::TurnAbout(joints.wrist-joints.elbow,gun.profile.support_forearm_roll));
+                new_t=new_e;
+            }
         }
-        vr::Position(new_s,joints.shoulder);vr::Position(new_e,joints.elbow);
+        vr::Position(new_s,joints.shoulder);vr::Position(new_e,joints.elbow);vr::Position(new_t,joints.elbow);
         vr::Position(desired_w,joints.wrist);
         if(!hand) {
             posed_left_wrist=desired_w;
@@ -603,9 +628,9 @@ void VrRig(bool begin) {
                 vr::PublishLeftForearm({tracked(joints.wrist),tracked(joints.elbow),true});
             }
         }
-        vr::Matrix previous[]={old_s,old_e,old_w},next[]={new_s,new_e,desired_w};
+        vr::Matrix previous[]={old_s,old_e,old_w,old_e},next[]={new_s,new_e,desired_w,new_t};
         arm_valid[hand]=true;
-        for(int part=0;part<3;part++) {
+        for(int part=0;part<4;part++) {
             vr::Matrix inverse;
             if(!vr::Inverse(previous[part],inverse)) {arm_valid[hand]=false;break;}
             arm_delta[hand][part]=vr::Product(inverse,next[part]);
@@ -677,7 +702,7 @@ void VrRig(bool begin) {
         if(indices[i]>=count && !(crane && mem::IsCommitted(palettes[0]+indices[i]*64+63) && mem::IsCommitted(palettes[1]+indices[i]*64+63))) continue;
         bool magazine=ammo_bone(name),slide=slide_bone(name),cover=cover_turned && (name==profile.cover.bone || name==profile.cover.edge_bone);
         int hand=name.find("_lft")!=std::string::npos || name=="Joint_wrist_twist" ? 0:name.find("_rt")!=std::string::npos ? 1:-1;
-        int part=name.find("Shoulder")!=std::string::npos ? 0:name.find("Elbow")!=std::string::npos || name=="Joint_wrist_twist" ? 1:2;
+        int part=name=="Joint_wrist_twist" ? 3:name.find("Shoulder")!=std::string::npos ? 0:name.find("Elbow")!=std::string::npos ? 1:2;
         // A part the native rig parks out of its camera's sight hangs about 30 cm below the gun, in view in
         // VR (the revolver's speedloader and its rounds once loaded, the BNS's grenade shell): it is not drawn.
         bool parked=hand<0 && !crane && muzzle && local(int(i)).y<-.20f;

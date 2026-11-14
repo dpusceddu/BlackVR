@@ -2060,6 +2060,31 @@ static void CheckForearmTwist() {
     Require(std::fabs(wrapped-(320-360)*degree)<1e-3f,"past 315 degrees, 225 from the centre, the roll wraps a turn");
     Require(std::fabs(vr::ContinuousRoll(read(300*degree),quarter,wrapped,true)-(300-360)*degree)<1e-3f,
         "once wrapped it stays wrapped coming back, until 225 degrees the other way");
+    // Both arm bones carried with the elbow's hinge: each lies along its new direction, the hinge goes onto the new
+    // one, and the forearm turns against the upper arm about the hinge alone, however the arm is swung.
+    {
+        auto apply=[](const vr::Matrix& m,vr::Vec3 v) {return vr::Vec3{v.x*m.m[0]+v.y*m.m[4]+v.z*m.m[8],v.x*m.m[1]+v.y*m.m[5]+v.z*m.m[9],v.x*m.m[2]+v.y*m.m[6]+v.z*m.m[10]};};
+        const vr::Vec3 upper{.1f,-.3f,-.05f},fore{.05f,-.05f,-.28f},hinge=vr::Cross(upper,fore);
+        const vr::Vec3 to_upper{-.2f,-.2f,-.1f},to_fore{-.1f,.15f,-.2f},to_hinge=vr::Cross(to_upper,to_fore);
+        auto carry_upper=vr::AlignWithHinge(upper,hinge,to_upper,to_hinge),carry_fore=vr::AlignWithHinge(fore,hinge,to_fore,to_hinge);
+        Require(vr::Dot(apply(carry_upper,vr::Normalized(upper)),vr::Normalized(to_upper))>.9999f &&
+                vr::Dot(apply(carry_fore,vr::Normalized(fore)),vr::Normalized(to_fore))>.9999f,"each arm bone is carried onto its new direction");
+        Require(vr::Dot(apply(carry_upper,vr::Normalized(hinge)),vr::Normalized(to_hinge))>.9999f &&
+                vr::Dot(apply(carry_fore,vr::Normalized(hinge)),vr::Normalized(to_hinge))>.9999f,"and the elbow's hinge onto the new hinge");
+        vr::Matrix inverse;vr::Inverse(carry_upper,inverse);
+        Require(std::fabs(vr::TwistAbout(vr::Product(inverse,carry_fore),to_upper))<1e-3f,
+                "so the forearm turns against the upper arm about the hinge alone, with no roll about the upper arm");
+    }
+    // A left forearm held forward from an upper arm hanging down: thumb up is no pronation, and the thumb turned in,
+    // palm down, a quarter turn of it; palm up a quarter turn the other way.
+    {
+        const vr::Vec3 upper{0,-1,0},fore{0,0,-1},hinge=vr::Cross(upper,fore);
+        auto wrist=[](vr::Vec3 thumb) {vr::Matrix m=vr::Matrix::Identity();m.m[4]=-thumb.x;m.m[5]=-thumb.y;m.m[6]=-thumb.z;return m;};
+        Require(std::fabs(vr::LeftPronation(fore,hinge,wrist({0,1,0})))<1e-4f,"a left thumb up across the hinge is not pronated");
+        Require(std::fabs(vr::LeftPronation(fore,hinge,wrist({1,0,0}))-quarter)<1e-4f &&
+                std::fabs(vr::LeftPronation(fore,hinge,wrist({-1,0,0}))+quarter)<1e-4f,
+                "turned palm down it is pronated a quarter turn, palm up a quarter turn the other way");
+    }
     Require(std::fabs(vr::ContinuousRoll(read(-80*degree),quarter,0,false)-(-80*degree))<1e-3f &&
         std::fabs(vr::ContinuousRoll(read(-100*degree),quarter,0,false)-260*degree)<1e-3f,
         "without a last roll, the roll is taken from -90 to 270 degrees as before");
