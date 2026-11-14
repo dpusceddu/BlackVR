@@ -28,7 +28,9 @@
 #endif
 
 #ifdef _WIN32
-// the C runtime functions the game code DLL calls, passed on to the DLLs that have them
+// the C runtime functions the game code DLL calls: with the DLL runtime (/MD, which defines _DLL) passed on to the
+// DLLs that have them, with the static one (the release) this executable's own copies
+#ifdef _DLL
 #pragma comment(linker, "/EXPORT:memcpy=vcruntime140.memcpy")
 #pragma comment(linker, "/EXPORT:memmove=vcruntime140.memmove")
 #pragma comment(linker, "/EXPORT:memset=vcruntime140.memset")
@@ -46,6 +48,25 @@
 #pragma comment(linker, "/EXPORT:exp2=ucrtbase.exp2")
 #pragma comment(linker, "/EXPORT:ldexp=ucrtbase.ldexp")
 #pragma comment(linker, "/EXPORT:frexp=ucrtbase.frexp")
+#else
+#pragma comment(linker, "/EXPORT:memcpy")
+#pragma comment(linker, "/EXPORT:memmove")
+#pragma comment(linker, "/EXPORT:memset")
+#pragma comment(linker, "/EXPORT:__CxxFrameHandler3")
+#pragma comment(linker, "/EXPORT:_CxxThrowException")
+#pragma comment(linker, "/EXPORT:sin")
+#pragma comment(linker, "/EXPORT:cos")
+#pragma comment(linker, "/EXPORT:tan")
+#pragma comment(linker, "/EXPORT:atan2")
+#pragma comment(linker, "/EXPORT:fmod")
+#pragma comment(linker, "/EXPORT:remainder")
+#pragma comment(linker, "/EXPORT:sqrt")
+#pragma comment(linker, "/EXPORT:sqrtf")
+#pragma comment(linker, "/EXPORT:log2")
+#pragma comment(linker, "/EXPORT:exp2")
+#pragma comment(linker, "/EXPORT:ldexp")
+#pragma comment(linker, "/EXPORT:frexp")
+#endif
 #endif
 
 namespace {

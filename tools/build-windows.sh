@@ -8,7 +8,7 @@
 #     --accept-microsoft-license (https://go.microsoft.com/fwlink/?LinkId=2086102)
 #   - LLVM's Windows clang.exe and lld-link.exe, which the release carries for the first start
 #   - Vulkan's import library (from the Khronos loader's export list) and headers (the host's vulkan-headers)
-#   - shaderc, built from source as one static library
+#   - shaderc, built from source as one static library, with the static C runtime as everything else
 # Wine runs the Windows recompiler and lld-link.exe while building, as the binfmt handler for .exe files.
 # assets/default.xbe must be present, as for build.sh: the build recompiles it to check the hooks against it, and no
 # game code goes into the zip.
@@ -92,7 +92,9 @@ if [ ! -f "$D/vulkan/Lib/vulkan-1.lib" ]; then
 fi
 
 step 4/6 "shaderc $SHADERC_TAG"
-if [ ! -f "$D/vulkan/Lib/shaderc_combined.lib" ]; then
+# the stamp names the C runtime it was built with: one built for the DLL runtime is built again
+if [ ! -f "$D/vulkan/Lib/shaderc_combined.static-crt" ]; then
+    rm -rf "$D/shaderc-build"
     if [ ! -d "$D/shaderc-src/third_party/glslang" ]; then
         rm -rf "$D/shaderc-src"
         git clone -q --depth 1 --branch $SHADERC_TAG https://github.com/google/shaderc.git "$D/shaderc-src"
@@ -104,6 +106,7 @@ if [ ! -f "$D/vulkan/Lib/shaderc_combined.lib" ]; then
         -DENABLE_GLSLANG_BINARIES=OFF >/dev/null
     cmake --build "$D/shaderc-build" --target shaderc_combined
     cp "$D/shaderc-build/libshaderc/shaderc_combined.lib" "$D/vulkan/Lib/"
+    touch "$D/vulkan/Lib/shaderc_combined.static-crt"
 fi
 cp -r "$D/shaderc-src/libshaderc/include/shaderc" "$D/vulkan/Include/"
 
@@ -121,12 +124,6 @@ mkdir -p "$STAGE/assets"
 cp $OUT/BLACK.exe $OUT/openxr_loader.dll "$STAGE/"
 # the compiler folder without its work folder: no game code goes in the zip, the first start builds it
 (cd $OUT && tar -cf - --exclude=work compiler) | tar -xf - -C "$STAGE"
-# the Visual C++ runtime, when $D/vcredist holds it (msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll from a
-# Windows PC or Microsoft's redistributable); without it the player installs the Visual C++ Redistributable
-if [ -d "$D/vcredist" ]; then
-    cp "$D"/vcredist/*.dll "$STAGE/"
-    cp "$D"/vcredist/msvcp140.dll "$D"/vcredist/vcruntime140.dll "$STAGE/compiler/"
-fi
 # the notices of what BLACK.exe and openxr_loader.dll link in
 L=$STAGE/licenses
 mkdir -p "$L"

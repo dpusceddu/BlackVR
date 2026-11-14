@@ -23,8 +23,9 @@ set(CMAKE_MT llvm-mt)
 set(CMAKE_LINKER lld-link)
 # the build runs the Windows recompiler it makes through Wine
 set(CMAKE_CROSSCOMPILING_EMULATOR wine)
-# xwin brings the release C runtime only: every configuration, test compiles included, links msvcrt
-set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
+# the static release C runtime in every configuration, test compiles included: BLACK.exe and xbe_recomp.exe carry it,
+# so a player installs no Visual C++ Redistributable (xwin brings no debug runtime)
+set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
 set(CMAKE_TRY_COMPILE_CONFIGURATION Release)
 
 # clang's own headers first: MSVC's intrinsic headers declare _mm_* as functions the MSVC compiler provides

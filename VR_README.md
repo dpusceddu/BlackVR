@@ -26,7 +26,7 @@ The Windows build uses the same Vulkan renderer and OpenXR code, so it should wo
 - The options below go on `BLACK.exe`'s command line, for example in a shortcut. The `BLACK_VR_*` environment variables work too.
 - The headset's audio is used when the runtime makes it the Windows default, as Link and Virtual Desktop do.
 
-To build the release zip on Linux, run `tools/build-windows.sh --accept-microsoft-license`. It cross-compiles `BLACK.exe` and packages `BLACK-VR-Windows.zip`. The flag accepts Microsoft's license for the MSVC runtime and Windows SDK it fetches through [xwin](https://github.com/Jake-Shadle/xwin). To ship the Visual C++ runtime in the zip, put `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` in `.local/windows/vcredist`; otherwise players install the [Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe). On Windows, `build.bat` works once the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows) is installed.
+To build the release zip on Linux, run `tools/build-windows.sh --accept-microsoft-license`. It cross-compiles `BLACK.exe` and packages `BLACK-VR-Windows.zip`. The flag accepts Microsoft's license for the MSVC runtime and Windows SDK it fetches through [xwin](https://github.com/Jake-Shadle/xwin). The executables carry the C++ runtime, so players install nothing else. On Windows, `build.bat` works once the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows) is installed.
 
 ## Options
 
