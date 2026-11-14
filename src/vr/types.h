@@ -60,7 +60,6 @@ struct Tracking {
     double display_seconds=0;
     uint64_t serial=0;
     bool active=false, focused=false, external_pacing=false;
-    bool preview_stereo=true;
     float eye_height=-1; // the head's height above the floor, below zero when the runtime has no floor
     uint32_t recenters=0; // how many times the runtime has recentred the tracking space (holding the Meta button)
 };
@@ -135,5 +134,4 @@ void ResetGameHead();
 // Lowers the game head's origin by the height the game camera was lowered for the real crouch, so the eyes stay
 // on the real head.
 void SetCrouchView(float lowered);
-void SimulateTracking();
 } // namespace vr

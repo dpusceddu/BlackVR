@@ -85,7 +85,7 @@ using app::Utf8;
 using app::WindowPixels;
 #endif
 
-// a capture or snapshot file at its native path: wide on Windows, so non-ASCII folders open too
+// a capture file at its native path: wide on Windows, so non-ASCII folders open too
 FILE* OpenFile(const std::filesystem::path& path, const char* mode) {
 #ifdef _WIN32
     std::wstring wide(mode, mode + std::strlen(mode));
@@ -1020,7 +1020,6 @@ class VulkanBackend final : public Backend {
     };
     std::vector<EyeCorrection> eye_corrections_;
     bool OpenSide(const State& s) const;
-    bool vr_preview_ = false;
     bool vr_draw_assembled_ = false, vr_geometry_uploaded_ = false;
     std::array<VkBuffer,16> vr_vertex_buffers_{};
     std::array<VkDeviceSize,16> vr_vertex_offsets_{},vr_vertex_sizes_{},vr_vertex_strides_{};
@@ -1261,8 +1260,6 @@ private:
     };
     void CapSave(const CapImage& img, const char* name) { CapSave(img, cap_dir_ / (std::string(name) + ".bmp")); }
     void CapSave(const CapImage& img, const std::filesystem::path& file);
-    BufferRef RecordSnapshot(uint32_t bi);
-    void SaveSnapshot(const Buffer& b);
     void CapSave(Target& t, const char* name, float mul);
     void CapStep(const Surface& rt);
     // Clear's arguments past the state
@@ -1426,14 +1423,12 @@ VulkanBackend::~VulkanBackend() {
 bool VulkanBackend::Init(uint32_t width, uint32_t height) {
     guest_w_ = width;
     guest_h_ = height;
-    vr_preview_ = std::getenv("BLACK_VR_PREVIEW") != nullptr;
-    if (vr_preview_) vr::SimulateTracking();
     const char* enable = std::getenv("BLACK_VR");
 #ifdef _WIN32
     // Windows players start the executable itself: VR whenever the OpenXR runtime has a headset, BLACK_VR=0 for none
     if (!enable) enable = "1";
 #endif
-    if (!vr_preview_ && enable && std::strcmp(enable, "0")) {
+    if (enable && std::strcmp(enable, "0")) {
         xr_ = std::make_unique<vr::OpenXR>();
         if (!xr_->Initialize()) {
             LOGR("VR: headset/runtime unavailable; continuing on the desktop");
@@ -1476,13 +1471,8 @@ bool VulkanBackend::Init(uint32_t width, uint32_t height) {
     vsync_ = !xr_ && app::Get().vsync;
     if (!CreateSwapchain(px.width, px.height, false)) return false;
     if (!InitUi()) return false;
-    eye_layers_ = xr_ || vr_preview_;
-    if (xr_) {
-        eye_aspect_ = xr_->EyeAspect();
-    } else if (vr_preview_) {
-        vr::Eye eye;
-        eye_aspect_ = (std::tan(eye.right) - std::tan(eye.left)) / (std::tan(eye.up) - std::tan(eye.down));
-    }
+    eye_layers_ = xr_ != nullptr;
+    if (xr_) eye_aspect_ = xr_->EyeAspect();
     LoadSettings();
     LOGI("vulkan: %ux%u guest, %ux%u window, render scale %.3f (%.3f across, %.3f down)", width, height, bb_w_, bb_h_,
          scale_, scale_x_, scale_y_);
@@ -3821,17 +3811,6 @@ void VulkanBackend::StartVrFrame() {
     eye_corrections_.clear();
     if (xr_) xr_->BeginFrame();
     stereo_frame_ = xr_ && xr_->FrameOpen() && xr_->Immersive();
-    if (vr_preview_) {
-        vr::SimulateTracking();
-        auto scene=vr::ReadScene();
-        stereo_frame_ = scene.gameplay && scene.game_head.valid && vr::ReadTracking().preview_stereo;
-        auto head = vr::ReadTracking().head;
-        for (int i=0;i<2;i++) {
-            vr_eyes_[i] = {};
-            vr_eyes_[i].pose = head;
-            vr_eyes_[i].pose.position = head.position + vr::Rotate(head.rotation,{i ? .032f : -.032f,0,0});
-        }
-    }
     if (xr_ && stereo_frame_) for (int i=0;i<2;i++) {
         const auto& v = xr_->Views()[i];
         vr_eyes_[i] = {{{v.pose.orientation.x,v.pose.orientation.y,v.pose.orientation.z,v.pose.orientation.w},
@@ -4327,7 +4306,7 @@ bool VulkanBackend::CreateSwapchain(uint32_t w, uint32_t h, bool hdr) {
     ci.imageColorSpace = want.colorSpace;
     ci.imageExtent = extent;
     ci.imageArrayLayers = 1;
-    // copied out for XBE_SNAPSHOT where the surface allows it
+    // copied out for the headset's screen where the surface allows it
     ci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
                     (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     ci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
@@ -4859,41 +4838,18 @@ void VulkanBackend::Present(const Surface& front) {
     bool acquired = Acquire(bi);
     if (acquired) {
         DrawFrame(t, bi);
-        if (vr_preview_ && stereo_frame_) {
-            Image& output = *bb_[bi];
-            Transition(output,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-            for (uint32_t eye=1;eye<=2;eye++) {
-                if (Image* image = eyes[eye-1].image) {
-                    Transition(*image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-                    VkImageBlit blit{};
-                    blit.srcSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,LayerOf(*image,eyes[eye-1].layer),1};
-                    blit.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
-                    blit.srcOffsets[1]={int32_t(image->w),int32_t(image->h),1};
-                    blit.dstOffsets[0]={int32_t((eye-1)*output.w/2),0,0};
-                    blit.dstOffsets[1]={int32_t(eye*output.w/2),int32_t(output.h),1};
-                    vkCmdBlitImage(cl_,image->image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,output.image,
-                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&blit,VK_FILTER_LINEAR);
-                }
-            }
-            Transition(output,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
-        }
         if (xr_ && xr_->FrameOpen() && !stereo_frame_) {
             Transition(*bb_[bi], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
             xr_->CopyScreen(cl_, bb_[bi]->image, bb_[bi]->format, bb_[bi]->w, bb_[bi]->h);
             Transition(*bb_[bi], VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
         }
     }
-    BufferRef snapshot = acquired ? RecordSnapshot(bi) : nullptr;
     present_fence_[presents_ % (kFrames + 1)].store(fence_value_ + 1);
     auto perf_swap = PerfNow();
     SubmitPresent(acquired, bi);
     if (xr_) xr_->EndFrame();
     vr_frame_started_ = false;
     g_perf.swap += PerfMs(perf_swap);
-    if (snapshot) {
-        WaitFence(fence_value_);
-        SaveSnapshot(*snapshot);
-    }
 
     presents_++;
     presents_seen_.store(presents_);
@@ -5124,56 +5080,6 @@ void VulkanBackend::CapSave(const CapImage& img, const std::filesystem::path& fi
     put(kBmpImageSize, uint32_t(px.size()));
     fwrite(hd, 1, kBmpHeaderBytes, f);
     fwrite(px.data(), 1, px.size(), f);
-    fclose(f);
-}
-
-// XBE_SNAPSHOT=N: the window's picture every N seconds to snapshots/NNNN.bmp beside the exe, for a run with no screen;
-// the back buffer is copied with the frame and written once the GPU is past it. Only the last XBE_SNAPSHOT_KEEP
-// pictures (32 by default) are kept, overwritten in turn: a run left going overnight once filled the disk.
-BufferRef VulkanBackend::RecordSnapshot(uint32_t bi) {
-    static const double every = [] {
-        const char* v = std::getenv("XBE_SNAPSHOT");
-        return v ? std::atof(v) : 0.0;
-    }();
-    static auto next = std::chrono::steady_clock::now();
-    if (every <= 0 || swap_fmt_ != kBgra || std::chrono::steady_clock::now() < next) return nullptr;
-    next += std::chrono::milliseconds(int64_t(every * 1000));
-    Image& bb = *bb_[bi];
-    BufferRef b = CreateBuffer(uint64_t(bb.w) * bb.h * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
-    if (!b) return nullptr;
-    CopyImageToBuffer(&bb, b->buffer, bb.w, bb.h);
-    HostReadBarrier();
-    Transition(bb, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
-    return b;
-}
-
-void VulkanBackend::SaveSnapshot(const Buffer& b) {
-    static const uint32_t keep = [] {
-        const char* v = std::getenv("XBE_SNAPSHOT_KEEP");
-        return std::max(1, v ? std::atoi(v) : 32);
-    }();
-    static uint32_t n = 0;
-    std::error_code ec;
-    auto dir = app::ExeDir() / "snapshots";
-    std::filesystem::create_directories(dir, ec);
-    char name[32];
-    snprintf(name, sizeof(name), "%04u.bmp", n++ % keep);
-    vmaInvalidateAllocation(vma_, b.alloc, 0, VK_WHOLE_SIZE);
-    FILE* f = OpenFile(dir / name, "wb");
-    if (!f) return;
-    uint32_t bytes = bb_w_ * bb_h_ * 4;
-    uint8_t hd[kBmpHeaderBytes] = {'B', 'M'};
-    auto put = [&](int o, uint32_t v) { std::memcpy(hd + o, &v, 4); };
-    put(kBmpFileSize, kBmpHeaderBytes + bytes);
-    put(kBmpPixelOffset, kBmpHeaderBytes);
-    put(kBmpInfoSize, kBmpInfoBytes);
-    put(kBmpWidth, bb_w_);
-    put(kBmpHeight, uint32_t(-int32_t(bb_h_)));
-    hd[kBmpPlanes] = 1;
-    hd[kBmpBitCount] = 32;
-    put(kBmpImageSize, bytes);
-    fwrite(hd, 1, kBmpHeaderBytes, f);
-    fwrite(b.map, 1, bytes, f);
     fclose(f);
 }
 

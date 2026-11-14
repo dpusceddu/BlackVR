@@ -65,7 +65,7 @@ The game also runs natively on Linux, drawn with Vulkan through the same rendere
 - **HDR Output** is offered when the compositor reports HDR headroom for the window's display and the Vulkan driver takes HDR10 for the window. Set `XBE_HDR_PAPER_NITS` and `XBE_HDR_PEAK_NITS` to override the SDR white level and peak brightness.
 - **Monitor** lists displays by their model name. Wayland does not let a game place its own window, so on Wayland the choice applies to fullscreen and borderless.
 - **Custom Menu Cursor** takes `cursor.png` or `cursor.bmp` on Linux; `cursor.dds` is Windows only.
-- Diagnostics: `XBE_VK_DEBUG` turns on the Vulkan validation layer, and `XBE_SNAPSHOT=N` saves the window's picture to `snapshots` every N seconds, keeping the last 32 (`XBE_SNAPSHOT_KEEP` sets how many). `XBE_PERF` and `XBE_CAPTURE_DIR` work as on Windows.
+- Diagnostics: `XBE_VK_DEBUG` turns on the Vulkan validation layer. `XBE_PERF` and `XBE_CAPTURE_DIR` work as on Windows.
 
 ### Linux Requirements
 - A 64-bit distribution with a Vulkan 1.3 driver supporting `VK_KHR_push_descriptor` (Mesa 23 or newer, NVIDIA 535 or newer)

@@ -91,7 +91,7 @@ void SDLCALL Feed(void* user, SDL_AudioStream* stream, int additional, int) {
 const char* PreferredOutput() {
     const char* preferred = std::getenv("BLACK_AUDIO_DEVICE");
     const char* vr = std::getenv("BLACK_VR");
-    if (!preferred && vr && SDL_strcmp(vr, "0") && !std::getenv("BLACK_VR_PREVIEW")) preferred = "WiVRn";
+    if (!preferred && vr && SDL_strcmp(vr, "0")) preferred = "WiVRn";
     return preferred;
 }
 

@@ -99,11 +99,11 @@ WeaponProfile Profile(const std::string& name) {
     if(code=="RM1") {p.kick_turn=14.f/57.29578f;p.kick_back=.09f;p.kick_speed=14.f;}
     if(p.loader==Loader::Single) {p.kick_turn=8.f/57.29578f;p.kick_back=.035f;}
     if(code=="SNR") {p.kick_turn=6.75f/57.29578f;p.kick_back=.035f;p.bolt_action=true;}
-    // The sniper rifle's scope, measured from its first-person mesh (tools/vr-preview/mesh.py): its axis 6.2 cm
+    // The sniper rifle's scope, measured from its first-person mesh: its axis 6.2 cm
     // above the bore, the eyepiece's rear face 76.5 cm and the objective 50 cm behind the muzzle.
     if(code=="SNR") {p.scope=true;p.eyepiece={0,.062f,.765f};p.objective={0,.062f,.50f};p.eyepiece_radius=.018f;}
     // Its gun part, the first of the mesh's two (the arms are the second), has 946 cm2 of faces turned left and 163
-    // turned right (tools/vr-preview/mesh.py).
+    // turned right.
     if(code=="SNR") p.open_part=0;
     // The heavy machine gun's gun part, the first of two, is open on its right: from there the wall shows through the
     // receiver and grip (seen in the preview). Its box has both sides but no front end: its triangles face 63 cm2
@@ -112,7 +112,7 @@ WeaponProfile Profile(const std::string& name) {
     if(code=="HVY") {p.open_part=0;p.mirror_magazine=true;p.magazine_middle={0,0,-.065f};p.magazine_axis={0,0,1};}
     // Gun strikes. The game's hit gathers what lies within 0.5 m of its point and damages within 1.5 m, so one point
     // per kind of gun does: a long gun's butt 20 cm behind the shooting hand and 6 cm above it, on the stock's line
-    // (four long guns' rear ends lie 16 to 26 cm behind the hand in their meshes, tools/vr-preview/mesh.py), leading
+    // (four long guns' rear ends lie 16 to 26 cm behind the hand in their meshes), leading
     // backwards along the bore, as the launchers' rear ends do; a pistol's or the revolver's grip 6 cm below the hand,
     // leading downwards.
     {

@@ -16,40 +16,14 @@ These rules apply to anyone changing this repository, human or agent.
 - No AI attribution lines.
 - Never push. The maintainer pushes.
 
-## Checks
+## Checking a change
 
-- **`tools/check-vr.sh`** before every commit. It takes seconds and runs on macOS or Linux.
-- **The weapon harness.** Run `tools/vr-preview/weapons.py` (Linux, about 12 minutes per seed) when a change touches weapon interaction, hand or arm placement, grip registration, reloads, the rig or ammunition.
-  - Name only the guns the change touches (`weapons.py BG1_P90 BG1_GRL`), with seed 3.
-  - Run all guns on seeds 3 and 8 only before a merge or release.
-  - Don't hold a turn open for it: commit once `check-vr.sh` passes, report the harness as pending, and fix up the commit if it fails.
-  - When you skip it, say so.
-- **Visual changes.** Look at a preview snapshot of the change.
-- **Feel is settled in the headset.** Thresholds, timings and how a gesture or aim feels can only be judged in a headset. Pick a value, say why, build it, and ask the maintainer to try it, rather than tuning it in the preview.
-- **No new preview scripts.** Don't add a script under `tools/vr-preview/` for one feature or question. Scripts like that cost more to keep working than they caught. To guard behaviour, add a case to `tools/vr-check.cpp`, or a step to the weapon harness when it is weapon handling. A one-off look at the preview stays in `.local/` and is not committed.
-- **Reporting.** Report build and preview results apart from what has been tried in a headset. Never claim headset behaviour that only the preview has shown.
-- **Status line.** End every report of finished work with one line of status:
-  - the last commit, and whether anything is uncommitted or unpushed;
-  - whether the test PC has that build, and in which tree or slot;
-  - the harness state: passed, pending or skipped;
-  - whether a preview of yours is still running.
-
-## Building on the test PC
-
-- Build with `tools/vr-slot.sh build` from the checkout you work in. The main checkout builds the main tree, which the headset's "Black VR" entries start. A worktree builds its own slot, a copy of the main tree that the headset lists as "Black VR · LABEL".
-- On the first build, name the task: `tools/vr-slot.sh build --label "Uzi support grip"`. The label is kept for later builds. Without one, the headset shows the newest commit's subject.
-- Run previews and the harness in that slot: `tools/vr-slot.sh run python3 tools/vr-preview/weapons.py BG1_P90`.
-- A slot, with its previews and saves, is deleted once its worktree is gone. `tools/vr-slot.sh remove` deletes it sooner.
-
-## Preview hygiene
-
-The preview is a second copy of the game, in its own folder with its own `black.toml` and `hdd`.
-
-- Never write to the player's saves or the running game's process. Only read them.
-- Don't rebuild while a harness run is using the build.
-- Stop every preview you start once you are done. `Preview.stop()` does this, and the weapon harness does it itself unless `--keep` is given. Check with `tools/vr-slot.sh previews` that none of yours is left.
-- Other sessions' slots, previews and builds are theirs. Don't look for them, act on them or mention them.
-- Previews left running overnight once filled a disk with screenshots. `XBE_SNAPSHOT` now keeps only the last 32, but an idle preview still holds the GPU.
+- **It has to build.** Build the change before committing it.
+- **The headset decides.** The maintainer tries each change in the headset. Say what to try and what should happen.
+- **Feel is settled in the headset.** Thresholds, timings and how a gesture or aim feels can only be judged there. Pick a value, say why, build it, and ask the maintainer to try it.
+- **Report honestly.** Keep what was built apart from what has been tried in a headset. Never claim headset behaviour nobody has seen.
+- **Leave the player's data alone.** Never write to saves, `black.toml` or a running game's process.
+- **Status line.** End every report of finished work with the last commit, and whether anything is uncommitted.
 
 ## Documentation
 

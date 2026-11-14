@@ -240,13 +240,6 @@ struct DrawnRig {
     vr::Pose aim,left;                   // the gun and left grip these were measured against
 };
 static std::mutex drawn_lock;static DrawnRig drawn_rig;
-// Read on the game thread by the preview diagnostics, after a real guest shot.
-struct ShotReport {
-    uint64_t generation=0,sequence=0;
-    bool scoped=false;
-    vr::Vec3 origin,native_origin,direction,muzzle,forward;
-};
-static ShotReport shot_report;
 void VrRig(bool begin) {
     static thread_local vr::RigPatch patch;
     if(!begin) {patch.Restore();return;}
@@ -1611,136 +1604,6 @@ void VrTick(X86Context& ctx) {
         if(last_weapon==interaction.generation && clip<last_clip) vr::RequestHaptic(1,interaction.two_handed ?.45f:.7f,.045f);
         last_weapon=interaction.generation;last_clip=uint32_t(ammo.loaded);
     }
-    static const char* debug=std::getenv("BLACK_VR_STATE");
-    if(!debug) return;
-    static auto next=std::chrono::steady_clock::time_point{};
-    auto now=std::chrono::steady_clock::now();if(now<next) return;next=now+std::chrono::milliseconds(250);
-    // Written beside the file and renamed over it, so a reader never sees half a state.
-    static const std::string partial=std::string(debug)+".partial";
-    if(FILE* output=std::fopen(partial.c_str(),"w")) {
-        std::fprintf(output,"page=%s\nplaying=%d\nworld=%08X\nworld_state=%X\nplayer=%08X\nweapon=%08X\nweapon_name=%s\nweapon_state=%u\nmagazine=%08X\nclip=%u\nreserve=%u\ncapacity=%u\nburst_remaining=%u\n",
-            page.c_str(),immersive,world,state,player,weapon,name.c_str(),weapon ? R32(weapon+0xD8) : 0,
-            magazine,clip,reserve,data ? R32(data+0x60) : 0,magazine ? R32(magazine+0x14) : 0);
-        uint32_t anim=player ? R32(player+0x328):0;
-        std::fprintf(output,"weapon_animation=%s\nnative_frame=%u\nequip_waiting=%d\n",anim ? ReadCString(anim+0x5C,13).c_str():"",R32(kNativeFrame),weapon && weapon==equip_wait_weapon);
-        std::fprintf(output,"open_side=%d\n",vr::ReadOpenSide().valid);
-        auto scope=vr::ReadScope();const auto& lens=scope.eyepiece;
-        std::fprintf(output,"scope=%d\nscope_at_eye=%.3f\nscope_field=%.4f\nzoom=%.3f\nnative_zoom=%.3f\nscope_eyepiece=%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",
-                     scope.valid,scope.at_eye,scope.field,g_zoom,g_native_zoom,lens.position.x,lens.position.y,lens.position.z,
-                     lens.rotation.x,lens.rotation.y,lens.rotation.z,lens.rotation.w);
-        if(shot_report.generation==interaction.generation && shot_report.sequence) {
-            std::fprintf(output,"shot_sequence=%llu\nshot_scoped=%d\n",(unsigned long long)shot_report.sequence,shot_report.scoped);
-            auto vec=[&](const char* key,vr::Vec3 v) {std::fprintf(output,"%s=%.6f,%.6f,%.6f\n",key,v.x,v.y,v.z);};
-            vec("shot_origin",shot_report.origin);vec("shot_native_origin",shot_report.native_origin);
-            vec("shot_direction",shot_report.direction);vec("shot_muzzle",shot_report.muzzle);vec("shot_forward",shot_report.forward);
-        }
-        std::fprintf(output,"player_height=%.3f\nplayer_own_height=%.3f\ncrouch=%.3f\ncamera_y=%.3f\nview_origin_y=%.3f\n",
-                     VrPlayerHeight(false),VrPlayerHeight(true),vr::ReadScene().crouch,world ? G<float>(player+0xD0+52) : 0.f,
-                     vr::ReadScene().game_head.position.y);
-        std::fprintf(output,"manual=%d\nreload_phase=%s\ncan_fire=%d\ntwo_handed=%d\nbreech=%d\nbreech_open=%.3f\n",interaction.manual,
-                     vr::PhaseName(interaction.phase),interaction.can_fire,interaction.two_handed,interaction.profile.breech,interaction.breech_open);
-        std::fprintf(output,"cover=%d\ncover_open=%.3f\ncover_held=%d\ndry=%d\n",interaction.profile.cover.enabled,interaction.cover_open,
-                     interaction.cover_held,interaction.dry);
-        const auto& muffler=interaction.suppressor_pose;
-        std::fprintf(output,"suppressor=%d\nsuppressor_fitted=%d\nsuppressor_pose=%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",int(interaction.suppressor),
-                     weapon ? G<uint8_t>(weapon+0x108) : 0,muffler.position.x,muffler.position.y,muffler.position.z,
-                     muffler.rotation.x,muffler.rotation.y,muffler.rotation.z,muffler.rotation.w);
-        std::fprintf(output,"underbarrel=%d\n",interaction.profile.underbarrel);
-        if(interaction.profile.underbarrel) {
-            const auto& l=interaction.launcher;
-            static const char* shells[]={"none","live","spent"};
-            uint32_t count=weapon && R32(weapon+0xF8) ? R32(R32(weapon+0xF8)+0x14) : 0;
-            std::fprintf(output,"launcher_shell=%s\nlauncher_open=%.3f\nlauncher_opened=%d\nlauncher_held=%d\nlauncher_closing=%d\n"
-                "launcher_ready=%d\nlauncher_count=%u\nlauncher_hand=%d\n",shells[int(l.shell)],l.open,l.opened,l.held || l.seating>=0,
-                l.rail.held,interaction.launcher_ready,count,interaction.launcher_hand);
-            const auto& aim=interaction.aim;auto shell=interaction.launcher_shell;
-            vr::Vec3 at=shell.valid ? vr::Rotate(vr::Conjugate(aim.rotation),shell.position-aim.position):
-                vr::LauncherShellInBarrel(l) ? vr::LauncherShellInGun(interaction.profile.launcher,l).position:vr::Vec3{};
-            std::fprintf(output,"launcher_shell_shown=%d\nlauncher_shell_at=%.4f,%.4f,%.4f\n",shell.valid || vr::LauncherShellInBarrel(l),at.x,at.y,at.z);
-            const auto& mouth=interaction.profile.launcher.mouth;
-            std::fprintf(output,"launcher_mouth=%.4f,%.4f,%.4f\n",mouth.x,mouth.y,mouth.z);
-        }
-        const auto& ammunition=interaction.magazine.position;
-        std::fprintf(output,"magazine_dropping=%d\nspent_in=%d\nmagazine_at=%.4f,%.4f,%.4f\nmechanism_pull=%.3f\nslide_grabbed=%d\n",
-                     interaction.magazine_dropping,interaction.spent_in,ammunition.x,ammunition.y,ammunition.z,
-                     interaction.mechanism_pull,interaction.slide_grabbed);
-        const auto& feed=interaction.profile.feed.seated.position;const auto& rest=interaction.profile.rail.rest;
-        const auto& rear=interaction.profile.rear_palm;auto rig=vr::ReadRig();
-        std::fprintf(output,"socketed=%d\ncaptured=%d\nseat=%.4f,%.4f,%.4f\naction=%.4f,%.4f,%.4f\nregistered=%d\nrear_palm=%.4f,%.4f,%.4f\n",
-                     interaction.profile.socketed,interaction.magazine_guided,feed.x,feed.y,feed.z,rest.x,rest.y,rest.z,
-                     interaction.profile.registered,rear.x,rear.y,rear.z);
-        const auto& open=interaction.profile.feed.open.position;const auto& rail=interaction.profile.rail;
-        const auto& support=interaction.profile.support_palm;
-        std::fprintf(output,"feed_open=%.4f,%.4f,%.4f\nrail_axis=%.4f,%.4f,%.4f\nrail_travel=%.4f\npump=%d\nmanual_pump=%d\n",
-                     open.x,open.y,open.z,rail.axis.x,rail.axis.y,rail.axis.z,rail.travel,interaction.profile.pump,interaction.manual_pump);
-        std::fprintf(output,"support=%d\nsupport_ready=%d\nsupport_shift=%.4f,%.4f,%.4f\nsupport_palm=%.4f,%.4f,%.4f\nnative_support=%d\nsteer=%d\nsupport_capture=%.3f\nsliding_barrel=%d\ncylinder=%d\n",
-                     interaction.profile.support,interaction.profile.support_ready,interaction.support_shift.x,interaction.support_shift.y,interaction.support_shift.z,
-                     support.x,support.y,support.z,interaction.profile.native_support,interaction.profile.steer,
-                     interaction.profile.support_capture,interaction.profile.sliding_barrel,interaction.profile.breech_swing!=0);
-        const auto& held=interaction.held;const auto& seated=interaction.profile.feed.seated.rotation;
-        if(held.valid) std::fprintf(output,"logic_held=%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",held.position.x,held.position.y,held.position.z,
-                                    held.rotation.x,held.rotation.y,held.rotation.z,held.rotation.w);
-        std::fprintf(output,"seat_rotation=%.4f,%.4f,%.4f,%.4f\n",seated.x,seated.y,seated.z,seated.w);
-        if(interaction.profile.socketed && held.valid) {
-            // How the socket reads the held ammunition: capture needs alignment and key over their
-            // cosines, depth just outside the opening and a small lateral distance.
-            auto reading=vr::ReadSocket(interaction.profile.feed,interaction.aim,held);
-            std::fprintf(output,"socket_reading=%.3f,%.3f,%.3f,%.4f\n",reading.alignment,reading.key,reading.depth,reading.lateral);
-        }
-        std::fprintf(output,"rig_steady=%d\nrig_palm_steady=%d\nweapon_generation=%llu\nrig_generation=%llu\nrig_live_rear=%.4f,%.4f,%.4f\nrig_live_seat=%.4f,%.4f,%.4f\n",
-                     rig_steady,rig_palm_steady,(unsigned long long)interaction.generation,(unsigned long long)rig_live.generation,
-                     rig_live.rear_palm.x,rig_live.rear_palm.y,rig_live.rear_palm.z,rig_live.seat_at.x,rig_live.seat_at.y,rig_live.seat_at.z);
-        if(rig.generation==interaction.generation && rig.palms)
-            std::fprintf(output,"rig_rear_palm=%.4f,%.4f,%.4f\nrig_support_palm=%.4f,%.4f,%.4f\n",rig.rear_palm.x,rig.rear_palm.y,rig.rear_palm.z,
-                         rig.support_palm.x,rig.support_palm.y,rig.support_palm.z);
-        DrawnRig drawn;{std::lock_guard guard(drawn_lock);drawn=drawn_rig;}
-        if(drawn.generation==interaction.generation) {
-            auto vec=[&](const char* key,vr::Vec3 v) {std::fprintf(output,"%s=%.4f,%.4f,%.4f\n",key,v.x,v.y,v.z);};
-            auto pose=[&](const char* key,const vr::Pose& p) {
-                std::fprintf(output,"%s=%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",key,p.position.x,p.position.y,p.position.z,
-                             p.rotation.x,p.rotation.y,p.rotation.z,p.rotation.w);
-            };
-            std::fprintf(output,"drawn_ammo=%s\ndrawn_two_handed=%d\n",drawn.ammo.c_str(),drawn.two_handed);pose("drawn_aim",drawn.aim);pose("drawn_left",drawn.left);
-            if(drawn.palms) {
-                vec("drawn_rear_error",drawn.rear_error);vec("drawn_support_error",drawn.support_error);
-                vec("drawn_right_palm",drawn.right_palm);vec("drawn_right_y",drawn.right_y);vec("drawn_right_z",drawn.right_z);
-                vec("drawn_right_reference_y",drawn.right_reference_y);vec("drawn_right_reference_z",drawn.right_reference_z);
-                std::fprintf(output,"drawn_rear_distance=%.4f\n",drawn.rear_error.Length());
-            }
-            if(drawn.support_fingers) {
-                vec("drawn_support_knuckle",drawn.support_knuckle);vec("drawn_support_tip",drawn.support_tip);
-                vec("drawn_support_curl",drawn.support_curl);
-                vec("drawn_support_forearm",drawn.support_forearm);
-                vec("drawn_support_hand_axis",drawn.support_hand_axis);
-                std::fprintf(output,"drawn_support_elbow_cos=%.4f\n",drawn.support_elbow_cos);
-            }
-            if(drawn.tracked_wrist) {
-                vec("drawn_left_wrist_error",drawn.left_wrist_error);
-                vec("drawn_left_grip_y",drawn.left_grip_y);vec("drawn_left_grip_z",drawn.left_grip_z);
-            }
-            if(drawn.left_fingers) vec("drawn_left_middle_direction",drawn.left_middle_direction);
-            if(drawn.left_bend>=0) std::fprintf(output,"drawn_left_bend=%.4f\n",drawn.left_bend);
-            if(drawn.charging_handle) vec("drawn_action",drawn.action_at);
-            if(drawn.cover) vec("drawn_cover",drawn.cover_at);
-            if(drawn.held) {
-                vec("drawn_held",drawn.held_at);vec("drawn_held_y",drawn.held_y);vec("drawn_held_z",drawn.held_z);
-                vec("drawn_hand",drawn.hand_at);vec("drawn_hand_y",drawn.hand_y);vec("drawn_hand_z",drawn.hand_z);
-                std::fprintf(output,"drawn_held_error=%.4f\ndrawn_rigid_error=%.4f\n",drawn.held_error,drawn.rigid_error);
-            }
-            if(drawn.breech>=0) std::fprintf(output,"drawn_breech=%.3f\n",drawn.breech);
-            if(drawn.launcher_open>=-.5f) std::fprintf(output,"drawn_launcher_open=%.3f\n",drawn.launcher_open);
-            std::fprintf(output,"drawn_shell=%d\n",drawn.shell);
-            if(drawn.barrel) vec("drawn_launcher_barrel",drawn.barrel_at);
-            if(drawn.shell) vec("drawn_shell_at",drawn.shell_at);
-            if(drawn.seat) {
-                // An open breech carries its seat with the drawn action.
-                drawn.seat_at=drawn.seat_at+interaction.profile.breech_shift*std::max(0.f,drawn.breech);
-                vec("drawn_seat",drawn.seat_at);vec("drawn_seat_y",drawn.seat_y);vec("drawn_seat_z",drawn.seat_z);
-                std::fprintf(output,"drawn_seat_error=%.4f\n",(drawn.seat_at-feed).Length());
-            }
-        }
-        std::fclose(output);std::rename(partial.c_str(),debug);
-    }
 }
 
 // The player's body (vr/body.h), drawn with Tom's model where the level loads it. A level's character models sit in
@@ -2061,26 +1924,12 @@ X86_FUNC(sub_001CEF40) {
     uint32_t origin=R32(ctx.esp+4),direction=ctx.edi;
     auto gun=vr::ReadWeapon();bool sniper=gun.id==weapon && gun.profile.scope;
     bool scoped=sniper && G<uint8_t>(weapon+kWeaponScoped)!=0;
-    vr::Vec3 native_origin{G<float>(origin),G<float>(origin+4),G<float>(origin+8)};
     if(scoped) for(int i=0;i<3;i++) G<float>(origin+i*4)=muzzle.m[12+i]; // keep the vector's W/flags
     for(int i=0;i<3;i++) {
         float target=G<float>(origin+i*4)+muzzle.m[8+i]*1000;
         G<float>(weapon+0x10+i*4)=G<float>(weapon+0x20+i*4)=target;
     }
     __imp__sub_001CEF40(ctx,base);
-    static bool debug=std::getenv("BLACK_VR_STATE")!=nullptr;
-    if(debug && sniper) {
-        shot_report.generation=gun.generation;shot_report.sequence++;
-        shot_report.scoped=scoped;
-        shot_report.native_origin=native_origin;
-        shot_report.origin={G<float>(origin),G<float>(origin+4),G<float>(origin+8)};
-        shot_report.direction={G<float>(direction),G<float>(direction+4),G<float>(direction+8)};
-        shot_report.muzzle={muzzle.m[12],muzzle.m[13],muzzle.m[14]};
-        shot_report.forward={muzzle.m[8],muzzle.m[9],muzzle.m[10]};
-    }
-    if(debug) LOGR("VR shot: origin %.3f %.3f %.3f; direction %.3f %.3f %.3f",
-       G<float>(origin),G<float>(origin+4),G<float>(origin+8),
-       G<float>(direction),G<float>(direction+4),G<float>(direction+8));
     std::memcpy(HostPtr(weapon+0x10),saved.data(),32);
 }
 
