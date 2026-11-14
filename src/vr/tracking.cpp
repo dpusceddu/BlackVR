@@ -1,5 +1,6 @@
 #include "vr/types.h"
 #include <algorithm>
+#include <atomic>
 #include <mutex>
 #include <chrono>
 #include <cstdlib>
@@ -11,6 +12,9 @@ std::mutex lock; Tracking current,game_tracking; Scene scene; std::array<std::ar
 Forearm left_forearm; std::chrono::steady_clock::time_point left_forearm_time;
 Vec3 origin; float crouch_view=0; bool head_reset=false; ScopeView scope; OpenSide open_side;
 }
+std::atomic<int> body_wanted{-1};
+void WantBodyTracking(bool on) {body_wanted=on ? 1:0;}
+int BodyTrackingWanted() {return body_wanted;}
 Tracking ReadTracking() { std::lock_guard guard(lock); return current; }
 Tracking ReadGameTracking() {std::lock_guard guard(lock);return game_tracking;}
 Tracking LatchGameTracking() {std::lock_guard guard(lock);game_tracking=current;return game_tracking;}

@@ -45,7 +45,7 @@ struct Hand {
 };
 // The upper body from the runtime's body tracking (XR_FB_body_tracking), in tracking space: the hips, the base of the
 // neck and the roots of the upper arms. Set only while the runtime tracks the body and locates all four. `offered`
-// says the runtime made a body tracker at all, which a headset without the extension doesn't.
+// says the headset supports body tracking at all, whether or not the tracker is running.
 struct TrackedBody {
     Vec3 hips, neck;
     std::array<Vec3,2> shoulders; // left, right
@@ -68,6 +68,10 @@ Tracking ReadGameTracking();
 // Latch once per native game frame; rendering may use a newer prediction.
 Tracking LatchGameTracking();
 void PublishTracking(const Tracking& value);
+// Whether the game shows the body (VR SETTINGS: PLAYER BODY), and so wants the runtime's body tracking running. The
+// game says so each tick; until it has, -1, the tracker isn't started.
+void WantBodyTracking(bool on);
+int BodyTrackingWanted();
 void RequestHaptic(int hand, float amplitude, float seconds);
 struct Scene {
     bool gameplay=false;

@@ -156,7 +156,7 @@ Options → RECOMP SETTINGS → **VR SETTINGS**, in the pause menu, the main men
 | --- | --- |
 | AIM DOT | Off by default. On, a dot floats 12 m ahead of the gun as an aim guide. It isn't a predicted hit |
 | RELOAD HINTS | On by default. If you stay on a step of a physical reload for 5 seconds, the next thing to do is written below the view, such as TAKE A MAGAZINE FROM YOUR LEFT HIP. With an empty gun, the 5 seconds start when you pull the trigger. Off, no hints are shown |
-| PLAYER BODY | On by default. On, you see a body below the first-person arms when you look down. Off, only the arms are drawn |
+| PLAYER BODY | On by default. On, you see a body below the first-person arms when you look down. Off, only the arms are drawn, and the headset's body tracking is stopped |
 
 ## VR debug
 

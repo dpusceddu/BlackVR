@@ -162,11 +162,7 @@ bool OpenXR::Bind(VkInstance instance,VkPhysicalDevice physical,VkDevice device,
     }
     LOGR("VR: %s",stage_ ? "floor height from the stage space":"no stage space, the game's eye height is kept");
     if(!CreateInput()) return false;
-    if(body_offered_) {
-        XrBodyTrackerCreateInfoFB body{XR_TYPE_BODY_TRACKER_CREATE_INFO_FB}; body.bodyJointSet=XR_BODY_JOINT_SET_DEFAULT_FB;
-        if(!Check(create_body_tracker_(session_,&body,&body_tracker_),"create body tracker")) body_tracker_=XR_NULL_HANDLE;
-    }
-    LOGR("VR: %s",body_tracker_ ? "body tracker created":body_offered_ ? "no body tracker":"the runtime offers no body tracking");
+    LOGR("VR: %s",body_offered_ ? "body tracking offered; its tracker runs while the body is shown":"the runtime offers no body tracking");
     uint32_t count=0; if(!Check(xrEnumerateSwapchainFormats(session_,0,&count,nullptr),"query image formats")) return false;
     std::vector<int64_t> formats(count); xrEnumerateSwapchainFormats(session_,count,&count,formats.data());
     // The runtime takes a UNORM swapchain's values as linear light and encodes them for the display; the game's
@@ -213,8 +209,23 @@ Pose OpenXR::Locate(XrSpace space) {
             {p.position.x,p.position.y,p.position.z},(location.locationFlags&valid)==valid};
 }
 void OpenXR::ClearTracking() { PublishTracking({}); }
+// The body tracker runs only while the game shows the body, as tracking costs the headset's processor time; on a
+// standalone headset that is the game's own. It starts once the game first says it wants it.
+void OpenXR::UpdateBodyTracker() {
+    if(!body_offered_ || !session_) return;
+    int wanted=BodyTrackingWanted();
+    if(wanted==1 && !body_tracker_ && !body_failed_) {
+        XrBodyTrackerCreateInfoFB body{XR_TYPE_BODY_TRACKER_CREATE_INFO_FB}; body.bodyJointSet=XR_BODY_JOINT_SET_DEFAULT_FB;
+        if(!Check(create_body_tracker_(session_,&body,&body_tracker_),"create body tracker")) {body_tracker_=XR_NULL_HANDLE;body_failed_=true;}
+        LOGR("VR: %s",body_tracker_ ? "body tracker started":"no body tracker");
+    } else if(wanted==0 && body_tracker_) {
+        destroy_body_tracker_(body_tracker_);body_tracker_=XR_NULL_HANDLE;body_tracked_=false;
+        LOGR("VR: body tracker stopped, as the body isn't shown");
+    }
+}
 void OpenXR::LocateBody(TrackedBody& body) {
-    body.offered=body_tracker_!=XR_NULL_HANDLE;
+    body.offered=body_offered_ && !body_failed_;
+    UpdateBodyTracker();
     if(!body_tracker_) return;
     std::array<XrBodyJointLocationFB,XR_BODY_JOINT_COUNT_FB> joints{};
     XrBodyJointsLocateInfoFB info{XR_TYPE_BODY_JOINTS_LOCATE_INFO_FB}; info.baseSpace=local_; info.time=frame_.predictedDisplayTime;
