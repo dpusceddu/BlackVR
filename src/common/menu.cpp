@@ -552,6 +552,12 @@ bool StepGraphicsRow(int id, int step, Settings& s, char (&text)[64]) {
                 std::snprintf(text, sizeof(text), "OFF (UNSUPPORTED HEADSET)");
                 return true;
             }
+            // Body tracking whose fidelity can't be chosen is only on or off; on is kept as HIGH, the default.
+            if (game::g_body_fidelity_fixed) {
+                if (step) o.vr_body_tracking = o.vr_body_tracking ? 0 : 2;
+                std::snprintf(text, sizeof(text), "%s", OnOff(o.vr_body_tracking != 0));
+                return true;
+            }
             std::snprintf(text, sizeof(text), "%s", kBodyTrackingNames[StepTable(kBodyTrackingValues, o.vr_body_tracking, step)]);
             return true;
         default:

@@ -1285,7 +1285,11 @@ void VrTick(X86Context& ctx) {
     // VR SETTINGS: the body tracker runs while the body is shown and BODY TRACKING is LOW or HIGH.
     vr::WantBodyTracking(Opt().vr_player_body && Opt().vr_body_tracking>0);
     vr::WantHighFidelityBody(Opt().vr_body_tracking>=2);
-    {auto tracking=vr::ReadGameTracking();g_body_tracking_unsupported=tracking.active && !tracking.body.offered;}
+    {
+        auto tracking=vr::ReadGameTracking();
+        g_body_tracking_unsupported=tracking.active && !tracking.body.offered;
+        g_body_fidelity_fixed=tracking.active && tracking.body.offered && !tracking.body.fidelity_offered;
+    }
     uint32_t world=R32(kWorld),player=world ? world+kWorldPlayer : 0;
     uint32_t state=world ? R32(world+0x5AE0) : 0;
     bool playing=world && state==0x1C && R32(player+0xC4)==2;

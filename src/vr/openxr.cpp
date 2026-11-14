@@ -245,6 +245,7 @@ void OpenXR::UpdateBodyTracker() {
 }
 void OpenXR::LocateBody(TrackedBody& body) {
     body.offered=body_offered_ && !body_failed_;
+    body.fidelity_offered=body.offered && fidelity_offered_;
     UpdateBodyTracker();
     if(!body_tracker_) return;
     std::array<XrBodyJointLocationFB,XR_BODY_JOINT_COUNT_FB> joints{};

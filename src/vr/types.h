@@ -45,12 +45,13 @@ struct Hand {
 };
 // The upper body from the runtime's body tracking (XR_FB_body_tracking), in tracking space: the hips, the base of the
 // neck and the roots of the upper arms. Set only while the runtime tracks the body and locates all four. `offered`
-// says the headset supports body tracking at all, whether or not the tracker is running.
+// says the headset supports body tracking at all, whether or not the tracker is running, and `fidelity_offered` that
+// the game may also choose its fidelity (XR_META_body_tracking_fidelity).
 struct TrackedBody {
     Vec3 hips, neck;
     std::array<Vec3,2> shoulders; // left, right
     std::array<Vec3,2> elbows;    // left, right: the roots of the forearms, while `elbows_valid`
-    bool valid=false, offered=false, elbows_valid=false;
+    bool valid=false, offered=false, elbows_valid=false, fidelity_offered=false;
 };
 struct Tracking {
     Pose head;
