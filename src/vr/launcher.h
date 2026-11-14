@@ -4,9 +4,9 @@
 namespace vr {
 // BG1_BNS's underbarrel launcher, an M203, loaded by hand one shell at a time. Its barrel slides forward to open, as
 // BG1_GRL's does. It stays locked while it holds a live shell; after a shot the bracing hand opens it by pushing it
-// forward, and the fired case falls out. A fresh shell is taken from the left of the chest (where other guns keep
-// their suppressor, with or without one), brought nose first to the open barrel's back, where it slides in, and the barrel is pulled
-// back shut. The game counts the launcher's shells (game/vr.cpp): one while it is shut on a live shell, none otherwise,
+// forward, and the fired case falls out. A fresh shell is taken from the hip pouch, which gives shells instead of
+// magazines while the barrel is open, brought nose first to the open barrel's back, where it slides in, and the barrel
+// is pulled back shut. The game counts the launcher's shells (game/vr.cpp): one while it is shut on a live shell, none otherwise,
 // so it fires only then.
 enum class LauncherShell : uint8_t {None,Live,Spent};
 enum LauncherSound : uint8_t {LauncherOpen=1,LauncherLoad=2,LauncherClose=4};
@@ -47,7 +47,7 @@ struct LauncherState {
 inline bool LauncherReady(const LauncherState& s) {return s.shell==LauncherShell::Live && !s.opened && s.open==0;}
 struct LauncherHands {
     Pose gun,grip,drawn_grip; // the tracked gun, the left grip, and the grip as drawn within the arm's reach
-    Vec3 chest;               // where shells are taken: the middle of the chest's suppressor place
+    bool at_pouch=false;      // the left wrist at the hip pouch, where shells are taken
     bool closed=false,grab=false; // the left grip closed, and closing on this update
     bool free=false;          // the left hand holds and works nothing else
     // The bracing hand, and how much further apart the hands are than when it took hold, in metres: it pushes the
@@ -92,9 +92,8 @@ inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const La
         if(s.drop_age>1) s.drop_age=-1;
     }
     Pose item=Attach(in.grip,l.shell_from_hand);
-    Vec3 fist=Attach(in.grip,{{},kSuppressorFist,true}).position;
     bool idle=!s.held && s.seating<0 && !s.rail.held;
-    if(s.opened && idle && s.shell==LauncherShell::None && in.grab && in.free && (fist-in.chest).Length()<kChestReach) {
+    if(s.opened && idle && s.shell==LauncherShell::None && in.grab && in.free && in.at_pouch) {
         s.held=true;s.socket={};s.drop_age=-1;out.took=true; // one shell is drawn at a time
         RequestHaptic(0,.25f,.035f);
     }

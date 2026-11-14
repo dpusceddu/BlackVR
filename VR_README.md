@@ -130,11 +130,11 @@ A flick to the right also shuts the cylinder without loading. If the old speedlo
 
 **M16A2's grenade launcher.** It holds one grenade, and its barrel is locked while loaded.
 1. After a launch, brace the rifle and push your left hand forward about 9 cm. The barrel slides open, your hand lets go, and the fired case falls out.
-2. Take a grenade from the left of your chest, where other guns keep their suppressor.
+2. Take a grenade from your left hip. While the barrel is open, the pouch gives grenades instead of magazines.
 3. Bring it, nose first, to the back of the open barrel. It slides in by itself.
 4. Grip the barrel and pull it back about 11 cm to close it. Your hand keeps hold of the rifle.
 
-The launcher fires on the left trigger or left X once it is closed on a grenade, whatever the rifle's reload is doing; otherwise it clicks. The rifle's magazines still come from the hip.
+The launcher fires on the left trigger or left X once it is closed on a grenade, whatever the rifle's reload is doing; otherwise it clicks. To take a magazine while the barrel is open, shut it first, loaded or empty.
 
 **RPG.** Push the rocket into the front of the tube, tail first.
 
@@ -142,13 +142,11 @@ Ammunition let go before it's caught goes back to the pouch with a short buzz, a
 
 ## Suppressor
 
-The Glock and SM3 come with a suppressor. The AK takes one once you pick up its suppressor on level 2.
+The Glock and SM3 come with a suppressor. The AK takes one once you pick up its suppressor on level 2. The M16A2 comes with one on Black Ops difficulty.
 
 - **Take it off.** Grip it anywhere along its length and pull it forward off the muzzle. It stays in your fist.
 - **Store it.** Let go of it away from the muzzle and it goes to the left of your chest, about 40 cm below your eyes. It turns with your body, not your head: glances leave it in place, and it settles in front of you a couple of seconds after you turn. When you look down for it, it comes in front within a quarter of a second.
 - **Fit it.** Grip it on your chest, bring it to the muzzle along the barrel and push it on, or let go once it's caught.
-
-On the M16A2 that place holds its grenades. A suppressor on the M16A2, which the game doesn't give it, is fitted and taken off only with left grip + X.
 
 ## Crouching
 

@@ -48,7 +48,7 @@ Needs the headset:
 - Eye height on WiVRn's stage floor.
 - Physical crouching behind cover: whether enemies stop hitting.
 - The sniper scope: the picture, where the eye has to be, and the aim it holds.
-- The M16A2's grenade launcher on the left trigger, with one hand and two, and loaded by hand: the 8.6 cm push that opens it, the shell's grasp and its place on the chest, and the pull that shuts it.
+- The M16A2's grenade launcher on the left trigger, with one hand and two, and loaded by hand: the 8.6 cm push that opens it, the shell's grasp from the hip pouch and its slide in at the barrel's mouth, and the pull that shuts it.
 - The idles without their flourishes: standing still with a gun through its loop, whether the jump back shows.
 - The title card after a restart or a death, on the flat screen as on a first start (a death not reached in the preview).
 

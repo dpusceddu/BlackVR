@@ -1485,8 +1485,6 @@ void VrTick(X86Context& ctx) {
             vr::Vec3 at=shell.valid ? vr::Rotate(vr::Conjugate(aim.rotation),shell.position-aim.position):
                 vr::LauncherShellInBarrel(l) ? vr::LauncherShellInGun(interaction.profile.launcher,l).position:vr::Vec3{};
             std::fprintf(output,"launcher_shell_shown=%d\nlauncher_shell_at=%.4f,%.4f,%.4f\n",shell.valid || vr::LauncherShellInBarrel(l),at.x,at.y,at.z);
-            const auto& chest=interaction.launcher_chest;
-            std::fprintf(output,"launcher_chest=%.4f,%.4f,%.4f\n",chest.x,chest.y,chest.z);
         }
         const auto& ammunition=interaction.magazine.position;
         std::fprintf(output,"magazine_dropping=%d\nspent_in=%d\nmagazine_at=%.4f,%.4f,%.4f\nmechanism_pull=%.3f\nslide_grabbed=%d\n",

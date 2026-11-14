@@ -813,7 +813,7 @@ class Run:
 
     def underbarrel(self, weapon):
         """The BNS's launcher loaded by hand: locked while loaded, fired with the left trigger, its barrel pushed open by
-        the bracing hand, a shell from the chest pushed into the drawn barrel, and the barrel pulled back shut."""
+        the bracing hand, a shell from the hip pouch brought to the drawn barrel, and the barrel pulled back shut."""
         s = self.relax(); support = s.vec('support_palm'); gun = s.pose('drawn_aim')
         if 'drawn_launcher_barrel' not in s:
             self.check(weapon, 'launcher barrel drawn', False, 'no drawn barrel'); return
@@ -840,9 +840,10 @@ class Run:
         self.p.left.trigger = 1; s = self.p.step(.15); self.p.left.trigger = 0; self.p.step()
         self.check(weapon, 'launcher: open, it does not fire', s.get('launcher_count') == '0' and s.get('weapon_state') == '0',
                    f"count {s.get('launcher_count')}, weapon state {s.get('weapon_state')}")
-        chest = add(sub(s.vec('launcher_chest'), (.02, .01, -.08)), self.jitter(.03))
-        self.p.left = Hand(chest, grip=0); self.p.step(); self.p.left = Hand(chest, grip=1); s = self.p.step()
-        if not self.check(weapon, 'launcher: shell from the chest', s.flag('launcher_held'), f"held {s.get('launcher_held')}"): return
+        pouch = add(POUCH, self.jitter(.03))
+        self.p.left = Hand(pouch, grip=0); self.p.step(); self.p.left = Hand(pouch, grip=1); s = self.p.step()
+        if not self.check(weapon, 'launcher: shell from the pouch', s.flag('launcher_held') and s.get('reload_phase') == 'ready',
+                          f"held {s.get('launcher_held')}, rifle {s.get('reload_phase')}"): return
         # Into the drawn barrel's back, along the bore, from 6 cm behind, a little off and twisted.
         s = self.p.state(); gun = s.pose('drawn_aim'); seat = s.vec('drawn_launcher_barrel'); from_hand = Pose((0, -.015, -.06))
         miss = self.twist(15); offset = self.across((0, 0, -1), .012); worst = 0.0

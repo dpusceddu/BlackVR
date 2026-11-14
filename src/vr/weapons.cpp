@@ -16,6 +16,13 @@ RigReport rig_report;
 // Put the P90 wrist outside the left face so its fist meets the exposed front
 // of the charging handle, rather than the animation bone's internal pivot.
 constexpr Vec3 kP90ChargingWrist{-.060f,-.045f,.030f};
+// The left hip pouch, where fresh ammunition is taken: about 24 cm left of, 53 cm below and 10 cm behind the head,
+// turned with it; the wrist within 28 cm of it.
+bool AtPouch(const Pose& head,const Pose& grip) {
+    float yaw=Yaw(head.rotation);
+    Vec3 pouch=head.position+Rotate({0,std::sin(yaw*.5f),0,std::cos(yaw*.5f)},{-.24f,-.53f,.10f});
+    return (grip.position-pouch).Length()<.28f;
+}
 Vec3 Unit(Vec3 v) {float length=v.Length();return length>.00001f ? v*(1/length) : Vec3{0,0,-1};}
 Quat FromTo(Vec3 a,Vec3 b) {
     a=Unit(a);b=Unit(b);float dot=a.x*b.x+a.y*b.y+a.z*b.z;
@@ -424,7 +431,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(!suppressor.available || (suppressor.fitted && !suppressor.remove)) suppressor_held=false;
         bool fitted=(suppressor.fitted && !suppressor.remove) || suppressor.fit;
         frame.suppressor=!suppressor.available ? SuppressorPlace::None:suppressor_held ? SuppressorPlace::Hand:
-            fitted ? SuppressorPlace::Muzzle:tracking.head.valid && !frame.profile.underbarrel ? SuppressorPlace::Chest:SuppressorPlace::None;
+            fitted ? SuppressorPlace::Muzzle:tracking.head.valid ? SuppressorPlace::Chest:SuppressorPlace::None;
         if(frame.suppressor==SuppressorPlace::Chest) frame.suppressor_pose=SuppressorOnChest(tracking.head,body_yaw);
         if(frame.suppressor==SuppressorPlace::Muzzle) frame.suppressor_pose=Attach(frame.aim,{{},frame.profile.muzzle,true});
         // The emptied cylinder's speedloader, or the launcher's fired case, falls out of the back once the muzzle points
@@ -707,9 +714,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // tube than it or the gun's action or magazine, takes it off along the bore, and one on the chest takes it
     // from there; either is held where the hand took hold. Held, it is captured onto the muzzle's path and
     // fitted when pushed home or let go there; let go anywhere else, it goes back to the chest.
-    // An underbarrel gun's suppressor, which the game never gives it, is fitted only by its button: its chest place
-    // holds the launcher's shells.
-    if(suppressor.available && left.grip.valid && !frame.profile.underbarrel) {
+    if(suppressor.available && left.grip.valid) {
         auto socket=SuppressorSocket(frame.profile.muzzle);
         bool hand_free=!supported && !racking && frame.phase!=ReloadPhase::FreshMagazine && frame.phase!=ReloadPhase::Seating;
         if(!suppressor_held && grab && hand_free) {
@@ -851,13 +856,12 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         const auto& profile=frame.profile;
         LauncherHands hands;
         hands.gun=frame.aim;hands.grip=left.grip;hands.drawn_grip=TrackedHandReach(tracking.head,left.grip);
-        hands.chest=Attach(SuppressorOnChest(tracking.head,body_yaw),{{},{0,0,-kSuppressorLength*.5f},true}).position;
+        hands.at_pouch=AtPouch(tracking.head,left.grip); // shells before magazines while the barrel is open
         hands.closed=grip && left.grip.valid;hands.grab=grab && left.grip.valid && tracking.head.valid;
         hands.free=!frame.two_handed && !racking && !cover_held && frame.phase!=ReloadPhase::FreshMagazine && frame.phase!=ReloadPhase::Seating;
         hands.braced=frame.two_handed;hands.apart=(left.grip.position-right.grip.position).Length()-support_span;
         hands.support_palm=profile.support_palm;hands.dt=dt;
         launcher_out=UpdateLauncher(profile.launcher,launcher,hands);
-        frame.launcher_chest=hands.chest;
         if(launcher_out.took) grab=false;
         if(launcher_out.let_go) frame.two_handed=false;
         if(launcher_out.rehold) rehold=true;
@@ -947,8 +951,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         }
         frame.sounds|=SoundUnload;RequestHaptic(0,.25f,.035f);
     }
-    Vec3 pouch=tracking.head.position+Rotate({0,std::sin(Yaw(tracking.head.rotation)*.5f),0,std::cos(Yaw(tracking.head.rotation)*.5f)},{-.24f,-.53f,.10f});
-    bool at_pouch=(left.grip.position-pouch).Length()<.28f;
+    bool at_pouch=AtPouch(tracking.head,left.grip);
     bool can_take=(frame.phase==ReloadPhase::Removed && !frame.spent_in) ||
         ((frame.phase==ReloadPhase::Ready || (profile.socketed && frame.phase==ReloadPhase::NeedsRack && !racking)) &&
          profile.loader!=Loader::Magazine && !profile.breech && ammo.loaded<ammo.capacity);
