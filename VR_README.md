@@ -131,7 +131,7 @@ A flick to the right also shuts the cylinder without loading. If the old speedlo
 **BNS rifle's grenade launcher.** It holds one grenade, and its barrel is locked while loaded.
 1. After a launch, brace the rifle and push your left hand forward about 9 cm. The barrel slides open, your hand lets go, and the fired case falls out.
 2. Take a grenade from the left of your chest, where other guns keep their suppressor.
-3. Push it, nose first, into the back of the open barrel.
+3. Bring it, nose first, to the back of the open barrel. It slides in by itself.
 4. Grip the barrel and pull it back about 11 cm to close it. Your hand keeps hold of the rifle.
 
 The launcher fires on the left trigger or left X once it is closed on a grenade, whatever the rifle's reload is doing; otherwise it clicks. The rifle's magazines still come from the hip.

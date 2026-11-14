@@ -5,7 +5,7 @@ namespace vr {
 // BG1_BNS's underbarrel launcher, an M203, loaded by hand one shell at a time. Its barrel slides forward to open, as
 // BG1_GRL's does. It stays locked while it holds a live shell; after a shot the bracing hand opens it by pushing it
 // forward, and the fired case falls out. A fresh shell is taken from the left of the chest (where other guns keep
-// their suppressor, with or without one), pushed nose first into the open barrel's back, and the barrel is pulled
+// their suppressor, with or without one), brought nose first to the open barrel's back, where it slides in, and the barrel is pulled
 // back shut. The game counts the launcher's shells (game/vr.cpp): one while it is shut on a live shell, none otherwise,
 // so it fires only then.
 enum class LauncherShell : uint8_t {None,Live,Spent};
@@ -20,7 +20,7 @@ struct Launcher {
     // The open barrel is taken hold of anywhere from the support palm to this far ahead of where the hand pushed it
     // open, and this near that line.
     float reach=.15f,capture=.12f;
-    float seating_seconds=.14f;
+    float seating_seconds=.2f; // up to 10 cm home from the mouth
     Pose shell_from_hand{{},{0,-.015f,-.06f},true}; // the shell's back end in the fist, its nose ahead along the grip's -Z
 };
 inline float LauncherTravel(const Launcher& l) {return l.shift.Length();}
@@ -102,8 +102,8 @@ inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const La
         if(TrackSocket(socket,s.socket,in.gun,item,in.dt)) RequestHaptic(0,.15f,.02f);
         out.shell=s.socket.captured ? SocketHeld(socket,s.socket,in.gun,item):Attach(in.drawn_grip,l.shell_from_hand);
         out.hand=true;out.guided=s.socket.captured;out.shape=HandShape::Shell;out.hand_pose=Detach(out.shell,l.shell_from_hand);
-        // Pushed home, or let go on its path, it slides onto its seat; let go anywhere else, it goes back.
-        if(s.socket.captured && (s.socket.depth>=socket.commit || !in.closed)) {s.held=false;s.seating=0;out.sounds|=LauncherLoad;}
+        // Lined up at the barrel's mouth, it slides onto its seat; let go anywhere else, it goes back.
+        if(s.socket.captured) {s.held=false;s.seating=0;out.sounds|=LauncherLoad;}
         else if(!in.closed) {
             s.held=false;s.socket={};out.shell={};out.hand=out.guided=false;out.shape=HandShape::Relaxed;RequestHaptic(0,.1f,.03f);
         }

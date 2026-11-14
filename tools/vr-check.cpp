@@ -1201,10 +1201,13 @@ static void CheckLauncherReload() {
         return vr::Detach({gun.rotation,vr::Attach(gun,{{},at,true}).position,true},launcher.shell_from_hand);
     };
     sounds=0;vr::WeaponFrame loading;
-    for(float depth:{-.4f,0.f,.3f,.6f,.95f}) {left.grip=shell_at(depth);loading=tick();sounds|=loading.launcher_sounds;}
-    for(int i=0;i<5;i++) {loading=tick();sounds|=loading.launcher_sounds;}
+    left.grip=shell_at(-1.f);loading=tick();
+    Require(loading.launcher.held && !loading.launcher.socket.captured,"held 4 cm short of the barrel's mouth, the shell stays in the hand");
+    // At the mouth, held still: the shell slides in by itself.
+    left.grip=shell_at(-.6f);
+    for(int i=0;i<6;i++) {loading=tick();sounds|=loading.launcher_sounds;}
     Require(loading.launcher.shell==vr::LauncherShell::Live && loading.launcher.opened && !loading.launcher_ready && (sounds&vr::LauncherLoad),
-        "pushed into the open barrel, the shell is loaded, and it can't fire until shut");
+        "brought to the open barrel's mouth, the shell slides in, and it can't fire until shut");
     left.squeeze=0;tick();
     left.grip=on_gun(palm+launcher.shift);tick();left.squeeze=1;
     auto closing=tick();
