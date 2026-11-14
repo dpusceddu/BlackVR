@@ -44,7 +44,9 @@ struct LauncherState {
     bool held=false;       // a fresh shell in the left hand
     float seating=-1;      // 0 to 1 while a shell let go on its path slides home
     SocketState socket;
-    RailState rail;Vec3 rail_hand; // the hand shutting the barrel, and where it took hold, in the gun frame
+    // The hand holding the open barrel, and where on it: metres along the gun's z from the barrel's support spot,
+    // at most 0 (ahead of it).
+    RailState rail;float rail_along=0;
     float drop_age=-1;Pose drop;Vec3 drop_velocity; // the fired case, falling for a second
 };
 inline bool LauncherReady(const LauncherState& s) {return s.shell==LauncherShell::Live && !s.opened && s.open==0;}
@@ -57,6 +59,7 @@ struct LauncherHands {
     // barrel by that much while the barrel is unlocked.
     bool braced=false;float apart=0;
     Vec3 support_palm;
+    float support_along=0;    // where the bracing hand holds, along the gun's z from the support palm
     float dt=0;
 };
 struct LauncherResult {
@@ -64,7 +67,10 @@ struct LauncherResult {
     bool let_go=false;    // the barrel opened under the bracing hand, which now holds the barrel instead of the gun
     bool rehold=false;    // the hand that shut the barrel braces the gun there
     float push=0;         // how far the bracing hand pushes the barrel, metres
-    bool hand=false,guided=false;Pose hand_pose; // the left hand, drawn holding a shell or the barrel
+    bool hand=false,guided=false;Pose hand_pose; // the left hand, drawn holding a shell
+    // The left hand holding the open barrel, drawn as the bracing hand is but this far along the gun's z from the
+    // support palm, carried by the barrel.
+    bool barrel=false;float barrel_shift=0;
     HandShape shape=HandShape::Relaxed;
     uint8_t sounds=0;     // LauncherSound
     Pose shell;           // a shell out of the gun, in the hand or falling, in tracking space; invalid when none
@@ -91,8 +97,7 @@ inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const La
             // The hand stays on the barrel it pushed: opened, it leaves it open; pulled back, it shuts it.
             if(in.closed) {
                 auto rail=LauncherRail(l,in.support_palm);
-                s.rail={true,false,ReadRail(rail,in.gun,in.grip.position).along,0};
-                s.rail_hand=Rotate(Conjugate(in.gun.rotation),in.grip.position-in.gun.position);
+                s.rail={true,false,ReadRail(rail,in.gun,in.grip.position).along,0};s.rail_along=std::min(in.support_along,0.f);
             }
         }
     }
@@ -132,18 +137,19 @@ inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const La
             float front=in.support_palm.z+l.shift.z-l.reach;
             Vec3 line{in.support_palm.x,in.support_palm.y,std::clamp(hand.z,front,in.support_palm.z)};
             if((hand-line).Length()<l.capture) {
-                s.rail={true,false,ReadRail(rail,in.gun,in.grip.position).along,0};s.rail_hand=hand;out.took=true;
+                s.rail={true,false,ReadRail(rail,in.gun,in.grip.position).along,0};out.took=true;
+                s.rail_along=std::clamp(hand.z-(in.support_palm.z+l.shift.z),-l.reach,0.f);
                 RequestHaptic(0,.2f,.025f);
             }
         }
-        if(s.rail.held && (!in.closed || !TrackRail(rail,s.rail,in.gun,in.grip.position))) s.rail={};
+        // Held for as long as the grip stays closed, wherever the hand drifts, as the bracing hand is: the barrel
+        // follows only how far the hand has drawn back along the gun since it took hold.
+        if(s.rail.held && !in.closed) s.rail={};
+        if(s.rail.held) s.rail.pull=std::clamp((ReadRail(rail,in.gun,in.grip.position).along-s.rail.grab)/rail.travel,0.f,1.f);
         s.open=1-s.rail.pull;
-        if(s.rail.held) {
-            out.hand=true;out.shape=HandShape::Slide;
-            out.hand_pose={in.grip.rotation,Attach(in.gun,{{},s.rail_hand+rail.axis*(rail.travel*s.rail.pull),true}).position,true};
-        }
+        if(s.rail.held) {out.barrel=true;out.barrel_shift=s.rail_along+l.shift.z*s.open;}
         if(s.rail.held && s.rail.pull>=1) {
-            s.opened=false;s.open=0;s.rail={};out.rehold=true;out.hand=false;out.sounds|=LauncherClose;
+            s.opened=false;s.open=0;s.rail={};out.rehold=true;out.barrel=false;out.sounds|=LauncherClose;
             RequestHaptic(0,.4f,.04f);RequestHaptic(1,.3f,.04f);
         }
     }

@@ -470,7 +470,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         frame.two_handed=frame.two_handed && (frame.can_fire || hammer_down ||
             ((frame.profile.pump || frame.profile.bolt_action) && frame.phase==ReloadPhase::NeedsRack));
         frame.slide_grabbed=racking;
-        if(!gripped || racking || suppressor_held || cover_held || frame.magazine_in_hand || launcher_out.hand) support_pending=false;
+        if(!gripped || racking || suppressor_held || cover_held || frame.magazine_in_hand || launcher_out.hand || launcher_out.barrel) support_pending=false;
         bool spas=frame.profile.spas_grasp.enabled;
         bool shell=spas || (frame.magazine_in_hand && frame.profile.loader==Loader::Tube);
         frame.left_shape=frame.magazine_in_hand || suppressor_held ? (shell ? HandShape::Shell:
@@ -481,19 +481,25 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         frame.launcher=launcher;frame.launcher_ready=LauncherReady(launcher);frame.launcher_hand=launcher_out.hand;
         frame.launcher_shell=launcher_out.shell;frame.launcher_sounds=launcher_out.sounds;
         if(launcher_out.hand) {frame.left_shape=launcher_out.shape;frame.left_hand=launcher_out.hand_pose;frame.magazine_guided|=launcher_out.guided;}
+        frame.launcher_support=launcher_out.barrel;
+        if(launcher_out.barrel) {
+            frame.support_shift={0,0,launcher_out.barrel_shift};
+            if(!frame.profile.native_support) frame.left_hand={frame.profile.support_grasp.valid ? Multiply(frame.aim.rotation,frame.profile.support_grasp.rotation):tracking.hands[0].grip.rotation,
+                Attach(frame.aim,{{},frame.profile.support_palm+frame.support_shift,true}).position,true};
+        }
         if(frame.profile.underbarrel && frame.manual && ammo.launcher>=0) ammo.launcher=frame.launcher_ready ? 1:0;
         // A closed left hand that braces, holds or works nothing punches.
         static PunchDetector punches;static Strike punch;static uint32_t punch_count=0; // kept across weapon changes
         const auto& fist=tracking.hands[0];
         bool free_fist=tracking.active && tracking.focused && fist.squeeze>.65f && frame.left_shape==HandShape::Relaxed &&
-            !frame.magazine_guided;
+            !frame.magazine_guided && !frame.launcher_support;
         if(punches.Update(fist.grip,fist.aim,free_fist,dt,punch)) punch_count++;
         if(MissedStrike miss;punches.Missed(miss))
             LOGR("VR punch missed: closed fist at %.1f m/s, at best %.0f degrees off its aim",miss.speed,miss.degrees);
         // The held gun strikes while no hand works its action, ammunition, cover or suppressor.
         static GunStrikeDetector gun_strikes;static Strike gun_strike;static uint32_t gun_strike_count=0;
         bool armed=frame.profile.strikes && tracking.active && tracking.focused && !racking && !cover_held &&
-            !suppressor_held && !frame.magazine_in_hand && !frame.magazine_guided && !launcher_out.hand;
+            !suppressor_held && !frame.magazine_in_hand && !frame.magazine_guided && !launcher_out.hand && !launcher_out.barrel;
         if(gun_strikes.Update(frame.aim,frame.profile.rear_palm+frame.profile.strike_from_palm,frame.profile.strike_face,
                 tracking.head,armed,dt,gun_strike)) gun_strike_count++;
         if(MissedStrike miss;gun_strikes.Missed(miss))
@@ -863,7 +869,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         hands.closed=grip && left.grip.valid;hands.grab=grab && left.grip.valid && tracking.head.valid;
         hands.free=!frame.two_handed && !racking && !cover_held && frame.phase!=ReloadPhase::FreshMagazine && frame.phase!=ReloadPhase::Seating;
         hands.braced=frame.two_handed;hands.apart=(left.grip.position-right.grip.position).Length()-support_span;
-        hands.support_palm=profile.support_palm;hands.dt=dt;
+        hands.support_palm=profile.support_palm;hands.support_along=support_along;hands.dt=dt;
         launcher_out=UpdateLauncher(profile.launcher,launcher,hands);
         if(launcher_out.took) grab=false;
         if(launcher_out.let_go) frame.two_handed=false;

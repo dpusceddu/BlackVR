@@ -275,12 +275,14 @@ void VrRig(bool begin) {
     bool uzi_bolt_hand=gun.profile.support_grasp.valid && gun.slide_grabbed && !gun.two_handed;
     // And the hand lifting or shutting a feed cover, carried on its edge.
     bool cover_hand=gun.cover_held;
-    // And the hand holding the BNS launcher's shell, or its barrel while shutting it.
+    // And the hand holding the BNS launcher's shell. One holding its open barrel is drawn as the bracing hand is,
+    // carried by the barrel (support_shift).
     bool launcher_hand=gun.launcher_hand;
+    bool supporting=gun.two_handed || gun.launcher_support;
     // An empty hand follows the controller with relaxed fingers, rather than
     // carrying the native animation's fore-end grasp away from the weapon.
-    bool free_hand=!gun.two_handed && gun.left_shape==vr::HandShape::Relaxed;
-    bool posed_left=tracked_hand || magazine_hand || loader_hand || suppressor_hand || barrel_hand || p90_hand || sniper_hand || uzi_bolt_hand || cover_hand || launcher_hand || free_hand || (gun.two_handed && !gun.profile.native_support && !spas_hand);
+    bool free_hand=!supporting && gun.left_shape==vr::HandShape::Relaxed;
+    bool posed_left=tracked_hand || magazine_hand || loader_hand || suppressor_hand || barrel_hand || p90_hand || sniper_hand || uzi_bolt_hand || cover_hand || launcher_hand || free_hand || (supporting && !gun.profile.native_support && !spas_hand);
     static vr::Pose last_left;
     if(tracking.hands[0].grip.valid) last_left=tracking.hands[0].grip;
     else if(last_left.valid) tracking.hands[0].grip=last_left;
@@ -502,7 +504,7 @@ void VrRig(bool begin) {
             if(model_pose(vr::Attach(gun.aim,{{},gun.profile.rear_palm,true}),target))
                 vr::Position(desired_w,vr::Position(target)+(vr::Position(old_w)-vr::Position(bone(knuckle[1])))*.5f);
         }
-        bool native_support=!hand && gun.two_handed && gun.profile.registered && gun.profile.native_support && !spas_hand;
+        bool native_support=!hand && supporting && gun.profile.registered && gun.profile.native_support && !spas_hand;
         if(native_support) {
             // The native support hand stays on its palm on the gun, carried along by a pump, whatever
             // the animation does with the arm.

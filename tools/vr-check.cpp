@@ -1182,7 +1182,8 @@ static void CheckLauncherReload() {
     Require(pushed.launcher.opened && pushed.launcher.open==1 && !pushed.two_handed && (sounds&vr::LauncherOpen) &&
         pushed.launcher.shell==vr::LauncherShell::None && pushed.launcher_shell.valid,
         "pushed most of the way, it opens, the hand stops bracing the gun and the fired case falls out");
-    Require(pushed.launcher.rail.held && pushed.launcher_hand && pushed.left_shape==vr::HandShape::Slide,"the hand keeps hold of the open barrel");
+    Require(pushed.launcher.rail.held && pushed.launcher_support && !pushed.launcher_hand && std::fabs(pushed.support_shift.z-launcher.shift.z)<.002f,
+        "the hand keeps hold of the open barrel, drawn as the bracing hand where the barrel carried it");
     {
         auto at=palm+vr::Vec3{0,0,-.22f};
         left.grip=on_gun(at+vr::Vec3{0,0,.04f});auto back=tick();
@@ -1191,8 +1192,12 @@ static void CheckLauncherReload() {
             "drawn back a little, the held barrel follows the hand");
         left.grip=on_gun(at);auto again=tick();
         Require(again.launcher.open==1,"pushed forward again, it is open");
+        left.grip=on_gun(at+vr::Vec3{.15f,.05f,-.20f});auto far=tick();
+        Require(far.launcher.rail.held && far.launcher_support && far.launcher.open==1,
+            "pushed 20 cm further and 15 cm aside, the hand still holds the open barrel");
+        left.grip=on_gun(at);tick();
         left.squeeze=0;auto released=tick();
-        Require(released.launcher.opened && released.launcher.open==1 && !released.launcher_hand,"let go, the barrel stays open");
+        Require(released.launcher.opened && released.launcher.open==1 && !released.launcher_support,"let go, the barrel stays open");
         left.squeeze=1;
     }
     Require(!pushed.launcher_ready && ammo.launcher==0,"open, it can't fire");
@@ -1234,7 +1239,7 @@ static void CheckLauncherReload() {
     left.squeeze=0;tick();
     left.grip=on_gun(palm+launcher.shift);tick();left.squeeze=1;
     auto closing=tick();
-    Require(closing.launcher.rail.held && closing.launcher_hand && closing.launcher.open==1,"gripping the open barrel takes hold of it");
+    Require(closing.launcher.rail.held && closing.launcher_support && closing.launcher.open==1,"gripping the open barrel takes hold of it");
     sounds=0;
     for(float m=.02f;m<=.12f;m+=.02f) {left.grip=on_gun(palm+launcher.shift+vr::Vec3{0,0,m});closing=tick();sounds|=closing.launcher_sounds;}
     Require(!closing.launcher.opened && closing.launcher.open==0 && closing.launcher_ready && ammo.launcher==1 && (sounds&vr::LauncherClose),

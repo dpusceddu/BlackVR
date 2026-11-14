@@ -171,7 +171,8 @@ struct WeaponFrame {
     Strike punch,gun_strike;uint32_t punches=0,gun_strikes=0;
     // The underbarrel launcher: its state, whether it can fire, the left hand holding its shell or barrel, a shell out
     // of the gun (held or falling) in tracking space, and its LauncherSound steps taken on this update.
-    LauncherState launcher;bool launcher_ready=false,launcher_hand=false;Pose launcher_shell;uint8_t launcher_sounds=0;
+    // launcher_support: the left hand holds the launcher's open barrel, drawn as the bracing hand at support_shift.
+    LauncherState launcher;bool launcher_ready=false,launcher_hand=false,launcher_support=false;Pose launcher_shell;uint8_t launcher_sounds=0;
 };
 inline Pose DrawnAim(const WeaponFrame& weapon) {return Attach(weapon.aim,weapon.kick);}
 // Called only by the game thread. Ammunition changes are committed to the guest in the same tick.
