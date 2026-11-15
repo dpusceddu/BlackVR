@@ -206,9 +206,10 @@ WeaponProfile Profile(const std::string& name) {
         // The G36's sides are stepped: the step's own faces, inside its outline, do not count as its front or back.
         {{"ASR","AS5",""},{.0356f,.0381f,-.0643f},{{.432f,1.529f,1.694f},{.764f,1.364f,2.247f},{.478f,1.809f,1.843f},{.178f,1.377f,1.667f}},
          {{0,-.707f,.707f},{-.753f,-.170f,.636f},{-.766f,.643f,.008f}}},
-        // Only 7.6 cm of the M16's magazine shows under its well: the little finger closes into the fist under it.
-        {{"M16","M45","BNS"},{.0413f,.0677f,-.0601f},{{.708f,1.644f,1.661f},{1.165f,1.311f,2.210f},{.366f,.998f,1.574f},{.95f,2.40f,3.15f}},
-         {{0,-.839f,.545f},{-.266f,-.045f,.963f},{-.457f,-.882f,.110f}}},
+        // Only 7.6 cm of the M16's magazine shows under its well, so its hand rides up to 0.5 cm under the well, where
+        // three fingers hold the magazine and the little finger hooks under its base.
+        {{"M16","M45","BNS"},{.0364f,.0514f,-.0662f},{{.253f,1.405f,1.625f},{.466f,1.745f,1.746f},{.600f,1.807f,1.830f},{1.520f,1.576f,2.641f}},
+         {{0,-.729f,.684f},{-.640f,.184f,.746f},{-.591f,-.805f,.050f}}},
         {{"SMG","SM5",""},{.0286f,.0467f,-.0647f},{{1.238f,2.029f,3.105f},{1.559f,2.159f,3.146f},{1.570f,2.366f,3.048f},{1.570f,2.852f,2.990f}},
          {{-.200f,-.891f,.407f},{-.623f,.188f,.760f},{-.964f,.262f,-.042f}}},
         {{"SM3","MC5",""},{.0290f,.0509f,-.0620f},{{1.220f,1.999f,3.092f},{1.537f,2.135f,3.133f},{1.570f,2.314f,3.050f},{1.570f,2.315f,2.585f}},
