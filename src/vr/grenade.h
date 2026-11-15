@@ -4,9 +4,9 @@
 
 namespace vr {
 // Hand grenades are kept on the right of the chest, across from the suppressor, where one is drawn while any are
-// left. A fresh grip of the free left hand there takes it: the game's own grenade, carried in the fist with its fuse
-// not running. Let go, it is thrown at the speed the fist was moving, and goes off 2 s later, as one the game throws
-// does; let go back on the chest, it goes back there.
+// left. A fresh grip of the free left hand there takes it into the fist. Let go, it is thrown at the speed the fist
+// was moving and goes off 2 s later, as one the game throws does; let go back on the chest, it goes back there.
+// Until it is thrown it is only drawn: the game's grenade is spawned as the hand lets go.
 struct HandGrenade {
     bool held=false;              // the left hand holds one, at `pose`
     bool taken=false;             // set on the update a grenade is taken from the chest
