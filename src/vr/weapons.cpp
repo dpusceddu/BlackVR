@@ -509,6 +509,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         frame.grenade.held=grenade_held;
         if(grenade_held) frame.left_shape=HandShape::Magazine;
         if(grenade_held || frame.grenade.thrown) frame.grenade.pose=GrenadeInHand(frame.left_hand);
+        if(tracking.head.valid) frame.grenade.chest=GrenadeOnChest(tracking.head,body_yaw);
         if(launcher_out.barrel) {
             frame.support_shift={0,0,launcher_out.barrel_shift};
             if(!frame.profile.native_support) frame.left_hand={frame.profile.support_grasp.valid ? Multiply(frame.aim.rotation,frame.profile.support_grasp.rotation):tracking.hands[0].grip.rotation,
@@ -799,7 +800,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         bool hand_free=!supported && !racking && !suppressor_held && !cover_held &&
             frame.phase!=ReloadPhase::FreshMagazine && frame.phase!=ReloadPhase::Seating;
         Vec3 fist=GrenadeInHand(left.grip).position;
-        float to_chest=tracking.head.valid && left.grip.valid ? (fist-GrenadeOnChest(tracking.head,body_yaw)).Length():1e9f;
+        float to_chest=tracking.head.valid && left.grip.valid ? (fist-GrenadeOnChest(tracking.head,body_yaw).position).Length():1e9f;
         // A gun held against the chest is worked instead where the hand is nearer its support palm, magazine or action.
         Vec3 wrist=Rotate(Conjugate(frame.aim.rotation),left.grip.position-frame.aim.position);
         float to_support=frame.profile.support ? (wrist-frame.profile.support_palm).Length():1e9f;

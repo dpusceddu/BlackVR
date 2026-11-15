@@ -1300,18 +1300,22 @@ X86_FUNC(sub_001E8830) {
 // sub_001CE6C0 (eax the grenade, ecx the matrix), and its velocity at +0xF0. Its update (sub_001E4A30, ecx the
 // grenade, the step in seconds) moves it under gravity (sub_001E4840) and counts its age at +0x110: it goes off
 // at 2 s (sub_001E3680).
-// In VR a fresh grip of the left hand on the right of the chest spawns one there (vr/grenade.h), spending one of
-// the count as the THROW event does, and while it is held its update is skipped and its matrix put on the fist each
-// tick: it doesn't fall and its fuse doesn't run. Let go, it gets the fist's velocity and an age of 0, so it goes off
-// 2 s later; put back on the chest, it is taken out of the world (the in-use byte and sub_001BEB40, as going off
-// does) and the count given back. The game's own button still throws one from the camera.
+// In VR one waits on the right of the chest while any are left (vr/grenade.h): a grenade of the game's own,
+// spawned there without spending one, whose update is skipped and whose matrix is put on the chest each tick, so it
+// neither falls nor ages. A fresh grip of the left hand there takes it into the hand, spending one of the count as
+// the THROW event does, and the next appears on the chest if there are more; held, it is carried on the fist the
+// same way. Let go, it gets the fist's velocity and an age of 0, so it goes off 2 s later; put back, it waits on the
+// chest again, or is taken out of the world (the in-use byte and sub_001BEB40, as going off does) if one already
+// waits there, and the count is given back. The one on the chest is taken out of the world outside immersive play,
+// so a film or the flat screen doesn't show it hanging there. The game's own button still throws one from the
+// camera.
 constexpr uint32_t kGrenadeManager=0x2D1998,kGrenadeSlots=0x3700,kGrenadeSize=0x120,kGrenadeAge=0x110,kGrenadeCount=0x286;
-static uint32_t held_grenade=0;
-static bool HeldGrenadeLive() {
+static uint32_t held_grenade=0,chest_grenade=0;
+static bool GrenadeLive(uint32_t grenade) {
     uint32_t manager=R32(kGrenadeManager);
-    if(!held_grenade || !manager || held_grenade<manager) return false;
-    uint32_t index=(held_grenade-manager)/kGrenadeSize;
-    return index<32 && held_grenade==manager+index*kGrenadeSize && G<uint8_t>(manager+kGrenadeSlots+index);
+    if(!grenade || !manager || grenade<manager) return false;
+    uint32_t index=(grenade-manager)/kGrenadeSize;
+    return index<32 && grenade==manager+index*kGrenadeSize && G<uint8_t>(manager+kGrenadeSlots+index);
 }
 // The grenade's world matrix and velocity for the guest, 16-byte aligned as it copies them with movaps.
 static uint32_t GrenadeBlock(const vr::Matrix& world,vr::Vec3 velocity) {
@@ -1324,42 +1328,52 @@ static void PlaceGrenade(X86Context& ctx,uint32_t grenade,const vr::Matrix& worl
     auto saved=ctx;ctx.eax=grenade;ctx.ecx=GrenadeBlock(world,{});
     CallGuest(ctx,0x1CE6C0,{});ctx=saved;
 }
+// A still grenade at `world`, the count untouched; 0 when all 32 are in use.
+static uint32_t SpawnGrenade(X86Context& ctx,uint32_t player,const vr::Matrix& world) {
+    uint32_t manager=R32(kGrenadeManager);
+    int free=-1;
+    for(int i=0;manager && i<32 && free<0;i++) if(!G<uint8_t>(manager+kGrenadeSlots+i)) free=i;
+    if(free<0) {LOGR("VR grenade: none drawn, all 32 of the game's grenades are in use");return 0;}
+    // The owner's kind, as sub_001E32A0 passes it: 3 for the player (player state 2).
+    uint32_t kind=R32(player+0xC4)==2 ? 3:R32(player+0x39C) ? 0:1;
+    uint32_t block=GrenadeBlock(world,{});
+    auto saved=ctx;ctx.edi=manager;CallGuest(ctx,0x1DD000,{block,block+0x40,kind,0});ctx=saved;
+    return G<uint8_t>(manager+kGrenadeSlots+free) ? manager+free*kGrenadeSize:0;
+}
+static void RemoveGrenade(X86Context& ctx,uint32_t grenade) {
+    uint32_t manager=R32(kGrenadeManager);
+    G<uint8_t>(manager+kGrenadeSlots+(grenade-manager)/kGrenadeSize)=0;
+    auto saved=ctx;ctx.edi=R32(kWorld);ctx.edx=grenade;CallGuest(ctx,0x1BEB40,{});ctx=saved;
+}
 X86_EXTERN_FUNC(__imp__sub_001E4A30);
 X86_FUNC(sub_001E4A30) {
-    if(held_grenade && ctx.ecx==held_grenade) {Return(ctx,ctx.eax,1);return;} // held: neither moved nor ageing
+    // Held or on the chest: neither moved nor ageing.
+    if(ctx.ecx && (ctx.ecx==held_grenade || ctx.ecx==chest_grenade)) {Return(ctx,ctx.eax,1);return;}
     __imp__sub_001E4A30(ctx,base);
 }
 // `level`: a level is running; `playing`: immersive play, where one can be taken. A pause keeps the one in the hand.
 static void HandGrenades(X86Context& ctx,uint32_t player,const vr::HandGrenade& hand,bool level,bool playing) {
-    if(held_grenade && (!level || !HeldGrenadeLive())) {
+    // A level that ends clears the manager itself.
+    if(held_grenade && (!level || !GrenadeLive(held_grenade))) {
         LOGR("VR grenade: the one in the hand is gone (%s)",level ? "no longer in use":"the level ended");
         held_grenade=0;
     }
-    uint32_t manager=R32(kGrenadeManager);
+    if(chest_grenade && (!level || !GrenadeLive(chest_grenade))) chest_grenade=0;
+    auto& count=G<uint16_t>(player+kGrenadeCount);
     vr::Matrix world;
-    if(hand.taken && playing && manager && !held_grenade && G<uint16_t>(player+kGrenadeCount) && VrPose(player,hand.pose,world)) {
-        int free=-1;
-        for(int i=0;i<32 && free<0;i++) if(!G<uint8_t>(manager+kGrenadeSlots+i)) free=i;
-        if(free>=0) {
-            // The owner's kind, as sub_001E32A0 passes it: 3 for the player (player state 2).
-            uint32_t kind=R32(player+0xC4)==2 ? 3:R32(player+0x39C) ? 0:1;
-            uint32_t block=GrenadeBlock(world,{});
-            auto saved=ctx;ctx.edi=manager;CallGuest(ctx,0x1DD000,{block,block+0x40,kind,0});ctx=saved;
-            if(G<uint8_t>(manager+kGrenadeSlots+free)) {
-                held_grenade=manager+free*kGrenadeSize;G<uint16_t>(player+kGrenadeCount)--;
-                LOGR("VR grenade: taken from the chest (%u left)",G<uint16_t>(player+kGrenadeCount));
-            }
-        } else LOGR("VR grenade: none taken, all 32 of the game's grenades are in use");
+    if(hand.taken && playing && !held_grenade && count) {
+        if(chest_grenade) {held_grenade=chest_grenade;chest_grenade=0;}
+        else if(VrPose(player,hand.pose,world)) held_grenade=SpawnGrenade(ctx,player,world);
+        if(held_grenade) {count--;LOGR("VR grenade: taken from the chest (%u left)",count);}
     }
-    if(!held_grenade) return;
-    if(hand.held && VrPose(player,hand.pose,world)) PlaceGrenade(ctx,held_grenade,world);
-    if(hand.put_back) {
-        auto saved=ctx;
-        G<uint8_t>(manager+kGrenadeSlots+(held_grenade-manager)/kGrenadeSize)=0;
-        ctx.edi=R32(kWorld);ctx.edx=held_grenade;CallGuest(ctx,0x1BEB40,{});ctx=saved;
-        G<uint16_t>(player+kGrenadeCount)++;held_grenade=0;
-        LOGR("VR grenade: put back on the chest (%u left)",G<uint16_t>(player+kGrenadeCount));
-    } else if(hand.thrown) {
+    if(held_grenade && hand.held && VrPose(player,hand.pose,world)) PlaceGrenade(ctx,held_grenade,world);
+    if(held_grenade && hand.put_back) {
+        count++;
+        if(!chest_grenade && playing) chest_grenade=held_grenade;
+        else RemoveGrenade(ctx,held_grenade);
+        held_grenade=0;
+        LOGR("VR grenade: put back on the chest (%u left)",count);
+    } else if(held_grenade && hand.thrown) {
         vr::Matrix ahead;vr::Pose moved=hand.pose;moved.position=moved.position+hand.velocity;
         vr::Vec3 velocity;
         if(VrPose(player,hand.pose,world) && VrPose(player,moved,ahead)) {
@@ -1374,6 +1388,11 @@ static void HandGrenades(X86Context& ctx,uint32_t player,const vr::HandGrenade& 
              hand.velocity.x,hand.velocity.y,hand.velocity.z,velocity.x,velocity.y,velocity.z);
         held_grenade=0;
     }
+    // One waits on the chest while any are left.
+    bool show=level && playing && count && hand.chest.valid && VrPose(player,hand.chest,world);
+    if(show && !chest_grenade) chest_grenade=SpawnGrenade(ctx,player,world);
+    if(show && chest_grenade) PlaceGrenade(ctx,chest_grenade,world);
+    if(!show && chest_grenade && level) {RemoveGrenade(ctx,chest_grenade);chest_grenade=0;}
 }
 
 // The game fits and takes off a suppressor in its first-person animation events (sub_001E8830:

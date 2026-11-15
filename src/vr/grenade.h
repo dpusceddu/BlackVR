@@ -3,27 +3,28 @@
 #include <array>
 
 namespace vr {
-// Hand grenades are kept on the right of the chest, across from the suppressor. A fresh grip of the free left hand
-// there takes one: the game's own grenade is put in the fist and carried there, its fuse not running. Let go, it is
-// thrown at the speed the fist was moving, and goes off 2 s later, as one the game throws does; let go back on the
-// chest, it goes back there.
+// Hand grenades are kept on the right of the chest, across from the suppressor, where one is drawn while any are
+// left. A fresh grip of the free left hand there takes it: the game's own grenade, carried in the fist with its fuse
+// not running. Let go, it is thrown at the speed the fist was moving, and goes off 2 s later, as one the game throws
+// does; let go back on the chest, it goes back there.
 struct HandGrenade {
     bool held=false;              // the left hand holds one, at `pose`
     bool taken=false;             // set on the update a grenade is taken from the chest
     bool thrown=false;            // set on the update it is let go: thrown at `velocity`, from `pose`
     bool put_back=false;          // or put back on the chest
     Pose pose;                    // the grenade's centre, turned with the hand
+    Pose chest;                   // where the one waiting on the chest is drawn; invalid without the head
     Vec3 velocity;                // tracking space, metres a second
 };
 // The grenade's centre in the fist, where a suppressor is held: 8 cm ahead of the wrist.
 constexpr Vec3 kGrenadeFist=kSuppressorFist;
 inline Pose GrenadeInHand(const Pose& hand) {return Attach(hand,{{},kGrenadeFist,true});}
-// Where a grenade is taken from: the suppressor's place on the chest mirrored to the right, at the suppressor's
-// middle height, 10 cm below the neck and 19 cm ahead of it.
-inline Vec3 GrenadeOnChest(const Pose& head,float body_yaw) {
+// Where a grenade waits and is taken from: the suppressor's place on the chest mirrored to the right, at the
+// suppressor's middle height, 10 cm below the neck and 19 cm ahead of it, turned with the body.
+inline Pose GrenadeOnChest(const Pose& head,float body_yaw) {
     Quat facing{0,std::sin(body_yaw*.5f),0,std::cos(body_yaw*.5f)};
     Vec3 neck=head.position+Rotate(head.rotation,{0,-.10f,.09f});
-    return neck+Rotate(facing,{.12f,-.30f+kSuppressorLength*.5f,-.19f});
+    return {facing,neck+Rotate(facing,{.12f,-.30f+kSuppressorLength*.5f,-.19f}),head.valid};
 }
 // A throw is faster in the game than the hand: the room and the arm's reach cut a real throw short. 1.5 times
 // takes a firm 10 m/s overhand throw to 15 m/s.
