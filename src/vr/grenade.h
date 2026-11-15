@@ -19,12 +19,15 @@ struct HandGrenade {
 // The grenade's centre in the fist, where a suppressor is held: 8 cm ahead of the wrist.
 constexpr Vec3 kGrenadeFist=kSuppressorFist;
 inline Pose GrenadeInHand(const Pose& hand) {return Attach(hand,{{},kGrenadeFist,true});}
-// Where a grenade waits: the suppressor's place on the chest mirrored to the right, at the suppressor's middle
-// height, 10 cm below the neck, 12 cm right of it and 19 cm ahead of it, turned with the body.
+// Where a grenade waits: across from the suppressor, 12 cm right of the neck and at the suppressor's middle height,
+// but against the vest, turned with the body. The neck is 9 cm behind the eyes and the vest's front 4 cm behind them
+// (kEyesAheadOfChest), so 8 cm ahead of the neck puts the grenade's centre 3 cm out from the vest. At the
+// suppressor's 19 cm it floated 14 cm out, where the right arm, across the chest to the gun, went through it.
+constexpr float kGrenadeAheadOfNeck=.08f;
 inline Pose GrenadeOnChest(const Pose& head,float body_yaw) {
     Quat facing{0,std::sin(body_yaw*.5f),0,std::cos(body_yaw*.5f)};
     Vec3 neck=head.position+Rotate(head.rotation,{0,-.10f,.09f});
-    return {facing,neck+Rotate(facing,{.12f,-.30f+kSuppressorLength*.5f,-.19f}),head.valid};
+    return {facing,neck+Rotate(facing,{.12f,-.30f+kSuppressorLength*.5f,-kGrenadeAheadOfNeck}),head.valid};
 }
 // Hand grenades are a third of the size of the game's, on the chest, in the hand and thrown: at the game's size the one
 // on the chest stood far too big in the headset.
