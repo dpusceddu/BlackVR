@@ -240,6 +240,11 @@ WeaponProfile Profile(const std::string& name) {
         // in 5 mm bands of height, each band's convex section. The hand's axis runs along the gun, 11 degrees down.
         {{"GK1","GK5",""},{-.0985f,.0139f,.0044f,.9950f},{-.0354f,-.0408f,.0831f},{{.3395f,1.1890f,1.7193f},{.6715f,1.3210f,2.0717f},{.4632f,1.3417f,2.1390f},{1.2286f,1.4678f,2.4060f}},
          {{-.9128f,-.4082f,-.0113f},{-.9465f,-.3210f,.0338f},{-.9689f,-.1928f,.1550f}}},
+        // The PS5 (the M9's model) the same way, its grip's sparse faces filled along the grip's lean: each band below the
+        // trigger guard takes the grip's vertices within 2 cm of its height, slid along the front strap's slope. Its short
+        // grip leaves the little finger under it.
+        {{"PS5","",""},{-.0450f,.0006f,.0118f,.9989f},{-.0325f,-.0494f,.0739f},{{.4703f,1.0165f,2.1198f},{.6545f,1.2059f,2.4506f},{1.3079f,1.7620f,3.0473f},{1.3016f,2.1473f,3.0561f}},
+         {{-.9103f,-.4139f,-.0014f},{-.9464f,-.3224f,.0184f},{-.9954f,-.0891f,.0337f}}},
     };
     for(const auto& support:supports) if(code==support.code[0] || code==support.code[1] || code==support.code[2]) {
         auto& fit=p.support_fit;fit.valid=true;fit.rotation=support.rotation;fit.palm=support.palm;fit.fingers.valid=true;
