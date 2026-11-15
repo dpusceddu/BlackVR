@@ -1309,6 +1309,10 @@ X86_FUNC(sub_001E8830) {
 // count then, as the THROW event does; a grenade let go back on the chest was never spent. The game's own button
 // still throws one from the camera.
 constexpr uint32_t kGrenadeManager=0x2D1998,kGrenadeSlots=0x3700,kGrenadeMesh=0x3730,kGrenadeCount=0x286;
+// `world`'s rotation rows scaled by `scale`, leaving its position.
+static void ScaleRotation(vr::Matrix& world,float scale) {
+    for(int row=0;row<3;row++) for(int column=0;column<3;column++) world.m[row*4+column]*=scale;
+}
 // The grenade's world matrix and velocity for the guest, 16-byte aligned as it copies them with movaps.
 static uint32_t GrenadeBlock(const vr::Matrix& world,vr::Vec3 velocity) {
     static const uint32_t block=mem::AllocSystem(0x50,16);
@@ -1339,6 +1343,9 @@ static void HandGrenades(X86Context& ctx,uint32_t player,const vr::HandGrenade& 
         LOGR("VR grenade: let go, but none thrown (%s)",count ? "not in play":"none left");return;
     }
     vr::Vec3 velocity=vr::Position(ahead)-vr::Position(world);
+    // Thrown at the size it was drawn in the hand. The grenade keeps the matrix it is spawned with: its physics
+    // (sub_001E4840) turns it by the spin and moves only its position.
+    ScaleRotation(world,vr::kGrenadeScale);
     if(!SpawnGrenade(ctx,player,world,velocity)) return;
     count--;
     // The throw's sound, as the THROW event plays it after the spawn (sub_00150230 on the sound bank's owner).
@@ -1353,7 +1360,7 @@ static void HandGrenades(X86Context& ctx,uint32_t player,const vr::HandGrenade& 
 static void DrawGrenade(X86Context& ctx,uint32_t player,uint32_t mesh,uint32_t matrix,const vr::Pose& pose,float scale=1) {
     vr::Matrix world;
     if(!VrPose(player,pose,world)) return;
-    for(int row=0;row<3;row++) for(int column=0;column<3;column++) world.m[row*4+column]*=scale;
+    ScaleRotation(world,scale);
     uint32_t parts=R32(mesh+0x1C),pairs=R32(mesh+0x20),materials=R32(mesh+0x38),data=R32(mesh+0x40),queues=R32(0x2D67F4);
     uint32_t count=R32(mesh+0x24);
     if(!parts || !pairs || !queues || count>64) return;
@@ -1373,8 +1380,8 @@ static void VrDrawGrenades(X86Context& ctx,uint32_t player) {
     if(!mesh || !world || player!=world+kWorldPlayer) return;
     auto gun=vr::ReadWeapon();
     uint32_t count=G<uint16_t>(player+kGrenadeCount),held=gun.grenade.held && count ? 1:0;
-    if(held) DrawGrenade(ctx,player,mesh,hand_matrix,gun.grenade.pose);
-    if(count>held && gun.grenade.chest.valid) DrawGrenade(ctx,player,mesh,chest_matrix,gun.grenade.chest,vr::kChestGrenadeScale);
+    if(held) DrawGrenade(ctx,player,mesh,hand_matrix,gun.grenade.pose,vr::kGrenadeScale);
+    if(count>held && gun.grenade.chest.valid) DrawGrenade(ctx,player,mesh,chest_matrix,gun.grenade.chest,vr::kGrenadeScale);
 }
 
 // The game fits and takes off a suppressor in its first-person animation events (sub_001E8830:
