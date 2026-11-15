@@ -19,22 +19,23 @@ struct HandGrenade {
 // The grenade's centre in the fist, where a suppressor is held: 8 cm ahead of the wrist.
 constexpr Vec3 kGrenadeFist=kSuppressorFist;
 inline Pose GrenadeInHand(const Pose& hand) {return Attach(hand,{{},kGrenadeFist,true});}
-// Where a grenade waits: across from the suppressor, 12 cm right of the neck and at the suppressor's middle height,
-// but against the vest, turned with the body. The neck is 9 cm behind the eyes and the vest's front 4 cm behind them
-// (kEyesAheadOfChest), so 8 cm ahead of the neck puts the grenade's centre 3 cm out from the vest. At the
-// suppressor's 19 cm it floated 14 cm out, where the right arm, across the chest to the gun, went through it.
-constexpr float kGrenadeAheadOfNeck=.08f;
+// Where a grenade waits: on the right pectoral, against the vest, at the suppressor's middle height, turned with the
+// body. 12 cm right of the neck, across from the suppressor, it sat by the armpit in the headset; 8 cm is over the
+// pectoral. The neck is 9 cm behind the eyes and the vest's front 4 cm behind them (kEyesAheadOfChest), so 8 cm ahead
+// of the neck puts the grenade's centre 3 cm out from the vest. At the suppressor's 19 cm it floated 14 cm out, where
+// the right arm, across the chest to the gun, went through it.
+constexpr float kGrenadeAheadOfNeck=.08f,kGrenadeRightOfNeck=.08f;
 inline Pose GrenadeOnChest(const Pose& head,float body_yaw) {
     Quat facing{0,std::sin(body_yaw*.5f),0,std::cos(body_yaw*.5f)};
     Vec3 neck=head.position+Rotate(head.rotation,{0,-.10f,.09f});
-    return {facing,neck+Rotate(facing,{.12f,-.30f+kSuppressorLength*.5f,-kGrenadeAheadOfNeck}),head.valid};
+    return {facing,neck+Rotate(facing,{kGrenadeRightOfNeck,-.30f+kSuppressorLength*.5f,-kGrenadeAheadOfNeck}),head.valid};
 }
 // Hand grenades are half the size of the game's, on the chest, in the hand and thrown: in the headset the game's size
 // stood far too big on the chest, and a third was a little too small.
 constexpr float kGrenadeScale=.5f;
 // How far a fist is from where a grip takes one: within kChestReach of the drawn grenade or of the 7 cm from it
 // towards the middle of the chest. A left hand reaching across closes short of it, and in the headset grips a little
-// left of the grenade missed. The suppressor's reach, on the left, ends at the middle of the chest, and this one 7 cm
+// left of the grenade missed. The suppressor's reach, on the left, ends at the middle of the chest, and this one 11 cm
 // past it; the suppressor, checked first, takes a grip where they overlap.
 constexpr float kGrenadeReachInwards=.07f;
 inline float GrenadeChestDistance(const Pose& chest,Vec3 fist) {
