@@ -255,6 +255,9 @@ WeaponProfile Profile(const std::string& name) {
         // grip, through its front towards the trigger, in the headset.
         p.feed.open.valid=p.feed.seated.valid=true;
         p.feed_axis={0,.9272f,-.3746f};
+        // The path starts where the magazine's top meets the grip's base, 8.8 cm from the seat as on the M9: at the
+        // rig seats' 5 cm the magazine had to be pushed into the grip by hand before it was caught.
+        p.feed_travel=.088f;
     }
     if(p.rig_seat) {SeatSocket(p.feed,p.magazine+p.breech_shift,p.feed_axis,p.feed_travel);p.rail={p.mechanism,{0,0,1}};}
     else if(p.socketed) {p.magazine=SocketEntry(p.feed);p.mechanism=p.rail.rest;}
