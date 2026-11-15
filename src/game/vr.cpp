@@ -470,9 +470,10 @@ void VrRig(bool begin) {
             finger_mesh=full_finger_rig || uzi_fingers ? mesh:0;finger_instance=instance;finger_weapon=gun.generation;
             finger_shape=vr::HandShape::Support;
         }
-        // The Uzi's sparse rig also supplies a relaxed empty hand and its bolt
-        // grasp. Its native fingers still handle loading.
-        fingers_ready=finger_mesh==mesh && (full_finger_rig || uzi_support || uzi_bolt_hand || free_hand);
+        // The Uzi's sparse rig also supplies a relaxed empty hand, its bolt grasp and
+        // its fitted grasp on a magazine in the hand. Its native fingers still load otherwise.
+        bool fitted_magazine=gun.magazine_in_hand && gun.profile.magazine_grasp.valid;
+        fingers_ready=finger_mesh==mesh && (full_finger_rig || uzi_support || uzi_bolt_hand || free_hand || fitted_magazine);
         // A free hand closes into a fist with its grip, once it has opened from what it last held.
         if(gun.left_shape!=vr::HandShape::Relaxed) finger_shape=gun.left_shape;
         else if(finger_shape==vr::HandShape::Fist || gun.hand_closure<.1f) finger_shape=vr::HandShape::Fist;
