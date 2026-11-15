@@ -151,7 +151,6 @@ WeaponProfile Profile(const std::string& name) {
         p.feed_axis={0,-.5f,-.8660254f};p.feed_travel=.08f;p.feed.capture_radius=.06f;
         p.p90_grasp.enabled=true;p.item_from_hand=p.p90_grasp.magazine_from_hand;
         p.mechanism={0,.0749f,-.0516f};
-        p.feed.open.valid=p.feed.seated.valid=true;
     }
     if(code=="MP1") {
         // Grasp the exposed curved body 5.5 cm below and 3.5 cm ahead of its rig
@@ -178,9 +177,6 @@ WeaponProfile Profile(const std::string& name) {
         // The box is caught well short of its seat and wide of it, tilted up to 60 degrees and turned up to 90, as
         // it is brought up from under the gun where the left hand cannot see it; the path lines it up.
         p.feed.capture_before=.07f;p.feed.capture_radius=.07f;p.feed.overshoot=.06f;p.feed.capture_cos=.5f;p.feed.key_cos=0;
-        // The rig's seat fills in only the path's positions. Left unmarked, a caught box's pose was invalid, and the
-        // native rig drew it seated while the hand stayed short of the well.
-        p.feed.open.valid=p.feed.seated.valid=true;
         // The feed cover (Heavy_Case) turns about its own origin, carrying Heavy_Clip; the native reload lifts it 104
         // to 114 degrees. Its back runs the receiver's length, to above the pistol grip, seen from above in the preview.
         auto& cover=p.cover;
@@ -248,18 +244,20 @@ WeaponProfile Profile(const std::string& name) {
         p.support_forearm_roll=80/57.29578f;
     }
     if(code.rfind("GK",0)==0) {
-        // The Glock's caught magazine is drawn riding up its well in the hand, as the M9's is. The rig's seat fills in
-        // only the path's positions: left unmarked, a caught magazine's pose was invalid and the native rig drew it
-        // seated while the hand was still 5 to 9 cm short, so pushing it home showed nothing. Its path leans forward
-        // with the grip, at the real Glock's 22 degrees: at the M9's measured 15 the magazine rode up ahead of the
-        // grip, through its front towards the trigger, in the headset.
-        p.feed.open.valid=p.feed.seated.valid=true;
+        // The Glock's path leans forward with the grip, at the real Glock's 22 degrees: at the M9's measured 15 the
+        // magazine rode up ahead of the grip, through its front towards the trigger, in the headset.
         p.feed_axis={0,.9272f,-.3746f};
         // The path starts where the magazine's top meets the grip's base, 8.8 cm from the seat as on the M9: at the
         // rig seats' 5 cm the magazine had to be pushed into the grip by hand before it was caught.
         p.feed_travel=.088f;
     }
-    if(p.rig_seat) {SeatSocket(p.feed,p.magazine+p.breech_shift,p.feed_axis,p.feed_travel);p.rail={p.mechanism,{0,0,1}};}
+    // The rig's seat fills in only the path's positions, so its poses are marked valid: a caught magazine, rocket or
+    // grenade is drawn riding in with the hand, as the M9's magazine is. Left unmarked, a caught one's pose was invalid
+    // and the native rig drew it seated while the hand was still short of the well, so pushing it home showed nothing.
+    if(p.rig_seat) {
+        SeatSocket(p.feed,p.magazine+p.breech_shift,p.feed_axis,p.feed_travel);p.rail={p.mechanism,{0,0,1}};
+        p.feed.open.valid=p.feed.seated.valid=true;
+    }
     else if(p.socketed) {p.magazine=SocketEntry(p.feed);p.mechanism=p.rail.rest;}
     // A sliding breech closes the way it opened.
     if(p.breech && p.action) {float length=p.breech_shift.Length();p.rail={p.mechanism+p.breech_shift,p.breech_shift*(-1/length),length};}
@@ -269,7 +267,6 @@ WeaponProfile Profile(const std::string& name) {
         p.mechanism=grasp.action_pivot;p.rail.rest=p.mechanism+grasp.handle_offset;
         p.rail.grab_radius=.06f;p.rail.retention_radius=.12f;p.item_from_hand=grasp.magazine_from_hand;
         p.magazine=grasp.magazine_pivot;SeatSocket(p.feed,p.magazine,p.feed_axis,p.feed_travel);
-        p.feed.open.valid=p.feed.seated.valid=true;
     }
     return p;
 }
