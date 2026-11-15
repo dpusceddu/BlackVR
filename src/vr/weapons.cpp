@@ -251,6 +251,19 @@ WeaponProfile Profile(const std::string& name) {
         // rig seats' 5 cm the magazine had to be pushed into the grip by hand before it was caught.
         p.feed_travel=.088f;
     }
+    // The other rig-seated magazine wells, measured from the guns' first-person models on the disc (fpguns/*.db), in
+    // the gun frame: the lean, in degrees, of the magazine's side silhouette over the part of it inside the gun
+    // (positive: the top ahead of the bottom), and the travel, how far its top sits above the lowest edge of the gun
+    // around it. Curved magazines lean back at the top: their bottoms curve forward. The same method gives the M9 15
+    // degrees and 9.3 cm (8.8 measured in the preview) and the Glock 23 degrees. The variants (AK5, AS5, MP5, SM5, M45,
+    // MC5, PS5) carry their base gun's magazine; the PS5 is the M9's model and takes its measured well.
+    static const struct {const char* code;float lean,travel;} wells[]={
+        {"AK1",-4,.013f},{"AK5",-4,.013f},{"MP1",-10,.034f},{"MP5",-10,.034f},{"ASR",-2,.017f},{"AS5",-2,.017f},
+        {"M16",0,.065f},{"M45",0,.065f},{"BNS",0,.065f},{"SMG",0,.087f},{"SM5",0,.087f},{"SM3",0,.079f},{"MC5",0,.079f},
+        {"PS5",14.8f,.088f}};
+    for(const auto& well:wells) if(code==well.code) {
+        float lean=well.lean/57.29578f;p.feed_axis={0,std::cos(lean),-std::sin(lean)};p.feed_travel=well.travel;
+    }
     // The rig's seat fills in only the path's positions, so its poses are marked valid: a caught magazine, rocket or
     // grenade is drawn riding in with the hand, as the M9's magazine is. Left unmarked, a caught one's pose was invalid
     // and the native rig drew it seated while the hand was still short of the well, so pushing it home showed nothing.
