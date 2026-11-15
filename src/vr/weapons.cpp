@@ -203,6 +203,8 @@ WeaponProfile Profile(const std::string& name) {
     static const struct {const char* code[2];Vec3 at;float curl[4][3];Vec3 thumb[3];} grips[]={
         {{"MP1","MP5"},{.0316f,.0279f,-.0355f},{{1.496f,1.645f,2.940f},{1.549f,1.806f,2.991f},{1.504f,1.805f,3.017f},{.959f,1.943f,2.173f}},
          {{-.269f,-.936f,.227f},{-.391f,.050f,.919f},{-.862f,.399f,.314f}}},
+        {{"ASR","AS5"},{.0351f,.0400f,-.0614f},{{.482f,1.343f,1.799f},{.343f,1.751f,1.751f},{.415f,1.713f,1.759f},{.166f,1.442f,1.615f}},
+         {{0,-.707f,.707f},{-.685f,-.385f,.618f},{-.766f,.643f,.011f}}},
     };
     for(const auto& grip:grips) if(code==grip.code[0] || code==grip.code[1]) {
         p.item_from_hand={{-.17365f,0,0,.98481f},grip.at,true};
