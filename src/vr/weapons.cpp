@@ -208,6 +208,8 @@ WeaponProfile Profile(const std::string& name) {
         // Only 7.6 cm of the M16's magazine shows under its well: the little finger closes into the fist under it.
         {{"M16","M45","BNS"},{.0413f,.0677f,-.0601f},{{.708f,1.644f,1.661f},{1.165f,1.311f,2.210f},{.366f,.998f,1.574f},{.95f,2.40f,3.15f}},
          {{0,-.839f,.545f},{-.266f,-.045f,.963f},{-.457f,-.882f,.110f}}},
+        {{"SMG","SM5",""},{.0286f,.0467f,-.0647f},{{1.238f,2.029f,3.105f},{1.559f,2.159f,3.146f},{1.570f,2.366f,3.048f},{1.570f,2.852f,2.990f}},
+         {{-.200f,-.891f,.407f},{-.623f,.188f,.760f},{-.964f,.262f,-.042f}}},
     };
     for(const auto& grip:grips) if(code==grip.code[0] || code==grip.code[1] || code==grip.code[2]) {
         p.item_from_hand={{-.17365f,0,0,.98481f},grip.at,true};
