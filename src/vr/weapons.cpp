@@ -247,6 +247,14 @@ WeaponProfile Profile(const std::string& name) {
         // in a ledge. Turned 80 degrees the two join smoothly at headset poses replayed in the preview; 60 still shows it.
         p.support_forearm_roll=80/57.29578f;
     }
+    if(code.rfind("GK",0)==0) {
+        // The Glock's caught magazine is drawn riding up its well in the hand, as the M9's is. The rig's seat fills in
+        // only the path's positions: left unmarked, a caught magazine's pose was invalid and the native rig drew it
+        // seated while the hand was still 5 to 9 cm short, so pushing it home showed nothing. Its path leans forward
+        // with the grip, at the M9's measured 15 degrees, rather than running straight up the gun.
+        p.feed.open.valid=p.feed.seated.valid=true;
+        p.feed_axis={0,.9669f,-.2551f};
+    }
     if(p.rig_seat) {SeatSocket(p.feed,p.magazine+p.breech_shift,p.feed_axis,p.feed_travel);p.rail={p.mechanism,{0,0,1}};}
     else if(p.socketed) {p.magazine=SocketEntry(p.feed);p.mechanism=p.rail.rest;}
     // A sliding breech closes the way it opened.
