@@ -390,11 +390,19 @@ void VrRig(bool begin) {
             report.support_palm=(local(wrist[0])+local(knuckle[0]))*.5f;
             report.palms=report.rear_palm.Length()<.8f && report.support_palm.Length()<.8f;
         }
+        // The model's origin, its *_Root bone, places a support grasp fitted to the model.
+        for(uint32_t i=0;i<count && !report.root;i++) {
+            const auto& name=bone_names[i];
+            if(name.size()>5 && name.compare(name.size()-5,5,"_Root")==0 && drawn_bone(int(i))) {
+                report.root_at=local(int(i));report.root=report.root_at.Length()<.8f;
+            }
+        }
         static vr::RigReport previous;int& steady=rig_steady;rig_live=report;
         auto still=[](bool a,bool b,vr::Vec3 p,vr::Vec3 q) {return a==b && (!a || (p-q).Length()<.001f);};
         bool same_rear=previous.generation==report.generation &&
             still(report.palms,previous.palms,report.rear_palm,previous.rear_palm);
-        bool same_palms=same_rear && still(report.palms,previous.palms,report.support_palm,previous.support_palm);
+        bool same_palms=same_rear && still(report.palms,previous.palms,report.support_palm,previous.support_palm) &&
+            still(report.root,previous.root,report.root_at,previous.root_at);
         bool same=same_palms && still(report.seat,previous.seat,report.seat_at,previous.seat_at) &&
             still(report.action,previous.action,report.action_at,previous.action_at);
         rig_palm_steady=same_rear ? rig_palm_steady+1:0;
@@ -420,6 +428,7 @@ void VrRig(bool begin) {
             // its support hand/bolt still animate. Preserve any known sockets.
             auto palms=published.generation==report.generation ? published:vr::RigReport{report.generation};
             palms.palms=true;palms.rear_palm=report.rear_palm;palms.support_palm=report.support_palm;
+            palms.root=report.root;palms.root_at=report.root_at;
             palms.settled=steady>=required;
             vr::PublishRig(palms);if(equipped && palms.settled) equipped_pose={};
         }
@@ -454,6 +463,8 @@ void VrRig(bool begin) {
     static vr::HandShape finger_shape=vr::HandShape::Support;
     static bool full_finger_rig=false;
     bool uzi_support=gun.two_handed && gun.profile.support_grasp.valid;
+    // A support grasp fitted to the gun's fore-end closes the fingers into its own shape.
+    bool fitted_support=gun.two_handed && gun.profile.support_fit.valid && !gun.profile.native_support && !spas_hand;
     bool fingers_ready=false;
     if(posed_left && wrist[0]>=0 && indices[size_t(wrist[0])]<count) {
         if(mesh!=finger_mesh || instance!=finger_instance || gun.generation!=finger_weapon) {
@@ -473,7 +484,7 @@ void VrRig(bool begin) {
         // The Uzi's sparse rig also supplies a relaxed empty hand, its bolt grasp and
         // its fitted grasp on a magazine in the hand. Its native fingers still load otherwise.
         bool fitted_magazine=gun.magazine_in_hand && gun.profile.magazine_grasp.valid;
-        fingers_ready=finger_mesh==mesh && (full_finger_rig || uzi_support || uzi_bolt_hand || free_hand || fitted_magazine);
+        fingers_ready=finger_mesh==mesh && (full_finger_rig || uzi_support || uzi_bolt_hand || free_hand || fitted_magazine || fitted_support);
         // A free hand closes into a fist with its grip, once it has opened from what it last held.
         if(gun.left_shape!=vr::HandShape::Relaxed) finger_shape=gun.left_shape;
         else if(finger_shape==vr::HandShape::Fist || gun.hand_closure<.1f) finger_shape=vr::HandShape::Fist;
@@ -481,8 +492,9 @@ void VrRig(bool begin) {
     // A fingertip hook on the sniper handle stays loose; a full fist would curl
     // through the receiver even though the controller remains outside it.
     float finger_closure=gun.hand_closure*(sniper_hand && gun.slide_grabbed ? .5f:1.f);
-    // A magazine in the hand takes the gun's own grasp of it, where it has one; the suppressor keeps the shared shape.
-    const vr::HandGrasp* finger_grasp=gun.magazine_in_hand ? &gun.profile.magazine_grasp:nullptr;
+    // A magazine in the hand takes the gun's own grasp of it, where it has one, and the bracing hand the fore-end's; the
+    // suppressor keeps the shared shape.
+    const vr::HandGrasp* finger_grasp=gun.magazine_in_hand ? &gun.profile.magazine_grasp:fitted_support ? &gun.profile.support_fit.fingers:nullptr;
     auto finger_pose=fingers_ready ? vr::PoseHandFingers(finger_reference,finger_shape,finger_closure,finger_grasp):finger_reference;
     if(uzi_support && fingers_ready)
         finger_pose=vr::PoseUziSupportFingers(finger_reference,gun.profile.support_grasp.rotation,gun.profile.support_palm,gun.hand_closure);

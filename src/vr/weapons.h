@@ -64,6 +64,10 @@ struct WeaponProfile {
     // An authored support palm, relative to the rear palm, with a fixed hand rotation in the gun.
     // The Uzi has no native fore-end grasp; rendering poses its 14 visible finger joints while braced.
     Pose support_grasp;
+    // A support grasp fitted to the gun model's fore-end (fpguns/*.db), locked to the gun as support_grasp is: the
+    // hand's rotation against the gun, its palm in the model's frame, placed where the rig draws the model's root,
+    // and the fingers' grasp.
+    struct FittedSupport {bool valid=false;Quat rotation;Vec3 palm;HandGrasp fingers;} support_fit;
     float support_capture=.12f;
     // How far ahead of the rear palm a native support palm must lie to count as on the gun.
     float native_reach=.12f;
@@ -136,16 +140,19 @@ struct GrenadeButtons {
         return {game_alternate || (profile.underbarrel && pull),game_grenade};
     }
 };
-// Take registered palms. An authored support grasp follows the rear palm; otherwise a native support
-// palm counts only where it lies on the gun, more than `native_reach` ahead of the rear palm. The fallback
-// braces beside a pistol's grip, where the left hand wraps the right, or under the barrel 14 cm ahead.
-void RegisterPalms(WeaponProfile& profile,Vec3 rear_palm,Vec3 support_palm);
+// Take registered palms. An authored support grasp follows the rear palm, and a fitted one the model's root
+// (`root`, where the rig draws it); otherwise a native support palm counts only where it lies on the gun, more than
+// `native_reach` ahead of the rear palm. The fallback braces beside a pistol's grip, where the left hand wraps the
+// right, or under the barrel 14 cm ahead.
+void RegisterPalms(WeaponProfile& profile,Vec3 rear_palm,Vec3 support_palm,const Vec3* root=nullptr);
+// The drawn support hand's rotation: locked to the gun by an authored or fitted grasp, else the controller's.
+Quat SupportRotation(const WeaponProfile& profile,Quat aim,Quat controller);
 // Rendering reports where the native rig draws the inserted ammunition, the action and both
 // palms, in the tracked gun frame, for the weapon generation it drew.
 struct RigReport {
     uint64_t generation=0;
-    bool seat=false,action=false,palms=false;
-    Vec3 seat_at,action_at,rear_palm,support_palm;
+    bool seat=false,action=false,palms=false,root=false;
+    Vec3 seat_at,action_at,rear_palm,support_palm,root_at; // root_at: the model's origin (its *_Root bone)
     bool settled=true; // false until the native idle pose has 10 matching samples
 };
 // Draw/reload animations can pause on a temporary pose. Matching samples count

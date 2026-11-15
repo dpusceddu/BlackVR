@@ -230,6 +230,22 @@ WeaponProfile Profile(const std::string& name) {
         for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=grip.curl[f][j];
         for(int j=0;j<3;j++) g.thumb[j]=grip.thumb[j];
     }
+    // Support grasps fitted to the guns' first-person models (fpguns/*.db). Each row holds the hand's rotation against
+    // the gun (the controller's frame), the palm (the wrist/middle-knuckle midpoint) in the model's frame, from its
+    // root, the fingers' curls and the closed thumb's directions.
+    static const struct {const char* code[3];Quat rotation;Vec3 palm;float curl[4][3];Vec3 thumb[3];} supports[]={
+        // The Glock held in both hands: the left palm on the grip's left panel, the fingers wrapped round its front over
+        // the right hand's (a layer 2.2 cm thick round the front strap, below the trigger guard), onto its right side, the
+        // thumb forward along the frame's left side, below the slide, to above the trigger. The gun is its parts' vertices
+        // in 5 mm bands of height, each band's convex section. The hand's axis runs along the gun, 11 degrees down.
+        {{"GK1","GK5",""},{-.0985f,.0139f,.0044f,.9950f},{-.0354f,-.0408f,.0831f},{{.3395f,1.1890f,1.7193f},{.6715f,1.3210f,2.0717f},{.4632f,1.3417f,2.1390f},{1.2286f,1.4678f,2.4060f}},
+         {{-.9128f,-.4082f,-.0113f},{-.9465f,-.3210f,.0338f},{-.9689f,-.1928f,.1550f}}},
+    };
+    for(const auto& support:supports) if(code==support.code[0] || code==support.code[1] || code==support.code[2]) {
+        auto& fit=p.support_fit;fit.valid=true;fit.rotation=support.rotation;fit.palm=support.palm;fit.fingers.valid=true;
+        for(int f=0;f<4;f++) for(int j=0;j<3;j++) fit.fingers.curl[f][j]=support.curl[f][j];
+        for(int j=0;j<3;j++) fit.fingers.thumb[j]=support.thumb[j];
+    }
     if(code=="AK1") {
         // Measured from BG1_AK1's native rig in the preview; the live rig report refines them.
         p.magazine={0,-.0507f,.2690f};p.mechanism={0,.0521f,.2859f};
@@ -329,16 +345,22 @@ WeaponProfile Profile(const std::string& name) {
     }
     return p;
 }
-void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm) {
+void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm,const Vec3* root) {
     p.registered=p.support_ready=true;p.rear_palm=rear_palm;
     if(p.support_grasp.valid) {
         p.native_support=false;p.support_palm=rear_palm+p.support_grasp.position;p.steer=true;return;
+    }
+    if(p.support_fit.valid && root) {
+        p.native_support=false;p.support_palm=*root+p.support_fit.palm;p.steer=!p.pistol && -(p.support_palm-rear_palm).z>.12f;return;
     }
     Vec3 line=support_palm-rear_palm;
     p.native_support=std::sqrt(line.x*line.x+line.y*line.y)<.15f && -line.z>p.native_reach;
     p.support_palm=p.native_support ? support_palm:p.pistol ? rear_palm+Vec3{-.04f,-.025f,-.02f}:
         Vec3{0,rear_palm.y+.04f,rear_palm.z-.14f};
     p.steer=!p.pistol && -(p.support_palm-rear_palm).z>.12f;
+}
+Quat SupportRotation(const WeaponProfile& p,Quat aim,Quat controller) {
+    return p.support_grasp.valid ? Multiply(aim,p.support_grasp.rotation):p.support_fit.valid ? Multiply(aim,p.support_fit.rotation):controller;
 }
 ScopeView Scope(const WeaponFrame& weapon,const Pose& head,float zoom) {
     ScopeView view;
@@ -518,7 +540,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         }
         if(seen.generation==frame.generation) {
             if(seen.palms && (seen.settled || !profile.support_ready)) {
-                RegisterPalms(profile,seen.rear_palm,seen.support_palm);
+                RegisterPalms(profile,seen.rear_palm,seen.support_palm,seen.root ? &seen.root_at:nullptr);
                 profile.support_ready=seen.settled;
             }
         }
@@ -586,7 +608,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(tracking.head.valid) frame.grenade.chest=GrenadeOnChest(tracking.head,body_yaw);
         if(launcher_out.barrel) {
             frame.support_shift={0,0,launcher_out.barrel_shift};
-            if(!frame.profile.native_support) frame.left_hand={frame.profile.support_grasp.valid ? Multiply(frame.aim.rotation,frame.profile.support_grasp.rotation):tracking.hands[0].grip.rotation,
+            if(!frame.profile.native_support) frame.left_hand={SupportRotation(frame.profile,frame.aim.rotation,tracking.hands[0].grip.rotation),
                 Attach(frame.aim,{{},frame.profile.support_palm+frame.support_shift,true}).position,true};
         }
         if(frame.profile.underbarrel && frame.manual && ammo.launcher>=0) ammo.launcher=frame.launcher_ready ? 1:0;
@@ -980,7 +1002,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         steady();
         if(frame.two_handed) {
             if(spas.enabled) frame.left_hand=SpasPumpHand(spas,frame.aim);
-            else if(!profile.native_support) frame.left_hand={profile.support_grasp.valid ? Multiply(frame.aim.rotation,profile.support_grasp.rotation):left.grip.rotation,
+            else if(!profile.native_support) frame.left_hand={SupportRotation(profile,frame.aim.rotation,left.grip.rotation),
                 Attach(frame.aim,{{},profile.support_palm+frame.support_shift,true}).position,true};
         }
     } else {
