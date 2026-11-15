@@ -245,6 +245,10 @@ WeaponProfile Profile(const std::string& name) {
         // grip leaves the little finger under it.
         {{"PS5","",""},{-.0450f,.0006f,.0118f,.9989f},{-.0325f,-.0494f,.0739f},{{.4703f,1.0165f,2.1198f},{.6545f,1.2059f,2.4506f},{1.3079f,1.7620f,3.0473f},{1.3016f,2.1473f,3.0561f}},
          {{-.9103f,-.4139f,-.0014f},{-.9464f,-.3224f,.0184f},{-.9954f,-.0891f,.0337f}}},
+        // The revolver the same way, its grip leaning 21 degrees. The thumb lies along the frame under the cylinder and
+        // ends behind the trigger, 1.7 cm short of over it.
+        {{"MGN","",""},{-.1322f,.0011f,.0260f,.9909f},{-.0392f,-.0508f,.0952f},{{.4553f,1.2429f,1.8546f},{.4905f,1.1870f,1.9737f},{.8900f,1.5047f,2.3735f},{1.1597f,1.8558f,2.3734f}},
+         {{-.9386f,-.3345f,.0844f},{-.9404f,-.3261f,.0965f},{-.9514f,-.2974f,.0801f}}},
     };
     for(const auto& support:supports) if(code==support.code[0] || code==support.code[1] || code==support.code[2]) {
         auto& fit=p.support_fit;fit.valid=true;fit.rotation=support.rotation;fit.palm=support.palm;fit.fingers.valid=true;
