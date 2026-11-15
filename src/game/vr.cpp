@@ -1379,9 +1379,12 @@ static void VrDrawGrenades(X86Context& ctx,uint32_t player) {
     uint32_t manager=R32(kGrenadeManager),mesh=manager ? R32(manager+kGrenadeMesh):0,world=R32(kWorld);
     if(!mesh || !world || player!=world+kWorldPlayer) return;
     auto gun=vr::ReadWeapon();
-    uint32_t count=G<uint16_t>(player+kGrenadeCount),held=gun.grenade.held && count ? 1:0;
-    if(held) DrawGrenade(ctx,player,mesh,hand_matrix,gun.grenade.pose,vr::kGrenadeScale);
-    if(count>held && gun.grenade.chest.valid) DrawGrenade(ctx,player,mesh,chest_matrix,gun.grenade.chest,vr::kGrenadeScale);
+    uint32_t count=G<uint16_t>(player+kGrenadeCount);
+    if(!count) return;
+    // The chest stays empty while a grenade is in the hand: the next one shows there once this one is thrown, if
+    // any are left, or put back.
+    if(gun.grenade.held) DrawGrenade(ctx,player,mesh,hand_matrix,gun.grenade.pose,vr::kGrenadeScale);
+    else if(gun.grenade.chest.valid) DrawGrenade(ctx,player,mesh,chest_matrix,gun.grenade.chest,vr::kGrenadeScale);
 }
 
 // The game fits and takes off a suppressor in its first-person animation events (sub_001E8830:

@@ -130,7 +130,7 @@ On the heavy machine gun, first lift the feed cover along the top of the receive
 
 **Suppressor.** The Glock and SM3 come with one, the AK takes one from level 2, and the M16A2 has one on Black Ops difficulty. Pull it forward off the muzzle; let go of it and it waits on the left of your chest. Bring it back along the barrel to fit it.
 
-**Hand grenades.** While you have any, one waits on the right of your chest. Grip it with your left hand to take it, then throw it and let go: it flies at the speed of your hand and goes off 2 seconds after it leaves it. Let go of it on your chest and it goes back. Left X still throws one the game's way.
+**Hand grenades.** While you have any, one waits on the right of your chest. Grip it with your left hand to take it (the next one shows on your chest once it is gone), then throw it and let go: it flies at the speed of your hand and goes off 2 seconds after it leaves it. Let go of it on your chest and it goes back. Left X still throws one the game's way.
 
 ### VR settings
 
