@@ -19,12 +19,22 @@ struct HandGrenade {
 // The grenade's centre in the fist, where a suppressor is held: 8 cm ahead of the wrist.
 constexpr Vec3 kGrenadeFist=kSuppressorFist;
 inline Pose GrenadeInHand(const Pose& hand) {return Attach(hand,{{},kGrenadeFist,true});}
-// Where a grenade waits and is taken from: the suppressor's place on the chest mirrored to the right, at the
-// suppressor's middle height, 10 cm below the neck and 19 cm ahead of it, turned with the body.
+// Where a grenade waits: the suppressor's place on the chest mirrored to the right, at the suppressor's middle
+// height, 10 cm below the neck, 12 cm right of it and 19 cm ahead of it, turned with the body.
 inline Pose GrenadeOnChest(const Pose& head,float body_yaw) {
     Quat facing{0,std::sin(body_yaw*.5f),0,std::cos(body_yaw*.5f)};
     Vec3 neck=head.position+Rotate(head.rotation,{0,-.10f,.09f});
     return {facing,neck+Rotate(facing,{.12f,-.30f+kSuppressorLength*.5f,-.19f}),head.valid};
+}
+// How far a fist is from where a grip takes one: within kChestReach of the drawn grenade or of the 7 cm from it
+// towards the middle of the chest. A left hand reaching across closes short of it, and in the headset grips a little
+// left of the grenade missed. The suppressor's reach, on the left, ends at the middle of the chest, and this one 7 cm
+// past it; the suppressor, checked first, takes a grip where they overlap.
+constexpr float kGrenadeReachInwards=.07f;
+inline float GrenadeChestDistance(const Pose& chest,Vec3 fist) {
+    Vec3 local=Rotate(Conjugate(chest.rotation),fist-chest.position);
+    local.x-=std::clamp(local.x,-kGrenadeReachInwards,0.f);
+    return local.Length();
 }
 // The game throws a grenade at about 19 m/s on the level, and faster looking up (sub_001E32A0), and its gravity is
 // 20 m/s², twice the real one. Three throws in the headset left the fist at 3.9 to 8.3 m/s; at 1.5 times, 5.8 to

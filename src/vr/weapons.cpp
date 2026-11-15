@@ -793,14 +793,14 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             } else if(release) {suppressor_held=false;state={};RequestHaptic(0,.1f,.03f);}
         }
     } else suppressor_held=false;
-    // A hand grenade: a fresh grip of the free hand on the right of the chest takes one while any are left. Let go
-    // there, slower than 1 m/s, it goes back; let go anywhere else, it is thrown at the fist's fastest recent velocity
+    // A hand grenade: a fresh grip of the free hand on the right of the chest (GrenadeChestDistance) takes one while
+    // any are left. Let go there, slower than 1 m/s, it goes back; let go anywhere else, it is thrown at the fist's fastest recent velocity
     // (ThrowTracker) times kThrowGain. A controller that lost tracking while holding one puts it back.
     {
         bool hand_free=!supported && !racking && !suppressor_held && !cover_held &&
             frame.phase!=ReloadPhase::FreshMagazine && frame.phase!=ReloadPhase::Seating;
         Vec3 fist=GrenadeInHand(left.grip).position;
-        float to_chest=tracking.head.valid && left.grip.valid ? (fist-GrenadeOnChest(tracking.head,body_yaw).position).Length():1e9f;
+        float to_chest=tracking.head.valid && left.grip.valid ? GrenadeChestDistance(GrenadeOnChest(tracking.head,body_yaw),fist):1e9f;
         // A gun held against the chest is worked instead where the hand is nearer its support palm, magazine or action.
         Vec3 wrist=Rotate(Conjugate(frame.aim.rotation),left.grip.position-frame.aim.position);
         float to_support=frame.profile.support ? (wrist-frame.profile.support_palm).Length():1e9f;
