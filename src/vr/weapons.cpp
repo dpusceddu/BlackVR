@@ -379,6 +379,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // captured there; one just taken off is not fitted again until it has left the muzzle.
     static bool suppressor_held=false,suppressor_leaving=false;static float suppressor_along=kSuppressorLength*.5f;
     struct Mechanics {SocketState socket;RailState rail;SocketState suppressor;};
+    // A hand grenade in the left hand, kept through weapon changes, and the fist's path while it is held.
+    static bool grenade_held=false;static ThrowTracker throw_path;
     static Mechanics mechanics;
     static LauncherState launcher;LauncherResult launcher_out; // an underbarrel launcher's, and what its update did
     float dt=float(std::clamp(tracking.display_seconds-previous_time,0.,.05));previous_time=tracking.display_seconds;
@@ -387,7 +389,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         float yaw=Yaw(tracking.head.rotation),pitch=std::asin(std::clamp(Rotate(tracking.head.rotation,{0,0,-1}).y,-1.f,1.f));
         body_yaw=body_known ? BodyYaw(body_yaw,yaw,pitch,dt):yaw;body_known=true;
     }
-    frame.sounds=0;frame.shell_out=false;suppressor.fit=suppressor.remove=false;
+    frame.sounds=0;frame.shell_out=false;suppressor.fit=suppressor.remove=false;frame.grenade={};
     bool fired=id==frame.id && name==equipped_name && ammo.loaded<frame.ammo.loaded;
     // The game's launcher count falls when it fires: it was given one only while loaded and shut.
     bool launched=id==frame.id && name==equipped_name && frame.profile.underbarrel && ammo.launcher>=0 && ammo.launcher<frame.ammo.launcher;
@@ -491,7 +493,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         frame.two_handed=frame.two_handed && (frame.can_fire || hammer_down ||
             ((frame.profile.pump || frame.profile.bolt_action) && frame.phase==ReloadPhase::NeedsRack));
         frame.slide_grabbed=racking;
-        if(!gripped || racking || suppressor_held || cover_held || frame.magazine_in_hand || launcher_out.hand || launcher_out.barrel) support_pending=false;
+        if(!gripped || racking || suppressor_held || grenade_held || cover_held || frame.magazine_in_hand || launcher_out.hand || launcher_out.barrel) support_pending=false;
         bool spas=frame.profile.spas_grasp.enabled;
         bool shell=spas || (frame.magazine_in_hand && frame.profile.loader==Loader::Tube);
         frame.left_shape=frame.magazine_in_hand || suppressor_held ? (shell ? HandShape::Shell:
@@ -503,6 +505,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         frame.launcher_shell=launcher_out.shell;frame.launcher_sounds=launcher_out.sounds;
         if(launcher_out.hand) {frame.left_shape=launcher_out.shape;frame.left_hand=launcher_out.hand_pose;frame.magazine_guided|=launcher_out.guided;}
         frame.launcher_support=launcher_out.barrel;
+        // A held grenade closes the hand on it, so the hand doesn't punch with it either.
+        frame.grenade.held=grenade_held;
+        if(grenade_held) frame.left_shape=HandShape::Magazine;
+        if(grenade_held || frame.grenade.thrown) frame.grenade.pose=GrenadeInHand(frame.left_hand);
         if(launcher_out.barrel) {
             frame.support_shift={0,0,launcher_out.barrel_shift};
             if(!frame.profile.native_support) frame.left_hand={frame.profile.support_grasp.valid ? Multiply(frame.aim.rotation,frame.profile.support_grasp.rotation):tracking.hands[0].grip.rotation,
@@ -786,6 +792,33 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             } else if(release) {suppressor_held=false;state={};RequestHaptic(0,.1f,.03f);}
         }
     } else suppressor_held=false;
+    // A hand grenade: a fresh grip of the free hand on the right of the chest takes one while any are left. Let go
+    // there, slower than 1 m/s, it goes back; let go anywhere else, it is thrown at the fist's fastest recent velocity
+    // (ThrowTracker) times kThrowGain. A controller that lost tracking while holding one puts it back.
+    {
+        bool hand_free=!supported && !racking && !suppressor_held && !cover_held &&
+            frame.phase!=ReloadPhase::FreshMagazine && frame.phase!=ReloadPhase::Seating;
+        Vec3 fist=GrenadeInHand(left.grip).position;
+        float to_chest=tracking.head.valid && left.grip.valid ? (fist-GrenadeOnChest(tracking.head,body_yaw)).Length():1e9f;
+        // A gun held against the chest is worked instead where the hand is nearer its support palm, magazine or action.
+        Vec3 wrist=Rotate(Conjugate(frame.aim.rotation),left.grip.position-frame.aim.position);
+        float to_support=frame.profile.support ? (wrist-frame.profile.support_palm).Length():1e9f;
+        if(!grenade_held && grab && hand_free && ammo.grenades>0 && to_chest<kChestReach && to_chest<to_support &&
+           !nearer_action(to_chest)) {
+            grenade_held=true;frame.grenade.taken=true;throw_path.Reset();
+            grab=false;RequestHaptic(0,.25f,.035f);
+        }
+        if(grenade_held) {
+            if(left.grip.valid) throw_path.Add(tracking.display_seconds,fist);
+            frame.left_hand=TrackedHandReach(tracking.head,left.grip);
+            if(!grip || !left.grip.valid) {
+                Vec3 velocity=throw_path.Velocity();
+                grenade_held=false;
+                if(suppress_edges || (to_chest<kChestReach && velocity.Length()<1.f)) {frame.grenade.put_back=true;RequestHaptic(0,.1f,.03f);}
+                else {frame.grenade.thrown=true;frame.grenade.velocity=velocity*kThrowGain;RequestHaptic(0,.15f,.03f);}
+            }
+        }
+    }
     Vec3 relative=Rotate(Conjugate(right.aim.rotation),left.grip.position-frame.aim.position);
     // A small controller's tremor turns a long gun: its turning is filtered (a One Euro filter on the rotation),
     // heavily while the hand is nearly still and hardly at all once it turns deliberately. The shooting palm
@@ -889,7 +922,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         hands.gun=frame.aim;hands.grip=left.grip;hands.drawn_grip=TrackedHandReach(tracking.head,left.grip);
         hands.at_pouch=AtPouch(tracking.head,left.grip); // shells before magazines while the barrel is open
         hands.closed=grip && left.grip.valid;hands.grab=grab && left.grip.valid && tracking.head.valid;
-        hands.free=!frame.two_handed && !racking && !cover_held && frame.phase!=ReloadPhase::FreshMagazine && frame.phase!=ReloadPhase::Seating;
+        hands.free=!frame.two_handed && !racking && !cover_held && !grenade_held && frame.phase!=ReloadPhase::FreshMagazine && frame.phase!=ReloadPhase::Seating;
         hands.braced=frame.two_handed;hands.apart=(left.grip.position-right.grip.position).Length()-support_span;
         hands.support_palm=profile.support_palm;hands.support_along=support_along;hands.dt=dt;
         launcher_out=UpdateLauncher(profile.launcher,launcher,hands);
@@ -916,7 +949,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     if(profile.cover.enabled) {
         const auto& c=profile.cover;
         Vec3 point=CoverHandPoint(c,frame.aim,left.grip);
-        bool hand_free=!frame.two_handed && !racking && !suppressor_held &&
+        bool hand_free=!frame.two_handed && !racking && !suppressor_held && !grenade_held &&
             frame.phase!=ReloadPhase::FreshMagazine && frame.phase!=ReloadPhase::Seating;
         if(!cover_held && grab && hand_free && cover_reach()<1e9f) {
             cover_held=true;cover_lifted=cover>c.spring;cover_grab=CoverAngle(c,point)-cover*c.swing;

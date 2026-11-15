@@ -5,6 +5,7 @@
 #include "vr/melee.h"
 #include "vr/p90.h"
 #include "vr/suppressor.h"
+#include "vr/grenade.h"
 #include "vr/cover.h"
 #include "vr/launcher.h"
 #include <string>
@@ -135,7 +136,7 @@ inline int RestingRigSamples(int previous,bool matching,uint32_t native_state) {
 void PublishRig(const RigReport& report);
 RigReport ReadRig();
 // `launcher`: the underbarrel launcher's count (its +0x14), -1 without one.
-struct Ammunition { int loaded=0,reserve=0,capacity=0,launcher=-1; };
+struct Ammunition { int loaded=0,reserve=0,capacity=0,launcher=-1,grenades=0; }; // grenades: hand grenades in the inventory
 // Steps of a physical reload that stand in for the native reload animation's sound events: the
 // magazine out, ammunition entering and seated, an action pulled and returned, a breech closing.
 enum WeaponSound : uint8_t {SoundUnload=1,SoundLoad=2,SoundSeat=4,SoundCock=8,SoundCockReturn=16,SoundClose=32};
@@ -181,6 +182,8 @@ struct WeaponFrame {
     // of the gun (held or falling) in tracking space, and its LauncherSound steps taken on this update.
     // launcher_support: the left hand holds the launcher's open barrel, drawn as the bracing hand at support_shift.
     LauncherState launcher;bool launcher_ready=false,launcher_hand=false,launcher_support=false;Pose launcher_shell;uint8_t launcher_sounds=0;
+    // A hand grenade taken from the chest by the left hand, held, and thrown or put back (vr/grenade.h).
+    HandGrenade grenade;
 };
 inline Pose DrawnAim(const WeaponFrame& weapon) {return Attach(weapon.aim,weapon.kick);}
 // A hand attached to the gun keeps its local pose as the drawn gun recoils.

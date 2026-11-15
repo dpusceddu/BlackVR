@@ -130,6 +130,8 @@ On the heavy machine gun, first lift the feed cover along the top of the receive
 
 **Suppressor.** The Glock and SM3 come with one, the AK takes one from level 2, and the M16A2 has one on Black Ops difficulty. Pull it forward off the muzzle; let go of it and it waits on the left of your chest. Bring it back along the barrel to fit it.
 
+**Hand grenades.** Grip with your left hand on the right of your chest to take a grenade, then throw it and let go: it flies at the speed of your hand and goes off 2 seconds after it leaves it. Let go of it on your chest and it goes back. Left X still throws one the game's way.
+
 ### VR settings
 
 Options â†’ **VR SETTINGS**, in the pause and main menus, or the F10 panel. They are saved with the other settings.
@@ -152,7 +154,8 @@ The flat-screen port's display, graphics and input settings are under Options â†
 | --- | --- |
 | M9 pistol, SPAS, AK, Uzi, RPG, RM1, revolver, grenade launcher, P90, SM3, G36, sniper rifle, M16A2 | Played in the headset |
 | Heavy machine gun, M16, Glock, MP5 | Work the same way; not yet played in the headset |
-| Hand grenades, alternate fire | The original buttons |
+| Hand grenades | Thrown by hand; not yet played in the headset |
+| Alternate fire | The original buttons |
 
 Known limitations:
 - About 51 to 54 fps in the first room on an RTX 3060 Laptop GPU, held back by the CPU; 72 fps is the goal.

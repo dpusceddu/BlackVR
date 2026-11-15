@@ -276,11 +276,13 @@ void VrRig(bool begin) {
     // And the hand holding the BNS launcher's shell. One holding its open barrel is drawn as the bracing hand is,
     // carried by the barrel (support_shift).
     bool launcher_hand=gun.launcher_hand;
+    // And the hand holding a hand grenade.
+    bool grenade_hand=gun.grenade.held;
     bool supporting=gun.two_handed || gun.launcher_support;
     // An empty hand follows the controller with relaxed fingers, rather than
     // carrying the native animation's fore-end grasp away from the weapon.
     bool free_hand=!supporting && gun.left_shape==vr::HandShape::Relaxed;
-    bool posed_left=tracked_hand || magazine_hand || loader_hand || suppressor_hand || barrel_hand || p90_hand || sniper_hand || uzi_bolt_hand || cover_hand || launcher_hand || free_hand || (supporting && !gun.profile.native_support && !spas_hand);
+    bool posed_left=tracked_hand || magazine_hand || loader_hand || suppressor_hand || barrel_hand || p90_hand || sniper_hand || uzi_bolt_hand || cover_hand || launcher_hand || grenade_hand || free_hand || (supporting && !gun.profile.native_support && !spas_hand);
     static vr::Pose last_left;
     if(tracking.hands[0].grip.valid) last_left=tracking.hands[0].grip;
     else if(last_left.valid) tracking.hands[0].grip=last_left;
@@ -1290,6 +1292,90 @@ X86_FUNC(sub_001E8830) {
     PutBackEjector(player,ejector);
 }
 
+// Hand grenades. The game throws one in its THROW event (sub_001E8830 at 0x1E8925): it takes one off the player's
+// count (player+0x286, the inventory's +0xE) and calls sub_001E32A0, which aims the player's facing with a little
+// scatter and spawns it from the throwing hand's locator through sub_001DD000 on the grenade manager ([0x2D1998] in
+// edi; stdcall: the world matrix, the velocity, the owner's kind, 3 for the player, and 0). The manager has 32
+// grenades of 0x120 bytes, each in use while its byte at +0x3700 is set. A grenade's matrix is at +0x70, set with
+// sub_001CE6C0 (eax the grenade, ecx the matrix), and its velocity at +0xF0. Its update (sub_001E4A30, ecx the
+// grenade, the step in seconds) moves it under gravity (sub_001E4840) and counts its age at +0x110: it goes off
+// at 2 s (sub_001E3680).
+// In VR a fresh grip of the left hand on the right of the chest spawns one there (vr/grenade.h), spending one of
+// the count as the THROW event does, and while it is held its update is skipped and its matrix put on the fist each
+// tick: it doesn't fall and its fuse doesn't run. Let go, it gets the fist's velocity and an age of 0, so it goes off
+// 2 s later; put back on the chest, it is taken out of the world (the in-use byte and sub_001BEB40, as going off
+// does) and the count given back. The game's own button still throws one from the camera.
+constexpr uint32_t kGrenadeManager=0x2D1998,kGrenadeSlots=0x3700,kGrenadeSize=0x120,kGrenadeAge=0x110,kGrenadeCount=0x286;
+static uint32_t held_grenade=0;
+static bool HeldGrenadeLive() {
+    uint32_t manager=R32(kGrenadeManager);
+    if(!held_grenade || !manager || held_grenade<manager) return false;
+    uint32_t index=(held_grenade-manager)/kGrenadeSize;
+    return index<32 && held_grenade==manager+index*kGrenadeSize && G<uint8_t>(manager+kGrenadeSlots+index);
+}
+// The grenade's world matrix and velocity for the guest, 16-byte aligned as it copies them with movaps.
+static uint32_t GrenadeBlock(const vr::Matrix& world,vr::Vec3 velocity) {
+    static const uint32_t block=mem::AllocSystem(0x50,16);
+    std::memcpy(HostPtr(block),world.m.data(),64);
+    float* v=&G<float>(block+0x40);v[0]=velocity.x;v[1]=velocity.y;v[2]=velocity.z;v[3]=0;
+    return block;
+}
+static void PlaceGrenade(X86Context& ctx,uint32_t grenade,const vr::Matrix& world) {
+    auto saved=ctx;ctx.eax=grenade;ctx.ecx=GrenadeBlock(world,{});
+    CallGuest(ctx,0x1CE6C0,{});ctx=saved;
+}
+X86_EXTERN_FUNC(__imp__sub_001E4A30);
+X86_FUNC(sub_001E4A30) {
+    if(held_grenade && ctx.ecx==held_grenade) {Return(ctx,ctx.eax,1);return;} // held: neither moved nor ageing
+    __imp__sub_001E4A30(ctx,base);
+}
+// `level`: a level is running; `playing`: immersive play, where one can be taken. A pause keeps the one in the hand.
+static void HandGrenades(X86Context& ctx,uint32_t player,const vr::HandGrenade& hand,bool level,bool playing) {
+    if(held_grenade && (!level || !HeldGrenadeLive())) {
+        LOGR("VR grenade: the one in the hand is gone (%s)",level ? "no longer in use":"the level ended");
+        held_grenade=0;
+    }
+    uint32_t manager=R32(kGrenadeManager);
+    vr::Matrix world;
+    if(hand.taken && playing && manager && !held_grenade && G<uint16_t>(player+kGrenadeCount) && VrPose(player,hand.pose,world)) {
+        int free=-1;
+        for(int i=0;i<32 && free<0;i++) if(!G<uint8_t>(manager+kGrenadeSlots+i)) free=i;
+        if(free>=0) {
+            // The owner's kind, as sub_001E32A0 passes it: 3 for the player (player state 2).
+            uint32_t kind=R32(player+0xC4)==2 ? 3:R32(player+0x39C) ? 0:1;
+            uint32_t block=GrenadeBlock(world,{});
+            auto saved=ctx;ctx.edi=manager;CallGuest(ctx,0x1DD000,{block,block+0x40,kind,0});ctx=saved;
+            if(G<uint8_t>(manager+kGrenadeSlots+free)) {
+                held_grenade=manager+free*kGrenadeSize;G<uint16_t>(player+kGrenadeCount)--;
+                LOGR("VR grenade: taken from the chest (%u left)",G<uint16_t>(player+kGrenadeCount));
+            }
+        } else LOGR("VR grenade: none taken, all 32 of the game's grenades are in use");
+    }
+    if(!held_grenade) return;
+    if(hand.held && VrPose(player,hand.pose,world)) PlaceGrenade(ctx,held_grenade,world);
+    if(hand.put_back) {
+        auto saved=ctx;
+        G<uint8_t>(manager+kGrenadeSlots+(held_grenade-manager)/kGrenadeSize)=0;
+        ctx.edi=R32(kWorld);ctx.edx=held_grenade;CallGuest(ctx,0x1BEB40,{});ctx=saved;
+        G<uint16_t>(player+kGrenadeCount)++;held_grenade=0;
+        LOGR("VR grenade: put back on the chest (%u left)",G<uint16_t>(player+kGrenadeCount));
+    } else if(hand.thrown) {
+        vr::Matrix ahead;vr::Pose moved=hand.pose;moved.position=moved.position+hand.velocity;
+        vr::Vec3 velocity;
+        if(VrPose(player,hand.pose,world) && VrPose(player,moved,ahead)) {
+            PlaceGrenade(ctx,held_grenade,world);velocity=vr::Position(ahead)-vr::Position(world);
+        }
+        float* v=&G<float>(held_grenade+0xF0);v[0]=velocity.x;v[1]=velocity.y;v[2]=velocity.z;v[3]=0;
+        G<float>(held_grenade+kGrenadeAge)=0;
+        // The throw's sound, as the THROW event plays it after the spawn (sub_00150230 on the sound bank's owner).
+        uint32_t sounds=R32(0x2D0D60),bank=sounds ? R32(sounds+0xD3C8):0,owner=bank ? R32(bank+0xC):0;
+        if(owner) {auto saved=ctx;ctx.eax=owner;CallGuest(ctx,0x150230,{});ctx=saved;}
+        LOGR("VR grenade: thrown at %.1f m/s (hand %.1f,%.1f,%.1f; world %.1f,%.1f,%.1f)",hand.velocity.Length(),
+             hand.velocity.x,hand.velocity.y,hand.velocity.z,velocity.x,velocity.y,velocity.z);
+        held_grenade=0;
+    }
+}
+
 // The game fits and takes off a suppressor in its first-person animation events (sub_001E8830:
 // 0x7DB30CD0 and 0x7DB30BA2 with 0xB796AC6F): sub_001C29A0 with the weapon and whether it is fitted,
 // then the weapon's flag (+0x108). Its own button (the pad's Y, sub_001BB2F0) plays those animations
@@ -1499,7 +1585,8 @@ void VrTick(X86Context& ctx) {
     std::string name=weapon ? DecodeWeapon(weapon) : "";
     // An underbarrel launcher (weapon+0xF8) counts its shells at its +0x14.
     uint32_t launcher=weapon ? R32(weapon+0xF8) : 0;
-    vr::Ammunition ammo{int(clip),int(reserve),data ? int(R32(data+0x60)) : 0,launcher ? int(R32(launcher+0x14)) : -1};
+    vr::Ammunition ammo{int(clip),int(reserve),data ? int(R32(data+0x60)) : 0,launcher ? int(R32(launcher+0x14)) : -1,
+                        world ? int(G<uint16_t>(player+kGrenadeCount)) : 0};
     auto tracking=vr::LatchGameTracking();
     // The level can begin drawing its first gun before immersive play starts.
     // Finish that one in-progress draw when VR takes over, rather than replaying
@@ -1550,6 +1637,7 @@ void VrTick(X86Context& ctx) {
         // A gun held in both hands buzzes both.
         if(can_strike) Strike(ctx,player,weapon,interaction.gun_strike,interaction.two_handed ? 3:2,"gun strike");
     }
+    HandGrenades(ctx,player,interaction.grenade,world && state==0x1C,immersive && playing);
     vr::SetScope(immersive && weapon ? vr::Scope(interaction,tracking.head,g_zoom) : vr::ScopeView{});
     {
         vr::OpenSide side=immersive && weapon ? vr::OpenSidePlane(interaction) : vr::OpenSide{};
