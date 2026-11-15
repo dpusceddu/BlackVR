@@ -219,6 +219,9 @@ WeaponProfile Profile(const std::string& name) {
         // 3 to 4 cm, the ring and little fingers curl under their base, and the thumb crosses behind their spine.
         {{"PST","PS5",""},5,{.0264f,.0574f,-.0613f},{{1.206f,2.164f,3.312f},{1.404f,2.443f,3.163f},{1.353f,3.039f,3.338f},{1.224f,2.857f,3.347f}},
          {{-.148f,-.718f,.681f},{-.990f,-.068f,.126f},{-.990f,.139f,.003f}}},
+        // The Glock's leans 22 degrees in its own frame, so it is turned back 2.
+        {{"GK1","GK5",""},-2,{.0340f,.0629f,-.0626f},{{.809f,2.040f,2.042f},{1.522f,1.522f,2.721f},{1.570f,1.992f,2.956f},{1.570f,2.710f,2.712f}},
+         {{-.206f,-.676f,.707f},{-.757f,-.012f,.654f},{-.997f,.006f,-.073f}}},
     };
     for(const auto& grip:grips) if(code==grip.code[0] || code==grip.code[1] || code==grip.code[2]) {
         float half=grip.lean/2/57.29578f;p.item_from_hand={{-std::sin(half),0,0,std::cos(half)},grip.at,true};
