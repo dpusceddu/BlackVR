@@ -69,7 +69,8 @@ struct WeaponProfile {
     // and the fingers' grasp.
     struct FittedSupport {bool valid=false;Quat rotation;Vec3 palm;HandGrasp fingers;} support_fit;
     // A grasp racking the slide, fitted as support_fit is, its palm in the model's frame, carried back with the slide.
-    FittedSupport rack_fit;
+    // The slide is taken hold of anywhere up to its front (rack_front, along the bore in the model's frame).
+    FittedSupport rack_fit;float rack_front=0;
     // Where the rig draws the model's origin (its *_Root bone) in the gun frame, which places the fitted grasps.
     bool root_known=false;Vec3 root_at;
     float support_capture=.12f;

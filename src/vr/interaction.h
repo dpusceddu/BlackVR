@@ -75,6 +75,7 @@ inline Pose SocketHeld(const Socket& s,const SocketState& state,const Pose& gun,
 struct Rail {
     Vec3 rest, axis; // grasp point at rest and unit pull direction, gun space
     float travel=.08f, grab_radius=.12f, retention_radius=.18f;
+    float grab_ahead=0; // how far ahead of the rest point the part may also be taken hold of (a slide's front)
 };
 // `reached` latches a full stroke, so a pump can require the return stroke as well.
 struct RailState {bool held=false,reached=false;float grab=0,pull=0;};
@@ -82,7 +83,7 @@ struct RailReading {float along=0,distance=0;};
 inline RailReading ReadRail(const Rail& r,const Pose& gun,Vec3 hand) {
     auto offset=Rotate(Conjugate(gun.rotation),hand-gun.position)-r.rest;
     float along=Dot(offset,r.axis);
-    return {along,(offset-r.axis*std::clamp(along,0.f,r.travel)).Length()};
+    return {along,(offset-r.axis*std::clamp(along,-r.grab_ahead,r.travel)).Length()};
 }
 inline bool GrabRail(const Rail& r,RailState& state,const Pose& gun,Vec3 hand) {
     auto reading=ReadRail(r,gun,hand);

@@ -258,16 +258,17 @@ WeaponProfile Profile(const std::string& name) {
     // Rack grasps fitted to the same models' slides (the Pistol_Slide bone's vertices), rows as above, the palm at rest:
     // palm down on the slide's top left, rear of the ejection port, the fingers hooked down its right side. The thumb
     // stays above the slide: no fit brought it down the left side.
-    static const struct {const char* code[3];Quat rotation;Vec3 palm;float curl[4][3];Vec3 thumb[3];} racks[]={
+    // The last field is the slide's front, from its vertices.
+    static const struct {const char* code[3];Quat rotation;Vec3 palm;float curl[4][3];Vec3 thumb[3];float front;} racks[]={
         // The Glock's slide side is 2.5 cm tall; the fingertips reach past it onto the frame's top.
         {{"GK1","GK5",""},{.5945f,-.3781f,-.3817f,.5982f},{-.0238f,.0752f,.0571f},{{1.3022f,2.2579f,2.3646f},{1.2577f,2.3754f,2.4036f},{1.5514f,1.8867f,2.7880f},{1.5513f,1.7911f,2.3495f}},
-         {{-.6634f,.5567f,-.5000f},{-.8710f,-.4794f,.1077f},{-.0000f,-.3413f,.9399f}}},
+         {{-.6634f,.5567f,-.5000f},{-.8710f,-.4794f,.1077f},{-.0000f,-.3413f,.9399f}},-.101f},
         // The M9's and PS5's slide is wider (3.3 cm) and taller; the hand settles pitched 36 degrees, the fingers along its side.
         {{"PS5","PST",""},{.6207f,-.3018f,-.3443f,.6365f},{-.0314f,.0755f,.0599f},{{1.4743f,2.0419f,2.1859f},{1.4580f,2.1370f,2.1916f},{1.5313f,1.9643f,2.1926f},{1.3640f,1.8047f,2.0753f}},
-         {{-.7307f,.4649f,-.5000f},{-.6754f,-.7136f,-.1859f},{-.0000f,-.5838f,.8119f}}},
+         {{-.7307f,.4649f,-.5000f},{-.6754f,-.7136f,-.1859f},{-.0000f,-.5838f,.8119f}},-.129f},
     };
     for(const auto& rack:racks) if(code==rack.code[0] || code==rack.code[1] || code==rack.code[2]) {
-        auto& fit=p.rack_fit;fit.valid=true;fit.rotation=rack.rotation;fit.palm=rack.palm;fit.fingers.valid=true;
+        auto& fit=p.rack_fit;fit.valid=true;fit.rotation=rack.rotation;fit.palm=rack.palm;fit.fingers.valid=true;p.rack_front=rack.front;
         for(int f=0;f<4;f++) for(int j=0;j<3;j++) fit.fingers.curl[f][j]=rack.curl[f][j];
         for(int j=0;j<3;j++) fit.fingers.thumb[j]=rack.thumb[j];
     }
@@ -579,6 +580,11 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             auto& profile=frame.profile;profile.root_known=true;profile.root_at=seen.root_at;
             if(profile.support_fit.valid) profile.support_palm=seen.root_at+profile.support_fit.palm;
         }
+    }
+    // A fitted slide is taken hold of anywhere along it, up to its front.
+    if(frame.profile.rack_fit.valid && frame.profile.root_known) {
+        auto& rail=frame.profile.rail;
+        rail.grab_ahead=std::max(0.f,Dot(rail.rest,rail.axis)-Dot(frame.profile.root_at,rail.axis)-frame.profile.rack_front);
     }
     auto finish=[&] {
         frame.magazine_in_hand=frame.phase==ReloadPhase::FreshMagazine || frame.phase==ReloadPhase::Seating;
@@ -1292,10 +1298,16 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             }
             if(rail.held && (!grip || !TrackRail(profile.rail,rail,frame.aim,rail_hand))) rail={};
             racking=rail.held;frame.mechanism_pull=rail.pull;
-            // A slide with a fitted rack grasp is drawn in the hand, the palm carried back with it.
-            if(racking && profile.rack_fit.valid && profile.root_known)
+            // A slide with a fitted rack grasp is drawn in the hand, the palm carried back with it. The hand is drawn
+            // where it took hold along the slide: no further back than the fitted grasp, at the slide's rear, nor so far
+            // forward that its fingers, 3.5 cm ahead of the palm, pass the slide's front.
+            if(racking && profile.rack_fit.valid && profile.root_known) {
+                Vec3 palm=profile.root_at+profile.rack_fit.palm;
+                float front=Dot(profile.root_at,profile.rail.axis)+profile.rack_front+.035f-Dot(palm,profile.rail.axis);
+                float shift=std::clamp(Dot(profile.rail.rest,profile.rail.axis)+rail.grab-Dot(palm,profile.rail.axis),std::min(front,0.f),0.f);
                 frame.left_hand={Multiply(frame.aim.rotation,profile.rack_fit.rotation),
-                    Attach(frame.aim,{{},profile.root_at+profile.rack_fit.palm+profile.rail.axis*(profile.rail.travel*rail.pull),true}).position,true};
+                    Attach(frame.aim,{{},palm+profile.rail.axis*(shift+profile.rail.travel*rail.pull),true}).position,true};
+            }
             // The hand closing a breech is drawn holding the barrel, carried along with it.
             if(racking && profile.breech)
                 frame.left_hand={left.grip.rotation,Attach(frame.aim,{{},rack_hand+profile.rail.axis*(profile.rail.travel*rail.pull),true}).position,true};
