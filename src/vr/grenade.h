@@ -26,6 +26,8 @@ inline Pose GrenadeOnChest(const Pose& head,float body_yaw) {
     Vec3 neck=head.position+Rotate(head.rotation,{0,-.10f,.09f});
     return {facing,neck+Rotate(facing,{.12f,-.30f+kSuppressorLength*.5f,-.19f}),head.valid};
 }
+// The one on the chest is drawn at a third of the game's grenade: at full size it stood far too big there.
+constexpr float kChestGrenadeScale=1.f/3;
 // How far a fist is from where a grip takes one: within kChestReach of the drawn grenade or of the 7 cm from it
 // towards the middle of the chest. A left hand reaching across closes short of it, and in the headset grips a little
 // left of the grenade missed. The suppressor's reach, on the left, ends at the middle of the chest, and this one 7 cm

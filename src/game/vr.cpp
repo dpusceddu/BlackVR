@@ -1348,10 +1348,12 @@ static void HandGrenades(X86Context& ctx,uint32_t player,const vr::HandGrenade& 
          hand.velocity.x,hand.velocity.y,hand.velocity.z,velocity.x,velocity.y,velocity.z,count);
 }
 // The grenade mesh's parts queued at `pose`, as sub_001D25D0 queues a suppressor's: lit as the first-person gun is
-// (player+0x2C8). The queue keeps a pointer to the matrix, so `matrix` stays as written until the next frame.
-static void DrawGrenade(X86Context& ctx,uint32_t player,uint32_t mesh,uint32_t matrix,const vr::Pose& pose) {
+// (player+0x2C8), `scale` times the game's size. The queue keeps a pointer to the matrix, so `matrix` stays as
+// written until the next frame.
+static void DrawGrenade(X86Context& ctx,uint32_t player,uint32_t mesh,uint32_t matrix,const vr::Pose& pose,float scale=1) {
     vr::Matrix world;
     if(!VrPose(player,pose,world)) return;
+    for(int row=0;row<3;row++) for(int column=0;column<3;column++) world.m[row*4+column]*=scale;
     uint32_t parts=R32(mesh+0x1C),pairs=R32(mesh+0x20),materials=R32(mesh+0x38),data=R32(mesh+0x40),queues=R32(0x2D67F4);
     uint32_t count=R32(mesh+0x24);
     if(!parts || !pairs || !queues || count>64) return;
@@ -1372,7 +1374,7 @@ static void VrDrawGrenades(X86Context& ctx,uint32_t player) {
     auto gun=vr::ReadWeapon();
     uint32_t count=G<uint16_t>(player+kGrenadeCount),held=gun.grenade.held && count ? 1:0;
     if(held) DrawGrenade(ctx,player,mesh,hand_matrix,gun.grenade.pose);
-    if(count>held && gun.grenade.chest.valid) DrawGrenade(ctx,player,mesh,chest_matrix,gun.grenade.chest);
+    if(count>held && gun.grenade.chest.valid) DrawGrenade(ctx,player,mesh,chest_matrix,gun.grenade.chest,vr::kChestGrenadeScale);
 }
 
 // The game fits and takes off a suppressor in its first-person animation events (sub_001E8830:
