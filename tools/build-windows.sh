@@ -121,7 +121,7 @@ ZIP=$ROOT/BLACK-VR-Windows.zip
 STAGE=$OUT/release
 rm -rf "$STAGE" "$ZIP"
 mkdir -p "$STAGE/assets"
-cp $OUT/BLACK.exe $OUT/openxr_loader.dll "$STAGE/"
+cp $OUT/BLACK.exe $OUT/openxr_loader.dll README.md LICENSE "$STAGE/"
 # the compiler folder without its work folder: no game code goes in the zip, the first start builds it
 (cd $OUT && tar -cf - --exclude=work compiler) | tar -xf - -C "$STAGE"
 # the notices of what BLACK.exe and openxr_loader.dll link in
