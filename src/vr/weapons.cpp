@@ -255,6 +255,19 @@ WeaponProfile Profile(const std::string& name) {
         for(int f=0;f<4;f++) for(int j=0;j<3;j++) fit.fingers.curl[f][j]=support.curl[f][j];
         for(int j=0;j<3;j++) fit.fingers.thumb[j]=support.thumb[j];
     }
+    // Rack grasps fitted to the same models' slides (the Pistol_Slide bone's vertices), rows as above but the palm from
+    // the slide bone's origin: palm down on the slide's top left, rear of the ejection port, the fingers hooked down its
+    // right side. The thumb stays above the slide: no fit brought it down the left side.
+    static const struct {const char* code[3];Quat rotation;Vec3 palm;float curl[4][3];Vec3 thumb[3];} racks[]={
+        // The Glock's slide side is 2.5 cm tall; the fingertips reach past it onto the frame's top.
+        {{"GK1","GK5",""},{.5945f,-.3781f,-.3817f,.5982f},{-.0238f,.0194f,.0571f},{{1.3022f,2.2579f,2.3646f},{1.2577f,2.3754f,2.4036f},{1.5514f,1.8867f,2.7880f},{1.5513f,1.7911f,2.3495f}},
+         {{-.6634f,.5567f,-.5000f},{-.8710f,-.4794f,.1077f},{-.0000f,-.3413f,.9399f}}},
+    };
+    for(const auto& rack:racks) if(code==rack.code[0] || code==rack.code[1] || code==rack.code[2]) {
+        auto& fit=p.rack_fit;fit.valid=true;fit.rotation=rack.rotation;fit.palm=rack.palm;fit.fingers.valid=true;
+        for(int f=0;f<4;f++) for(int j=0;j<3;j++) fit.fingers.curl[f][j]=rack.curl[f][j];
+        for(int j=0;j<3;j++) fit.fingers.thumb[j]=rack.thumb[j];
+    }
     if(code=="AK1") {
         // Measured from BG1_AK1's native rig in the preview; the live rig report refines them.
         p.magazine={0,-.0507f,.2690f};p.mechanism={0,.0521f,.2859f};
@@ -1263,6 +1276,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             }
             if(rail.held && (!grip || !TrackRail(profile.rail,rail,frame.aim,rail_hand))) rail={};
             racking=rail.held;frame.mechanism_pull=rail.pull;
+            // A slide with a fitted rack grasp is drawn in the hand, the palm carried back with it.
+            if(racking && profile.rack_fit.valid)
+                frame.left_hand={Multiply(frame.aim.rotation,profile.rack_fit.rotation),
+                    Attach(frame.aim,{{},profile.rail.rest+profile.rack_fit.palm+profile.rail.axis*(profile.rail.travel*rail.pull),true}).position,true};
             // The hand closing a breech is drawn holding the barrel, carried along with it.
             if(racking && profile.breech)
                 frame.left_hand={left.grip.rotation,Attach(frame.aim,{{},rack_hand+profile.rail.axis*(profile.rail.travel*rail.pull),true}).position,true};

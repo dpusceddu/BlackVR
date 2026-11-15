@@ -68,6 +68,9 @@ struct WeaponProfile {
     // hand's rotation against the gun, its palm in the model's frame, placed where the rig draws the model's root,
     // and the fingers' grasp.
     struct FittedSupport {bool valid=false;Quat rotation;Vec3 palm;HandGrasp fingers;} support_fit;
+    // A grasp racking the slide, fitted as support_fit is, its palm from the slide's rest (rail.rest, where the rig draws
+    // the action's bone), carried back with the slide.
+    FittedSupport rack_fit;
     float support_capture=.12f;
     // How far ahead of the rear palm a native support palm must lie to count as on the gun.
     float native_reach=.12f;
