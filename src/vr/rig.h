@@ -171,7 +171,10 @@ constexpr float kRelaxedCurl[]={.18f,.45f,.70f};
 constexpr float kFistCurl[]={1.40f,2.95f,3.95f};
 // Reference matrices are captured in wrist space, so native animation no longer
 // opens the fingers while carrying a magazine. Preserve each phalanx's length.
-inline std::array<Matrix,15> PoseHandFingers(const std::array<Matrix,15>& reference,HandShape shape,float closure) {
+// A valid `grasp` replaces the magazine shape's curl and closed thumb.
+inline std::array<Matrix,15> PoseHandFingers(const std::array<Matrix,15>& reference,HandShape shape,float closure,
+                                             const HandGrasp* grasp=nullptr) {
+    if(grasp && (!grasp->valid || shape!=HandShape::Magazine)) grasp=nullptr;
     // The SPAS artist-authored fore-end grasp is also its pump grasp.
     if(shape==HandShape::Pump && closure>.999f) return reference;
     std::array<Matrix,15> result;
@@ -190,14 +193,16 @@ inline std::array<Matrix,15> PoseHandFingers(const std::array<Matrix,15>& refere
             int slot=digit*3+joint;
             Vec3 direction;
             if(digit<4) {
-                float angle=relaxed[joint]+(curled[joint]-relaxed[joint])*(shape==HandShape::Pump ? 0.f:closure);
+                float target=grasp ? grasp->curl[digit][joint]:curled[joint];
+                float angle=relaxed[joint]+(target-relaxed[joint])*(shape==HandShape::Pump ? 0.f:closure);
                 if(shape==HandShape::Shell && digit>0) angle+=(joint==0 ? .35f:.15f)*closure;
                 direction={-std::cos(angle),0,std::sin(angle)};
             } else {
                 const Vec3* open=kThumbOpen;const Vec3* closed=kThumbClosed;
                 constexpr Vec3 pinch[]={{-.95f,-.1f,.3f},{-.95f,.15f,-.1f},{-.95f,.15f,.15f}};
                 float blend=shape==HandShape::Pump ? 0.f:shape==HandShape::Box ? .4f*closure:closure;
-                direction=Normalized(open[joint]*(1-blend)+(shape==HandShape::Shell ? pinch[joint]:closed[joint])*blend);
+                Vec3 shut=grasp ? grasp->thumb[joint]:shape==HandShape::Shell ? pinch[joint]:closed[joint];
+                direction=Normalized(open[joint]*(1-blend)+shut*blend);
             }
             Vec3 old_direction{-reference[slot].m[0],-reference[slot].m[1],-reference[slot].m[2]};
             if(shape==HandShape::Pump) direction=Normalized(direction*(1-closure)+Normalized(old_direction)*closure);

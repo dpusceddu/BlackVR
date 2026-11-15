@@ -94,6 +94,7 @@ struct WeaponProfile {
     // The left hand's shape around a magazine out of the gun, and whether its separate rounds (a belt) are drawn
     // only while it is in the gun.
     HandShape magazine_shape=HandShape::Magazine;bool belt_in_gun=false;
+    HandGrasp magazine_grasp; // the left hand's own closed shape around this gun's magazine, where fitted
     // Metres a magazine's separate rounds are drawn lower along it while it is out of the gun: a model that puts them up
     // in the receiver, above the magazine's lips, would otherwise carry them floating above it.
     float rounds_drop=0;

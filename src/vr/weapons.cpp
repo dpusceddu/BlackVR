@@ -187,6 +187,19 @@ WeaponProfile Profile(const std::string& name) {
     // The AK's model puts its rounds up in the receiver: the top round's top is 2.6 cm above the magazine's top, where
     // the M16's, MP5's, Glock's and SM3's stand 0.3 to 0.5 cm proud. Out of the gun they are drawn 2.2 cm lower, in its lips.
     if(code=="AK1" || code=="AK5") p.rounds_drop=.022f;
+    if(code=="AK1" || code=="AK5") {
+        // The AK's magazine, fitted to its model and the left hand's (bind-pose vertices and joints, fpguns/bg1_ak1.db):
+        // the borrowed pistol grasp put its left face 0.7 cm into the palm and closed the fingers 1.2 to 2.1 cm into
+        // it. Held 3.5 cm further back and 0.8 cm further out, the palm rests on its left face; the index and middle
+        // fingers wrap its front near the top, and the ring and little fingers lie along its body as it curves forward,
+        // hooked round its front. The thumb lies along its left face up to its top front, 1 cm below the receiver.
+        // Every segment and the palm rest within 0.3 cm of its surface, none inside it.
+        p.item_from_hand.position={.030f,.018f,-.0444f};
+        auto& g=p.magazine_grasp;g.valid=true;
+        const float curl[4][3]={{1.570f,2.232f,2.400f},{1.570f,1.870f,3.165f},{.819f,2.025f,2.038f},{0,.686f,1.709f}};
+        for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=curl[f][j];
+        g.thumb[0]={-.883f,-.380f,-.276f};g.thumb[1]={-.342f,-.651f,.678f};g.thumb[2]={-.913f,0,.407f};
+    }
     if(code=="AK1") {
         // Measured from BG1_AK1's native rig in the preview; the live rig report refines them.
         p.magazine={0,-.0507f,.2690f};p.mechanism={0,.0521f,.2859f};

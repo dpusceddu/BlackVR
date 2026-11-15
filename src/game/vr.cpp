@@ -480,7 +480,9 @@ void VrRig(bool begin) {
     // A fingertip hook on the sniper handle stays loose; a full fist would curl
     // through the receiver even though the controller remains outside it.
     float finger_closure=gun.hand_closure*(sniper_hand && gun.slide_grabbed ? .5f:1.f);
-    auto finger_pose=fingers_ready ? vr::PoseHandFingers(finger_reference,finger_shape,finger_closure):finger_reference;
+    // A magazine in the hand takes the gun's own grasp of it, where it has one; the suppressor keeps the shared shape.
+    const vr::HandGrasp* finger_grasp=gun.magazine_in_hand ? &gun.profile.magazine_grasp:nullptr;
+    auto finger_pose=fingers_ready ? vr::PoseHandFingers(finger_reference,finger_shape,finger_closure,finger_grasp):finger_reference;
     if(uzi_support && fingers_ready)
         finger_pose=vr::PoseUziSupportFingers(finger_reference,gun.profile.support_grasp.rotation,gun.profile.support_palm,gun.hand_closure);
     // A held grenade: the fingers closed around the measured mesh, which is drawn where they hold it.
