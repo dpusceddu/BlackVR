@@ -26,12 +26,15 @@ inline Pose GrenadeOnChest(const Pose& head,float body_yaw) {
     Vec3 neck=head.position+Rotate(head.rotation,{0,-.10f,.09f});
     return {facing,neck+Rotate(facing,{.12f,-.30f+kSuppressorLength*.5f,-.19f}),head.valid};
 }
-// A throw is faster in the game than the hand: the room and the arm's reach cut a real throw short. 1.5 times
-// takes a firm 10 m/s overhand throw to 15 m/s.
-constexpr float kThrowGain=1.5f;
-// The fist's recent path, for the velocity it is let go at. The grip opens after the arm has peaked, so the throw
-// takes the fastest stretch of kThrowSpan seconds that ended in the last kThrowLookBack seconds.
-constexpr double kThrowSpan=.05,kThrowLookBack=.15;
+// The game throws a grenade at about 19 m/s on the level, and faster looking up (sub_001E32A0), and its gravity is
+// 20 m/s², twice the real one. Three throws in the headset left the fist at 3.9 to 8.3 m/s; at 1.5 times, 5.8 to
+// 12.5 m/s, they dropped short. 2.5 times takes a firm 8 m/s throw to the game's 20.
+constexpr float kThrowGain=2.5f;
+// The fist's recent path, for the velocity it is let go at. The grip opens after the arm has peaked, so the speed is
+// the fastest stretch of kThrowSpan seconds that ended in the last kThrowLookBack seconds. The way is the fist's
+// travel over the kThrowAim seconds up to the end of that stretch: the last 50 ms of an overhand throw already turn
+// down with the wrist, and a headset throw left 30 degrees below level.
+constexpr double kThrowSpan=.05,kThrowLookBack=.15,kThrowAim=.1;
 struct ThrowTracker {
     struct Sample {double t=0;Vec3 p;};
     static constexpr int kSize=48;
@@ -42,21 +45,25 @@ struct ThrowTracker {
         samples[size_t(next)]={t,p};next=(next+1)%kSize;count=std::min(count+1,kSize);
     }
     const Sample& Back(int i) const {return samples[size_t((next+kSize-1-i)%kSize)];} // 0 the newest
-    Vec3 Velocity() const {
-        Vec3 best;float fastest=-1;
-        if(count<2) return best;
-        double newest=Back(0).t;
-        for(int end=0;end<count && newest-Back(end).t<=kThrowLookBack;end++) {
-            const auto& e=Back(end);
-            for(int start=end+1;start<count;start++) {
-                const auto& s=Back(start);
-                if(e.t-s.t<kThrowSpan) continue;
-                Vec3 v=(e.p-s.p)*float(1/(e.t-s.t));
-                if(v.Length()>fastest) {fastest=v.Length();best=v;}
-                break;
-            }
+    // The fist's travel a second over at least `span` seconds ending at sample `end`, or nothing.
+    bool Travel(int end,double span,Vec3& velocity) const {
+        const auto& e=Back(end);
+        for(int start=end+1;start<count;start++) {
+            const auto& s=Back(start);
+            if(e.t-s.t<span) continue;
+            velocity=(e.p-s.p)*float(1/(e.t-s.t));return true;
         }
-        return best;
+        return false;
+    }
+    Vec3 Velocity() const {
+        if(count<2) return {};
+        double newest=Back(0).t;float fastest=-1;int peak=-1;
+        for(int end=0;end<count && newest-Back(end).t<=kThrowLookBack;end++)
+            if(Vec3 v;Travel(end,kThrowSpan,v) && v.Length()>fastest) {fastest=v.Length();peak=end;}
+        if(peak<0) return {};
+        Vec3 way;
+        if(!Travel(peak,kThrowAim,way) || way.Length()<1e-3f) Travel(peak,kThrowSpan,way);
+        return Normalized(way)*fastest;
     }
 };
 } // namespace vr
