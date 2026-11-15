@@ -158,6 +158,12 @@ WeaponProfile Profile(const std::string& name) {
         // pivot. Put that in the fist (.035,.010,-.080), rather than gripping
         // the pivot with the pistol offset, behind the visible magazine.
         p.item_from_hand.position={.035f,.065f,-.045f};
+        // Taking it out: the carried pivot within 7 cm is one point on a magazine that curves 10 cm down and 9 cm
+        // forward from the well, and turning the hand moves that point. A fist on the body anywhere from the well to
+        // the bottom also takes it, through the held point above and the lower curve (8 cm below, 7 cm ahead) that
+        // the preview grabbed, out to the bottom. 4.5 cm from the middle line is about 2.5 cm off the body's faces.
+        p.magazine_line[0]={0,-.02f,-.01f};p.magazine_line[1]={0,-.055f,-.035f};p.magazine_line[2]={0,-.11f,-.09f};
+        p.magazine_contact=.045f;
     }
     if(code=="HVY") {
         // The box is held by its left face, square to the controller: the palm faces it, the fingers run along that
@@ -725,7 +731,13 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             const SniperGrasp grasp;float distance=SniperMagazineDistance(grasp,SocketPose(profile.feed,frame.aim,1),left.grip);
             return distance<grasp.body_radius ? distance:1e9f;
         }
-        return (held.position-SocketPose(profile.feed,frame.aim,1).position).Length();
+        auto seat=SocketPose(profile.feed,frame.aim,1);
+        float carried=(held.position-seat.position).Length();
+        if(profile.magazine_contact>0) {
+            float body=CurvedMagazineDistance(profile,seat,left.grip);
+            if(body<profile.magazine_contact) return std::min(carried,body);
+        }
+        return carried;
     };
     // How far the fist is from a feed cover's back, where a fresh grip takes hold of it: nearer it than the
     // magazine, and nearer than the bolt by a margin, as the bolt's grasp point lies inside the receiver under it.

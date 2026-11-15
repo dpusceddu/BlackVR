@@ -45,6 +45,10 @@ struct WeaponProfile {
     // The seated magazine can be taken out by hand, where its release is a paddle or catch and the
     // magazine is rocked, stripped or lifted out; a magazine that drops free on a button is ejected.
     bool magazine_by_hand=false;
+    // A curved magazine's exposed body (the MP5's): its middle line from the well down, as two straight runs through
+    // three points relative to its seated pivot in the gun frame. A fist within `magazine_contact` of the line also
+    // takes the seated magazine out by hand. 0: only the carried pivot's distance counts.
+    Vec3 magazine_line[3];float magazine_contact=0;
     // Palm registration: the rear palm sits on the right controller's grip, and the left hand
     // braces at one fixed support palm. Rig-seated weapons register once the native rig reports
     // both. The left hand takes hold within `support_capture` of the support palm and keeps hold
@@ -102,6 +106,19 @@ struct WeaponProfile {
     bool underbarrel=false;Launcher launcher;
 };
 WeaponProfile Profile(const std::string& name);
+// The fist's point, where curled fingers close, in the controller grip frame.
+constexpr Vec3 kMagazineFist{.035f,.010f,-.080f};
+// How far a fist is from a curved magazine's middle line, the magazine seated at `seat`.
+inline float CurvedMagazineDistance(const WeaponProfile& p,const Pose& seat,const Pose& hand) {
+    Vec3 fist=Rotate(Conjugate(seat.rotation),Attach(hand,{{},kMagazineFist,true}).position-seat.position);
+    float best=1e9f;
+    for(int i=0;i<2;i++) {
+        Vec3 a=p.magazine_line[i],run=p.magazine_line[i+1]-a;
+        float t=std::clamp(Dot(fist-a,run)/std::max(Dot(run,run),1e-8f),0.f,1.f);
+        best=std::min(best,(fist-(a+run*t)).Length());
+    }
+    return best;
+}
 // The grenade requests the game's weapon update takes: its alternate fire, which is an underbarrel launcher, and a
 // hand grenade. On a gun with a launcher the game sends the grenade button (left X) to the launcher, and in VR the
 // left trigger fires it too, as left grip + X is the suppressor's button while both hands hold the gun. Like the
