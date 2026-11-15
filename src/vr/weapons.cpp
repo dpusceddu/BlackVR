@@ -199,14 +199,17 @@ WeaponProfile Profile(const std::string& name) {
     // traced from vertices whose face normals point forward or back) and the left hand's joints: the magazine leaning
     // 20 degrees forward, the palm on its left face, the fingers round its front onto its right face, the thumb's web
     // 1.5 cm behind its spine and the thumb round it onto the right face, the hand as high as it can be while staying
-    // 1 cm below the well when the magazine is seated. Each pair is a gun and its variant, which share the magazine.
-    static const struct {const char* code[2];Vec3 at;float curl[4][3];Vec3 thumb[3];} grips[]={
-        {{"MP1","MP5"},{.0316f,.0279f,-.0355f},{{1.496f,1.645f,2.940f},{1.549f,1.806f,2.991f},{1.504f,1.805f,3.017f},{.959f,1.943f,2.173f}},
+    // 1 cm below the well when the magazine is seated. Each row's guns (a gun and its variants) share the magazine.
+    static const struct {const char* code[3];Vec3 at;float curl[4][3];Vec3 thumb[3];} grips[]={
+        {{"MP1","MP5",""},{.0316f,.0279f,-.0355f},{{1.496f,1.645f,2.940f},{1.549f,1.806f,2.991f},{1.504f,1.805f,3.017f},{.959f,1.943f,2.173f}},
          {{-.269f,-.936f,.227f},{-.391f,.050f,.919f},{-.862f,.399f,.314f}}},
-        {{"ASR","AS5"},{.0351f,.0400f,-.0614f},{{.482f,1.343f,1.799f},{.343f,1.751f,1.751f},{.415f,1.713f,1.759f},{.166f,1.442f,1.615f}},
+        {{"ASR","AS5",""},{.0351f,.0400f,-.0614f},{{.482f,1.343f,1.799f},{.343f,1.751f,1.751f},{.415f,1.713f,1.759f},{.166f,1.442f,1.615f}},
          {{0,-.707f,.707f},{-.685f,-.385f,.618f},{-.766f,.643f,.011f}}},
+        // Only 7.6 cm of the M16's magazine shows under its well: the little finger closes into the fist under it.
+        {{"M16","M45","BNS"},{.0413f,.0677f,-.0601f},{{.708f,1.644f,1.661f},{1.165f,1.311f,2.210f},{.366f,.998f,1.574f},{.95f,2.40f,3.15f}},
+         {{0,-.839f,.545f},{-.266f,-.045f,.963f},{-.457f,-.882f,.110f}}},
     };
-    for(const auto& grip:grips) if(code==grip.code[0] || code==grip.code[1]) {
+    for(const auto& grip:grips) if(code==grip.code[0] || code==grip.code[1] || code==grip.code[2]) {
         p.item_from_hand={{-.17365f,0,0,.98481f},grip.at,true};
         auto& g=p.magazine_grasp;g.valid=true;
         for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=grip.curl[f][j];
