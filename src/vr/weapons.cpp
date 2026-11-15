@@ -203,8 +203,9 @@ WeaponProfile Profile(const std::string& name) {
     static const struct {const char* code[3];Vec3 at;float curl[4][3];Vec3 thumb[3];} grips[]={
         {{"MP1","MP5",""},{.0316f,.0279f,-.0355f},{{1.496f,1.645f,2.940f},{1.549f,1.806f,2.991f},{1.504f,1.805f,3.017f},{.959f,1.943f,2.173f}},
          {{-.269f,-.936f,.227f},{-.391f,.050f,.919f},{-.862f,.399f,.314f}}},
-        {{"ASR","AS5",""},{.0351f,.0400f,-.0614f},{{.482f,1.343f,1.799f},{.343f,1.751f,1.751f},{.415f,1.713f,1.759f},{.166f,1.442f,1.615f}},
-         {{0,-.707f,.707f},{-.685f,-.385f,.618f},{-.766f,.643f,.011f}}},
+        // The G36's sides are stepped: the step's own faces, inside its outline, do not count as its front or back.
+        {{"ASR","AS5",""},{.0356f,.0381f,-.0643f},{{.432f,1.529f,1.694f},{.764f,1.364f,2.247f},{.478f,1.809f,1.843f},{.178f,1.377f,1.667f}},
+         {{0,-.707f,.707f},{-.753f,-.170f,.636f},{-.766f,.643f,.008f}}},
         // Only 7.6 cm of the M16's magazine shows under its well: the little finger closes into the fist under it.
         {{"M16","M45","BNS"},{.0413f,.0677f,-.0601f},{{.708f,1.644f,1.661f},{1.165f,1.311f,2.210f},{.366f,.998f,1.574f},{.95f,2.40f,3.15f}},
          {{0,-.839f,.545f},{-.266f,-.045f,.963f},{-.457f,-.882f,.110f}}},
