@@ -240,10 +240,10 @@ WeaponProfile Profile(const std::string& name) {
         // in 5 mm bands of height, each band's convex section. The hand's axis runs along the gun, 11 degrees down.
         {{"GK1","GK5",""},{-.0985f,.0139f,.0044f,.9950f},{-.0354f,-.0408f,.0831f},{{.3395f,1.1890f,1.7193f},{.6715f,1.3210f,2.0717f},{.4632f,1.3417f,2.1390f},{1.2286f,1.4678f,2.4060f}},
          {{-.9128f,-.4082f,-.0113f},{-.9465f,-.3210f,.0338f},{-.9689f,-.1928f,.1550f}}},
-        // The PS5 (the M9's model) the same way, its grip's sparse faces filled along the grip's lean: each band below the
+        // The M9 and the PS5 (one model) the same way, its grip's sparse faces filled along the grip's lean: each band below the
         // trigger guard takes the grip's vertices within 2 cm of its height, slid along the front strap's slope. Its short
         // grip leaves the little finger under it.
-        {{"PS5","",""},{-.0450f,.0006f,.0118f,.9989f},{-.0325f,-.0494f,.0739f},{{.4703f,1.0165f,2.1198f},{.6545f,1.2059f,2.4506f},{1.3079f,1.7620f,3.0473f},{1.3016f,2.1473f,3.0561f}},
+        {{"PS5","PST",""},{-.0450f,.0006f,.0118f,.9989f},{-.0325f,-.0494f,.0739f},{{.4703f,1.0165f,2.1198f},{.6545f,1.2059f,2.4506f},{1.3079f,1.7620f,3.0473f},{1.3016f,2.1473f,3.0561f}},
          {{-.9103f,-.4139f,-.0014f},{-.9464f,-.3224f,.0184f},{-.9954f,-.0891f,.0337f}}},
         // The revolver the same way, its grip leaning 21 degrees. The thumb lies along the frame under the cylinder and
         // ends behind the trigger, 1.7 cm short of over it.
@@ -255,15 +255,15 @@ WeaponProfile Profile(const std::string& name) {
         for(int f=0;f<4;f++) for(int j=0;j<3;j++) fit.fingers.curl[f][j]=support.curl[f][j];
         for(int j=0;j<3;j++) fit.fingers.thumb[j]=support.thumb[j];
     }
-    // Rack grasps fitted to the same models' slides (the Pistol_Slide bone's vertices), rows as above but the palm from
-    // the slide bone's origin: palm down on the slide's top left, rear of the ejection port, the fingers hooked down its
-    // right side. The thumb stays above the slide: no fit brought it down the left side.
+    // Rack grasps fitted to the same models' slides (the Pistol_Slide bone's vertices), rows as above, the palm at rest:
+    // palm down on the slide's top left, rear of the ejection port, the fingers hooked down its right side. The thumb
+    // stays above the slide: no fit brought it down the left side.
     static const struct {const char* code[3];Quat rotation;Vec3 palm;float curl[4][3];Vec3 thumb[3];} racks[]={
         // The Glock's slide side is 2.5 cm tall; the fingertips reach past it onto the frame's top.
-        {{"GK1","GK5",""},{.5945f,-.3781f,-.3817f,.5982f},{-.0238f,.0194f,.0571f},{{1.3022f,2.2579f,2.3646f},{1.2577f,2.3754f,2.4036f},{1.5514f,1.8867f,2.7880f},{1.5513f,1.7911f,2.3495f}},
+        {{"GK1","GK5",""},{.5945f,-.3781f,-.3817f,.5982f},{-.0238f,.0752f,.0571f},{{1.3022f,2.2579f,2.3646f},{1.2577f,2.3754f,2.4036f},{1.5514f,1.8867f,2.7880f},{1.5513f,1.7911f,2.3495f}},
          {{-.6634f,.5567f,-.5000f},{-.8710f,-.4794f,.1077f},{-.0000f,-.3413f,.9399f}}},
-        // The PS5's slide is wider (3.3 cm) and taller; the hand settles pitched 36 degrees, the fingers along its side.
-        {{"PS5","",""},{.6207f,-.3018f,-.3443f,.6365f},{-.0314f,.0197f,.0599f},{{1.4743f,2.0419f,2.1859f},{1.4580f,2.1370f,2.1916f},{1.5313f,1.9643f,2.1926f},{1.3640f,1.8047f,2.0753f}},
+        // The M9's and PS5's slide is wider (3.3 cm) and taller; the hand settles pitched 36 degrees, the fingers along its side.
+        {{"PS5","PST",""},{.6207f,-.3018f,-.3443f,.6365f},{-.0314f,.0755f,.0599f},{{1.4743f,2.0419f,2.1859f},{1.4580f,2.1370f,2.1916f},{1.5313f,1.9643f,2.1926f},{1.3640f,1.8047f,2.0753f}},
          {{-.7307f,.4649f,-.5000f},{-.6754f,-.7136f,-.1859f},{-.0000f,-.5838f,.8119f}}},
     };
     for(const auto& rack:racks) if(code==rack.code[0] || code==rack.code[1] || code==rack.code[2]) {
@@ -375,6 +375,7 @@ void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm,const Vec3*
     if(p.support_grasp.valid) {
         p.native_support=false;p.support_palm=rear_palm+p.support_grasp.position;p.steer=true;return;
     }
+    if(root) {p.root_known=true;p.root_at=*root;}
     if(p.support_fit.valid && root) {
         p.native_support=false;p.support_palm=*root+p.support_fit.palm;p.steer=!p.pistol && -(p.support_palm-rear_palm).z>.12f;return;
     }
@@ -568,6 +569,15 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
                 RegisterPalms(profile,seen.rear_palm,seen.support_palm,seen.root ? &seen.root_at:nullptr);
                 profile.support_ready=seen.settled;
             }
+        }
+    }
+    // The M9's grasps are authored and it registers no palms, but its fitted grasps are placed on the model's origin,
+    // which the rig reports for it too. It is not moved under a hand on the gun.
+    if(frame.profile.pistol_grasp.enabled && !frame.two_handed && !racking) {
+        RigReport seen;{std::lock_guard guard(weapon_lock);seen=rig_report;}
+        if(seen.generation==frame.generation && seen.root) {
+            auto& profile=frame.profile;profile.root_known=true;profile.root_at=seen.root_at;
+            if(profile.support_fit.valid) profile.support_palm=seen.root_at+profile.support_fit.palm;
         }
     }
     auto finish=[&] {
@@ -1041,7 +1051,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             if(!supported) RequestHaptic(0,.2f,.025f);
             // Drawn at a fixed angle to the gun, its fist turned 45 degrees down under the shooting hand's
             // fingers, whatever the controller's angle: turned with the controller, its fingers went into the frame.
-            frame.left_hand={Multiply(frame.aim.rotation,{-.38268343f,0,0,.92387953f}),Attach(frame.aim,{{},support,true}).position,true};
+            // Once the rig places the model, in the grasp fitted to it.
+            bool fitted=frame.profile.support_fit.valid && frame.profile.root_known;
+            frame.left_hand={Multiply(frame.aim.rotation,fitted ? frame.profile.support_fit.rotation:Quat{-.38268343f,0,0,.92387953f}),
+                Attach(frame.aim,{{},support,true}).position,true};
         }
     }
     if(frame.profile.underbarrel && frame.manual) {
@@ -1280,14 +1293,14 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             if(rail.held && (!grip || !TrackRail(profile.rail,rail,frame.aim,rail_hand))) rail={};
             racking=rail.held;frame.mechanism_pull=rail.pull;
             // A slide with a fitted rack grasp is drawn in the hand, the palm carried back with it.
-            if(racking && profile.rack_fit.valid)
+            if(racking && profile.rack_fit.valid && profile.root_known)
                 frame.left_hand={Multiply(frame.aim.rotation,profile.rack_fit.rotation),
-                    Attach(frame.aim,{{},profile.rail.rest+profile.rack_fit.palm+profile.rail.axis*(profile.rail.travel*rail.pull),true}).position,true};
+                    Attach(frame.aim,{{},profile.root_at+profile.rack_fit.palm+profile.rail.axis*(profile.rail.travel*rail.pull),true}).position,true};
             // The hand closing a breech is drawn holding the barrel, carried along with it.
             if(racking && profile.breech)
                 frame.left_hand={left.grip.rotation,Attach(frame.aim,{{},rack_hand+profile.rail.axis*(profile.rail.travel*rail.pull),true}).position,true};
         }
-        if(racking && articulated) {
+        if(racking && articulated && !(profile.rack_fit.valid && profile.root_known)) {
             // Palm down over the slide, with fingers and thumb on opposite sides.
             Pose slide_pose=Attach(frame.aim,{{0,0,-.70710678f,.70710678f},
                 profile.rail.rest+profile.rail.axis*(profile.rail.travel*rail.pull),true});

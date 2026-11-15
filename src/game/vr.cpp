@@ -250,7 +250,7 @@ void VrRig(bool begin) {
     auto gun=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
     if(!gun.id || !tracking.active || !tracking.focused) return;
     // A slide racked in a fitted grasp carries the hand, drawn on it.
-    bool rack_fitted=gun.slide_grabbed && gun.profile.rack_fit.valid && gun.left_hand.valid;
+    bool rack_fitted=gun.slide_grabbed && gun.profile.rack_fit.valid && gun.profile.root_known && gun.left_hand.valid;
     if((gun.two_handed || rack_fitted) && gun.left_hand.valid) gun.left_hand=vr::DrawnAttachment(gun,gun.left_hand);
     gun.aim=vr::DrawnAim(gun); // the rig is drawn with the shot's kick
     bool pistol_hand=gun.manual && gun.profile.pistol_grasp.enabled;
@@ -466,7 +466,7 @@ void VrRig(bool begin) {
     static bool full_finger_rig=false;
     bool uzi_support=gun.two_handed && gun.profile.support_grasp.valid;
     // A support grasp fitted to the gun's fore-end closes the fingers into its own shape.
-    bool fitted_support=gun.two_handed && gun.profile.support_fit.valid && !gun.profile.native_support && !spas_hand;
+    bool fitted_support=gun.two_handed && gun.profile.support_fit.valid && gun.profile.root_known && !gun.profile.native_support && !spas_hand;
     bool fingers_ready=false;
     if(posed_left && wrist[0]>=0 && indices[size_t(wrist[0])]<count) {
         if(mesh!=finger_mesh || instance!=finger_instance || gun.generation!=finger_weapon) {
