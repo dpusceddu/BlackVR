@@ -200,23 +200,29 @@ WeaponProfile Profile(const std::string& name) {
     // 20 degrees forward, the palm on its left face, the fingers round its front onto its right face, the thumb's web
     // 1.5 cm behind its spine and the thumb round it onto the right face, the hand as high as it can be while staying
     // 1 cm below the well when the magazine is seated. Each row's guns (a gun and its variants) share the magazine.
-    static const struct {const char* code[3];Vec3 at;float curl[4][3];Vec3 thumb[3];} grips[]={
-        {{"MP1","MP5",""},{.0316f,.0279f,-.0355f},{{1.496f,1.645f,2.940f},{1.549f,1.806f,2.991f},{1.504f,1.805f,3.017f},{.959f,1.943f,2.173f}},
+    static const struct {const char* code[3];float lean;Vec3 at;float curl[4][3];Vec3 thumb[3];} grips[]={
+        {{"MP1","MP5",""},20,{.0316f,.0279f,-.0355f},{{1.496f,1.645f,2.940f},{1.549f,1.806f,2.991f},{1.504f,1.805f,3.017f},{.959f,1.943f,2.173f}},
          {{-.269f,-.936f,.227f},{-.391f,.050f,.919f},{-.862f,.399f,.314f}}},
         // The G36's sides are stepped: the step's own faces, inside its outline, do not count as its front or back.
-        {{"ASR","AS5",""},{.0356f,.0381f,-.0643f},{{.432f,1.529f,1.694f},{.764f,1.364f,2.247f},{.478f,1.809f,1.843f},{.178f,1.377f,1.667f}},
+        {{"ASR","AS5",""},20,{.0356f,.0381f,-.0643f},{{.432f,1.529f,1.694f},{.764f,1.364f,2.247f},{.478f,1.809f,1.843f},{.178f,1.377f,1.667f}},
          {{0,-.707f,.707f},{-.753f,-.170f,.636f},{-.766f,.643f,.008f}}},
         // Only 7.6 cm of the M16's magazine shows under its well, so its hand rides up to 0.5 cm under the well, where
         // three fingers hold the magazine and the little finger hooks under its base.
-        {{"M16","M45","BNS"},{.0364f,.0514f,-.0662f},{{.253f,1.405f,1.625f},{.466f,1.745f,1.746f},{.600f,1.807f,1.830f},{1.520f,1.576f,2.641f}},
+        {{"M16","M45","BNS"},20,{.0364f,.0514f,-.0662f},{{.253f,1.405f,1.625f},{.466f,1.745f,1.746f},{.600f,1.807f,1.830f},{1.520f,1.576f,2.641f}},
          {{0,-.729f,.684f},{-.640f,.184f,.746f},{-.591f,-.805f,.050f}}},
-        {{"SMG","SM5",""},{.0286f,.0467f,-.0647f},{{1.238f,2.029f,3.105f},{1.559f,2.159f,3.146f},{1.570f,2.366f,3.048f},{1.570f,2.852f,2.990f}},
+        {{"SMG","SM5",""},20,{.0286f,.0467f,-.0647f},{{1.238f,2.029f,3.105f},{1.559f,2.159f,3.146f},{1.570f,2.366f,3.048f},{1.570f,2.852f,2.990f}},
          {{-.200f,-.891f,.407f},{-.623f,.188f,.760f},{-.964f,.262f,-.042f}}},
-        {{"SM3","MC5",""},{.0290f,.0509f,-.0620f},{{1.220f,1.999f,3.092f},{1.537f,2.135f,3.133f},{1.570f,2.314f,3.050f},{1.570f,2.315f,2.585f}},
+        {{"SM3","MC5",""},20,{.0290f,.0509f,-.0620f},{{1.220f,1.999f,3.092f},{1.537f,2.135f,3.133f},{1.570f,2.314f,3.050f},{1.570f,2.315f,2.585f}},
          {{-.128f,-.695f,.707f},{-.950f,.040f,.310f},{-.999f,-.055f,-.004f}}},
+        // The pistols' magazines already lean forward in their own frame (the M9's 15 degrees), so they lean 20 in the
+        // hand with less tilt. Their wells take nearly all of them: the index and middle fingers wrap their lowest
+        // 3 to 4 cm, the ring and little fingers curl under their base, and the thumb crosses behind their spine.
+        {{"PST","PS5",""},5,{.0264f,.0574f,-.0613f},{{1.206f,2.164f,3.312f},{1.404f,2.443f,3.163f},{1.353f,3.039f,3.338f},{1.224f,2.857f,3.347f}},
+         {{-.148f,-.718f,.681f},{-.990f,-.068f,.126f},{-.990f,.139f,.003f}}},
     };
     for(const auto& grip:grips) if(code==grip.code[0] || code==grip.code[1] || code==grip.code[2]) {
-        p.item_from_hand={{-.17365f,0,0,.98481f},grip.at,true};
+        float half=grip.lean/2/57.29578f;p.item_from_hand={{-std::sin(half),0,0,std::cos(half)},grip.at,true};
+        if(p.pistol_grasp.enabled) p.pistol_grasp.magazine_from_hand=p.item_from_hand; // the M9 holds it in its own grasp
         auto& g=p.magazine_grasp;g.valid=true;
         for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=grip.curl[f][j];
         for(int j=0;j<3;j++) g.thumb[j]=grip.thumb[j];
