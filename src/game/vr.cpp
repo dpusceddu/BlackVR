@@ -240,6 +240,10 @@ struct DrawnRig {
     vr::Pose aim,left;                   // the gun and left grip these were measured against
 };
 static std::mutex drawn_lock;static DrawnRig drawn_rig;
+// The level's grenade mesh as measured (see the hand grenades below), and where the posed left fist last held one:
+// the mesh origin's offset in the tracked hand's space, from GripGrenade.
+static const vr::GrenadeShape& LevelGrenadeShape();
+static vr::Vec3 grenade_origin;static bool grenade_origin_known=false;
 void VrRig(bool begin) {
     static thread_local vr::RigPatch patch;
     if(!begin) {patch.Restore();return;}
@@ -479,6 +483,17 @@ void VrRig(bool begin) {
     auto finger_pose=fingers_ready ? vr::PoseHandFingers(finger_reference,finger_shape,finger_closure):finger_reference;
     if(uzi_support && fingers_ready)
         finger_pose=vr::PoseUziSupportFingers(finger_reference,gun.profile.support_grasp.rotation,gun.profile.support_palm,gun.hand_closure);
+    // A held grenade: the fingers closed around the measured mesh, which is drawn where they hold it.
+    if(fingers_ready && finger_shape==vr::HandShape::Grenade) {
+        auto grip=vr::GripGrenade(finger_reference,LevelGrenadeShape(),vr::kGrenadeScale,finger_closure);
+        if(grip.valid) {
+            finger_pose=grip.fingers;
+            if(!grenade_origin_known || (grip.origin-grenade_origin).Length()>1e-4f)
+                LOGR("VR grenade: held with its middle %.1f cm down the fingers and %.1f cm into the palm from the wrist",
+                     -grip.centre.x*100,grip.centre.z*100);
+            grenade_origin=grip.origin;grenade_origin_known=true;
+        }
+    }
     vr::Matrix posed_left_wrist;
     vr::Matrix arm_delta[2][4];bool arm_valid[2]={};
     static uint32_t calibrated_mesh=0,calibrated_instance=0;static uint64_t calibrated_weapon=0;
@@ -1333,13 +1348,51 @@ static uint32_t SpawnGrenade(X86Context& ctx,uint32_t player,const vr::Matrix& w
     return G<uint8_t>(manager+kGrenadeSlots+free) ? manager+free*0x120:0;
 }
 // `playing`: immersive play, where one can be thrown.
+// The level's grenade mesh, measured once each time it changes. Its parts are laid out as a character model's
+// (VrDrawBody): vertices at part+4, their stride at part+20, the draw's index count and indices at +0x24/+0x28 of
+// the part's draw at part+12; a vertex starts with its position.
+static const vr::GrenadeShape& LevelGrenadeShape() {
+    static uint32_t measured=0;static vr::GrenadeShape shape;
+    uint32_t manager=R32(kGrenadeManager),mesh=manager ? R32(manager+kGrenadeMesh):0;
+    if(mesh==measured) return shape;
+    measured=mesh;shape={};
+    if(!mesh) return shape;
+    std::vector<vr::Vec3> points;
+    uint32_t parts=R32(mesh+0x1C),count=R32(mesh+0x24);
+    for(uint32_t i=0;parts && i<count && i<64;i++) {
+        uint32_t part=parts+i*0x1C,vertices=R32(part+4)|0x80000000,stride=R32(part+20),draw=R32(part+12);
+        if(stride<12 || stride>128 || !draw || !mem::IsCommitted(draw)) continue;
+        uint32_t indices_count=G<uint16_t>(draw+0x24),indices=R32(draw+0x28),used=0;
+        if(!indices_count || !indices || !mem::IsCommitted(indices) || !mem::IsCommitted(indices+indices_count*2-1)) continue;
+        for(uint32_t k=0;k<indices_count;k++) used=std::max<uint32_t>(used,G<uint16_t>(indices+k*2)+1u);
+        if(used>8192 || !mem::IsCommitted(vertices) || !mem::IsCommitted(vertices+used*stride-1)) continue;
+        for(uint32_t k=0;k<used;k++) {
+            uint32_t at=vertices+k*stride;vr::Vec3 p{G<float>(at),G<float>(at+4),G<float>(at+8)};
+            if(std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z) && p.Length()<2) points.push_back(p);
+        }
+    }
+    shape=vr::MeasureGrenade(points);
+    if(!shape.valid) {LOGR("VR grenade: mesh at %08X not measured (%zu vertices)",mesh,points.size());return shape;}
+    std::string radii;
+    for(float r:shape.radius) radii+=std::to_string(int(std::lround(r*1000)))+" ";
+    LOGR("VR grenade: mesh at %08X, %zu vertices, %.1f x %.1f x %.1f cm (centre %.1f,%.1f,%.1f cm); radius by height, mm: %s",
+         mesh,points.size(),(shape.high.x-shape.low.x)*100,(shape.high.y-shape.low.y)*100,(shape.high.z-shape.low.z)*100,
+         shape.centre.x*100,shape.centre.y*100,shape.centre.z*100,radii.c_str());
+    return shape;
+}
+// Where a hand grenade is drawn and thrown from: where the posed fist holds it, else GrenadeInHand's place.
+static vr::Pose HeldGrenadePose(const vr::HandGrenade& grenade) {
+    if(!grenade_origin_known || !grenade.hand.valid) return grenade.pose;
+    return vr::Attach(grenade.hand,{{},grenade_origin,true});
+}
 static void HandGrenades(X86Context& ctx,uint32_t player,const vr::HandGrenade& hand,bool playing) {
     auto& count=G<uint16_t>(player+kGrenadeCount);
     if(hand.taken) LOGR("VR grenade: taken from the chest (%u in all)",count);
     if(hand.put_back) LOGR("VR grenade: put back on the chest");
     if(!hand.thrown) return;
-    vr::Matrix world,ahead;vr::Pose moved=hand.pose;moved.position=moved.position+hand.velocity;
-    if(!playing || !count || !VrPose(player,hand.pose,world) || !VrPose(player,moved,ahead)) {
+    vr::Pose from=HeldGrenadePose(hand);
+    vr::Matrix world,ahead;vr::Pose moved=from;moved.position=moved.position+hand.velocity;
+    if(!playing || !count || !VrPose(player,from,world) || !VrPose(player,moved,ahead)) {
         LOGR("VR grenade: let go, but none thrown (%s)",count ? "not in play":"none left");return;
     }
     vr::Vec3 velocity=vr::Position(ahead)-vr::Position(world);
@@ -1383,7 +1436,7 @@ static void VrDrawGrenades(X86Context& ctx,uint32_t player) {
     if(!count) return;
     // The chest stays empty while a grenade is in the hand: the next one shows there once this one is thrown, if
     // any are left, or put back.
-    if(gun.grenade.held) DrawGrenade(ctx,player,mesh,hand_matrix,gun.grenade.pose,vr::kGrenadeScale);
+    if(gun.grenade.held) DrawGrenade(ctx,player,mesh,hand_matrix,HeldGrenadePose(gun.grenade),vr::kGrenadeScale);
     else if(gun.grenade.chest.valid) DrawGrenade(ctx,player,mesh,chest_matrix,gun.grenade.chest,vr::kGrenadeScale);
 }
 

@@ -507,8 +507,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         frame.launcher_support=launcher_out.barrel;
         // A held grenade closes the hand on it, so the hand doesn't punch with it either.
         frame.grenade.held=grenade_held;
-        if(grenade_held) frame.left_shape=HandShape::Magazine;
-        if(grenade_held || frame.grenade.thrown) frame.grenade.pose=GrenadeInHand(frame.left_hand);
+        if(grenade_held) frame.left_shape=HandShape::Grenade;
+        if(grenade_held || frame.grenade.thrown) {frame.grenade.pose=GrenadeInHand(frame.left_hand);frame.grenade.hand=frame.left_hand;}
         if(tracking.head.valid) frame.grenade.chest=GrenadeOnChest(tracking.head,body_yaw);
         if(launcher_out.barrel) {
             frame.support_shift={0,0,launcher_out.barrel_shift};

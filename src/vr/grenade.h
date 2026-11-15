@@ -15,7 +15,60 @@ struct HandGrenade {
     Pose pose;                    // the grenade's centre, turned with the hand
     Pose chest;                   // where the one waiting on the chest is drawn; invalid without the head
     Vec3 velocity;                // tracking space, metres a second
+    Pose hand;                    // the left hand holding it, while held and as it is thrown
 };
+// The game's grenade mesh, measured from its vertices in mesh space at the game's size: its bounds, and how far its
+// surface stands from the axis through its middle along the mesh's Y, in kBands bands of height. Each band takes the
+// median distance of its vertices, so a lever or a pin standing out on one side does not widen it.
+struct GrenadeShape {
+    static constexpr int kBands=12;
+    bool valid=false;
+    Vec3 low,high,centre;
+    std::array<float,kBands> radius{};
+    float widest=0;
+    // The radius at height `y`, between the middles of the bands; none past the ends.
+    float Radius(float y) const {
+        if(!valid || y<low.y || y>high.y) return 0;
+        float at=std::clamp((y-low.y)/(high.y-low.y)*kBands-.5f,0.f,float(kBands-1));
+        int band=std::min(int(at),kBands-2);float t=at-float(band);
+        return radius[size_t(band)]*(1-t)+radius[size_t(band+1)]*t;
+    }
+};
+inline GrenadeShape MeasureGrenade(const std::vector<Vec3>& points) {
+    GrenadeShape shape;
+    if(points.size()<8) return shape;
+    shape.low=shape.high=points[0];
+    for(Vec3 p:points) {
+        shape.low={std::min(shape.low.x,p.x),std::min(shape.low.y,p.y),std::min(shape.low.z,p.z)};
+        shape.high={std::max(shape.high.x,p.x),std::max(shape.high.y,p.y),std::max(shape.high.z,p.z)};
+    }
+    float height=shape.high.y-shape.low.y;
+    if(height<1e-3f) return shape;
+    shape.centre=(shape.low+shape.high)*.5f;
+    std::array<std::vector<float>,GrenadeShape::kBands> bands;
+    for(Vec3 p:points) {
+        int band=std::min(int((p.y-shape.low.y)/height*GrenadeShape::kBands),GrenadeShape::kBands-1);
+        bands[size_t(band)].push_back(std::hypot(p.x-shape.centre.x,p.z-shape.centre.z));
+    }
+    int filled=0;
+    for(int i=0;i<GrenadeShape::kBands;i++) {
+        auto& b=bands[size_t(i)];
+        if(b.empty()) continue;
+        std::nth_element(b.begin(),b.begin()+ptrdiff_t(b.size()/2),b.end());
+        shape.radius[size_t(i)]=b[b.size()/2];filled|=1<<i;
+    }
+    if(!filled) return shape;
+    // A band with no vertices of its own (a long smooth side) takes the nearest measured one's radius.
+    for(int i=0;i<GrenadeShape::kBands;i++) if(!(filled>>i&1)) {
+        for(int d=1;d<GrenadeShape::kBands;d++) {
+            if(i-d>=0 && filled>>(i-d)&1) {shape.radius[size_t(i)]=shape.radius[size_t(i-d)];break;}
+            if(i+d<GrenadeShape::kBands && filled>>(i+d)&1) {shape.radius[size_t(i)]=shape.radius[size_t(i+d)];break;}
+        }
+    }
+    for(float r:shape.radius) shape.widest=std::max(shape.widest,r);
+    shape.valid=shape.widest>1e-3f;
+    return shape;
+}
 // The grenade's centre in the fist, where a suppressor is held: 8 cm ahead of the wrist.
 constexpr Vec3 kGrenadeFist=kSuppressorFist;
 inline Pose GrenadeInHand(const Pose& hand) {return Attach(hand,{{},kGrenadeFist,true});}

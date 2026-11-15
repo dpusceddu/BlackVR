@@ -1,6 +1,7 @@
 #pragma once
 #include "vr/stereo.h"
 #include "vr/grasp.h"
+#include "vr/grenade.h"
 #include <string_view>
 #include <vector>
 
@@ -161,20 +162,26 @@ inline bool CompleteUziFingers(std::array<Matrix,15>& reference,unsigned present
     reference[11]=reference[10];Position(reference[11],middle+direction*length);
     return true;
 }
+// The thumb's three joints, open and closed on a magazine (wrist space).
+constexpr Vec3 kThumbOpen[]={{-.8f,-.4f,.25f},{-.9f,-.2f,.1f},{-1,0,0}};
+constexpr Vec3 kThumbClosed[]={{-.75f,-.20f,.63f},{-.95f,.25f,-.20f},{-.95f,.2f,-.1f}};
+// The fingers' joint angles, open: each phalanx's direction from the wrist's, about its Y.
+constexpr float kRelaxedCurl[]={.18f,.45f,.70f};
+// The free hand's fist: the fingers rolled in, their tips back against the palm.
+constexpr float kFistCurl[]={1.40f,2.95f,3.95f};
 // Reference matrices are captured in wrist space, so native animation no longer
 // opens the fingers while carrying a magazine. Preserve each phalanx's length.
 inline std::array<Matrix,15> PoseHandFingers(const std::array<Matrix,15>& reference,HandShape shape,float closure) {
     // The SPAS artist-authored fore-end grasp is also its pump grasp.
     if(shape==HandShape::Pump && closure>.999f) return reference;
     std::array<Matrix,15> result;
-    const float relaxed[]={.18f,.45f,.70f};
+    const float* relaxed=kRelaxedCurl;
     const float magazine[]={.95f,2.40f,3.15f},slide[]={.75f,1.90f,2.70f},support[]={.80f,2.10f,2.80f};
     const float shell[]={.95f,2.4f,3.15f};
     // A box held by its side: the fingers flat along it and hooked over its far edge, the thumb half closed.
     const float box[]={.30f,1.25f,1.80f};
-    // The free hand's fist: the fingers rolled in, their tips back against the palm.
-    const float fist[]={1.40f,2.95f,3.95f};
-    const float* curled=shape==HandShape::Shell ? shell:shape==HandShape::Magazine ? magazine:shape==HandShape::Slide ? slide:
+    const float* fist=kFistCurl;
+    const float* curled=shape==HandShape::Shell ? shell:shape==HandShape::Magazine || shape==HandShape::Grenade ? magazine:shape==HandShape::Slide ? slide:
         shape==HandShape::Box ? box:shape==HandShape::Fist ? fist:support;
     closure=shape==HandShape::Relaxed ? 0.f:std::clamp(closure,0.f,1.f);
     for(int digit=0;digit<5;digit++) {
@@ -187,8 +194,7 @@ inline std::array<Matrix,15> PoseHandFingers(const std::array<Matrix,15>& refere
                 if(shape==HandShape::Shell && digit>0) angle+=(joint==0 ? .35f:.15f)*closure;
                 direction={-std::cos(angle),0,std::sin(angle)};
             } else {
-                constexpr Vec3 open[]={{-.8f,-.4f,.25f},{-.9f,-.2f,.1f},{-1,0,0}};
-                constexpr Vec3 closed[]={{-.75f,-.20f,.63f},{-.95f,.25f,-.20f},{-.95f,.2f,-.1f}};
+                const Vec3* open=kThumbOpen;const Vec3* closed=kThumbClosed;
                 constexpr Vec3 pinch[]={{-.95f,-.1f,.3f},{-.95f,.15f,-.1f},{-.95f,.15f,.15f}};
                 float blend=shape==HandShape::Pump ? 0.f:shape==HandShape::Box ? .4f*closure:closure;
                 direction=Normalized(open[joint]*(1-blend)+(shape==HandShape::Shell ? pinch[joint]:closed[joint])*blend);
@@ -201,6 +207,84 @@ inline std::array<Matrix,15> PoseHandFingers(const std::array<Matrix,15>& refere
         }
     }
     return result;
+}
+// A grenade held in the posed left fist, fitted to its measured shape (`scale` times the game's size). Its middle
+// sits kGrenadeAlongPalm of the way from the wrist to the middle knuckle, with its widest band kGrenadePalm out from
+// the bones' line, against the palm; its mesh Y runs along the fist, from the little finger to the thumb. Further
+// back, towards the wrist, a 3 cm grenade left the first finger joints curled into the palm as far as a fist without
+// reaching it; at 85% they bend 45 to 60 degrees and the rest wrap it, from a 3 to a 5 cm radius.
+// Each finger then curls joint by joint, from open, until the end of the phalanx touches the grenade's surface at
+// that finger's height, kGrenadeFinger out from the bone, or as far as a fist where it misses the grenade; the thumb
+// closes until a joint touches. `closure` eases from the open hand as other shapes do. `origin` is where the mesh's
+// own origin goes, in the tracked hand's space, as GrenadeInHand's offset is.
+constexpr float kGrenadeAlongPalm=.85f,kGrenadePalm=.015f,kGrenadeFinger=.009f;
+struct GrenadeGrip {bool valid=false;Vec3 centre,origin;std::array<Matrix,15> fingers;};
+inline GrenadeGrip GripGrenade(const std::array<Matrix,15>& reference,const GrenadeShape& shape,float scale,float closure) {
+    GrenadeGrip grip;
+    if(!shape.valid || scale<=0) return grip;
+    closure=std::clamp(closure,0.f,1.f);
+    // Wrist space: -X down the fingers, -Y towards the thumb, +Z into the palm. The mesh is drawn turned as the
+    // tracked hand, so its X, Y and Z run along the wrist's -Z, -Y and -X.
+    Vec3 knuckle=Position(reference[3]);float across=0;
+    for(int digit=0;digit<4;digit++) across+=Position(reference[size_t(digit*3)]).y*.25f;
+    grip.centre={knuckle.x*kGrenadeAlongPalm,across,knuckle.z*kGrenadeAlongPalm+kGrenadePalm+shape.widest*scale};
+    Vec3 c=shape.centre;
+    Vec3 origin=grip.centre+Vec3{c.z,c.y,c.x}*scale;
+    grip.origin={origin.z,-origin.y,origin.x};
+    auto clearance=[&](Vec3 p,float margin) {
+        float height=c.y-(p.y-grip.centre.y)/scale;
+        return std::hypot(p.x-grip.centre.x,p.z-grip.centre.z)-(shape.Radius(height)*scale+margin);
+    };
+    auto length=[&](int slot,int joint) {
+        // The tip has no bone past it: its phalanx is taken as 80% of the middle one.
+        int from=joint<2 ? slot:slot-1;
+        return (Position(reference[size_t(from+1)])-Position(reference[size_t(from)])).Length()*(joint<2 ? 1.f:.8f);
+    };
+    auto curl=[](float angle) {return Vec3{-std::cos(angle),0,std::sin(angle)};};
+    for(int digit=0;digit<5;digit++) {
+        int first=digit*3;
+        Vec3 position=Position(reference[size_t(first)]);
+        std::array<Vec3,3> directions;
+        if(digit<4) {
+            float previous=kRelaxedCurl[0];Vec3 at=position;
+            for(int joint=0;joint<3;joint++) {
+                float low=std::max(kRelaxedCurl[joint],previous),high=std::max(kFistCurl[joint],low),l=length(first+joint,joint);
+                float touch=high;
+                constexpr int steps=48;
+                for(int i=1;i<=steps;i++) {
+                    float angle=low+(high-low)*float(i)/steps;
+                    if(clearance(at+curl(angle)*l,kGrenadeFinger)>0) continue;
+                    float a=low+(high-low)*float(i-1)/steps,b=angle;
+                    for(int k=0;k<8;k++) {float m=(a+b)*.5f;(clearance(at+curl(m)*l,kGrenadeFinger)>0 ? a:b)=m;}
+                    touch=a;break;
+                }
+                previous=touch;at=at+curl(touch)*l;
+                directions[size_t(joint)]=curl(kRelaxedCurl[joint]+(touch-kRelaxedCurl[joint])*closure);
+            }
+        } else {
+            auto thumb=[&](float blend,int joint) {return Normalized(kThumbOpen[joint]*(1-blend)+kThumbClosed[joint]*blend);};
+            float blend=0;
+            constexpr int steps=24;
+            for(int i=1;i<=steps;i++) {
+                float b=float(i)/steps;Vec3 at=position;bool touches=false;
+                for(int joint=0;joint<3 && !touches;joint++) {
+                    at=at+thumb(b,joint)*length(first+joint,joint);touches=clearance(at,kGrenadeFinger)<=0;
+                }
+                if(touches) break;
+                blend=b;
+            }
+            for(int joint=0;joint<3;joint++) directions[size_t(joint)]=thumb(blend*closure,joint);
+        }
+        for(int joint=0;joint<3;joint++) {
+            int slot=first+joint;
+            Vec3 old_direction{-reference[size_t(slot)].m[0],-reference[size_t(slot)].m[1],-reference[size_t(slot)].m[2]};
+            grip.fingers[size_t(slot)]=Product(RotationOnly(reference[size_t(slot)]),RotateFromTo(old_direction,directions[size_t(joint)]));
+            Position(grip.fingers[size_t(slot)],position);
+            if(joint<2) position=position+directions[size_t(joint)]*length(slot,joint);
+        }
+    }
+    grip.valid=true;
+    return grip;
 }
 // An angled wrist needs an opposing grasp, not the same crosswise finger curl.
 // Place the fingers and thumb around the two handguard sides with a two-bone
