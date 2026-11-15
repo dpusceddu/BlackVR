@@ -184,6 +184,9 @@ WeaponProfile Profile(const std::string& name) {
         cover.hinge={0,.0583f,.2246f};cover.edge={-.0176f,.0511f,.407f};cover.rear={0,.055f,.54f};
         cover.swing=105/57.29578f;
     }
+    // The AK's model puts its rounds up in the receiver: the top round's top is 2.6 cm above the magazine's top, where
+    // the M16's, MP5's, Glock's and SM3's stand 0.3 to 0.5 cm proud. Out of the gun they are drawn 2.2 cm lower, in its lips.
+    if(code=="AK1" || code=="AK5") p.rounds_drop=.022f;
     if(code=="AK1") {
         // Measured from BG1_AK1's native rig in the preview; the live rig report refines them.
         p.magazine={0,-.0507f,.2690f};p.mechanism={0,.0521f,.2859f};

@@ -94,6 +94,9 @@ struct WeaponProfile {
     // The left hand's shape around a magazine out of the gun, and whether its separate rounds (a belt) are drawn
     // only while it is in the gun.
     HandShape magazine_shape=HandShape::Magazine;bool belt_in_gun=false;
+    // Metres a magazine's separate rounds are drawn lower along it while it is out of the gun: a model that puts them up
+    // in the receiver, above the magazine's lips, would otherwise carry them floating above it.
+    float rounds_drop=0;
     // The part (one draw) VR draws only as its mirror image across the bore, -1 none: the AK, modelled with its bolt
     // and handle on the left, has them on the right.
     int mirrored_part=-1;

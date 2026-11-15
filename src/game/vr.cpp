@@ -818,7 +818,12 @@ void VrRig(bool begin) {
                     // Do not inherit animation-driven scale/visibility from the old bone.
                     matrix=pistol_hand ? vr::Product(vr::PistolMagazineBasis(),ammo_model):ammo_model;
                 } else if(ammo_presentation==vr::AmmoPresentation::Held && held_native) {
-                    matrix=vr::Product(vr::Product(matrix,primary_inverse),held_primary);
+                    auto to_held=held_primary;
+                    if(gun.profile.rounds_drop && name.find("Bullet")!=std::string::npos) {
+                        auto drop=vr::Matrix::Identity();vr::Position(drop,{0,-gun.profile.rounds_drop,0});
+                        to_held=vr::Product(drop,held_primary); // down the magazine, in its own frame
+                    }
+                    matrix=vr::Product(vr::Product(matrix,primary_inverse),to_held);
                 } else if(ammo_presentation==vr::AmmoPresentation::Held && held_pose) {
                     matrix=vr::Product(vr::Product(vr::RotationOnly(matrix),inverse_reference),vr::RotationOnly(ammo_model));
                     vr::Position(matrix,vr::Position(ammo_model));
