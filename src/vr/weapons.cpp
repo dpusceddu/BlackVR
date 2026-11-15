@@ -153,16 +153,12 @@ WeaponProfile Profile(const std::string& name) {
         p.mechanism={0,.0749f,-.0516f};
     }
     if(code=="MP1") {
-        // Grasp the exposed curved body 5.5 cm below and 3.5 cm ahead of its rig
-        // pivot. Put that in the fist (.035,.010,-.080), rather than gripping
-        // the pivot with the pistol offset, behind the visible magazine.
-        p.item_from_hand.position={.035f,.065f,-.045f};
-        // Taking it out: the carried pivot within 7 cm is one point on a magazine that curves 10 cm down and 9 cm
+        // Its fitted grasp is in the table below. Taking it out: the carried pivot within 7 cm is one point on a magazine that curves 10 cm down and 9 cm
         // forward from the well, and turning the hand moves that point. A fist on the body anywhere from the well to
         // the bottom also takes it, through the held point above and the lower curve (8 cm below, 7 cm ahead) that
         // the preview grabbed, out to the bottom. 4.5 cm from the middle line is about 2.5 cm off the body's faces.
         p.magazine_line[0]={0,-.02f,-.01f};p.magazine_line[1]={0,-.055f,-.035f};p.magazine_line[2]={0,-.11f,-.09f};
-        p.magazine_contact=.045f;
+        p.magazine_contact=.045f;p.magazine_fist={.0316f,.0175f,-.0675f}; // its grasp's middle, 3.4 cm behind its front
     }
     if(code=="HVY") {
         // The box is held by its left face, square to the controller: the palm faces it, the fingers run along that
@@ -198,6 +194,21 @@ WeaponProfile Profile(const std::string& name) {
         const float curl[4][3]={{1.484f,1.888f,3.109f},{1.560f,1.931f,3.104f},{1.343f,2.039f,3.083f},{.514f,1.977f,1.977f}};
         for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=curl[f][j];
         g.thumb[0]={0,-.952f,.305f};g.thumb[1]={-.474f,-.199f,.858f};g.thumb[2]={-.786f,.618f,.021f};
+    }
+    // The other box magazines' grasps, fitted the AK's way to each magazine's faces (fpguns/bg1_*.db, the outline
+    // traced from vertices whose face normals point forward or back) and the left hand's joints: the magazine leaning
+    // 20 degrees forward, the palm on its left face, the fingers round its front onto its right face, the thumb's web
+    // 1.5 cm behind its spine and the thumb round it onto the right face, the hand as high as it can be while staying
+    // 1 cm below the well when the magazine is seated. Each pair is a gun and its variant, which share the magazine.
+    static const struct {const char* code[2];Vec3 at;float curl[4][3];Vec3 thumb[3];} grips[]={
+        {{"MP1","MP5"},{.0316f,.0279f,-.0355f},{{1.496f,1.645f,2.940f},{1.549f,1.806f,2.991f},{1.504f,1.805f,3.017f},{.959f,1.943f,2.173f}},
+         {{-.269f,-.936f,.227f},{-.391f,.050f,.919f},{-.862f,.399f,.314f}}},
+    };
+    for(const auto& grip:grips) if(code==grip.code[0] || code==grip.code[1]) {
+        p.item_from_hand={{-.17365f,0,0,.98481f},grip.at,true};
+        auto& g=p.magazine_grasp;g.valid=true;
+        for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=grip.curl[f][j];
+        for(int j=0;j<3;j++) g.thumb[j]=grip.thumb[j];
     }
     if(code=="AK1") {
         // Measured from BG1_AK1's native rig in the preview; the live rig report refines them.

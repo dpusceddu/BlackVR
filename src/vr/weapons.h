@@ -47,8 +47,9 @@ struct WeaponProfile {
     bool magazine_by_hand=false;
     // A curved magazine's exposed body (the MP5's): its middle line from the well down, as two straight runs through
     // three points relative to its seated pivot in the gun frame. A fist within `magazine_contact` of the line also
-    // takes the seated magazine out by hand. 0: only the carried pivot's distance counts.
-    Vec3 magazine_line[3];float magazine_contact=0;
+    // takes the seated magazine out by hand. 0: only the carried pivot's distance counts. `magazine_fist` is the point
+    // the grasp closes on, in the controller grip frame: the middle of the magazine where the fingers hold it.
+    Vec3 magazine_line[3];float magazine_contact=0;Vec3 magazine_fist{.035f,.010f,-.080f};
     // Palm registration: the rear palm sits on the right controller's grip, and the left hand
     // braces at one fixed support palm. Rig-seated weapons register once the native rig reports
     // both. The left hand takes hold within `support_capture` of the support palm and keeps hold
@@ -110,11 +111,9 @@ struct WeaponProfile {
     bool underbarrel=false;Launcher launcher;
 };
 WeaponProfile Profile(const std::string& name);
-// The fist's point, where curled fingers close, in the controller grip frame.
-constexpr Vec3 kMagazineFist{.035f,.010f,-.080f};
 // How far a fist is from a curved magazine's middle line, the magazine seated at `seat`.
 inline float CurvedMagazineDistance(const WeaponProfile& p,const Pose& seat,const Pose& hand) {
-    Vec3 fist=Rotate(Conjugate(seat.rotation),Attach(hand,{{},kMagazineFist,true}).position-seat.position);
+    Vec3 fist=Rotate(Conjugate(seat.rotation),Attach(hand,{{},p.magazine_fist,true}).position-seat.position);
     float best=1e9f;
     for(int i=0;i<2;i++) {
         Vec3 a=p.magazine_line[i],run=p.magazine_line[i+1]-a;
