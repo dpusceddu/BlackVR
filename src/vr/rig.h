@@ -214,10 +214,11 @@ inline std::array<Matrix,15> PoseHandFingers(const std::array<Matrix,15>& refere
 // back, towards the wrist, a 3 cm grenade left the first finger joints curled into the palm as far as a fist without
 // reaching it; at 85% they bend 45 to 60 degrees and the rest wrap it, from a 3 to a 5 cm radius.
 // Each finger then curls joint by joint, from open, until the end of the phalanx touches the grenade's surface at
-// that finger's height, kGrenadeFinger out from the bone, or as far as a fist where it misses the grenade; the thumb
-// closes until a joint touches. `closure` eases from the open hand as other shapes do. `origin` is where the mesh's
+// that finger's height, kGrenadeFinger out from the bone, or as far as a fist where it misses the grenade. The thumb
+// wraps it from the other side, ending opposite the fingers: closed as a magazine is held, it lay along the fingers,
+// which looked awkward in the headset. `closure` eases from the open hand as other shapes do. `origin` is where the mesh's
 // own origin goes, in the tracked hand's space, as GrenadeInHand's offset is.
-constexpr float kGrenadeAlongPalm=.85f,kGrenadePalm=.015f,kGrenadeFinger=.009f;
+constexpr float kGrenadeAlongPalm=.85f,kGrenadePalm=.015f,kGrenadeFinger=.009f,kGrenadeThumb=.011f,kThumbShort=.44f; // 25 degrees
 struct GrenadeGrip {bool valid=false;Vec3 centre,origin;std::array<Matrix,15> fingers;};
 inline GrenadeGrip GripGrenade(const std::array<Matrix,15>& reference,const GrenadeShape& shape,float scale,float closure) {
     GrenadeGrip grip;
@@ -241,12 +242,20 @@ inline GrenadeGrip GripGrenade(const std::array<Matrix,15>& reference,const Gren
         return (Position(reference[size_t(from+1)])-Position(reference[size_t(from)])).Length()*(joint<2 ? 1.f:.8f);
     };
     auto curl=[](float angle) {return Vec3{-std::cos(angle),0,std::sin(angle)};};
+    // How far round the grenade a point is, looking down its axis: 0 on the wrist's side, 90 degrees on the far side
+    // from the palm, 180 past the knuckles, and on round to 270 against the palm.
+    auto around=[&](Vec3 p) {
+        float angle=std::atan2(p.z-grip.centre.z,p.x-grip.centre.x);
+        return angle<-1.5707963f ? angle+6.2831853f:angle;
+    };
+    // The fingertips' place round it, the nearest the thumb's side of those that wrap it.
+    float fingertips=2.6f;
     for(int digit=0;digit<5;digit++) {
         int first=digit*3;
         Vec3 position=Position(reference[size_t(first)]);
         std::array<Vec3,3> directions;
         if(digit<4) {
-            float previous=kRelaxedCurl[0];Vec3 at=position;
+            float previous=kRelaxedCurl[0];Vec3 at=position;int touching=0;
             for(int joint=0;joint<3;joint++) {
                 float low=std::max(kRelaxedCurl[joint],previous),high=std::max(kFistCurl[joint],low),l=length(first+joint,joint);
                 float touch=high;
@@ -256,24 +265,50 @@ inline GrenadeGrip GripGrenade(const std::array<Matrix,15>& reference,const Gren
                     if(clearance(at+curl(angle)*l,kGrenadeFinger)>0) continue;
                     float a=low+(high-low)*float(i-1)/steps,b=angle;
                     for(int k=0;k<8;k++) {float m=(a+b)*.5f;(clearance(at+curl(m)*l,kGrenadeFinger)>0 ? a:b)=m;}
-                    touch=a;break;
+                    touch=a;touching|=1<<joint;break;
                 }
                 previous=touch;at=at+curl(touch)*l;
                 directions[size_t(joint)]=curl(kRelaxedCurl[joint]+(touch-kRelaxedCurl[joint])*closure);
             }
+            // A finger past the grenade's end rolls into a fist, and its tip may still meet the narrow end from the
+            // wrist's side: only one lying on the grenade from its first joint wraps it.
+            if((touching&5)==5) fingertips=std::min(fingertips,around(at));
         } else {
-            auto thumb=[&](float blend,int joint) {return Normalized(kThumbOpen[joint]*(1-blend)+kThumbClosed[joint]*blend);};
-            float blend=0;
-            constexpr int steps=24;
-            for(int i=1;i<=steps;i++) {
-                float b=float(i)/steps;Vec3 at=position;bool touches=false;
-                for(int joint=0;joint<3 && !touches;joint++) {
-                    at=at+thumb(b,joint)*length(first+joint,joint);touches=clearance(at,kGrenadeFinger)<=0;
+            // The thumb wraps the other way round, from the wrist's side: each joint turns from across the palm
+            // (+Z) towards the fingertips (-X) until it touches, so it ends on the grenade's far side, opposite the
+            // fingers, and stops kThumbShort short of their tips rather than crossing them. A joint that would start
+            // inside the grenade, where it widens down its side, turns back out to its surface instead. The thumb
+            // runs down across the grenade to between the first two fingers' heights.
+            float index=Position(reference[0]).y;
+            for(int digit=1;digit<4;digit++) index=std::min(index,Position(reference[size_t(digit*3)]).y);
+            float meet=(index+knuckle.y)*.5f,remaining=0,previous=0;
+            for(int joint=0;joint<3;joint++) remaining+=length(first+joint,joint);
+            Vec3 at=position;
+            for(int joint=0;joint<3;joint++) {
+                float l=length(first+joint,joint),slope=std::clamp((meet-at.y)/std::max(remaining,1e-3f),-.7f,.7f);
+                auto wrap=[&](float angle) {return Normalized(Vec3{-std::sin(angle),slope,std::cos(angle)});};
+                // Clear while outside the grenade and short of the fingertips.
+                auto clear=[&](float angle) {
+                    Vec3 end=at+wrap(angle)*l;
+                    return clearance(end,kGrenadeThumb)>0 && around(end)<fingertips-kThumbShort;
+                };
+                float low=previous,high=low+(joint ? 1.2f:1.6f),touch=high;
+                constexpr int steps=48;
+                if(!clear(low)) {
+                    // Already in: back out, towards across the palm, to where it is clear.
+                    touch=low;
+                    for(int i=1;i<=steps;i++) {float angle=low-1.2f*float(i)/steps;touch=angle;if(clear(angle)) break;}
+                } else for(int i=1;i<=steps;i++) {
+                    float angle=low+(high-low)*float(i)/steps;
+                    if(clear(angle)) continue;
+                    float a=low+(high-low)*float(i-1)/steps,b=angle;
+                    for(int k=0;k<8;k++) {float m=(a+b)*.5f;(clear(m) ? a:b)=m;}
+                    touch=a;break;
                 }
-                if(touches) break;
-                blend=b;
+                Vec3 fitted=wrap(touch);
+                previous=touch;at=at+fitted*l;remaining-=l;
+                directions[size_t(joint)]=Normalized(kThumbOpen[joint]*(1-closure)+fitted*closure);
             }
-            for(int joint=0;joint<3;joint++) directions[size_t(joint)]=thumb(blend*closure,joint);
         }
         for(int joint=0;joint<3;joint++) {
             int slot=first+joint;
