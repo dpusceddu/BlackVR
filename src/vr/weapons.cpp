@@ -278,6 +278,11 @@ WeaponProfile Profile(const std::string& name) {
         // The M16's hand is behind its T-handle, the index and middle fingers hooked round it (its clip pulls it 3.8 cm).
         {{"M16","M45","BNS"},{-.2212f,.1167f,-.6663f,.7025f},{.0245f,.1181f,.1603f},{{-.0607f,.9320f,1.1370f},{-.2012f,.9934f,.7436f},{-.0237f,.3692f,.3205f},{-.0038f,-.0676f,-.4853f}},
          {{-.2942f,-.8284f,.4767f},{-.5481f,-.6721f,.4979f},{-.7915f,-.5260f,.3113f}},.1253f},
+        // The Uzi's knob is on the receiver's left, below the top cover: the hand comes from the left, the index hooked
+        // on the knob and the palm against it, the other fingers closed (its clip pulls it 10.6 cm). Its little finger
+        // has no tip bone; the rig runs one along the middle bone, as these curls do.
+        {{"SMG","SM5",""},{.0073f,-.1034f,-.7023f,.7043f},{-.0690f,.0659f,.0053f},{{.7710f,1.4874f,2.2037f},{.8423f,1.6307f,2.4191f},{1.4377f,2.8339f,4.2302f},{1.4377f,2.8339f,2.8339f}},
+         {{-.6324f,-.5339f,.5613f},{-.9880f,.1526f,.0254f},{-.9917f,.1141f,.0599f}},-.0297f},
     };
     for(const auto& rack:racks) if(code==rack.code[0] || code==rack.code[1] || code==rack.code[2]) {
         auto& fit=p.rack_fit;fit.valid=true;fit.rotation=rack.rotation;fit.palm=rack.palm;fit.fingers.valid=true;p.rack_front=rack.front;
@@ -385,10 +390,11 @@ WeaponProfile Profile(const std::string& name) {
 }
 void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm,const Vec3* root) {
     p.registered=p.support_ready=true;p.rear_palm=rear_palm;
+    // the model's origin places fitted grasps, the Uzi's rack too, though its support grasp is authored
+    if(root) {p.root_known=true;p.root_at=*root;}
     if(p.support_grasp.valid) {
         p.native_support=false;p.support_palm=rear_palm+p.support_grasp.position;p.steer=true;return;
     }
-    if(root) {p.root_known=true;p.root_at=*root;}
     if(p.support_fit.valid && root) {
         p.native_support=false;p.support_palm=*root+p.support_fit.palm;p.steer=!p.pistol && -(p.support_palm-rear_palm).z>.12f;return;
     }
