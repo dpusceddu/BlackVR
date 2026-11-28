@@ -266,6 +266,18 @@ WeaponProfile Profile(const std::string& name) {
         // The M9's and PS5's slide is wider (3.3 cm) and taller; the hand settles pitched 36 degrees, the fingers along its side.
         {{"PS5","PST",""},{.6207f,-.3018f,-.3443f,.6365f},{-.0314f,.0755f,.0599f},{{1.4743f,2.0419f,2.1859f},{1.4580f,2.1370f,2.1916f},{1.5313f,1.9643f,2.1926f},{1.3640f,1.8047f,2.0753f}},
          {{-.7307f,.4649f,-.5000f},{-.6754f,-.7136f,-.1859f},{-.0000f,-.5838f,.8119f}},-.129f},
+        // The rifles' charging handles are held as the guns' own cocking clips hold them (fpguns/*.db, their animation
+        // banks sampled as the game samples them): the left hand at the clip's deepest pull while it still holds the
+        // handle, taken back to the handle's rest. Their fronts keep the hand where the clip has it on the short handle.
+        // The G36's hand closes round the handle on the left under the carry handle (its clip pulls it 10 cm).
+        {{"ASR","AS5",""},{.2521f,.1376f,-.7025f,.6511f},{-.0610f,.0609f,-.0411f},{{.0288f,.9998f,1.9342f},{1.4378f,2.8340f,4.2303f},{1.1909f,2.3335f,3.4762f},{.5288f,1.0019f,1.4749f}},
+         {{-.4255f,-.4928f,.7590f},{-.9553f,.0046f,.2956f},{-.7910f,.3531f,-.4997f}},-.0761f},
+        // The SM3's hand closes round its handle on the left of the receiver (its clip pulls it 6 cm).
+        {{"SM3","MC5",""},{.2370f,-.2978f,-.2939f,.8768f},{-.1049f,.0593f,-.0009f},{{.3755f,1.6519f,1.8024f},{1.1909f,2.3551f,3.5193f},{1.2667f,2.4309f,3.5951f},{1.4006f,2.4290f,3.3082f}},
+         {{-.8267f,-.3750f,.4195f},{-.9207f,-.2432f,.3053f},{-.8907f,.2314f,.3913f}},-.0359f},
+        // The M16's hand is behind its T-handle, the index and middle fingers hooked round it (its clip pulls it 3.8 cm).
+        {{"M16","M45","BNS"},{-.2212f,.1167f,-.6663f,.7025f},{.0245f,.1181f,.1603f},{{-.0607f,.9320f,1.1370f},{-.2012f,.9934f,.7436f},{-.0237f,.3692f,.3205f},{-.0038f,-.0676f,-.4853f}},
+         {{-.2942f,-.8284f,.4767f},{-.5481f,-.6721f,.4979f},{-.7915f,-.5260f,.3113f}},.1253f},
     };
     for(const auto& rack:racks) if(code==rack.code[0] || code==rack.code[1] || code==rack.code[2]) {
         auto& fit=p.rack_fit;fit.valid=true;fit.rotation=rack.rotation;fit.palm=rack.palm;fit.fingers.valid=true;p.rack_front=rack.front;
