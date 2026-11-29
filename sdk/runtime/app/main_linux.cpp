@@ -569,6 +569,13 @@ int main(int argc, char** argv) {
     std::string log = app::kGame.log;
     if (app::Instance() > 1) log += "-" + std::to_string(app::Instance());
     logx::Init((app::ExeDir() / "logs").string(), log, relaunched);
+#ifdef __ANDROID__
+    // made by the app, so it can read what a computer copies into it: a folder adb makes is the shell's
+    {
+        std::error_code ec;
+        std::filesystem::create_directories(app::ExeDir() / "assets", ec);
+    }
+#endif
 
     std::string title = app::Narrow(app::kGame.title);
     SDL_SetAppMetadata(title.c_str(), nullptr, nullptr);
