@@ -21,8 +21,14 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
-if [[ -z "${XR_RUNTIME_JSON:-}" && -S "$XDG_RUNTIME_DIR/wivrn/comp_ipc" && -f /usr/share/openxr/1/openxr_wivrn.json ]]; then
-    export XR_RUNTIME_JSON=/usr/share/openxr/1/openxr_wivrn.json
+# WiVRn's runtime while its server runs, from the same install as the server, as the two must be one version: the
+# Flathub app's own (which sets no active runtime), else the distribution's
+if [[ -z "${XR_RUNTIME_JSON:-}" && -S "$XDG_RUNTIME_DIR/wivrn/comp_ipc" ]]; then
+    runtime=/usr/share/openxr/1/openxr_wivrn.json
+    if command -v flatpak >/dev/null 2>&1 && flatpak ps --columns=application 2>/dev/null | grep -qx io.github.wivrn.wivrn; then
+        runtime=$(flatpak info --show-location io.github.wivrn.wivrn)/files/share/openxr/1/openxr_wivrn.json
+    fi
+    if [[ -f $runtime ]]; then export XR_RUNTIME_JSON=$runtime; fi
 fi
 # a release has the game beside this script, a build from source under out/
 game=./black

@@ -57,7 +57,10 @@ if [[ "$configure_wivrn" == 1 ]]; then
     python3 - "$root/tools/launch-vr.sh" <<'PY'
 from pathlib import Path
 import datetime,json,os,shutil,subprocess,sys
-config=Path(os.environ.get("XDG_CONFIG_HOME",Path.home()/".config"))/"wivrn/config.json"
+# the Flathub app keeps its settings in its own folder
+flatpak=shutil.which("flatpak") and subprocess.run(["flatpak","info","io.github.wivrn.wivrn"],capture_output=True).returncode==0
+config=(Path.home()/".var/app/io.github.wivrn.wivrn/config" if flatpak else
+        Path(os.environ.get("XDG_CONFIG_HOME",Path.home()/".config")))/"wivrn/config.json"
 config.parent.mkdir(parents=True,exist_ok=True)
 data=json.loads(config.read_text()) if config.exists() else {}
 if data is None: data={}
@@ -80,5 +83,9 @@ if shutil.which("busctl"):
     if result.returncode: print("Config saved; WiVRn will read it on the next connection.")
 print("Black VR will start when the Quest connects.")
 PY
-    systemctl --user enable --now wivrn.service
+    if systemctl --user cat wivrn.service >/dev/null 2>&1; then
+        systemctl --user enable --now wivrn.service
+    else
+        echo "Start WiVRn's server from its dashboard."
+    fi
 fi

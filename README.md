@@ -41,7 +41,7 @@ With WiVRn, install the launcher once:
 tools/install-vr-launcher.sh --wivrn
 ```
 
-It adds **Black VR** to WiVRn's headset launcher and the desktop's application menu, makes the game start when the headset connects, and enables WiVRn's user service. Your WiVRn settings are kept, with a backup when they change. Without `--wivrn`, only the application menu entry is added. Then start WiVRn on the PC, connect from the headset, and Black starts by itself; after quitting, start it again from WiVRn's launcher.
+It adds **Black VR** to WiVRn's headset launcher and the desktop's application menu, makes the game start when the headset connects, and enables WiVRn's user service where it has one (the Flathub app is started from its dashboard). Your WiVRn settings are kept, with a backup when they change. Without `--wivrn`, only the application menu entry is added. Then start WiVRn on the PC, connect from the headset, and Black starts by itself; after quitting, start it again from WiVRn's launcher.
 
 With WiVRn, sound goes to the headset, whatever the PC's default output is. Quitting from WiVRn closes the game; so does leaving the headset off or closing WiVRn on it for 10 minutes. If OpenXR doesn't start, the launcher closes the game instead of leaving it on the desktop. GameMode is used when it is installed; `BLACK_VR_GAMEMODE=0` turns it off.
 
