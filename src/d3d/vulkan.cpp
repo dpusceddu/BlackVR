@@ -1774,6 +1774,10 @@ void VulkanBackend::SetScale(float scale) {
     scale_ = scale_x_ = scale_y_ = scale;
     if (eye_aspect_ <= 0) return;
     float stretch = std::sqrt(eye_aspect_ * float(guest_h_) / float(guest_w_));
+#ifdef __ANDROID__
+    // the Quest's setting is a percentage of the eye image (app::RenderBase): its targets are that image's size
+    scale_ = scale *= stretch;
+#endif
     scale_x_ = scale * stretch;
     scale_y_ = scale / stretch;
 }

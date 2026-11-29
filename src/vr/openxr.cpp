@@ -225,6 +225,11 @@ bool OpenXR::Bind(VkInstance instance,VkPhysicalDevice physical,VkDevice device,
         if(!Check(xrEnumerateSwapchainImages(eye.handle,count,&count,
                   reinterpret_cast<XrSwapchainImageBaseHeader*>(eye.images.data())),"get eye images")) return false;
     }
+    LOGR("VR: eye images %ux%u recommended, %ux%u at most",eyes_[0].width,eyes_[0].height,
+         configuration[0].maxImageRectWidth,configuration[0].maxImageRectHeight);
+#ifdef __ANDROID__
+    app::SetEyeImage({eyes_[0].width,eyes_[0].height});
+#endif
     LOGR("VR: session and Touch controls ready; virtual-screen presentation available");
     return true;
 }

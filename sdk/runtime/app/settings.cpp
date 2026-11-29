@@ -161,8 +161,23 @@ Mode CachedOutput() {
 #endif
 }
 
+#ifdef __ANDROID__
+namespace {
+std::atomic<uint64_t> g_eye{0};  // width << 32 | height
+}
+void SetEyeImage(Mode eye) { g_eye = uint64_t(eye.width) << 32 | eye.height; }
+#endif
+
+// the Quest's output is the 1280x720 frame of its floating screen, far below what each eye shows
+Mode RenderBase() {
+#ifdef __ANDROID__
+    if (uint64_t eye = g_eye) return {uint32_t(eye >> 32), uint32_t(eye)};
+#endif
+    return CachedOutput();
+}
+
 float RenderScale(uint32_t guest_height) {
-    float h = CachedOutput().height * (Get().render_percent / 100.0f);
+    float h = RenderBase().height * (Get().render_percent / 100.0f);
     return guest_height ? std::max(h / guest_height, 0.1f) : 1.0f;
 }
 
