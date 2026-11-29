@@ -56,7 +56,7 @@ if(NOT WIN32)
     find_package(Vulkan REQUIRED)
     find_package(Threads REQUIRED)
     find_library(XBE_SHADERC NAMES shaderc_shared shaderc_combined REQUIRED)
-    # the Quest's is built from the NDK's sources (tools/build-quest.sh), its headers beside them
+    # the Quest's is built from source (tools/build-quest.sh), its headers beside it
     if(XBE_SHADERC_INCLUDE)
         include_directories(SYSTEM ${XBE_SHADERC_INCLUDE})
     endif()

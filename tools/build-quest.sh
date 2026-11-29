@@ -13,7 +13,9 @@ ANDROID_JAR=$(ls -d "$SDK"/platforms/android-* 2>/dev/null | sort -V | tail -1)/
 API=34  # Horizon OS's Android 14: Vulkan 1.3's functions are in its libvulkan.so
 HOST=out/build/host-tools
 OUT=out/build/quest
-SHADERC=out/build/quest-shaderc
+SHADERC_TAG=v2026.1  # as tools/build-windows.sh: the NDK's own shaderc (2022) knows no SV_ViewID
+SHADERC_SRC=out/build/quest-shaderc-src
+SHADERC=out/build/quest-shaderc-build
 APK=$OUT/black-vr.apk
 
 fail() {
@@ -23,7 +25,7 @@ fail() {
 [ -f assets/default.xbe ] || fail "Put the game's default.xbe in assets (tools/prepare_assets.py extracts it from an ISO)."
 [ -d "$NDK" ] || fail "No Android NDK under $SDK/ndk; set ANDROID_NDK_HOME."
 [ -f "$ANDROID_JAR" ] && [ -d "$BUILD_TOOLS" ] || fail "No Android platform or build-tools under $SDK."
-for tool in cmake ninja javac keytool; do
+for tool in cmake ninja git python3 javac keytool; do
     command -v $tool >/dev/null || fail "$tool is missing."
 done
 LLVM=$(ls -d "$NDK"/toolchains/llvm/prebuilt/*/bin | head -1)
@@ -32,13 +34,19 @@ echo "[1/5] Recompiler for this computer"
 [ -f $HOST/build.ninja ] || cmake -S . -B $HOST -G Ninja -DCMAKE_BUILD_TYPE=Release -DXBE_TOOLS_ONLY=ON >/dev/null
 ninja -C $HOST xbe_recomp >/dev/null
 
-echo "[2/5] shaderc for the headset"
-if [ ! -f $SHADERC/obj/local/arm64-v8a/libshaderc_combined.a ]; then
-    abs=$PWD/$SHADERC
-    (cd "$NDK/sources/third_party/shaderc" &&
-        "$NDK/ndk-build" -j"$(getconf _NPROCESSORS_ONLN)" NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=Android.mk \
-            APP_STL=c++_static APP_ABI=arm64-v8a APP_PLATFORM=android-$API NDK_OUT="$abs/obj" NDK_LIBS_OUT="$abs/libs" \
-            libshaderc_combined >/dev/null)
+echo "[2/5] shaderc $SHADERC_TAG for the headset"
+if [ ! -f $SHADERC/libshaderc/libshaderc_combined.a ]; then
+    if [ ! -d $SHADERC_SRC/third_party/glslang ]; then
+        rm -rf $SHADERC_SRC
+        git clone -q --depth 1 --branch $SHADERC_TAG https://github.com/google/shaderc.git $SHADERC_SRC
+        (cd $SHADERC_SRC && python3 utils/git-sync-deps >/dev/null 2>&1)
+    fi
+    cmake -S $SHADERC_SRC -B $SHADERC -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a \
+        -DANDROID_PLATFORM=android-$API -DANDROID_STL=c++_static -DSHADERC_SKIP_TESTS=ON -DSHADERC_SKIP_EXAMPLES=ON \
+        -DSHADERC_SKIP_COPYRIGHT_CHECK=ON -DSHADERC_ENABLE_WERROR_COMPILE=OFF -DSPIRV_SKIP_EXECUTABLES=ON \
+        -DSPIRV_SKIP_TESTS=ON -DENABLE_GLSLANG_BINARIES=OFF >/dev/null
+    ninja -C $SHADERC shaderc_combined >/dev/null
 fi
 
 echo "[3/5] Game and game code for the headset"
@@ -48,8 +56,8 @@ if [ ! -f $OUT/build.ninja ]; then
         -DANDROID_PLATFORM=android-$API -DANDROID_STL=c++_static \
         -DCMAKE_C_FLAGS=-march=armv8.2-a -DCMAKE_CXX_FLAGS=-march=armv8.2-a \
         -DXBE_HOST_RECOMP="$PWD/$HOST/compiler/xbe_recomp" \
-        -DXBE_SHADERC="$PWD/$SHADERC/obj/local/arm64-v8a/libshaderc_combined.a" \
-        -DXBE_SHADERC_INCLUDE="$NDK/sources/third_party/shaderc/libshaderc/include" >/dev/null
+        -DXBE_SHADERC="$PWD/$SHADERC/libshaderc/libshaderc_combined.a" \
+        -DXBE_SHADERC_INCLUDE="$PWD/$SHADERC_SRC/libshaderc/include" >/dev/null
 fi
 ninja -C $OUT Black Black_so
 
