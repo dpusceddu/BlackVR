@@ -97,7 +97,7 @@ void PinToGuestCore() {
         int last = -1;
         for (int i = 0; i < CPU_SETSIZE; i++)
             if (CPU_ISSET(i, &set)) last = i;
-        LOGI("threads: guest threads on core %d", last);
+        LOGR("threads: guest threads on core %d", last);
         return last;
     }();
     if (core < 0) return;
