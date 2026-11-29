@@ -190,7 +190,7 @@ bool CaptureOn() {
 }
 
 const char* kBlitHlsl = R"(
-cbuffer B : register(b1) { float4 uvrect; float4 opts; };
+cbuffer B : register(b1) { float4 uvrect; float4 opts; float4 extra; };
 Texture2D img : register(t0);
 Texture2D lut : register(t1);
 SamplerState ls : register(s0);
@@ -212,6 +212,12 @@ float4 psmain(O i) : SV_Target {
     c /= n * n;
     c.rgb *= opts.w;
     if (opts.x > 0) c.rgb = float3(lut.Sample(ps, float2(c.r, 0.5)).r, lut.Sample(ps, float2(c.g, 0.5)).g, lut.Sample(ps, float2(c.b, 0.5)).b);
+    if (extra.x > 0) {
+        float3 s = saturate(c.rgb);
+        float3 lo = s / 12.92;
+        float3 hi = pow(max((s + 0.055) / 1.055, 0.0), 2.4);
+        c.rgb = lerp(hi, lo, step(s, 0.04045));
+    }
     return float4(c.rgb, opts.y > 0 ? c.a : 1);
 }
 )";
@@ -927,6 +933,7 @@ struct PsoKey {
 struct BlitOptions {
     bool gamma = false;       // through the gamma lookup
     bool alpha = false;       // the source's alpha, else 1
+    bool linear_out = false;  // decode sRGB to linear for an sRGB attachment
     uint32_t taps = 1;        // n x n box filter per pixel
     float mul = 1;            // colour scale
     VkFormat rtv = kBgra;     // the target's format
@@ -1009,7 +1016,6 @@ class VulkanBackend final : public Backend {
     bool scope_frame_ = false;
     vr::ScopeView scope_;
     ImageRef scope_out_[2];  // each eye's picture with the scope's laid on its eyepiece
-    ImageRef eye_ramp_[2];   // each eye's picture through the game's gamma ramp
     // the views a draw is recorded for this frame, as g_vr_eye numbers them: the desktop's, or both eyes at once and
     // while an eye is at a scope, the scope's
     uint32_t Views() const { return stereo_frame_ && scope_frame_ ? 2 : 1; }
@@ -1020,7 +1026,6 @@ class VulkanBackend final : public Backend {
         uint32_t layer = 0;
     };
     bool CompositeScope(const Surface& front, EyeImage (&eyes)[2]);
-    bool RampEyes(EyeImage (&eyes)[2]);
     // a gun part modelled on one side only, drawn a second time mirrored across its bore to close the other
     vr::OpenSide open_side_;
     int mirrored_ = 0; // 1 across the open side's plane, 2 across a magazine's own
@@ -2667,8 +2672,9 @@ void VulkanBackend::Blit(Image* src, const float uvrect[4], const BlitOptions& o
     if (!pso) return;
     Transition(*src, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     Transition(*lut_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    float c[8] = {uvrect[0], uvrect[1], uvrect[2], uvrect[3],
-                  o.gamma ? 1.0f : 0.0f, o.alpha ? 1.0f : 0.0f, float(o.taps), o.mul};
+    float c[12] = {uvrect[0], uvrect[1], uvrect[2], uvrect[3],
+                   o.gamma ? 1.0f : 0.0f, o.alpha ? 1.0f : 0.0f, float(o.taps), o.mul,
+                   o.linear_out ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
     Bindings b;
     b.cb[0] = b.cb[1] = ConstantBuffer(c, sizeof(c));
     b.views[0] = ViewsOf(*src, o.layer).view;
@@ -4676,28 +4682,6 @@ bool VulkanBackend::CompositeScope(const Surface& front, EyeImage (&eyes)[2]) {
     return true;
 }
 
-// Each eye's picture through the game's gamma ramp, as the desktop and the virtual screen show it, in eye_ramp_;
-// eyes then names those. Black brightens its picture and fades it in and out through the ramp.
-bool VulkanBackend::RampEyes(EyeImage (&eyes)[2]) {
-    for (int i = 0; i < 2; i++) {
-        Image* src = eyes[i].image;
-        if (!src) continue;
-        ImageRef& out = eye_ramp_[i];
-        if (!out || out->w != src->w || out->h != src->h || out->format != src->format) {
-            Release(std::move(out));
-            out = CreateImage(src->format, src->w, src->h, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-                                                              VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
-            if (!out) return false;
-        }
-        SetBlitTarget(out.get(), src->w, src->h);
-        if (!rendering_) att_discard_color_ = true;
-        const float uv[4] = {0, 0, 1, 1};
-        Blit(src, uv, {.gamma = true, .rtv = src->format, .layer = eyes[i].layer});
-        eyes[i] = {out.get(), 0};
-    }
-    return true;
-}
-
 // what the frame shows: the target made readable, SMAA's blend of it when that is on
 Image* VulkanBackend::PrepareShownFrame(Target* t) {
     if (!t) return nullptr;
@@ -5045,10 +5029,42 @@ void VulkanBackend::Present(const Surface& front) {
         eyes[1] = {image, 1};
     }
     if (scope_frame_) CompositeScope(front, eyes);
-    if (stereo_frame_ && gamma_) RampEyes(eyes);
-    if (xr_ && stereo_frame_) for (uint32_t eye=0;eye<2;eye++) if (Image* image = eyes[eye].image) {
-        Transition(*image,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-        xr_->CopyEye(int(eye),cl_,image->image,image->format,LayerOf(*image,eyes[eye].layer),image->w,image->h);
+    if (xr_ && stereo_frame_) {
+        for (uint32_t eye = 0; eye < 2; eye++) {
+            Image* src = eyes[eye].image;
+            if (!src) continue;
+            vr::OpenXR::SwapchainImage dst = xr_->AcquireEyeTarget(int(eye));
+            if (!dst.image) continue;
+            bool same_channels = dst.srgb
+                ? ((src->format == VK_FORMAT_B8G8R8A8_UNORM && dst.format == VK_FORMAT_B8G8R8A8_SRGB) ||
+                   (src->format == VK_FORMAT_R8G8B8A8_UNORM && dst.format == VK_FORMAT_R8G8B8A8_SRGB))
+                : src->format == dst.format;
+            if (!gamma_ && src->w == dst.width && src->h == dst.height && same_channels) {
+                Transition(*src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+                xr_->CopyEye(int(eye), cl_, src->image, src->format, LayerOf(*src, eyes[eye].layer), src->w, src->h);
+            } else if (dst.view) {
+                // Render directly into the OpenXR swapchain image (with gamma LUT, scaling, and sRGB encoding in one pass),
+                // avoiding both eye_ramp_ and OpenXR's staging+blit double copy.
+                Image target{};
+                target.image = dst.image;
+                target.view = target.attach = dst.view;
+                target.format = dst.format;
+                target.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+                target.layout = VK_IMAGE_LAYOUT_UNDEFINED;
+                target.w = dst.width;
+                target.h = dst.height;
+                SetBlitTarget(&target, dst.width, dst.height);
+                att_discard_color_ = true;
+                const float uv[4] = {0, 0, 1, 1};
+                Blit(src, uv, {.gamma = gamma_, .linear_out = dst.srgb, .rtv = dst.format, .layer = eyes[eye].layer});
+                EndRendering();
+                SetAttachments(nullptr, nullptr);
+                xr_->MarkEyeCopied(int(eye));
+            } else {
+                Transition(*src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+                xr_->CopyEye(int(eye), cl_, src->image, src->format, LayerOf(*src, eyes[eye].layer), src->w, src->h);
+            }
+        }
     }
 
     // A headless build (Quest) uses bb_ only to feed the virtual screen: in stereo play nothing reads or presents it.

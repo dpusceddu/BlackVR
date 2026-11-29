@@ -28,6 +28,16 @@ public:
     // the eye's picture from one layer of source
     void CopyEye(int eye, VkCommandBuffer, VkImage source, VkFormat format, uint32_t layer, uint32_t width,
                  uint32_t height);
+    struct SwapchainImage {
+        VkImage image=VK_NULL_HANDLE;
+        VkImageView view=VK_NULL_HANDLE;
+        VkFormat format=VK_FORMAT_UNDEFINED;
+        uint32_t width=0, height=0;
+        bool srgb=false;
+    };
+    // The acquired eye swapchain image for direct rendering (left in COLOR_ATTACHMENT_OPTIMAL), or empty if none.
+    SwapchainImage AcquireEyeTarget(int eye) const;
+    void MarkEyeCopied(int eye);
     void EndFrame(); // after commands touching acquired images have been submitted on the bound queue
     bool Ready() const { return session_ != XR_NULL_HANDLE; }
     bool FrameOpen() const { return frame_open_; }
@@ -71,6 +81,7 @@ private:
     bool running_=false, focused_=false, frame_open_=false, image_acquired_=false, copied_=false;
     bool immersive_=false;
     bool srgb_=false; // the swapchains have an sRGB format
+    VkFormat swapchain_format_=VK_FORMAT_UNDEFINED;
     Staging screen_staging_;
     bool quit_requested_=false;
     // Since when the session has not been shown in the headset: unset while it is visible or focused.
@@ -89,6 +100,7 @@ private:
     struct EyeSwapchain {
         XrSwapchain handle=XR_NULL_HANDLE;
         std::vector<XrSwapchainImageVulkanKHR> images;
+        std::vector<VkImageView> views;
         uint32_t width=0,height=0,index=0;
         bool acquired=false,copied=false;
         Staging staging;
