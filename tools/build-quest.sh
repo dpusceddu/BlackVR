@@ -75,8 +75,8 @@ for lib in $OUT/libmain.so $OUT/libblack_code.so $OUT/_deps/openxr-build/src/loa
 done
 (cd $STAGE/files && zip -qr ../unsigned.apk classes.dex lib)
 "$BUILD_TOOLS/zipalign" -f -p 4 $STAGE/unsigned.apk $STAGE/aligned.apk
-# a key of this build tree's own, kept so a rebuild installs over the last
-KEY=$OUT/debug.keystore
+# the debug signing key, made once
+KEY=out/build/quest-debug.keystore  # outside $OUT, so a clean build still installs over the last
 [ -f $KEY ] || keytool -genkeypair -keystore $KEY -storepass blackvr -keypass blackvr -alias blackvr -keyalg RSA \
     -keysize 2048 -validity 10000 -dname "CN=Black VR debug" >/dev/null 2>&1
 "$BUILD_TOOLS/apksigner" sign --ks $KEY --ks-pass pass:blackvr --key-pass pass:blackvr --out $APK $STAGE/aligned.apk
