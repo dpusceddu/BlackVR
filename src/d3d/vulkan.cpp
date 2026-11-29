@@ -175,6 +175,17 @@ struct Perf {
     uint64_t shaders = 0;
     uint64_t raw = 0;
     uint64_t lates = 0;
+    // GPU timestamps and render-pass counters (populated when diag::Perf() is enabled)
+    double gpu_total = 0;
+    double gpu_pass[4] = {};  // 0: scene_z, 1: scene_c, 2: subres, 3: present
+    uint64_t gpu_frames = 0;
+    uint64_t passes = 0;
+    uint64_t c_load = 0, c_clear = 0, c_discard = 0;
+    uint64_t d_load = 0, d_clear = 0, d_discard = 0;
+    uint64_t feedbacks = 0;
+    uint64_t copies = 0;
+    uint64_t transitions = 0;
+    uint64_t clear_flushes = 0;
 };
 Perf g_perf;
 struct PerfScope {
@@ -1068,6 +1079,11 @@ public:
 
 private:
     struct Frame {
+        static constexpr uint32_t kMaxTimestamps = 256;
+        struct PassStamp {
+            uint32_t begin = 0, end = 0;
+            uint8_t kind = 0;
+        };
         VkCommandPool pool = VK_NULL_HANDLE;
         VkCommandBuffer cmd = VK_NULL_HANDLE;
         BufferRef upload;
@@ -1076,6 +1092,9 @@ private:
         std::vector<ImageRef> garbage;
         std::vector<BufferRef> garbage_buffers;
         VkSemaphore acquired = VK_NULL_HANDLE;  // the swap chain image this frame presents is ready
+        VkQueryPool ts_pool = VK_NULL_HANDLE;
+        uint32_t ts_count = 0;
+        std::vector<PassStamp> ts_passes;
     };
     struct Alloc {
         VkBuffer buffer;
@@ -1100,6 +1119,9 @@ private:
     void SetAttachments(Image* color, Image* depth, uint32_t layer = 0);
     void EnsureRendering();
     void EndRendering();
+    void BeginFrameTimestamps();
+    void EndFrameTimestamps();
+    void CollectFrameTimestamps(Frame& f);
     void HostReadBarrier();
     void SetViewport(float x, float y, float w, float h);
     // State recorded into cl_ since Begin: a call that would set it again unchanged is skipped. Every pipeline has
@@ -1349,6 +1371,9 @@ private:
     bool att_discard_color_ = false;  // next EnsureRendering may use LOAD_OP_DONT_CARE on color
     bool att_discard_depth_ = false;  // next EnsureRendering may use LOAD_OP_DONT_CARE on depth/stencil
     bool rendering_ = false;          // a vkCmdBeginRendering with them is open
+    double timestamp_ns_ = 0;         // nanoseconds per GPU timestamp tick, 0 when unsupported
+    bool in_present_ = false;         // true inside Present() for GPU pass classification
+    int32_t active_pass_ = -1;        // index in CurrentFrame().ts_passes while rendering_
     std::unordered_map<uint64_t, VkShaderModule> blobs_;
     std::unordered_map<uint64_t, uint64_t> shader_src_;  // vertex and pixel program keys to source hash
     std::unordered_map<uint64_t, VkPipeline> psos_;
@@ -1440,7 +1465,12 @@ private:
 
 
 VulkanBackend::~VulkanBackend() {
-    if (dev_) vkDeviceWaitIdle(dev_);
+    if (dev_) {
+        vkDeviceWaitIdle(dev_);
+        for (auto& f : frames_) {
+            if (f.ts_pool) vkDestroyQueryPool(dev_, f.ts_pool, nullptr);
+        }
+    }
     xr_.reset();
 }
 
@@ -1591,6 +1621,9 @@ bool VulkanBackend::PickDevice() {
                 hdr_ext_ = has(VK_EXT_HDR_METADATA_EXTENSION_NAME);
                 custom_border_ = has(VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME);
                 maintenance5_ = has(VK_KHR_MAINTENANCE_5_EXTENSION_NAME);
+                timestamp_ns_ = qs[q].timestampValidBits && p.limits.timestampPeriod > 0
+                                    ? double(p.limits.timestampPeriod)
+                                    : 0.0;
             }
             break;
         }
@@ -1733,11 +1766,18 @@ void VulkanBackend::CreateFrames() {
                                 false);
         VkSemaphoreCreateInfo si{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         VK_CHECK(vkCreateSemaphore(dev_, &si, nullptr, &f.acquired));
+        if (diag::Perf() && timestamp_ns_ > 0) {
+            VkQueryPoolCreateInfo qi{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+            qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
+            qi.queryCount = Frame::kMaxTimestamps;
+            if (vkCreateQueryPool(dev_, &qi, nullptr, &f.ts_pool) != VK_SUCCESS) f.ts_pool = VK_NULL_HANDLE;
+        }
     }
     cl_ = CurrentFrame().cmd;
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkBeginCommandBuffer(cl_, &bi);
+    BeginFrameTimestamps();
 }
 
 // the gamma ramp as a 256 x 1 lookup, and the textures a stage without one reads
@@ -1930,6 +1970,7 @@ VulkanBackend::Alloc VulkanBackend::Upload(uint64_t size, uint64_t align) {
 // executes any deferred full-image clears on img before it is read, copied, or partially written
 void VulkanBackend::FlushPendingClear(Image& img) {
     if (!HasPendingClear(img)) return;
+    g_perf.clear_flushes++;
     uint8_t cm = img.clear_color_mask;
     uint8_t dm = img.clear_depth_mask;
     uint8_t sm = img.clear_stencil_mask;
@@ -2007,6 +2048,7 @@ void VulkanBackend::Transition(Image& img, VkImageLayout want, bool preserve_pen
     di.imageMemoryBarrierCount = 1;
     di.pImageMemoryBarriers = &b;
     vkCmdPipelineBarrier2(cl_, &di);
+    g_perf.transitions++;
     img.layout = want;
 }
 
@@ -2105,6 +2147,30 @@ void VulkanBackend::EnsureRendering() {
     ri.renderArea = {{0, 0}, {w, h}};
     ri.layerCount = 1;
     ri.viewMask = Multiview(att_color_, att_depth_, att_layer_);
+    if (diag::Perf()) {
+        g_perf.passes++;
+        if (att_color_) {
+            if (ca.loadOp == VK_ATTACHMENT_LOAD_OP_LOAD) g_perf.c_load++;
+            else if (ca.loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) g_perf.c_clear++;
+            else g_perf.c_discard++;
+        }
+        if (att_depth_) {
+            if (da.loadOp == VK_ATTACHMENT_LOAD_OP_LOAD) g_perf.d_load++;
+            else if (da.loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) g_perf.d_clear++;
+            else g_perf.d_discard++;
+        }
+        Frame& f = CurrentFrame();
+        if (f.ts_pool && f.ts_count + 2 < Frame::kMaxTimestamps) {
+            uint8_t kind = 2;  // subres
+            if (in_present_) kind = 3;
+            else if (att_depth_) kind = 0;  // scene_z
+            else if (w >= uint32_t(guest_w_ * scale_x_ * 0.9f) && h >= uint32_t(guest_h_ * scale_y_ * 0.9f)) kind = 1;
+            uint32_t b = f.ts_count++;
+            vkCmdWriteTimestamp2(cl_, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, f.ts_pool, b);
+            active_pass_ = int32_t(f.ts_passes.size());
+            f.ts_passes.push_back({b, b, kind});
+        }
+    }
     vkCmdBeginRendering(cl_, &ri);
     rendering_ = true;
 }
@@ -2113,6 +2179,55 @@ void VulkanBackend::EndRendering() {
     if (!rendering_) return;
     vkCmdEndRendering(cl_);
     rendering_ = false;
+    if (active_pass_ >= 0) {
+        Frame& f = CurrentFrame();
+        if (f.ts_pool && f.ts_count + 1 < Frame::kMaxTimestamps && size_t(active_pass_) < f.ts_passes.size()) {
+            uint32_t e = f.ts_count++;
+            vkCmdWriteTimestamp2(cl_, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, f.ts_pool, e);
+            f.ts_passes[size_t(active_pass_)].end = e;
+        }
+        active_pass_ = -1;
+    }
+}
+
+void VulkanBackend::BeginFrameTimestamps() {
+    Frame& f = CurrentFrame();
+    active_pass_ = -1;
+    f.ts_passes.clear();
+    f.ts_count = 0;
+    if (!f.ts_pool) return;
+    vkCmdResetQueryPool(cl_, f.ts_pool, 0, Frame::kMaxTimestamps);
+    vkCmdWriteTimestamp2(cl_, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, f.ts_pool, 0);
+    f.ts_count = 1;
+}
+
+void VulkanBackend::EndFrameTimestamps() {
+    Frame& f = CurrentFrame();
+    if (!f.ts_pool || f.ts_count == 0 || f.ts_count >= Frame::kMaxTimestamps) return;
+    vkCmdWriteTimestamp2(cl_, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, f.ts_pool, f.ts_count++);
+}
+
+void VulkanBackend::CollectFrameTimestamps(Frame& f) {
+    if (!f.ts_pool || f.ts_count < 2) {
+        f.ts_count = 0;
+        f.ts_passes.clear();
+        return;
+    }
+    uint64_t q[Frame::kMaxTimestamps];
+    VkResult r = vkGetQueryPoolResults(dev_, f.ts_pool, 0, f.ts_count, f.ts_count * sizeof(uint64_t), q,
+                                       sizeof(uint64_t), VK_QUERY_RESULT_64_BIT);
+    if (r == VK_SUCCESS) {
+        double to_ms = timestamp_ns_ * 1e-6;
+        if (q[f.ts_count - 1] >= q[0]) g_perf.gpu_total += double(q[f.ts_count - 1] - q[0]) * to_ms;
+        for (const auto& p : f.ts_passes) {
+            if (p.end > p.begin && p.end < f.ts_count && q[p.end] >= q[p.begin]) {
+                g_perf.gpu_pass[p.kind] += double(q[p.end] - q[p.begin]) * to_ms;
+            }
+        }
+        g_perf.gpu_frames++;
+    }
+    f.ts_count = 0;
+    f.ts_passes.clear();
 }
 
 // the HLSL's clip space has y up: the viewport is flipped, as D3D's maps it
@@ -2236,6 +2351,7 @@ void VulkanBackend::Begin() {
 
 void VulkanBackend::Submit(bool wait) {
     EndRendering();
+    EndFrameTimestamps();
     vkEndCommandBuffer(cl_);
     uint64_t value = ++fence_value_;
     VkTimelineSemaphoreSubmitInfo ts{VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO};
@@ -2251,6 +2367,8 @@ void VulkanBackend::Submit(bool wait) {
     f.fence = fence_value_;
     if (wait) {
         WaitFence(fence_value_);
+        f.ts_count = 0;
+        f.ts_passes.clear();
         vkResetCommandPool(dev_, f.pool, 0);
         f.garbage.clear();
         f.garbage_buffers.clear();
@@ -2259,6 +2377,7 @@ void VulkanBackend::Submit(bool wait) {
         bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         vkBeginCommandBuffer(cl_, &bi);
         Begin();
+        BeginFrameTimestamps();
     }
 }
 
@@ -2937,6 +3056,7 @@ Image* VulkanBackend::Feedback(Target& t) {
     }
     Transition(*t.res, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     Transition(*t.fb, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    g_perf.feedbacks++;
     VkImageSubresourceLayers layer{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, t.res->layers};
     if (samples > 1) {
         VkImageResolve r{layer, {0, 0, 0}, layer, {0, 0, 0}, {t.w, t.h, 1}};
@@ -4305,6 +4425,7 @@ constexpr float kTapsSlack = 1e-3f;
 
 // one Blit per rect: for formats that differ or a multisampled target
 void VulkanBackend::CopyByDraw(const Target& src_t, Image* src_res, Target& dst_t, const CopyList& l) {
+    g_perf.copies++;
     Transition(*src_res, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     float dst_sx = ScaleX(dst_t);
     float dst_sy = ScaleY(dst_t);
@@ -4346,6 +4467,7 @@ void VulkanBackend::CopyByDraw(const Target& src_t, Image* src_res, Target& dst_
 
 // one image copy per rect, clamped to both targets
 void VulkanBackend::CopyByRegion(const Target& src_t, Image* src_res, Target& dst_t, const CopyList& l) {
+    g_perf.copies++;
     Transition(*src_res, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     Transition(*dst_t.res, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     float dst_sx = ScaleX(dst_t);
@@ -4933,6 +5055,7 @@ void VulkanBackend::ResetFrame() {
         WaitFence(f.fence);
         g_perf.wait += PerfMs(perf_wait);
     }
+    if (f.fence) CollectFrameTimestamps(f);
     vkResetCommandPool(dev_, f.pool, 0);
     f.garbage.clear();
     f.garbage_buffers.clear();
@@ -4942,6 +5065,7 @@ void VulkanBackend::ResetFrame() {
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkBeginCommandBuffer(cl_, &bi);
     Begin();
+    BeginFrameTimestamps();
 }
 
 void VulkanBackend::CountFps() {
@@ -4984,6 +5108,19 @@ void LogPerf() {
              p.sig_bytes / n / 1048576.0, p.texups / n, p.texup_bytes / n / 1048576.0, p.newtex / n,
              p.targets / n, p.rtups / n, p.shrinks / n, p.syncs / n, p.lates / n,
              (unsigned long long)p.shaders, (unsigned long long)p.psos);
+        if (p.gpu_frames || p.passes) {
+            double gn = p.gpu_frames ? double(p.gpu_frames) : 1.0;
+            double accounted = p.gpu_pass[0] + p.gpu_pass[1] + p.gpu_pass[2] + p.gpu_pass[3];
+            double other = std::max(0.0, p.gpu_total - accounted);
+            LOGR("perf: gpu %.2f ms (scene_z %.2f scene_c %.2f subres %.2f present %.2f other %.2f) | "
+                 "passes %.1f | color L/C/D %.1f/%.1f/%.1f depth L/C/D %.1f/%.1f/%.1f | "
+                 "barriers %.1f feedbacks %.1f copies %.1f flushes %.1f",
+                 p.gpu_total / gn, p.gpu_pass[0] / gn, p.gpu_pass[1] / gn, p.gpu_pass[2] / gn,
+                 p.gpu_pass[3] / gn, other / gn, p.passes / n,
+                 p.c_load / n, p.c_clear / n, p.c_discard / n,
+                 p.d_load / n, p.d_clear / n, p.d_discard / n,
+                 p.transitions / n, p.feedbacks / n, p.copies / n, p.clear_flushes / n);
+        }
         g_perf = Perf{};
         perf_start = PerfClock::now();
         perf_frames = 0;
@@ -4995,6 +5132,7 @@ void VulkanBackend::SubmitPresent(bool drawn, uint32_t bi) {
     // an offscreen frame was not acquired from a swap chain and is not presented
     bool acquired = drawn && swap_;
     EndRendering();
+    EndFrameTimestamps();
     vkEndCommandBuffer(cl_);
     uint64_t value = ++fence_value_;
     uint64_t values[2] = {value, 0};
@@ -5029,6 +5167,7 @@ void VulkanBackend::SubmitPresent(bool drawn, uint32_t bi) {
 
 void VulkanBackend::Present(const Surface& front) {
     PerfScope perf_present{g_perf.present};
+    in_present_ = true;
     StartVrFrame();
     if (cap_) {
         FinishCapture(front);
@@ -5101,6 +5240,7 @@ void VulkanBackend::Present(const Surface& front) {
     present_fence_[presents_ % (kFrames + 1)].store(fence_value_ + 1);
     auto perf_swap = PerfNow();
     SubmitPresent(acquired, bi);
+    in_present_ = false;
     if (xr_) xr_->EndFrame();
     vr_frame_started_ = false;
     g_perf.swap += PerfMs(perf_swap);
