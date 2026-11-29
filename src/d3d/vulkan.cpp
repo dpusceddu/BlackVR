@@ -4768,6 +4768,7 @@ void VulkanBackend::CountFps() {
     double el = std::chrono::duration<double>(now - fps_t_).count();
     if (el >= 0.5) {
         fps_ = fps_n_ / el;
+        game::g_fps = float(fps_);
         fps_n_ = 0;
         fps_t_ = now;
     }
@@ -4872,8 +4873,9 @@ void VulkanBackend::Present(const Surface& front) {
         xr_->CopyEye(int(eye),cl_,image->image,image->format,LayerOf(*image,eyes[eye].layer),image->w,image->h);
     }
 
+    // A headless build (Quest) uses bb_ only to feed the virtual screen: in stereo play nothing reads or presents it.
     uint32_t bi = 0;
-    bool acquired = Acquire(bi);
+    bool acquired = (surface_ || !stereo_frame_) && Acquire(bi);
     if (acquired) {
         DrawFrame(t, bi);
         if (xr_ && xr_->FrameOpen() && !stereo_frame_) {
