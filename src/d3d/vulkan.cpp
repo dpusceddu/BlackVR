@@ -2871,8 +2871,10 @@ VkPipeline VulkanBackend::EnsurePipeline(const PsoKey& k, VkShaderModule vs, VkS
     FillDepthStencil(k, p.depth);
     VkPipeline pso = VK_NULL_HANDLE;
     g_perf.psos++;
-    if (vkCreateGraphicsPipelines(dev_, VK_NULL_HANDLE, 1, &p.info, nullptr, &pso) != VK_SUCCESS) {
-        LOGE("vulkan: pipeline creation failed");
+    if (VkResult r = vkCreateGraphicsPipelines(dev_, VK_NULL_HANDLE, 1, &p.info, nullptr, &pso); r != VK_SUCCESS) {
+        LOGE("vulkan: pipeline creation failed (%d): colour %d depth %d, %u samples, views %x, %u attributes, "
+             "topology %d, fill %u, clamp %u", int(r), int(color), int(depth), std::max(k.msaa, 1u), unsigned(k.views),
+             p.input.vertexAttributeDescriptionCount, int(p.assembly.topology), unsigned(k.fill), unsigned(k.unclipped));
     }
     psos_[h] = pso;
     return pso;
@@ -3184,7 +3186,9 @@ std::string VertexHlsl(const State& s, const Assembled& a, const DrawShaders& sh
         source.insert(end, "o.pos = mul(o.pos, vr_clip);\n    ");
         return source;
     }
-    source.insert(end, "o.pos = mul(o.pos, vr_view_id ? vr_clip2 : vr_clip);\n    ");
+    // the view's position chosen, not its matrix: a select of matrices (SPIR-V 1.4's OpSelect on composites) fails to
+    // compile on the Quest's Adreno
+    source.insert(end, "o.pos = vr_view_id ? mul(o.pos, vr_clip2) : mul(o.pos, vr_clip);\n    ");
     size_t head = source.find("VOut main(");
     size_t close = head == std::string::npos ? head : source.find(')', head);
     if (close != std::string::npos) source.insert(close, ", uint vr_view_id : SV_ViewID");
