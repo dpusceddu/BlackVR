@@ -743,8 +743,23 @@ struct Image {
     bool per_eye = false;
     LayerViews layer[2];
     LayerViews both;
+    // deferred full-image clears per layer (bit 0 = layer 0, bit 1 = layer 1), consumed by EnsureRendering as
+    // LOAD_OP_CLEAR or flushed on demand before any read, copy, or partial write
+    uint8_t clear_color_mask = 0;
+    uint8_t clear_depth_mask = 0;
+    uint8_t clear_stencil_mask = 0;
+    VkClearColorValue clear_color{};
+    float clear_z = 1.0f;
+    uint32_t clear_s = 0;
 };
 using ImageRef = std::shared_ptr<Image>;
+
+uint8_t LayerMask(const Image& i, uint32_t layer) {
+    if (!i.per_eye) return 1;
+    return layer == kAllLayers ? 0b11 : uint8_t(1u << layer);
+}
+uint8_t AllLayersMask(const Image& i) { return i.per_eye ? 0b11 : 1; }
+bool HasPendingClear(const Image& i) { return (i.clear_color_mask | i.clear_depth_mask | i.clear_stencil_mask) != 0; }
 
 // the views of the layer an eye draws and reads, or of both (kAllLayers); an image without a layer per eye has only
 // its own
@@ -1075,7 +1090,8 @@ private:
     Alloc Upload(uint64_t size, uint64_t align = 256);
     Frame& CurrentFrame() { return frames_[frame_ % kFrames]; }
     // recording: layouts, the attachments drawn to, the pipeline and what it reads
-    void Transition(Image& img, VkImageLayout want);
+    void FlushPendingClear(Image& img);
+    void Transition(Image& img, VkImageLayout want, bool preserve_pending = false, bool discard = false);
     void SetAttachments(Image* color, Image* depth, uint32_t layer = 0);
     void EnsureRendering();
     void EndRendering();
@@ -1137,7 +1153,8 @@ private:
     Image* Flat(Target& t);
     uint32_t Samples(uint32_t want);
     bool Pass(const char* hlsl, const char* vs_entry, const char* entry, VkFormat rtv, Image* rh, uint32_t w,
-              uint32_t h, Image* const src[3], const float* p, float blend, uint32_t floats = 8, uint32_t layer = 0);
+              uint32_t h, Image* const src[3], const float* p, float blend, uint32_t floats = 8, uint32_t layer = 0,
+              bool discard = false);
     VkPipeline EnsurePassPipeline(const char* hlsl, const char* vs_entry, const char* entry, VkFormat rtv, float blend);
     VkPipeline CreatePassPipeline(const PassPipe& p);
     bool BindTargets(const State& s);
@@ -1324,7 +1341,9 @@ private:
     Image* att_color_ = nullptr;  // the attachments the next draw renders to, and the layer of them
     Image* att_depth_ = nullptr;
     uint32_t att_layer_ = 0;
-    bool rendering_ = false;      // a vkCmdBeginRendering with them is open
+    bool att_discard_color_ = false;  // next EnsureRendering may use LOAD_OP_DONT_CARE on color
+    bool att_discard_depth_ = false;  // next EnsureRendering may use LOAD_OP_DONT_CARE on depth/stencil
+    bool rendering_ = false;          // a vkCmdBeginRendering with them is open
     std::unordered_map<uint64_t, VkShaderModule> blobs_;
     std::unordered_map<uint64_t, uint64_t> shader_src_;  // vertex and pixel program keys to source hash
     std::unordered_map<uint64_t, VkPipeline> psos_;
@@ -1903,8 +1922,70 @@ VulkanBackend::Alloc VulkanBackend::Upload(uint64_t size, uint64_t align) {
     return {b->buffer, 0, b->map};
 }
 
+// executes any deferred full-image clears on img before it is read, copied, or partially written
+void VulkanBackend::FlushPendingClear(Image& img) {
+    if (!HasPendingClear(img)) return;
+    uint8_t cm = img.clear_color_mask;
+    uint8_t dm = img.clear_depth_mask;
+    uint8_t sm = img.clear_stencil_mask;
+    img.clear_color_mask = img.clear_depth_mask = img.clear_stencil_mask = 0;
+    EndRendering();
+    bool ds = IsDepthFormat(img.format);
+    bool has_stencil = ds && HasStencil(img.format);
+    VkImageLayout attach_layout = ds ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL
+                                     : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    bool discard_all = ds ? (dm == AllLayersMask(img) && (!has_stencil || sm == AllLayersMask(img)))
+                          : (cm == AllLayersMask(img));
+    Transition(img, attach_layout, true, discard_all);
+    auto run_clear = [&](uint32_t layer, bool clear_c, bool clear_d, bool clear_s) {
+        VkRenderingAttachmentInfo ca{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        VkRenderingAttachmentInfo da{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        VkRenderingAttachmentInfo sa{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+        VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
+        if (!ds) {
+            ca.imageView = ViewsOf(img, layer).attach;
+            ca.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            ca.loadOp = clear_c ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
+            ca.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            ca.clearValue.color = img.clear_color;
+            ri.colorAttachmentCount = 1;
+            ri.pColorAttachments = &ca;
+        } else {
+            da.imageView = ViewsOf(img, layer).attach;
+            da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+            da.loadOp = clear_d ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
+            da.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            da.clearValue.depthStencil = {img.clear_z, img.clear_s};
+            ri.pDepthAttachment = &da;
+            if (has_stencil) {
+                sa = da;
+                sa.loadOp = clear_s ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
+                ri.pStencilAttachment = &sa;
+            }
+        }
+        ri.renderArea = {{0, 0}, {img.w, img.h}};
+        ri.layerCount = 1;
+        ri.viewMask = Multiview(ds ? nullptr : &img, ds ? &img : nullptr, layer);
+        vkCmdBeginRendering(cl_, &ri);
+        vkCmdEndRendering(cl_);
+    };
+    if (!ds) {
+        if (img.per_eye && cm == 0b11) run_clear(kAllLayers, true, false, false);
+        else for (uint32_t l = 0; l < 2; l++) if (cm & (1u << l)) run_clear(l, true, false, false);
+    } else if (img.per_eye && (dm == 0 || dm == 0b11) && (sm == 0 || sm == 0b11)) {
+        run_clear(kAllLayers, false, dm != 0, sm != 0);
+    } else {
+        for (uint32_t l = 0; l < 2; l++) {
+            bool cd = (dm & (1u << l)) != 0;
+            bool cs = (sm & (1u << l)) != 0;
+            if (cd || cs) run_clear(l, false, cd, cs);
+        }
+    }
+}
+
 // every layout change waits for all earlier work, as D3D12's transitions between states do
-void VulkanBackend::Transition(Image& img, VkImageLayout want) {
+void VulkanBackend::Transition(Image& img, VkImageLayout want, bool preserve_pending, bool discard) {
+    if (!preserve_pending && HasPendingClear(img)) FlushPendingClear(img);
     if (img.layout == want) return;
     EndRendering();
     VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
@@ -1912,7 +1993,7 @@ void VulkanBackend::Transition(Image& img, VkImageLayout want) {
     b.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
     b.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     b.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
-    b.oldLayout = img.layout;
+    b.oldLayout = discard ? VK_IMAGE_LAYOUT_UNDEFINED : img.layout;
     b.newLayout = want;
     b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.image = img.image;
@@ -1946,21 +2027,40 @@ void VulkanBackend::SetAttachments(Image* color, Image* depth, uint32_t layer) {
     att_color_ = color;
     att_depth_ = depth;
     att_layer_ = layer;
+    att_discard_color_ = false;
+    att_discard_depth_ = false;
 }
 
 void VulkanBackend::EnsureRendering() {
     if (rendering_ || (!att_color_ && !att_depth_)) return;
-    if (att_color_) Transition(*att_color_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    if (att_depth_) Transition(*att_depth_, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+    bool discard_c = att_discard_color_;
+    bool discard_d = att_discard_depth_;
+    att_discard_color_ = false;
+    att_discard_depth_ = false;
     VkRenderingAttachmentInfo ca{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     VkRenderingAttachmentInfo da{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    VkRenderingAttachmentInfo sa{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
     uint32_t w = UINT32_MAX;
     uint32_t h = UINT32_MAX;
     if (att_color_) {
+        uint8_t cmask = LayerMask(*att_color_, att_layer_);
+        bool clear_c = !discard_c && (att_color_->clear_color_mask & cmask) == cmask;
+        if (!discard_c && !clear_c && (att_color_->clear_color_mask & cmask)) FlushPendingClear(*att_color_);
+        bool discard_all = (discard_c || clear_c) && cmask == AllLayersMask(*att_color_);
+        Transition(*att_color_, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true, discard_all);
         ca.imageView = ViewsOf(*att_color_, att_layer_).attach;
         ca.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        ca.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        if (discard_c) {
+            ca.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+            att_color_->clear_color_mask &= ~cmask;
+        } else if (clear_c) {
+            ca.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+            ca.clearValue.color = att_color_->clear_color;
+            att_color_->clear_color_mask &= ~cmask;
+        } else {
+            ca.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        }
         ca.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         ri.colorAttachmentCount = 1;
         ri.pColorAttachments = &ca;
@@ -1968,12 +2068,32 @@ void VulkanBackend::EnsureRendering() {
         h = att_color_->h;
     }
     if (att_depth_) {
+        uint8_t dmask = LayerMask(*att_depth_, att_layer_);
+        bool has_stencil = HasStencil(att_depth_->format);
+        bool clear_d = !discard_d && (att_depth_->clear_depth_mask & dmask) == dmask;
+        bool clear_s = !discard_d && has_stencil && (att_depth_->clear_stencil_mask & dmask) == dmask;
+        if ((!discard_d && !clear_d && (att_depth_->clear_depth_mask & dmask)) ||
+            (!discard_d && has_stencil && !clear_s && (att_depth_->clear_stencil_mask & dmask))) {
+            FlushPendingClear(*att_depth_);
+            clear_d = clear_s = false;
+        }
+        bool discard_all = (discard_d || (clear_d && (!has_stencil || clear_s))) && dmask == AllLayersMask(*att_depth_);
+        Transition(*att_depth_, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, true, discard_all);
         da.imageView = ViewsOf(*att_depth_, att_layer_).attach;
         da.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-        da.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+        da.loadOp = discard_d ? VK_ATTACHMENT_LOAD_OP_DONT_CARE
+                              : clear_d ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
         da.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        da.clearValue.depthStencil = {att_depth_->clear_z, att_depth_->clear_s};
+        if (discard_d || clear_d) att_depth_->clear_depth_mask &= ~dmask;
         ri.pDepthAttachment = &da;
-        if (HasStencil(att_depth_->format)) ri.pStencilAttachment = &da;
+        if (has_stencil) {
+            sa = da;
+            sa.loadOp = discard_d ? VK_ATTACHMENT_LOAD_OP_DONT_CARE
+                                  : clear_s ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
+            if (discard_d || clear_s) att_depth_->clear_stencil_mask &= ~dmask;
+            ri.pStencilAttachment = &sa;
+        }
         w = std::min(w, att_depth_->w);
         h = std::min(h, att_depth_->h);
     }
@@ -2104,6 +2224,8 @@ void VulkanBackend::Begin() {
     bound_rt_ = bound_ds_ = nullptr;
     att_color_ = att_depth_ = nullptr;
     att_layer_ = 0;
+    att_discard_color_ = false;
+    att_discard_depth_ = false;
     rendering_ = false;
 }
 
@@ -2192,14 +2314,15 @@ bool VulkanBackend::CreateTargetResource(Target& t) {
 // a new target starts cleared: colour transparent black, depth far
 void VulkanBackend::ClearNewTarget(Target& t) {
     Image& img = *t.res;
-    Transition(img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    VkImageSubresourceRange range{img.aspect, 0, 1, 0, VK_REMAINING_ARRAY_LAYERS};
+    uint8_t mask = AllLayersMask(img);
     if (t.depth) {
-        VkClearDepthStencilValue v{1.0f, 0};
-        vkCmdClearDepthStencilImage(cl_, img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &v, 1, &range);
+        img.clear_z = 1.0f;
+        img.clear_s = 0;
+        img.clear_depth_mask = mask;
+        if (HasStencil(img.format)) img.clear_stencil_mask = mask;
     } else {
-        VkClearColorValue v{};
-        vkCmdClearColorImage(cl_, img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &v, 1, &range);
+        img.clear_color = {};
+        img.clear_color_mask = mask;
     }
 }
 
@@ -2323,6 +2446,7 @@ bool VulkanBackend::DepthPass(Image* src, Image* dst, uint32_t w, uint32_t h, ui
     if (!pso) return false;
     Transition(*src, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     SetAttachments(nullptr, dst, layer);
+    if (!rendering_) att_discard_depth_ = true;
     SetFullViewport(w, h);
     Bindings b;
     float zero[64] = {};
@@ -2491,6 +2615,7 @@ void VulkanBackend::UploadTarget(Target& t, const Surface& s) {
     // the CPU's pixels are every eye's
     for (uint32_t layer = 0; layer < (t.res->per_eye ? 2u : 1u); layer++) {
         SetBlitTarget(t.res.get(), t.w, t.h, layer);
+        if (!over && !rendering_) att_discard_color_ = true;
         Blit(tex.get(), uv, {.alpha = true, .mul = mul, .rtv = t.fmt, .over = over, .samples = Ms(t)});
     }
     Release(tex);
@@ -2734,7 +2859,7 @@ VkPipeline VulkanBackend::EnsurePassPipeline(const char* hlsl, const char* vs_en
 // layer: the one of each image with a layer per eye that the pass reads and draws
 bool VulkanBackend::Pass(const char* hlsl, const char* vs_entry, const char* entry, VkFormat rtv, Image* rh,
                          uint32_t w, uint32_t h, Image* const src[3], const float* p, float blend, uint32_t floats,
-                         uint32_t layer) {
+                         uint32_t layer, bool discard) {
     VkPipeline pso = EnsurePassPipeline(hlsl, vs_entry, entry, rtv, blend);
     if (!pso) return false;
     Bindings b;
@@ -2745,6 +2870,7 @@ bool VulkanBackend::Pass(const char* hlsl, const char* vs_entry, const char* ent
     }
     b.cb[0] = b.cb[1] = ConstantBuffer(p, floats * sizeof(float));
     SetAttachments(rh, nullptr, layer);
+    if (discard && blend < 0 && !rendering_) att_discard_color_ = true;
     SetFullViewport(w, h);
     if (blend >= 0) {
         float f[4] = {blend, blend, blend, blend};
@@ -3965,25 +4091,80 @@ void VulkanBackend::ClearTarget(Target& t, const State& s, const ClearArgs& c, s
         const auto& v = s.viewport;
         add(ScaledRect(t, int(v.x), int(v.y), int(v.x + v.w), int(v.y + v.h)));
     }
+    if (rs.empty()) {
+        t.drawn = true;
+        return;
+    }
+    bool full = rs.size() == 1 && rs[0].rect.offset.x == 0 && rs[0].rect.offset.y == 0 &&
+                rs[0].rect.extent.width == t.w && rs[0].rect.extent.height == t.h;
+    uint32_t eye_layer = EyeLayer();
+    bool same_img = rendering_ && (t.depth ? att_depth_ == t.res.get() : att_color_ == t.res.get());
+    if (same_img && att_layer_ != eye_layer) {
+        EndRendering();
+        same_img = false;
+    }
+    // A full-target clear outside an active pass on this image is deferred to LOAD_OP_CLEAR on the next pass, avoiding
+    // clear-only render passes and GMEM unresolves on tile GPUs.
+    if (full && !same_img) {
+        Image& img = *t.res;
+        uint8_t mask = LayerMask(img, eye_layer);
+        if (t.depth) {
+            bool cz = (c.flags & kClearZ) != 0;
+            bool cs = (c.flags & kClearStencil) != 0 && HasStencil(img.format);
+            float z = std::clamp(c.z, 0.0f, 1.0f);
+            uint32_t st = c.stencil & 0xFF;
+            if ((cz && (img.clear_depth_mask & ~mask) && img.clear_z != z) ||
+                (cs && (img.clear_stencil_mask & ~mask) && img.clear_s != st)) {
+                FlushPendingClear(img);
+            }
+            if (cz) {
+                img.clear_z = z;
+                img.clear_depth_mask |= mask;
+            }
+            if (cs) {
+                img.clear_s = st;
+                img.clear_stencil_mask |= mask;
+            }
+        } else {
+            if (LatchCpuWrite(t) && mask != AllLayersMask(img)) UploadTarget(t, s.rt);
+            float col[4];
+            Color(c.color, col);
+            for (int i = 0; t.range != 1 && i < 3; i++) col[i] /= t.range;
+            if ((img.clear_color_mask & ~mask) && std::memcmp(img.clear_color.float32, col, sizeof(col)) != 0) {
+                FlushPendingClear(img);
+            }
+            std::memcpy(img.clear_color.float32, col, sizeof(col));
+            img.clear_color_mask |= mask;
+        }
+        t.drawn = true;
+        return;
+    }
     VkClearAttachment ca{};
     if (t.depth) {
         ca.aspectMask = ((c.flags & kClearZ) ? VK_IMAGE_ASPECT_DEPTH_BIT : 0) |
                         ((c.flags & kClearStencil) && HasStencil(t.res->format) ? VK_IMAGE_ASPECT_STENCIL_BIT : 0);
         ca.clearValue.depthStencil = {std::clamp(c.z, 0.0f, 1.0f), c.stencil & 0xFF};
-        SetAttachments(nullptr, t.res.get(), EyeLayer());
+        if (!same_img) {
+            SetAttachments(nullptr, t.res.get(), eye_layer);
+            bound_rt_ = bound_ds_ = nullptr;
+        }
     } else {
         // pixels the CPU wrote before this clear go in first, a later upload would paint over the clear
-        if (LatchCpuWrite(t)) UploadTarget(t, s.rt);
+        if (LatchCpuWrite(t)) {
+            UploadTarget(t, s.rt);
+            same_img = false;
+        }
         ca.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         float col[4];
         Color(c.color, col);
         for (int i = 0; t.range != 1 && i < 3; i++) col[i] /= t.range;
         std::memcpy(ca.clearValue.color.float32, col, sizeof(col));
-        SetAttachments(t.res.get(), nullptr, EyeLayer());
+        if (!same_img) {
+            SetAttachments(t.res.get(), nullptr, eye_layer);
+            bound_rt_ = bound_ds_ = nullptr;
+        }
     }
-    // the draws' targets are bound again
-    bound_rt_ = bound_ds_ = nullptr;
-    if (!rs.empty() && ca.aspectMask) {
+    if (ca.aspectMask) {
         EnsureRendering();
         vkCmdClearAttachments(cl_, 1, &ca, uint32_t(rs.size()), rs.data());
     }
@@ -4105,8 +4286,10 @@ void VulkanBackend::CopyByDraw(const Target& src_t, Image* src_res, Target& dst_
     bool listed = l.count && l.src_rects;
     uint32_t n = listed ? l.count : 1;
     LayerRange layers = EyeLayers();
+    bool full_overwrite = !listed && src_t.gw >= dst_t.gw && src_t.gh >= dst_t.gh;
     for (uint32_t layer = layers.first; layer < layers.end; layer++) {
         SetAttachments(dst_t.res.get(), nullptr, layer);
+        if (full_overwrite && !rendering_) att_discard_color_ = true;
         for (uint32_t i = 0; i < n; i++) {
             float whole_w = float(std::min(src_t.gw, dst_t.gw));
             float whole_h = float(std::min(src_t.gh, dst_t.gh));
@@ -4485,7 +4668,8 @@ bool VulkanBackend::CompositeScope(const Surface& front, EyeImage (&eyes)[2]) {
                              axes[1].x, axes[1].y, axes[1].z, bright,
                              axes[2].x, axes[2].y, axes[2].z, 0};
         Image* const sources[3] = {src, picture, nullptr};
-        if (!Pass(kScopeHlsl, "vs", "ps", src->format, out.get(), src->w, src->h, sources, p, -1, 20, eyes[i].layer))
+        if (!Pass(kScopeHlsl, "vs", "ps", src->format, out.get(), src->w, src->h, sources, p, -1, 20, eyes[i].layer,
+                  true))
             return false;
         eyes[i] = {out.get(), 0};
     }
@@ -4506,6 +4690,7 @@ bool VulkanBackend::RampEyes(EyeImage (&eyes)[2]) {
             if (!out) return false;
         }
         SetBlitTarget(out.get(), src->w, src->h);
+        if (!rendering_) att_discard_color_ = true;
         const float uv[4] = {0, 0, 1, 1};
         Blit(src, uv, {.gamma = true, .rtv = src->format, .layer = eyes[i].layer});
         eyes[i] = {out.get(), 0};
@@ -4595,11 +4780,9 @@ bool VulkanBackend::EnsureSmaaTargets(VkFormat fmt, uint32_t w, uint32_t h) {
 // edges, blend weights, then the blend of src into smaa_[2], left readable
 bool VulkanBackend::DrawSmaaPasses(Image* src, VkFormat fmt, uint32_t w, uint32_t h, const char* hlsl) {
     // edge detection discards where there is no edge, so the edges and weights start clear each frame
-    VkClearColorValue clear{};
-    VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     for (int i = 0; i < 2; i++) {
-        Transition(*smaa_[i], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        vkCmdClearColorImage(cl_, smaa_[i]->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear, 1, &range);
+        smaa_[i]->clear_color = {};
+        smaa_[i]->clear_color_mask = 1;
     }
     float p[8] = {1.0f / w, 1.0f / h, float(w), float(h)};
     Image* const edges[3] = {src, nullptr, nullptr};
@@ -4607,17 +4790,14 @@ bool VulkanBackend::DrawSmaaPasses(Image* src, VkFormat fmt, uint32_t w, uint32_
     Image* const weights[3] = {smaa_[0].get(), smaa_lut_[0].get(), smaa_lut_[1].get()};
     if (!Pass(hlsl, "vs_weights", "smaa_weights", kSmaaWeightFormat, smaa_[1].get(), w, h, weights, p, -1)) return false;
     Image* const blend[3] = {src, smaa_[1].get(), nullptr};
-    if (!Pass(hlsl, "vs_blend", "smaa_blend", fmt, smaa_[2].get(), w, h, blend, p, -1)) return false;
+    if (!Pass(hlsl, "vs_blend", "smaa_blend", fmt, smaa_[2].get(), w, h, blend, p, -1, 8, 0, true)) return false;
     Transition(*smaa_[2], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     return true;
 }
 
 void VulkanBackend::DrawSdrFrame(Target* t, Image* r, Image* bb) {
-    Transition(*bb, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    VkClearColorValue black{};
-    black.float32[3] = 1;
-    VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    vkCmdClearColorImage(cl_, bb->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
+    bb->clear_color = {{0.0f, 0.0f, 0.0f, 1.0f}};
+    bb->clear_color_mask = 1;
     SetAttachments(bb, nullptr);
     bound_rt_ = bound_ds_ = nullptr;
     if (t) BlitFrame(*t, r, kBgra);
@@ -4643,11 +4823,9 @@ bool VulkanBackend::EnsureOutTargets() {
 
 // frame and panel into their own targets, then both into the back buffer as HDR10, panel at SDR white
 void VulkanBackend::DrawHdrFrame(Target* t, Image* r, Image* bb) {
-    VkClearColorValue clear{};
-    VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     for (int i = 0; i < kOutTargets; i++) {
-        Transition(*out_[i], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        vkCmdClearColorImage(cl_, out_[i]->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear, 1, &range);
+        out_[i]->clear_color = {};
+        out_[i]->clear_color_mask = 1;
     }
     SetAttachments(out_[kOutFrame].get(), nullptr);
     bound_rt_ = bound_ds_ = nullptr;
@@ -4656,7 +4834,7 @@ void VulkanBackend::DrawHdrFrame(Target* t, Image* r, Image* bb) {
     RenderUi();
     Image* const src[3] = {out_[kOutFrame].get(), out_[kOutPanel].get(), nullptr};
     float p[8] = {paper_nits_, peak_nits_, 0, 0};
-    Pass(kHdrHlsl, "vs", "hdr10", kHdr10Format, bb, bb_w_, bb_h_, src, p, -1);
+    Pass(kHdrHlsl, "vs", "hdr10", kHdr10Format, bb, bb_w_, bb_h_, src, p, -1, 8, 0, true);
 }
 
 // the frame letterboxed to the game's aspect into the bound target
@@ -5062,6 +5240,7 @@ ImageRef VulkanBackend::Shrink(Image* src, uint32_t w, uint32_t h, const ShrinkO
         if (!down) return nullptr;
     }
     SetBlitTarget(down.get(), w, h);
+    if (!rendering_) att_discard_color_ = true;
     float uv[4] = {0, 0, 1, 1};
     Blit(src, uv, {.alpha = true, .taps = o.taps, .mul = o.mul});
     Transition(*down, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
