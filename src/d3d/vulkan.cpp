@@ -2393,14 +2393,34 @@ uint32_t VulkanBackend::Samples(uint32_t want) {
 
 bool VulkanBackend::BindTargets(const State& s) {
     Target* rt = EnsureTarget(s.rt, false);
-    Target* ds = s.rs[kRsZEnable] || s.rs[kRsStencilEnable] ? EnsureTarget(s.zs, true) : nullptr;
+    bool use_ds = s.rs[kRsZEnable] || s.rs[kRsStencilEnable];
+    Target* ds = use_ds ? EnsureTarget(s.zs, true) : FindTarget(s.zs, true);
     if (rt && ds && (rt->w != ds->w || rt->h != ds->h || Ms(*rt) != Ms(*ds))) ds = nullptr;
+    if (!use_ds && ds) {
+        // Keep an existing matching depth target only while a pass on (rt, ds) is already open or ds has a pending
+        // clear (so a Z-disabled skybox or sprite doesn't split the scene pass), and never if this draw samples ds.
+        uint32_t eye_layer = EyeLayer();
+        bool keep = rt && ((rendering_ && att_color_ == rt->res.get() && att_depth_ == ds->res.get() &&
+                            att_layer_ == eye_layer) ||
+                           HasPendingClear(*ds->res));
+        if (keep) {
+            for (int i = 0; i < 4; i++) {
+                TextureDesc d;
+                if (s.textures[size_t(i)] && Describe(s.textures[size_t(i)], d) && Format(d.format).depth &&
+                    d.data == ds->data) {
+                    keep = false;
+                    break;
+                }
+            }
+        }
+        if (!keep) ds = nullptr;
+    }
     if (!rt && !ds) return false;
     if (rt) {
         if (LatchCpuWrite(*rt)) UploadTarget(*rt, s.rt);
         rt->drawn = true;
     }
-    if (ds) ds->drawn = true;
+    if (ds && use_ds) ds->drawn = true;
     // the eyes draw the same targets, each its own layer
     SetAttachments(rt ? rt->res.get() : nullptr, ds ? ds->res.get() : nullptr, EyeLayer());
     bound_rt_ = rt;
