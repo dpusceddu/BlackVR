@@ -10,6 +10,10 @@
 #include <thread>
 #include <vector>
 
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
+
 namespace fs = std::filesystem;
 
 namespace logx {
@@ -70,7 +74,13 @@ void Write(Level lv, const char* fmt, ...) {
         std::fwrite(line, 1, size_t(n), g_file);
         if (lv >= Level::Warn) std::fflush(g_file);
     }
+#ifdef __ANDROID__
+    // Android drops stderr: logcat instead, read over USB with adb
+    static const int priorities[] = {ANDROID_LOG_DEBUG, ANDROID_LOG_INFO, ANDROID_LOG_WARN, ANDROID_LOG_ERROR, ANDROID_LOG_INFO};
+    __android_log_write(priorities[int(lv)], "Black", line);
+#else
     std::fwrite(line, 1, size_t(n), stderr);
+#endif
 }
 
 void Flush() {

@@ -17,6 +17,11 @@
 
 #include <SDL3/SDL.h>
 #include <imgui.h>
+#ifdef __ANDROID__
+// SDL's activity starts the game through SDL_main, which this makes of main
+#include <SDL3/SDL_main.h>
+#include <jni.h>
+#endif
 
 #include "app/app.h"
 #include "core/input.h"
@@ -104,6 +109,16 @@ SDL_DisplayID WindowDisplay() {
 
 // window thread: what other threads read of the window and its display
 void UpdateSizes() {
+#ifdef __ANDROID__
+    // the Quest has no window to show: the frame a window would get is drawn offscreen at this size for the
+    // headset's screen (VulkanBackend::CreateSwapchain)
+    g_pixel_w = 1280;
+    g_pixel_h = 720;
+    g_density = 1;
+    g_desktop_w = 1280;
+    g_desktop_h = 720;
+    return;
+#endif
     if (g_window) {
         int w = 0;
         int h = 0;
@@ -362,6 +377,12 @@ std::string Utf8(const std::wstring& text) { return Narrow(text); }
 
 std::filesystem::path ExeDir() {
     static const std::filesystem::path dir = [] {
+#ifdef __ANDROID__
+        // the app's folder on the headset's shared storage, which a computer reaches over USB: assets, logs, hdd
+        // and settings, as beside the executable elsewhere
+        const char* external = SDL_GetAndroidExternalStoragePath();
+        if (external) return std::filesystem::path(external);
+#endif
         std::error_code ec;
         auto self = std::filesystem::read_symlink("/proc/self/exe", ec);
         return ec ? std::filesystem::current_path() : self.parent_path();
@@ -378,6 +399,29 @@ int Instance() {
 }
 
 void* Window() { return g_window; }
+
+#ifdef __ANDROID__
+void* AndroidVm() {
+    static JavaVM* vm = [] {
+        JavaVM* v = nullptr;
+        if (auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv())) env->GetJavaVM(&v);
+        return v;
+    }();
+    return vm;
+}
+
+void* AndroidActivity() {
+    static jobject activity = [] {
+        auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+        auto local = static_cast<jobject>(SDL_GetAndroidActivity());
+        if (!env || !local) return jobject(nullptr);
+        jobject global = env->NewGlobalRef(local);
+        env->DeleteLocalRef(local);
+        return global;
+    }();
+    return activity;
+}
+#endif
 
 void Quit() {
     SDL_Event e{};
@@ -505,6 +549,10 @@ void Pace() {
 }  // namespace app
 
 int main(int argc, char** argv) {
+#ifdef __ANDROID__
+    // the Quest app is VR only
+    setenv("BLACK_VR", "1", 0);
+#endif
     app::g_args.assign(argv + 1, argv + argc);
     app::InstallCrashHandler();
     // one log a session: a relaunch into another image carries on its predecessor's
@@ -522,6 +570,11 @@ int main(int argc, char** argv) {
     }
     app::g_event_base = SDL_RegisterEvents(app::kEventCount);
     app::UpdateSizes();
+#ifdef __ANDROID__
+    // taken on SDL's main thread, before the render thread asks for them
+    app::AndroidVm();
+    app::AndroidActivity();
+#endif
 
     app::Load();
     if (app::kGame.init) app::kGame.init();
@@ -550,7 +603,10 @@ int main(int argc, char** argv) {
     } else if (!splash) {
         app::OpenNow(true);
     }
+#ifndef __ANDROID__
+    // on Android this would bring up the system keyboard
     SDL_StartTextInput(app::g_window);
+#endif
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();

@@ -59,6 +59,11 @@ std::string Sha1(const std::vector<uint8_t>& data);  // lower case hex
 bool PrepareGameCode(const GameFiles& game);
 int Instance();  // --instance N on the command line, 0 without: a second copy on this PC for system link tests
 void* Window();  // HWND, or the SDL_Window on Linux
+#ifdef __ANDROID__
+// the app's JavaVM and a global reference to its activity, for OpenXR's loader and instance
+void* AndroidVm();
+void* AndroidActivity();
+#endif
 void Quit();     // closes the game window, which ends the run
 void Post(std::function<void()> fn);  // any thread: fn runs on the window thread
 // a message box over the game window, or alone before it is up: an error, or a warning asking yes or no (no the

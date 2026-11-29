@@ -1448,6 +1448,9 @@ bool VulkanBackend::Init(uint32_t width, uint32_t height) {
         LOGE("vulkan: no surface for the window (%d)", int(r));
         return false;
     }
+#elif defined(__ANDROID__)
+    // the Quest shows only the headset's swap chains: no window surface, and the frame a window would show is drawn
+    // offscreen for the headset's screen (CreateSwapchain)
 #else
     if (!SDL_Vulkan_CreateSurface(static_cast<SDL_Window*>(app::Window()), instance_, nullptr, &surface_)) {
         LOGE("vulkan: no surface for the window: %s", SDL_GetError());
@@ -1552,8 +1555,8 @@ bool VulkanBackend::PickDevice() {
         std::vector<VkQueueFamilyProperties> qs(qn);
         vkGetPhysicalDeviceQueueFamilyProperties(pd, &qn, qs.data());
         for (uint32_t q = 0; q < qn; q++) {
-            VkBool32 present = VK_FALSE;
-            vkGetPhysicalDeviceSurfaceSupportKHR(pd, q, surface_, &present);
+            VkBool32 present = surface_ ? VK_FALSE : VK_TRUE;
+            if (surface_) vkGetPhysicalDeviceSurfaceSupportKHR(pd, q, surface_, &present);
             if (!(qs[q].queueFlags & VK_QUEUE_GRAPHICS_BIT) || !present) continue;
             int score = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 2 : 1;
             if (score > best) {
@@ -4224,6 +4227,10 @@ void VulkanBackend::CopyOne(const Surface& src, const Surface& dst, uint32_t cou
 // and the surface takes PQ over BT.2020; the peak is the headroom over SDR white. XBE_HDR_PAPER_NITS and
 // XBE_HDR_PEAK_NITS override what the compositor tells
 void VulkanBackend::UpdateHdrDisplay() {
+    if (!surface_) {
+        hdr_display_ = game::g_hdr_display = false;
+        return;
+    }
     uint32_t n = 0;
     vkGetPhysicalDeviceSurfaceFormatsKHR(phys_, surface_, &n, nullptr);
     std::vector<VkSurfaceFormatKHR> formats(n);
@@ -4270,6 +4277,22 @@ void VulkanBackend::DestroySwapchainImages() {
 
 // false when the surface takes no swap chain in that format; the old one is replaced either way
 bool VulkanBackend::CreateSwapchain(uint32_t w, uint32_t h, bool hdr) {
+    if (!surface_) {
+        // no window: frames that are drawn and copied to the headset's screen, and never shown
+        if (hdr) return false;
+        DestroySwapchainImages();
+        for (uint32_t i = 0; i < kFrames; i++) {
+            ImageRef img = CreateImage(kBgra, w, h, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                                                        VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+            if (!img) return false;
+            bb_.push_back(img);
+        }
+        swap_fmt_ = kBgra;
+        bb_w_ = w;
+        bb_h_ = h;
+        swap_dirty_ = false;
+        return true;
+    }
     VkSurfaceCapabilitiesKHR caps{};
     vkGetPhysicalDeviceSurfaceCapabilitiesKHR(phys_, surface_, &caps);
     uint32_t n = 0;
@@ -4375,7 +4398,7 @@ void VulkanBackend::ResizeSwap() {
     bool hdr = !xr_ && hdr_display_ && game::Opt().hdr_output;
     bool vsync = !xr_ && app::Get().vsync;
     bool same = px.width == bb_w_ && px.height == bb_h_ && hdr == hdr_want_ && vsync == vsync_;
-    if (same && !swap_dirty_ && swap_) return;
+    if (same && !swap_dirty_ && (swap_ || (!surface_ && !bb_.empty()))) return;
     Flush();
     vkQueueWaitIdle(queue_);
     hdr_want_ = hdr;
@@ -4387,6 +4410,10 @@ void VulkanBackend::ResizeSwap() {
 
 // the next swap chain image; false when there is none to draw (minimized, or the chain is out of date)
 bool VulkanBackend::Acquire(uint32_t& index) {
+    if (!surface_ && !bb_.empty()) {
+        index = uint32_t(presents_ % bb_.size());
+        return true;
+    }
     if (!swap_) return false;
     VkResult r = vkAcquireNextImageKHR(dev_, swap_, UINT64_MAX, CurrentFrame().acquired, VK_NULL_HANDLE, &index);
     if (r == VK_SUBOPTIMAL_KHR) swap_dirty_ = true;
@@ -4772,7 +4799,9 @@ void LogPerf() {
 }
 
 // the frame's commands, then the swap chain image they drew to the screen
-void VulkanBackend::SubmitPresent(bool acquired, uint32_t bi) {
+void VulkanBackend::SubmitPresent(bool drawn, uint32_t bi) {
+    // an offscreen frame was not acquired from a swap chain and is not presented
+    bool acquired = drawn && swap_;
     EndRendering();
     vkEndCommandBuffer(cl_);
     uint64_t value = ++fence_value_;

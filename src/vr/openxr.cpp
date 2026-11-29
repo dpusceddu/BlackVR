@@ -32,6 +32,15 @@ bool OpenXR::Check(XrResult result, const char* operation) {
 }
 
 bool OpenXR::Initialize() {
+#ifdef __ANDROID__
+    // the Android loader finds the runtime through the app's context, before any other call
+    PFN_xrInitializeLoaderKHR init_loader=nullptr;
+    xrGetInstanceProcAddr(XR_NULL_HANDLE,"xrInitializeLoaderKHR",reinterpret_cast<PFN_xrVoidFunction*>(&init_loader));
+    XrLoaderInitInfoAndroidKHR loader{XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR};
+    loader.applicationVM=app::AndroidVm(); loader.applicationContext=app::AndroidActivity();
+    if(!init_loader || !loader.applicationVM || !loader.applicationContext ||
+       !Check(init_loader(reinterpret_cast<const XrLoaderInitInfoBaseHeaderKHR*>(&loader)),"initialize the loader")) return false;
+#endif
     XrInstanceCreateInfo info{XR_TYPE_INSTANCE_CREATE_INFO};
     std::strcpy(info.applicationInfo.applicationName,"Black VR");
     std::strcpy(info.applicationInfo.engineName,"XboxXBE-Recomp");
@@ -40,6 +49,12 @@ bool OpenXR::Initialize() {
     std::vector<XrExtensionProperties> offers(offered,{XR_TYPE_EXTENSION_PROPERTIES});
     xrEnumerateInstanceExtensionProperties(nullptr,offered,&offered,offers.data());
     std::vector<const char*> extensions{XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME};
+#ifdef __ANDROID__
+    extensions.push_back(XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME);
+    XrInstanceCreateInfoAndroidKHR android{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
+    android.applicationVM=app::AndroidVm(); android.applicationActivity=app::AndroidActivity();
+    info.next=&android;
+#endif
     body_offered_=std::any_of(offers.begin(),offers.end(),[](const XrExtensionProperties& e) {
         return std::strcmp(e.extensionName,XR_FB_BODY_TRACKING_EXTENSION_NAME)==0;
     });

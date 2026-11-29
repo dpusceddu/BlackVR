@@ -319,18 +319,28 @@ bool CodeGen::Run() {
             imports.push_back(FuncName(f));
         }
     }
-    std::string stubs = "\t.section .text.x86_imports,\"ax\",@progbits\n\t.globl x86_imports_begin\nx86_imports_begin:\n";
+    // one STUB a name, as the target's assembly: x86-64, or AArch64 (the Quest) where the executable is a shared
+    // object, so the slots are hidden to be reached without the GOT
+    std::string stubs =
+        "#if defined(__aarch64__)\n"
+        ".macro STUB name, offset\n\t.weak \\name\n\t.type \\name,%function\n\\name:\n"
+        "\tadrp x16, x86_import_slots+\\offset\n\tldr x16, [x16, :lo12:x86_import_slots+\\offset]\n\tbr x16\n.endm\n"
+        "\t.hidden x86_import_slots\n"
+        "#else\n"
+        ".macro STUB name, offset\n\t.weak \\name\n\t.type \\name,@function\n\\name:\n"
+        "\tjmp *x86_import_slots+\\offset(%rip)\n.endm\n"
+        "#endif\n"
+        "\t.section .text.x86_imports,\"ax\",%progbits\n\t.globl x86_imports_begin\nx86_imports_begin:\n";
     std::string names = "extern \"C\" {\n";
     names += F("extern const unsigned x86_import_count = %zuu;\n", imports.size());
     names += F("void* x86_import_slots[%zu];\n", imports.size());
     names += "extern const char* const x86_import_names[] = {\n";
     for (size_t i = 0; i < imports.size(); i++) {
         const std::string& name = imports[i];
-        stubs += F("\t.weak %s\n\t.type %s,@function\n%s:\n\tjmp *x86_import_slots+%zu(%%rip)\n", name.c_str(),
-                   name.c_str(), name.c_str(), i * 8);
+        stubs += F("\tSTUB %s, %zu\n", name.c_str(), i * 8);
         names += F("\t\"%s\",\n", name.c_str());
     }
-    stubs += "\t.globl x86_imports_end\nx86_imports_end:\n\t.section .note.GNU-stack,\"\",@progbits\n";
+    stubs += "\t.globl x86_imports_end\nx86_imports_end:\n\t.section .note.GNU-stack,\"\",%progbits\n";
     names += "};\n}\n";
     WriteIfChanged(out_ / "x86_imports.S", stubs);
     WriteIfChanged(out_ / "x86_imports.cpp", names);

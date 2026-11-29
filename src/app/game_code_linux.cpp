@@ -598,6 +598,13 @@ bool BuildWithWindow(std::vector<Target>& targets) {
 }  // namespace
 
 bool PrepareGameCode(const GameFiles& game) {
+#ifdef __ANDROID__
+    // the Quest's APK carries the game code beside the executable's library, built with it (CMakeLists.txt)
+    (void)game;
+    if (dispatch::Load("libblack_code.so")) return true;
+    ShowMessage("The game's code could not be loaded, see the log in the logs folder.");
+    return false;
+#endif
     // one build at a time: a second copy of the game started meanwhile waits for it, then finds the shared object current
     std::error_code ec;
     fs::create_directories(CompilerDir() / "work", ec);

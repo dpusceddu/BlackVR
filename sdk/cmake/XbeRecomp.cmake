@@ -12,7 +12,6 @@ set(ZYDIS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(ZYDIS_BUILD_DOXYGEN OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(zydis GIT_REPOSITORY https://github.com/zyantific/zydis.git GIT_TAG v4.1.1 GIT_SHALLOW TRUE)
 FetchContent_Declare(tomlplusplus GIT_REPOSITORY https://github.com/marzer/tomlplusplus.git GIT_TAG v3.4.0 GIT_SHALLOW TRUE)
-FetchContent_Declare(imgui GIT_REPOSITORY https://github.com/ocornut/imgui.git GIT_TAG v1.91.0 GIT_SHALLOW TRUE)
 # SDL3 for controllers, static so it links into the exe
 set(SDL_SHARED OFF CACHE BOOL "" FORCE)
 set(SDL_STATIC ON CACHE BOOL "" FORCE)
@@ -21,13 +20,46 @@ set(SDL_RENDER OFF CACHE BOOL "" FORCE)
 set(SDL_GPU OFF CACHE BOOL "" FORCE)
 set(SDL_CAMERA OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(SDL3 GIT_REPOSITORY https://github.com/libsdl-org/SDL.git GIT_TAG release-3.4.16 GIT_SHALLOW TRUE)
-FetchContent_MakeAvailable(zydis tomlplusplus imgui SDL3)
+FetchContent_Declare(imgui GIT_REPOSITORY https://github.com/ocornut/imgui.git GIT_TAG v1.91.0 GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(zydis tomlplusplus)
+
+# The recompiler runs where the build runs. The Quest's build can't run its own, so it takes one built for this machine,
+# XBE_HOST_RECOMP, which XBE_TOOLS_ONLY builds alone (tools/build-quest.sh)
+if(ANDROID)
+    if(NOT XBE_HOST_RECOMP)
+        message(FATAL_ERROR "The Quest's build needs XBE_HOST_RECOMP, an xbe_recomp built for this machine")
+    endif()
+    set(XBE_RECOMP_COMMAND ${XBE_HOST_RECOMP})
+else()
+    # x86 to C++ recompiler
+    file(GLOB XBE_RECOMP_SOURCES CONFIGURE_DEPENDS ${XBE_SDK_DIR}/tools/recomp/*.cpp)
+    add_executable(xbe_recomp ${XBE_RECOMP_SOURCES})
+    set_target_properties(xbe_recomp PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/compiler)
+    target_include_directories(xbe_recomp PRIVATE ${XBE_SDK_DIR}/runtime ${XBE_SDK_DIR}/tools/recomp)
+    target_compile_definitions(xbe_recomp PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_link_libraries(xbe_recomp PRIVATE Zydis tomlplusplus::tomlplusplus)
+    set(XBE_RECOMP_COMMAND xbe_recomp)
+
+    # XDK signature scanner that writes a new title's config
+    add_executable(xbe_symbols ${XBE_SDK_DIR}/tools/symbols/main.cpp)
+    target_include_directories(xbe_symbols PRIVATE ${XBE_SDK_DIR}/runtime)
+    target_compile_definitions(xbe_symbols PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_link_libraries(xbe_symbols PRIVATE Zydis tomlplusplus::tomlplusplus)
+endif()
+if(XBE_TOOLS_ONLY)
+    return()
+endif()
+FetchContent_MakeAvailable(imgui SDL3)
 
 # Linux draws with Vulkan, its HLSL compiled by shaderc at run time, and allocates with VMA
 if(NOT WIN32)
     find_package(Vulkan REQUIRED)
     find_package(Threads REQUIRED)
     find_library(XBE_SHADERC NAMES shaderc_shared shaderc_combined REQUIRED)
+    # the Quest's is built from the NDK's sources (tools/build-quest.sh), its headers beside them
+    if(XBE_SHADERC_INCLUDE)
+        include_directories(SYSTEM ${XBE_SHADERC_INCLUDE})
+    endif()
     # the header alone: SOURCE_SUBDIR names no folder, so its own CMake project is not added
     FetchContent_Declare(vma GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git
                          GIT_TAG v3.1.0 GIT_SHALLOW TRUE SOURCE_SUBDIR none)
@@ -73,20 +105,6 @@ else()
         ${XBE_COPY_LAYOUTS}
         VERBATIM)
 endif()
-
-# x86 to C++ recompiler
-file(GLOB XBE_RECOMP_SOURCES CONFIGURE_DEPENDS ${XBE_SDK_DIR}/tools/recomp/*.cpp)
-add_executable(xbe_recomp ${XBE_RECOMP_SOURCES})
-set_target_properties(xbe_recomp PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${XBE_COMPILER_DIR})
-target_include_directories(xbe_recomp PRIVATE ${XBE_SDK_DIR}/runtime ${XBE_SDK_DIR}/tools/recomp)
-target_compile_definitions(xbe_recomp PRIVATE _CRT_SECURE_NO_WARNINGS)
-target_link_libraries(xbe_recomp PRIVATE Zydis tomlplusplus::tomlplusplus)
-
-# XDK signature scanner that writes a new title's config
-add_executable(xbe_symbols ${XBE_SDK_DIR}/tools/symbols/main.cpp)
-target_include_directories(xbe_symbols PRIVATE ${XBE_SDK_DIR}/runtime)
-target_compile_definitions(xbe_symbols PRIVATE _CRT_SECURE_NO_WARNINGS)
-target_link_libraries(xbe_symbols PRIVATE Zydis tomlplusplus::tomlplusplus)
 
 set(XBE_IMGUI_SOURCES
     ${imgui_SOURCE_DIR}/imgui.cpp
@@ -150,10 +168,10 @@ function(add_xbe_image target xbe config partitions game_dir)
     add_custom_command(
         OUTPUT ${GEN}/codegen.stamp
         BYPRODUCTS ${GEN_BYPRODUCTS}
-        COMMAND xbe_recomp config/${config} --xdk ${XBE_SDK_DIR}/xdk
+        COMMAND ${XBE_RECOMP_COMMAND} config/${config} --xdk ${XBE_SDK_DIR}/xdk
         ${IMPORT_LIB_COMMAND}
         COMMAND ${CMAKE_COMMAND} -E touch ${GEN}/codegen.stamp
-        DEPENDS xbe_recomp ${configs} ${CMAKE_CURRENT_SOURCE_DIR}/assets/${xbe}
+        DEPENDS ${XBE_RECOMP_COMMAND} ${configs} ${CMAKE_CURRENT_SOURCE_DIR}/assets/${xbe}
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
         COMMENT "Recompiling ${xbe}"
         VERBATIM)
@@ -172,10 +190,18 @@ function(add_xbe_image target xbe config partitions game_dir)
         # The executable reaches the game code through the stubs xbe_recomp writes (x86_imports.S) and exports the
         # runtime and its overrides, which the game code shared object binds to when loaded (app/game_code_linux.cpp)
         set_source_files_properties(${GEN}/x86_imports.S ${GEN}/x86_imports.cpp PROPERTIES GENERATED TRUE)
-        add_executable(${target} ${XBE_RUNTIME_SOURCES} ${XBE_HOST_SOURCES} ${GAME_SOURCES} ${XBE_IMGUI_SOURCES}
-                       ${XBE_HASH} ${GEN}/x86_imports.S ${GEN}/x86_imports.cpp)
+        set(sources ${XBE_RUNTIME_SOURCES} ${XBE_HOST_SOURCES} ${GAME_SOURCES} ${XBE_IMGUI_SOURCES} ${XBE_HASH}
+                    ${GEN}/x86_imports.S ${GEN}/x86_imports.cpp)
+        if(ANDROID)
+            # on the Quest the executable is libmain.so, which SDL's activity loads and starts through SDL_main
+            add_library(${target} SHARED ${sources})
+            set_target_properties(${target} PROPERTIES OUTPUT_NAME main)
+            target_link_libraries(${target} PRIVATE android log)
+        else()
+            add_executable(${target} ${sources})
+            set_target_properties(${target} PROPERTIES ENABLE_EXPORTS ON)
+        endif()
         add_dependencies(${target} recompile_${target} compiler_files)
-        set_target_properties(${target} PROPERTIES ENABLE_EXPORTS ON)
         target_compile_definitions(${target} PRIVATE XBE_GAME_CODE_SO)
         target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${XBE_SDK_DIR}/runtime ${GEN})
         target_include_directories(${target} SYSTEM PRIVATE ${imgui_SOURCE_DIR} ${vma_SOURCE_DIR}/include)
@@ -201,6 +227,12 @@ function(add_xbe_image target xbe config partitions game_dir)
         add_library(${target}_so SHARED ${GEN_SOURCES})
         set_target_properties(${target}_so PROPERTIES OUTPUT_NAME ${target} PREFIX "" CXX_EXTENSIONS OFF
                               LINK_DEPENDS $<TARGET_FILE:${target}>)
+        if(ANDROID)
+            # packed in the APK, whose libraries must be lib*.so, and bound to libmain.so's exports by name: Android
+            # resolves a library's symbols only among those it needs
+            set_target_properties(${target}_so PROPERTIES OUTPUT_NAME black_code PREFIX lib)
+            target_link_libraries(${target}_so PRIVATE ${target})
+        endif()
         add_dependencies(${target}_so recompile_${target} ${target})
         target_include_directories(${target}_so PRIVATE ${XBE_SDK_DIR}/runtime ${GEN})
         target_include_directories(${target}_so SYSTEM PRIVATE ${XBE_SDK_DIR}/runtime/cpu/freestanding)
@@ -208,7 +240,12 @@ function(add_xbe_image target xbe config partitions game_dir)
         target_compile_options(${target}_so PRIVATE -O2 -fno-strict-aliasing -nostdinc -nostdinc++ -w
                                -include ${HOOKED})
         set_source_files_properties(${GEN_SOURCES} PROPERTIES OBJECT_DEPENDS ${HOOKED})
-        target_link_options(${target}_so PRIVATE -fuse-ld=lld -nostdlib -Wl,-Bsymbolic-functions)
+        # Android resolves nothing a library does not need, so there it links the C library and the unwinder itself
+        target_link_options(${target}_so PRIVATE -fuse-ld=lld $<$<NOT:$<PLATFORM_ID:Android>>:-nostdlib>
+                            -Wl,-Bsymbolic-functions)
+        if(ANDROID)
+            target_link_libraries(${target}_so PRIVATE m)
+        endif()
         return()
     endif()
 

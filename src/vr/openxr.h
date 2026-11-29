@@ -1,6 +1,10 @@
 #pragma once
 #include <vulkan/vulkan.h>
 #define XR_USE_GRAPHICS_API_VULKAN
+#ifdef __ANDROID__
+#include <jni.h>
+#define XR_USE_PLATFORM_ANDROID
+#endif
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
 #include <array>

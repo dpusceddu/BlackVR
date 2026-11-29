@@ -2,7 +2,11 @@
 // takes at call time (state changes, resource headers, indices, rects) and goes on; vertex, texture and surface memory
 // are read when the draw runs, as the console's GPU reads them after the call returns. The XDK's fences, busy checks
 // and locks wait for that.
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#else
 #include <smmintrin.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -91,14 +95,30 @@ std::vector<Range> StateRanges() {
     };
 }
 
+// 16 bytes at a time: the bits where they differ gathered, and whether any is set (SSE4.1, or NEON on ARM)
+#if defined(__aarch64__)
+using Bytes16 = uint8x16_t;
+inline Bytes16 NoBits() { return vdupq_n_u8(0); }
+inline Bytes16 DiffBits(Bytes16 diff, const uint8_t* a, const uint8_t* b) {
+    return vorrq_u8(diff, veorq_u8(vld1q_u8(a), vld1q_u8(b)));
+}
+inline bool NoneSet(Bytes16 diff) { return vmaxvq_u32(vreinterpretq_u32_u8(diff)) == 0; }
+#else
+using Bytes16 = __m128i;
+inline Bytes16 NoBits() { return _mm_setzero_si128(); }
+inline Bytes16 DiffBits(Bytes16 diff, const uint8_t* a, const uint8_t* b) {
+    return _mm_or_si128(diff, _mm_xor_si128(_mm_loadu_si128(reinterpret_cast<const __m128i*>(a)),
+                                            _mm_loadu_si128(reinterpret_cast<const __m128i*>(b))));
+}
+inline bool NoneSet(Bytes16 diff) { return _mm_testz_si128(diff, diff); }
+#endif
+
 // equal bytes, 16 at a time: most of the state is compared on every draw
 bool Same(const uint8_t* a, const uint8_t* b, size_t n) {
     size_t i = 0;
-    __m128i diff = _mm_setzero_si128();
-    for (; i + 16 <= n; i += 16)
-        diff = _mm_or_si128(diff, _mm_xor_si128(_mm_loadu_si128(reinterpret_cast<const __m128i*>(a + i)),
-                                                _mm_loadu_si128(reinterpret_cast<const __m128i*>(b + i))));
-    if (!_mm_testz_si128(diff, diff)) return false;
+    Bytes16 diff = NoBits();
+    for (; i + 16 <= n; i += 16) diff = DiffBits(diff, a + i, b + i);
+    if (!NoneSet(diff)) return false;
     return i == n || !std::memcmp(a + i, b + i, n - i);
 }
 
@@ -106,13 +126,9 @@ constexpr size_t kPiece = 64;  // bytes compared and sent at once
 
 // equal 64 byte pieces, the scan over the state on every draw
 bool SamePiece(const uint8_t* a, const uint8_t* b) {
-    __m128i diff = _mm_setzero_si128();
-    for (size_t i = 0; i < kPiece; i += 16) {
-        __m128i x = _mm_loadu_si128(reinterpret_cast<const __m128i*>(a + i));
-        __m128i y = _mm_loadu_si128(reinterpret_cast<const __m128i*>(b + i));
-        diff = _mm_or_si128(diff, _mm_xor_si128(x, y));
-    }
-    return _mm_testz_si128(diff, diff);
+    Bytes16 diff = NoBits();
+    for (size_t i = 0; i < kPiece; i += 16) diff = DiffBits(diff, a + i, b + i);
+    return NoneSet(diff);
 }
 
 // perf diagnostic only: without diag::Perf the clock is never read (a reading can cost 1.4 us, see vulkan.cpp)

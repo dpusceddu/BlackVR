@@ -25,7 +25,6 @@
 #include <intrin.h>
 #else
 #include <dlfcn.h>
-#include <x86intrin.h>
 #endif
 
 #ifdef _WIN32

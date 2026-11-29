@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <memory>
 
+#include "core/log.h"
 #include "kernel/kernel.h"
 
 #ifdef _WIN32
@@ -11,6 +12,7 @@
 #include <windows.h>
 #else
 #include <pthread.h>
+#include <sched.h>
 #endif
 
 namespace kernel {
@@ -82,6 +84,30 @@ void MarkExited(Thread& t, uint32_t code) {
 }
 
 
+#if defined(__aarch64__)
+// Guest threads share one core on ARM. The Xbox had one CPU, and the game's code may rely on x86's ordering of memory
+// between threads, which ARM's weaker ordering breaks once they run on different cores. The last core this process
+// may use, or XBE_GUEST_CORE (-1 for none).
+void PinToGuestCore() {
+    static const int core = [] {
+        if (const char* v = std::getenv("XBE_GUEST_CORE")) return std::atoi(v);
+        cpu_set_t set;
+        CPU_ZERO(&set);
+        if (sched_getaffinity(0, sizeof set, &set)) return -1;
+        int last = -1;
+        for (int i = 0; i < CPU_SETSIZE; i++)
+            if (CPU_ISSET(i, &set)) last = i;
+        LOGI("threads: guest threads on core %d", last);
+        return last;
+    }();
+    if (core < 0) return;
+    cpu_set_t one;
+    CPU_ZERO(&one);
+    CPU_SET(core, &one);
+    sched_setaffinity(0, sizeof one, &one);
+}
+#endif
+
 // recompiled code nests host frames as deep as the guest's calls, give it room
 void Spawn(std::function<void()> fn) {
     auto* f = new std::function<void()>(std::move(fn));
@@ -100,6 +126,9 @@ void Spawn(std::function<void()> fn) {
     pthread_t th;
     pthread_create(&th, &attr, [](void* p) -> void* {
         std::unique_ptr<std::function<void()>> g(static_cast<std::function<void()>*>(p));
+#if defined(__aarch64__)
+        PinToGuestCore();
+#endif
         (*g)();
         return nullptr;
     }, f);
