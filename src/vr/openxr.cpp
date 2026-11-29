@@ -63,8 +63,17 @@ bool OpenXR::Initialize() {
         return std::strcmp(e.extensionName,XR_META_BODY_TRACKING_FIDELITY_EXTENSION_NAME)==0;
     });
     if(fidelity_offered_) extensions.push_back(XR_META_BODY_TRACKING_FIDELITY_EXTENSION_NAME);
+    perf_settings_offered_=std::any_of(offers.begin(),offers.end(),[](const XrExtensionProperties& e) {
+        return std::strcmp(e.extensionName,XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME)==0;
+    });
+    if(perf_settings_offered_) extensions.push_back(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
     info.enabledExtensionCount=uint32_t(extensions.size()); info.enabledExtensionNames=extensions.data();
     if(!Check(xrCreateInstance(&info,&instance_),"create instance")) return false;
+    if(perf_settings_offered_) {
+        xrGetInstanceProcAddr(instance_,"xrPerfSettingsSetPerformanceLevelEXT",
+                              reinterpret_cast<PFN_xrVoidFunction*>(&set_perf_level_));
+        perf_settings_offered_=set_perf_level_!=nullptr;
+    }
     XrSystemGetInfo system{XR_TYPE_SYSTEM_GET_INFO}; system.formFactor=XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
     if(!Check(xrGetSystem(instance_,&system,&system_),"find headset")) return false;
     if(body_offered_) {
@@ -355,12 +364,29 @@ bool OpenXR::BeginFrame() {
                 XrSessionBeginInfo begin{XR_TYPE_SESSION_BEGIN_INFO}; begin.primaryViewConfigurationType=XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
                 running_=Check(xrBeginSession(session_,&begin),"begin session");
                 if(!running_) {RequestQuit("could not begin VR session");return false;}
+                if(perf_settings_offered_) {
+                    bool cpu_ok=XR_SUCCEEDED(set_perf_level_(session_,XR_PERF_SETTINGS_DOMAIN_CPU_EXT,
+                                                             XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT));
+                    XrPerfSettingsLevelEXT gpu=XR_PERF_SETTINGS_LEVEL_BOOST_EXT;
+                    bool gpu_ok=XR_SUCCEEDED(set_perf_level_(session_,XR_PERF_SETTINGS_DOMAIN_GPU_EXT,gpu));
+                    if(!gpu_ok) {
+                        gpu=XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT;
+                        gpu_ok=XR_SUCCEEDED(set_perf_level_(session_,XR_PERF_SETTINGS_DOMAIN_GPU_EXT,gpu));
+                    }
+                    LOGR("VR: performance levels requested (CPU %s, GPU %s)",
+                         cpu_ok ? "sustained high":"failed",
+                         !gpu_ok ? "failed":gpu==XR_PERF_SETTINGS_LEVEL_BOOST_EXT ? "boost":"sustained high");
+                }
             }
             if(state==XR_SESSION_STATE_STOPPING && running_) {
                 Check(xrEndSession(session_),"end session");running_=false;ClearTracking();
             }
             if(state==XR_SESSION_STATE_EXITING) RequestQuit("quit requested from VR");
             if(state==XR_SESSION_STATE_LOSS_PENDING) RequestQuit("VR session lost");
+        } else if(event.type==XR_TYPE_EVENT_DATA_PERF_SETTINGS_EXT) {
+            auto& perf=*reinterpret_cast<XrEventDataPerfSettingsEXT*>(&event);
+            LOGR("VR: performance notice domain %d sub %d: %d -> %d",
+                 int(perf.domain),int(perf.subDomain),int(perf.fromLevel),int(perf.toLevel));
         } else if(event.type==XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) {
             // Holding the Meta button recentres the local space: WiVRn passes the headset's recentre to Monado,
             // which moves the local space onto the head and tells the game.

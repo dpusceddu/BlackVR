@@ -121,5 +121,8 @@ private:
     int fidelity_requested_=-1, fidelity_reported_=-1;
     uint32_t fidelity_changes_=0;
     PFN_xrRequestBodyTrackingFidelityMETA request_body_fidelity_=nullptr;
+    // Performance hints, when the runtime offers XR_EXT_performance_settings.
+    bool perf_settings_offered_=false;
+    PFN_xrPerfSettingsSetPerformanceLevelEXT set_perf_level_=nullptr;
 };
 } // namespace vr
