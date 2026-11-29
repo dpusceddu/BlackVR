@@ -89,9 +89,13 @@ bool OpenXR::Initialize() {
     if(!create_instance_ || !graphics_device_ || !create_device_ || !requirements) return false;
     XrGraphicsRequirementsVulkan2KHR required{XR_TYPE_GRAPHICS_REQUIREMENTS_VULKAN2_KHR};
     if(!Check(requirements(instance_,system_,&required),"Vulkan requirements")) return false;
-    if(required.minApiVersionSupported>XR_MAKE_VERSION(1,3,0) || required.maxApiVersionSupported<XR_MAKE_VERSION(1,3,0)) {
+    if(required.minApiVersionSupported>XR_MAKE_VERSION(1,3,0)) {
         LOGR("VR: runtime does not accept the renderer's Vulkan 1.3 API"); return false;
     }
+    // the highest version the runtime was tested with, not a limit: Meta's Quest runtime reports one below 1.3
+    if(required.maxApiVersionSupported<XR_MAKE_VERSION(1,3,0))
+        LOGR("VR: runtime tested up to Vulkan %u.%u; using 1.3",unsigned(XR_VERSION_MAJOR(required.maxApiVersionSupported)),
+             unsigned(XR_VERSION_MINOR(required.maxApiVersionSupported)));
     XrInstanceProperties properties{XR_TYPE_INSTANCE_PROPERTIES}; xrGetInstanceProperties(instance_,&properties);
     LOGR("VR: runtime %s; Vulkan binding initialized",properties.runtimeName);
     return true;
