@@ -11,6 +11,18 @@
 #define FP_INFINITE 1
 #define FP_NAN 2
 
+#if defined(__aarch64__)
+// Android NDK r30 (Clang 21) lowers paired @llvm.sin/@llvm.cos into sincos() writing directly into an aliased
+// x87 stack slot, then reorders a subsequent store to that slot ahead of an SLP ld1 load (e.g. sub_0009C6B0).
+// Calling libm sin/cos directly with -fno-builtin-sin/-cos avoids the broken sincos fusion on AArch64.
+extern "C" {
+double sin(double);
+float sinf(float);
+double cos(double);
+float cosf(float);
+}
+#endif
+
 namespace std {
 #define X86_MATH1(name)                                               \
     inline double name(double v) { return __builtin_##name(v); }      \
@@ -19,8 +31,15 @@ namespace std {
     inline double name(double a, double b) { return __builtin_##name(a, b); }  \
     inline float name(float a, float b) { return __builtin_##name##f(a, b); }
 X86_MATH1(sqrt)
+#if defined(__aarch64__)
+inline double sin(double v) { return ::sin(v); }
+inline float sin(float v) { return ::sinf(v); }
+inline double cos(double v) { return ::cos(v); }
+inline float cos(float v) { return ::cosf(v); }
+#else
 X86_MATH1(sin)
 X86_MATH1(cos)
+#endif
 X86_MATH1(tan)
 X86_MATH1(log2)
 X86_MATH1(exp2)

@@ -239,6 +239,10 @@ function(add_xbe_image target xbe config partitions game_dir)
         target_compile_definitions(${target}_so PRIVATE X86_GAME_CODE)
         target_compile_options(${target}_so PRIVATE -O2 -fno-strict-aliasing -nostdinc -nostdinc++ -w
                                -include ${HOOKED})
+        if(ANDROID)
+            # Prevent Clang 21 AArch64 sincos() store-forwarding miscompilation (see freestanding/cmath).
+            target_compile_options(${target}_so PRIVATE -fno-builtin-sin -fno-builtin-cos -fno-builtin-sinf -fno-builtin-cosf)
+        endif()
         set_source_files_properties(${GEN_SOURCES} PROPERTIES OBJECT_DEPENDS ${HOOKED})
         # Android resolves nothing a library does not need, so there it links the C library and the unwinder itself
         target_link_options(${target}_so PRIVATE -fuse-ld=lld $<$<NOT:$<PLATFORM_ID:Android>>:-nostdlib>
