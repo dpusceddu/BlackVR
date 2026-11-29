@@ -56,7 +56,12 @@ void Init(const std::string& dir, const std::string& prefix, bool append) {
 const std::string& Path() { return g_path; }
 
 void Write(Level lv, const char* fmt, ...) {
+#ifdef __ANDROID__
+    // the Quest's log is read over USB while the port is young: its warnings too
+    if (!kVerbose && lv < Level::Warn) return;
+#else
     if (!kVerbose && lv < Level::Error) return;
+#endif
     char msg[4096];
     va_list ap;
     va_start(ap, fmt);

@@ -549,6 +549,9 @@ std::string CompileLogTail() {
 // in the log too, for a player who started the game from the headset and can't see the desktop
 void ShowMessage(const std::string& text) {
     LOGE("Game code: %s", text.c_str());
+#ifdef __ANDROID__
+    return;
+#endif
     std::string title = Utf8(kGame.title);
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title.c_str(), text.c_str(), nullptr);
 }

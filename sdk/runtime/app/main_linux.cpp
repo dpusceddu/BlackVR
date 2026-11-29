@@ -432,10 +432,19 @@ void Quit() {
 void Post(std::function<void()> fn) { PushEvent(kRun, 0, new std::function<void()>(std::move(fn))); }
 
 void ShowError(const std::wstring& text) {
+#ifdef __ANDROID__
+    // an immersive app can't show a dialog, which would wait unseen: the log has it
+    LOGE("%s", Narrow(text).c_str());
+    return;
+#endif
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, Narrow(kGame.short_title).c_str(), Narrow(text).c_str(), g_window);
 }
 
 bool AskYesNo(const std::wstring& text) {
+#ifdef __ANDROID__
+    LOGE("%s (answered yes: the headset can't ask)", Narrow(text).c_str());
+    return true;
+#endif
     const SDL_MessageBoxButtonData buttons[] = {
         {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, "No"},
         {0, 1, "Yes"},
