@@ -1,10 +1,23 @@
 #!/usr/bin/env bash
-# Meta Quest build from source: tools/build-quest.sh [install]
-# Builds the recompiler for this computer, the game's code from assets/default.xbe, both libraries for the headset and
-# an APK carrying them; "install" puts it on the headset connected over USB. Needs the Android SDK (a platform and
-# build-tools) with an NDK, a JDK, cmake and ninja. The game itself goes on the headset separately: see the README.
+# Meta Quest build from source:
+#   tools/build-quest.sh [install]          Dev APK carrying libblack_code.so (fast iteration; not redistributable)
+#   tools/build-quest.sh release [install]  Distributable SideQuest APK (no libblack_code.so; compiles from game.iso on Quest)
+#   tools/build-quest.sh push-code          Build libblack_code.so on this computer and push it to the connected Quest
+#
+# Needs the Android SDK (a platform and build-tools) with an NDK, a JDK, cmake and ninja.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+MODE=dev
+INSTALL=0
+for arg in "$@"; do
+    case "$arg" in
+        release) MODE=release ;;
+        push-code) MODE=push-code ;;
+        install) INSTALL=1 ;;
+        *) echo "Usage: tools/build-quest.sh [release|push-code] [install]" >&2; exit 1 ;;
+    esac
+done
 
 SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
 NDK=${ANDROID_NDK_HOME:-$(ls -d "$SDK"/ndk/* 2>/dev/null | sort -V | tail -1)}
@@ -16,7 +29,11 @@ OUT=out/build/quest
 SHADERC_TAG=v2026.1  # as tools/build-windows.sh: the NDK's own shaderc (2022) knows no SV_ViewID
 SHADERC_SRC=out/build/quest-shaderc-src
 SHADERC=out/build/quest-shaderc-build
+LLVM_TAG=llvmorg-20.1.8
+LLVM_SRC=out/build/quest-llvm-src
+LLVM_BUILD=out/build/quest-llvm-build
 APK=$OUT/black-vr.apk
+[ "$MODE" = release ] && APK=$OUT/black-vr-release.apk
 
 fail() {
     echo "BUILD FAILED. $1" >&2
@@ -29,6 +46,7 @@ for tool in cmake ninja git python3 javac keytool; do
     command -v $tool >/dev/null || fail "$tool is missing."
 done
 LLVM=$(ls -d "$NDK"/toolchains/llvm/prebuilt/*/bin | head -1)
+SYSLIB=$(ls -d "$NDK"/toolchains/llvm/prebuilt/*/sysroot/usr/lib/aarch64-linux-android/$API | head -1)
 
 echo "[1/5] Recompiler for this computer"
 [ -f $HOST/build.ninja ] || cmake -S . -B $HOST -G Ninja -DCMAKE_BUILD_TYPE=Release -DXBE_TOOLS_ONLY=ON >/dev/null
@@ -49,7 +67,34 @@ if [ ! -f $SHADERC/libshaderc/libshaderc_combined.a ]; then
     ninja -C $SHADERC shaderc_combined >/dev/null
 fi
 
-echo "[3/5] Game and game code for the headset"
+if [ "$MODE" = release ]; then
+    echo "[2b/5] AArch64 clang + ld.lld ($LLVM_TAG) for on-headset compilation"
+    if [ ! -f $LLVM_BUILD/bin/llvm ]; then
+        if [ ! -d $LLVM_SRC/llvm ]; then
+            rm -rf $LLVM_SRC
+            git clone -q --depth 1 --filter=blob:none --sparse --branch $LLVM_TAG \
+                https://github.com/llvm/llvm-project.git $LLVM_SRC
+            git -C $LLVM_SRC sparse-checkout set cmake llvm clang lld third-party
+        fi
+        cmake -S $LLVM_SRC/llvm -B $LLVM_BUILD -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-$API -DANDROID_STL=c++_static \
+            -DCMAKE_BUILD_TYPE=MinSizeRel \
+            -DCMAKE_C_FLAGS="-march=armv8.2-a" -DCMAKE_CXX_FLAGS="-march=armv8.2-a" \
+            -DLLVM_TARGETS_TO_BUILD=AArch64 \
+            -DLLVM_ENABLE_PROJECTS="clang;lld" \
+            -DLLVM_TOOL_LLVM_DRIVER_BUILD=ON \
+            -DLLVM_ENABLE_ZLIB=FORCE_ON -DLLVM_ENABLE_ZSTD=OFF -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF -DLLVM_ENABLE_Z3_SOLVER=OFF \
+            -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF \
+            -DLLVM_INCLUDE_DOCS=OFF -DLLVM_ENABLE_BINDINGS=OFF -DLLVM_ENABLE_OCAMLDOC=OFF \
+            -DCLANG_ENABLE_ARCMT=OFF -DCLANG_ENABLE_STATIC_ANALYZER=OFF \
+            -DCLANG_INCLUDE_TESTS=OFF -DCLANG_INCLUDE_DOCS=OFF -DCLANG_PLUGIN_SUPPORT=OFF >/dev/null
+        ninja -C $LLVM_BUILD llvm
+    fi
+fi
+
+echo "[3/5] Game and runtime for the headset"
 if [ ! -f $OUT/build.ninja ]; then
     cmake -S . -B $OUT -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a \
@@ -59,9 +104,24 @@ if [ ! -f $OUT/build.ninja ]; then
         -DXBE_SHADERC="$PWD/$SHADERC/libshaderc/libshaderc_combined.a" \
         -DXBE_SHADERC_INCLUDE="$PWD/$SHADERC_SRC/libshaderc/include" >/dev/null
 fi
-ninja -C $OUT Black Black_so
 
-echo "[4/5] APK"
+if [ "$MODE" = push-code ]; then
+    ninja -C $OUT Black Black_so
+    STRIPPED=$OUT/libblack_code.stripped.so
+    "$LLVM/llvm-strip" --strip-unneeded -o "$STRIPPED" "$OUT/libblack_code.so"
+    echo "[4/5] Pushing prebuilt libblack_code.so ($(du -h "$STRIPPED" | cut -f1)) to headset"
+    adb push "$STRIPPED" /storage/emulated/0/Android/data/org.blackvr.game/files/libblack_code.so
+    echo "[5/5] Done"
+    exit 0
+fi
+
+if [ "$MODE" = release ]; then
+    ninja -C $OUT Black xbe_recomp compiler_files
+else
+    ninja -C $OUT Black Black_so
+fi
+
+echo "[4/5] APK ($MODE)"
 STAGE=$OUT/apk
 rm -rf $STAGE && mkdir -p $STAGE/classes $STAGE/dex $STAGE/files/lib/arm64-v8a
 javac -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$ANDROID_JAR" -d $STAGE/classes \
@@ -70,10 +130,24 @@ javac -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$ANDROID_JAR" 
 "$BUILD_TOOLS/aapt2" link --manifest android/AndroidManifest.xml -I "$ANDROID_JAR" --min-sdk-version $API \
     --target-sdk-version $API -o $STAGE/unsigned.apk
 cp $STAGE/dex/classes.dex $STAGE/files/
-for lib in $OUT/libmain.so $OUT/libblack_code.so $OUT/_deps/openxr-build/src/loader/libopenxr_loader.so; do
-    "$LLVM/llvm-strip" --strip-unneeded -o $STAGE/files/lib/arm64-v8a/"$(basename $lib)" $lib
-done
-(cd $STAGE/files && zip -qr ../unsigned.apk classes.dex lib)
+
+"$LLVM/llvm-strip" --strip-unneeded -o $STAGE/files/lib/arm64-v8a/libmain.so $OUT/libmain.so
+"$LLVM/llvm-strip" --strip-unneeded -o $STAGE/files/lib/arm64-v8a/libopenxr_loader.so \
+    $OUT/_deps/openxr-build/src/loader/libopenxr_loader.so
+
+if [ "$MODE" = release ]; then
+    "$LLVM/llvm-strip" --strip-unneeded -o $STAGE/files/lib/arm64-v8a/libxbe_recomp.so $OUT/compiler/xbe_recomp
+    "$LLVM/llvm-strip" --strip-unneeded -o $STAGE/files/lib/arm64-v8a/libllvm_tool.so $LLVM_BUILD/bin/llvm
+    mkdir -p $STAGE/files/assets/compiler/syslib
+    cp -R $OUT/compiler/config $OUT/compiler/include $OUT/compiler/xdk \
+        $OUT/compiler/Black.hooked.h $OUT/compiler/LLVM-LICENSE.txt $STAGE/files/assets/compiler/
+    cp "$SYSLIB"/libc.so "$SYSLIB"/libm.so "$SYSLIB"/libdl.so $STAGE/files/assets/compiler/syslib/
+    (cd $STAGE/files && zip -qr ../unsigned.apk classes.dex lib assets)
+else
+    "$LLVM/llvm-strip" --strip-unneeded -o $STAGE/files/lib/arm64-v8a/libblack_code.so $OUT/libblack_code.so
+    (cd $STAGE/files && zip -qr ../unsigned.apk classes.dex lib)
+fi
+
 "$BUILD_TOOLS/zipalign" -f -p 4 $STAGE/unsigned.apk $STAGE/aligned.apk
 # the debug signing key, made once
 KEY=out/build/quest-debug.keystore  # outside $OUT, so a clean build still installs over the last
@@ -82,9 +156,9 @@ KEY=out/build/quest-debug.keystore  # outside $OUT, so a clean build still insta
 "$BUILD_TOOLS/apksigner" sign --ks $KEY --ks-pass pass:blackvr --key-pass pass:blackvr --out $APK $STAGE/aligned.apk
 echo "      $APK ($(du -h $APK | cut -f1))"
 
-if [ "${1:-}" = install ]; then
+if [ "$INSTALL" = 1 ]; then
     echo "[5/5] Installing on the headset"
     adb install -r $APK
 else
-    echo "[5/5] Not installed: tools/build-quest.sh install puts it on the headset"
+    echo "[5/5] Not installed: tools/build-quest.sh $MODE install puts it on the headset"
 fi
