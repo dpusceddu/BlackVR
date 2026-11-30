@@ -1435,6 +1435,15 @@ private:
     std::unordered_map<uint64_t, VkShaderModule> blobs_;
     std::unordered_map<uint64_t, uint64_t> shader_src_;  // vertex and pixel program keys to source hash
     std::unordered_map<uint64_t, VkPipeline> psos_;
+    uint64_t last_vkey_ = 0, last_vh_ = 0;
+    VkShaderModule last_vs_code_ = VK_NULL_HANDLE;
+    uint64_t last_pkey_ = 0, last_ph_ = 0;
+    VkShaderModule last_ps_code_ = VK_NULL_HANDLE;
+    bool last_pso_valid_ = false;
+    PsoKey last_pso_key_{};
+    VkPipeline last_pso_ = VK_NULL_HANDLE;
+    uint64_t last_guest_tex_key_[4]{};
+    Tex* last_guest_tex_[4]{};
     std::unordered_map<uint64_t, VkSampler> samplers_;
     struct StageSamplerKey {
         uint32_t mag = 0, min = 0, mip = 0, max_aniso = 0;
@@ -3284,9 +3293,15 @@ void FillDepthStencil(const PsoKey& k, VkPipelineDepthStencilStateCreateInfo& ds
 
 // the console's state: the D3D12 pipeline description's fields, as Vulkan names them
 VkPipeline VulkanBackend::EnsurePipeline(const PsoKey& k, VkShaderModule vs, VkShaderModule ps) {
+    if (last_pso_valid_ && std::memcmp(&k, &last_pso_key_, sizeof(k)) == 0) return last_pso_;
     uint64_t h = Hash(&k, sizeof(k));
     auto it = psos_.find(h);
-    if (it != psos_.end()) return it->second;
+    if (it != psos_.end()) {
+        last_pso_key_ = k;
+        last_pso_ = it->second;
+        last_pso_valid_ = true;
+        return it->second;
+    }
     VkFormat color = k.has_rt ? VkFormat(k.rtfmt) : VK_FORMAT_UNDEFINED;
     VkFormat depth = k.has_ds ? depth_fmt_ : VK_FORMAT_UNDEFINED;
     PipelineParts p(vs, ps, layout_, color, depth, std::max(k.msaa, 1u), true);
@@ -3319,6 +3334,9 @@ VkPipeline VulkanBackend::EnsurePipeline(const PsoKey& k, VkShaderModule vs, VkS
              p.input.vertexAttributeDescriptionCount, int(p.assembly.topology), unsigned(k.fill), unsigned(k.unclipped));
     }
     psos_[h] = pso;
+    last_pso_key_ = k;
+    last_pso_ = pso;
+    last_pso_valid_ = true;
     return pso;
 }
 
@@ -3388,6 +3406,7 @@ bool VulkanBackend::CreateTexture(Tex& tx, const TextureDesc& d, const FormatInf
                                            VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                          1, tx.levels, d.cube ? 1 : d.depth, d.cube);
     if (!tx.res) {
+        std::fill(std::begin(last_guest_tex_), std::end(last_guest_tex_), nullptr);
         textures_.erase(key);
         return false;
     }
@@ -3470,14 +3489,17 @@ Image* VulkanBackend::BindGuestTexture(const State& s, int stage, const TextureD
     TexInfo& info = stages.info[stage];
     const StagePalette& palette = ReadStagePalette(s, stage, d);
     const uint64_t key = uint64_t(palette.va) << 32 | d.data;
-    Tex& tx = textures_[key];
-    uint32_t total = TotalSize(d);
+    Tex* txp = (last_guest_tex_[stage] && last_guest_tex_key_[stage] == key) ? last_guest_tex_[stage] : &textures_[key];
+    Tex& tx = *txp;
     bool same = SameTexture(tx, d);
     if (!same && !CreateTexture(tx, d, fi, key)) return nullptr;
+    last_guest_tex_key_[stage] = key;
+    last_guest_tex_[stage] = txp;
     // cheap change check once per frame: lock epochs plus a sample of the bytes
     if (tx.frame != presents_ + 1 || !same || tx.palette != palette.hash) {
         tx.frame = presents_ + 1;
         tx.palette = palette.hash;
+        uint32_t total = TotalSize(d);
         const uint8_t* p = static_cast<const uint8_t*>(kernel::HostPtr(d.data));
         auto perf_t = PerfNow();
         uint64_t sig = MemSig(d.data, total) ^ DirtyEpoch(d.data) ^ palette.hash;
@@ -3514,9 +3536,11 @@ Image* VulkanBackend::BindTexture(const State& s, int stage, DrawTextures& stage
     info.rect = d.linear;
 
     // rendered by the GPU: sample the target itself; DXT data loaded over a target's memory is not it
-    auto tit = targets_.find(TargetMapKey(d.data, fi.depth));
-    if (tit != targets_.end() && !d.cube && d.depth == 1 && !fi.compressed) {
-        return BindTargetTexture(s, stage, d, tit->second, true, stages);
+    if (!d.cube && d.depth == 1 && !fi.compressed) {
+        auto tit = targets_.find(TargetMapKey(d.data, fi.depth));
+        if (tit != targets_.end()) {
+            return BindTargetTexture(s, stage, d, tit->second, true, stages);
+        }
     }
     return BindGuestTexture(s, stage, d, fi, stages);
 }
@@ -3674,14 +3698,22 @@ std::string VertexHlsl(const State& s, const Assembled& a, const DrawShaders& sh
 
 // sets sh.vh and sh.vs_code, compiling the shader on a cache miss
 void VulkanBackend::EnsureVertexShader(const State& s, const Assembled& a, DrawShaders& sh) {
+    if (last_vs_code_ && sh.vkey == last_vkey_) {
+        sh.vh = last_vh_;
+        sh.vs_code = last_vs_code_;
+        return;
+    }
     auto vit = shader_src_.find(sh.vkey);
     if (vit != shader_src_.end()) {
         sh.vh = vit->second;
         sh.vs_code = blobs_[sh.vh];
-        return;
+    } else {
+        sh.vs_code = Compile(VertexHlsl(s, a, sh, eye_layers_), "main", "vs_5_0", sh.vh);
+        shader_src_[sh.vkey] = sh.vh;
     }
-    sh.vs_code = Compile(VertexHlsl(s, a, sh, eye_layers_), "main", "vs_5_0", sh.vh);
-    shader_src_[sh.vkey] = sh.vh;
+    last_vkey_ = sh.vkey;
+    last_vh_ = sh.vh;
+    last_vs_code_ = sh.vs_code;
 }
 
 // textures may have recorded copies that unbound the targets or moved them out of their attachment layouts
@@ -3725,17 +3757,25 @@ std::string NearDepthHlsl(std::string src) {
 
 // sets sh.ph and sh.ps_code, compiling the shader on a cache miss
 void VulkanBackend::EnsurePixelShader(const PixelKey& pk, DrawShaders& sh) {
+    if (last_ps_code_ && sh.pkey == last_pkey_) {
+        sh.ph = last_ph_;
+        sh.ps_code = last_ps_code_;
+        return;
+    }
     // pixel shaders share the map with vertex shaders, the salt keeps their keys apart
     auto pit = shader_src_.find(sh.pkey ^ kPixelKeySalt);
     if (pit != shader_src_.end()) {
         sh.ph = pit->second;
         sh.ps_code = blobs_[sh.ph];
-        return;
+    } else {
+        std::string src = PixelHlsl(pk);
+        if (sh.near_depth) src = NearDepthHlsl(std::move(src));
+        sh.ps_code = Compile(src, "main", "ps_5_0", sh.ph);
+        shader_src_[sh.pkey ^ kPixelKeySalt] = sh.ph;
     }
-    std::string src = PixelHlsl(pk);
-    if (sh.near_depth) src = NearDepthHlsl(std::move(src));
-    sh.ps_code = Compile(src, "main", "ps_5_0", sh.ph);
-    shader_src_[sh.pkey ^ kPixelKeySalt] = sh.ph;
+    last_pkey_ = sh.pkey;
+    last_ph_ = sh.ph;
+    last_ps_code_ = sh.ps_code;
 }
 
 void KeyBlend(const State& s, PsoKey& k) {
@@ -5459,6 +5499,7 @@ void VulkanBackend::ReleaseOldTextures() {
     if (presents_ % kSweepEvery != 0 || textures_.size() <= kTexturesKept) return;
     for (auto it = textures_.begin(); it != textures_.end();) {
         if (it->second.frame + kIdleFrames < presents_) {
+            std::fill(std::begin(last_guest_tex_), std::end(last_guest_tex_), nullptr);
             Release(std::move(it->second.res));
             it = textures_.erase(it);
         } else {
