@@ -371,7 +371,9 @@ float4 smaa_blend(SmaaBlendV i) : SV_Target { return SMAANeighborhoodBlendingPS(
 constexpr int kSmaaTargets = 3;
 
 const char* kDepthHlsl = R"(
-#ifdef MS
+#ifdef MULTIVIEW
+Texture2DArray<float> img : register(t0);
+#elif defined(MS)
 Texture2DMS<float> img : register(t0);
 #else
 Texture2D<float> img : register(t0);
@@ -384,6 +386,11 @@ O vs(uint id : SV_VertexID) {
     o.p = float4(o.uv * float2(2, -2) + float2(-1, 1), 0, 1);
     return o;
 }
+#ifdef MULTIVIEW
+float psmain(O i, uint vid : SV_ViewID) : SV_Depth {
+    return img.SampleLevel(ps, float3(i.uv, float(vid)), 0);
+}
+#else
 float psmain(O i) : SV_Depth {
 #ifdef MS
     uint w, h, n;
@@ -393,6 +400,7 @@ float psmain(O i) : SV_Depth {
     return img.SampleLevel(ps, i.uv, 0);
 #endif
 }
+#endif
 )";
 
 // from the scene's depth: occlusion pass, then a blur across and one down that multiplies it into the colour.
@@ -1009,6 +1017,7 @@ struct PassPipe {
     VkFormat color = VK_FORMAT_UNDEFINED;
     VkFormat depth = VK_FORMAT_UNDEFINED;  // DepthPass's, which writes depth alone
     uint32_t samples = 1;
+    uint32_t views = 0;  // multiview mask, 0 for single view
     PassBlend blend = PassBlend::None;
 };
 
@@ -1187,7 +1196,7 @@ private:
     bool BindTargets(const State& s);
     bool DepthCopy(const State& s);
     bool DepthPass(Image* src, Image* dst, uint32_t w, uint32_t h, uint32_t layer);
-    VkPipeline EnsureDepthCopyPipeline(bool ms, uint32_t samples);
+    VkPipeline EnsureDepthCopyPipeline(bool ms, uint32_t samples, uint32_t views = 0);
     // one full screen pass of kAoHlsl
     struct AoPass {
         const char* entry;
@@ -2572,31 +2581,36 @@ bool VulkanBackend::DepthCopy(const State& s) {
     Image* from = Flat(src);
     if (!from) return false;
     if (cap_) fprintf(cap_, "%04u depth copy %08X to %08X\n", cap_i_++, src.data, dst.data);
-    LayerRange layers = EyeLayers();
-    for (uint32_t layer = layers.first; layer < layers.end; layer++) {
-        if (!DepthPass(from, dst.res.get(), dst.w, dst.h, layer)) return false;
+    if (EyeLayer() == kAllLayers && from->per_eye && dst.res->per_eye && from->samples == 1) {
+        if (!DepthPass(from, dst.res.get(), dst.w, dst.h, kAllLayers)) return false;
+    } else {
+        LayerRange layers = EyeLayers();
+        for (uint32_t layer = layers.first; layer < layers.end; layer++) {
+            if (!DepthPass(from, dst.res.get(), dst.w, dst.h, layer)) return false;
+        }
     }
     dst.drawn = true;
     return true;
 }
 
 // DepthPass's pipeline, kept in blit_psos_: writes depth only, always passing; null when it can't be made
-VkPipeline VulkanBackend::EnsureDepthCopyPipeline(bool ms, uint32_t samples) {
-    VkPipeline& pso = blit_psos_[~(uint64_t(ms) | uint64_t(samples) << 1)];
+VkPipeline VulkanBackend::EnsureDepthCopyPipeline(bool ms, uint32_t samples, uint32_t views) {
+    VkPipeline& pso = blit_psos_[~(uint64_t(ms) | uint64_t(samples) << 1 | uint64_t(views) << 8)];
     if (pso) return pso;
-    std::string hlsl = std::string(ms ? "#define MS\n" : "") + kDepthHlsl;
+    std::string hlsl = std::string(views ? "#define MULTIVIEW\n" : ms ? "#define MS\n" : "") + kDepthHlsl;
     uint64_t hash;
     VkShaderModule vs = Compile(hlsl, "vs", "vs_5_0", hash);
     VkShaderModule ps = Compile(hlsl, "psmain", "ps_5_0", hash);
     if (!vs || !ps) return VK_NULL_HANDLE;
     pso = CreatePassPipeline({.vs = vs, .ps = ps, .vs_entry = "vs", .ps_entry = "psmain", .depth = depth_fmt_,
-                              .samples = samples});
+                              .samples = samples, .views = views});
     return pso;
 }
 
 // src's depth over the w x h depth target dst, a multisampled src's first sample; the layer of both an eye takes
 bool VulkanBackend::DepthPass(Image* src, Image* dst, uint32_t w, uint32_t h, uint32_t layer) {
-    VkPipeline pso = EnsureDepthCopyPipeline(src->samples > 1, dst->samples);
+    uint32_t views = Multiview(nullptr, dst, layer);
+    VkPipeline pso = EnsureDepthCopyPipeline(src->samples > 1, dst->samples, views);
     if (!pso) return false;
     Transition(*src, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     SetAttachments(nullptr, dst, layer);
@@ -2940,6 +2954,7 @@ struct PipelineParts {
 
 VkPipeline VulkanBackend::CreatePassPipeline(const PassPipe& p) {
     PipelineParts parts(p.vs, p.ps, layout_, p.color, p.depth, p.samples, false, p.vs_entry, p.ps_entry);
+    parts.rendering.viewMask = p.views;
     if (p.depth != VK_FORMAT_UNDEFINED) {
         parts.depth.depthTestEnable = VK_TRUE;
         parts.depth.depthWriteEnable = VK_TRUE;
