@@ -976,6 +976,8 @@ struct ShrinkOptions {
 struct DrawTextures {
     TexInfo info[4];
     Image* res[4] = {};
+    uint32_t width[4] = {};
+    uint32_t height[4] = {};
     uint32_t levels[4] = {1, 1, 1, 1};
     bool rt[4] = {};            // stage samples a render target
     float k[4] = {1, 1, 1, 1};  // texels per render scale texel, 1 without an extension
@@ -1070,6 +1072,14 @@ class VulkanBackend final : public Backend {
     VkBuffer vr_index_buffer_ = VK_NULL_HANDLE;
     VkDeviceSize vr_index_offset_ = 0;
     VkDescriptorBufferInfo vr_vertex_constants_{};
+    DrawConstants draw_c_{};  // reused across draws to avoid zeroing unused fixed-function fields
+    bool draw_c_had_fixed_ = false;
+    bool last_vsc_valid_ = false;
+    std::array<std::array<float, 4>, 192> last_vsc_{};
+    VkDescriptorBufferInfo last_vsc_cb_{};
+    bool last_dc_valid_ = false;
+    DrawConstants last_dc_{};
+    VkDescriptorBufferInfo last_dc_cb_{};
     void StartVrFrame();
     void DrawOne(const State&, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices);
     void ClearOne(const State&, uint32_t count, const uint8_t* rects, uint32_t flags, uint32_t color, float z, uint32_t stencil);
@@ -1246,7 +1256,7 @@ private:
     void UploadConstants(const State& s, const DrawShaders& sh, const PsoKey& k, const DrawTextures& stages,
                          GuestExtent size, DrawConstants& c, Bindings& b);
     void FillTextureConstants(const State& s, const DrawShaders& sh, const DrawTextures& stages, DrawConstants& c);
-    void FillTexelConstants(int i, const TextureDesc& d, const DrawTextures& stages, DrawConstants& c);
+    void FillTexelConstants(int i, const DrawTextures& stages, DrawConstants& c);
     void CaptureDraw(const State& s, uint32_t prim, uint32_t count, const PsoKey& k, const DrawConstants& c,
                      const DrawTextures& stages);
     void CaptureTextures(const State& s, const DrawTextures& stages);
@@ -2366,6 +2376,8 @@ void VulkanBackend::Begin() {
     att_discard_color_ = false;
     att_discard_depth_ = false;
     rendering_ = false;
+    last_vsc_valid_ = false;
+    last_dc_valid_ = false;
 }
 
 void VulkanBackend::Submit(bool wait) {
@@ -3372,9 +3384,13 @@ Image* VulkanBackend::BindTexture(const State& s, int stage, DrawTextures& stage
     stages.rt[stage] = false;
     stages.k[stage] = 1;
     stages.wide[stage] = 0;
+    stages.width[stage] = 0;
+    stages.height[stage] = 0;
     stages.levels[stage] = 1;
     TextureDesc d;
     if (!s.textures[size_t(stage)] || !Describe(s.textures[size_t(stage)], d)) return nullptr;
+    stages.width[stage] = d.width;
+    stages.height[stage] = d.height;
     const FormatInfo& fi = Format(d.format);
     info.kind = TextureKind(d);
     info.rect = d.linear;
@@ -3680,7 +3696,10 @@ void VulkanBackend::BuildPipelineKey(const State& s, const Assembled& a, uint64_
 constexpr float kAlphaTestAlways = 7;
 
 void FillFogConstants(const State& s, DrawConstants& c) {
-    if (!s.rs[kRsFogEnable]) return;
+    if (!s.rs[kRsFogEnable]) {
+        std::memset(c.fog, 0, sizeof(c.fog));
+        return;
+    }
     c.fog[0] = Bits(s.rs[kRsFogStart]);
     c.fog[1] = Bits(s.rs[kRsFogEnd]);
     c.fog[2] = Bits(s.rs[kRsFogDensity]);
@@ -3691,6 +3710,7 @@ void FillSurfaceConstants(const State& s, GuestExtent size, DrawConstants& c) {
     c.surf[0] = float(size.w);
     c.surf[1] = float(size.h);
     c.surf[2] = 1.0f / s.zscale;
+    c.surf[3] = 0;
     Color(s.rs[kRsFogColor], c.fog_color);
     c.misc[0] = float(SimpleState(s, kMAlphaRef) & 0xFF);
     c.misc[1] = SimpleState(s, kMAlphaTestEnable) ? float(Cmp(SimpleState(s, kMAlphaFunc)) - 1) : kAlphaTestAlways;
@@ -3711,33 +3731,44 @@ void FillCombinerConstants(const State& s, DrawConstants& c) {
 constexpr float kGlowBoxTexels = 3.0f;  // console texels across the box each wide tap averages
 constexpr float kBlurTapTexels = 7.0f / 6;  // console texels between a blur's taps
 
-void VulkanBackend::FillTexelConstants(int i, const TextureDesc& d, const DrawTextures& stages, DrawConstants& c) {
-    c.texsize[i][0] = float(d.width);
-    c.texsize[i][1] = float(d.height);
-    if (!stages.rt[i]) return;
+void VulkanBackend::FillTexelConstants(int i, const DrawTextures& stages, DrawConstants& c) {
+    c.texsize[i][0] = float(stages.width[i]);
+    c.texsize[i][1] = float(stages.height[i]);
+    c.texsize[i][2] = 0;
+    c.texsize[i][3] = 0;
+    if (!stages.rt[i] || stages.wide[i] <= 0) {
+        c.spread[i][0] = c.spread[i][1] = c.spread[i][2] = c.spread[i][3] = 0;
+        return;
+    }
     float k = stages.k[i];
     // a 3 console texel box per tap keeps the console chain's glow width and brightness; a blur's taps
     // are 7/6 texel apart, so each covers that much, a sample per host texel
-    if (stages.wide[i] > 0) {
-        bool blur = stages.blur[i];
-        float fw = blur ? kBlurTapTexels : kGlowBoxTexels;
-        float per_texel = blur ? 1.0f : 0.5f;
-        float n = std::ceil(fw * stages.wide[i] * per_texel);
-        c.spread[i][0] = fw / (n * float(d.width) * k);
-        c.spread[i][1] = fw / (n * float(d.height) * k);
-        c.spread[i][2] = n;
-    }
+    bool blur = stages.blur[i];
+    float fw = blur ? kBlurTapTexels : kGlowBoxTexels;
+    float per_texel = blur ? 1.0f : 0.5f;
+    float n = std::ceil(fw * stages.wide[i] * per_texel);
+    c.spread[i][0] = fw / (n * float(stages.width[i]) * k);
+    c.spread[i][1] = fw / (n * float(stages.height[i]) * k);
+    c.spread[i][2] = n;
+    c.spread[i][3] = 0;
 }
 
 void VulkanBackend::FillTextureConstants(const State& s, const DrawShaders& sh, const DrawTextures& stages,
                                         DrawConstants& c) {
     for (int i = 0; i < 4; i++) {
-        TextureDesc d;
-        if (s.textures[size_t(i)] && Describe(s.textures[size_t(i)], d)) FillTexelConstants(i, d, stages, c);
+        if (stages.width[i]) {
+            FillTexelConstants(i, stages, c);
+        } else {
+            c.texsize[i][0] = c.texsize[i][1] = c.texsize[i][2] = c.texsize[i][3] = 0;
+            c.spread[i][0] = c.spread[i][1] = c.spread[i][2] = c.spread[i][3] = 0;
+        }
         if (stages.rt[i]) {
             auto shift = RenderTargetShift(s, sh);
             c.rtshift[i] = shift[0];
             c.rtshifty[i] = shift[1];
+        } else {
+            c.rtshift[i] = 0;
+            c.rtshifty[i] = 0;
         }
         const auto& t = s.tss[size_t(i)];
         c.bump[i][0] = Bits(t[kTssBumpEnvMat00]);
@@ -3746,6 +3777,8 @@ void VulkanBackend::FillTextureConstants(const State& s, const DrawShaders& sh, 
         c.bump[i][3] = Bits(t[kTssBumpEnvMat11]);
         c.bumpl[i][0] = Bits(t[kTssBumpEnvLScale]);
         c.bumpl[i][1] = Bits(t[kTssBumpEnvLOffset]);
+        c.bumpl[i][2] = 0;
+        c.bumpl[i][3] = 0;
     }
 }
 
@@ -3876,15 +3909,31 @@ std::array<float, 2> VulkanBackend::RenderTargetShift(const State& s, const Draw
 
 void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const PsoKey& k, const DrawTextures& stages,
                                     GuestExtent size, DrawConstants& c, Bindings& b) {
-    if (!vr_vertex_constants_.buffer) vr_vertex_constants_ = ConstantBuffer(s.vsc.data(), sizeof(s.vsc));
+    if (!vr_vertex_constants_.buffer) {
+        if (last_vsc_valid_ && std::memcmp(s.vsc.data(), last_vsc_.data(), sizeof(s.vsc)) == 0) {
+            vr_vertex_constants_ = last_vsc_cb_;
+        } else {
+            vr_vertex_constants_ = ConstantBuffer(s.vsc.data(), sizeof(s.vsc));
+            std::memcpy(last_vsc_.data(), s.vsc.data(), sizeof(s.vsc));
+            last_vsc_cb_ = vr_vertex_constants_;
+            last_vsc_valid_ = true;
+        }
+    }
     b.cb[0] = vr_vertex_constants_;
     FillSurfaceConstants(s, size, c);
     FillFogConstants(s, c);
     FillCombinerConstants(s, c);
     FillTextureConstants(s, sh, stages, c);
     if (sh.fixed_transform) {
+        std::memset(c.tm, 0, sizeof(c.tm));
+        std::memset(c.lt, 0, sizeof(c.lt));
         FillTransformConstants(s, size, c);
         FillLightConstants(s, sh.fk, c);
+        draw_c_had_fixed_ = true;
+    } else if (draw_c_had_fixed_) {
+        std::memset(c.wvp, 0, sizeof(c.wvp));
+        std::memset(c.wv, 0, offsetof(DrawConstants, rtshift) - offsetof(DrawConstants, wv));
+        draw_c_had_fixed_ = false;
     }
     // Light/shadow cameras and compositing passes retain their own transforms.
     // Level geometry and light volumes also draw directly, outside the model lists.
@@ -3941,7 +3990,14 @@ void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const
     }
     c.vr_layer[0] = g_vr_eye == kEyeRight ? 1.0f : 0.0f;
     (void)k;
-    b.cb[1] = ConstantBuffer(&c, sizeof(c));
+    if (last_dc_valid_ && std::memcmp(&c, &last_dc_, sizeof(c)) == 0) {
+        b.cb[1] = last_dc_cb_;
+    } else {
+        b.cb[1] = ConstantBuffer(&c, sizeof(c));
+        std::memcpy(&last_dc_, &c, sizeof(c));
+        last_dc_cb_ = b.cb[1];
+        last_dc_valid_ = true;
+    }
 }
 
 void VulkanBackend::CaptureTextures(const State& s, const DrawTextures& stages) {
@@ -4224,7 +4280,7 @@ void VulkanBackend::DrawOne(const State& s, uint32_t prim, uint32_t start, uint3
     // constants
     GuestExtent size;
     SurfaceSize(bound_rt_ ? s.rt : s.zs, size.w, size.h);
-    DrawConstants c{};
+    DrawConstants& c = draw_c_;
     Bindings b;
     UploadConstants(s, sh, k, stages, size, c, b);
 
