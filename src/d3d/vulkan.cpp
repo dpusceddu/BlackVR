@@ -657,10 +657,14 @@ bool UnitTexcoords(const Assembled& a) {
         if (!(a.regs >> r & 1) || e.format != DXGI_FORMAT_R32G32_FLOAT) continue;
         const VertexBuffer& vb = a.buffers[e.buffer];
         if (!vb.src || !vb.stride || uint64_t(a.vertex_count) * vb.stride > vb.bytes) return false;
-        for (uint32_t v = 0; v < a.vertex_count; v++) {
+        auto in_unit = [&](uint32_t v) {
             float uv[2];
             std::memcpy(uv, vb.src + size_t(v) * vb.stride + e.offset, sizeof(uv));
-            if (!(uv[0] >= kLo && uv[0] <= kHi && uv[1] >= kLo && uv[1] <= kHi)) return false;
+            return uv[0] >= kLo && uv[0] <= kHi && uv[1] >= kLo && uv[1] <= kHi;
+        };
+        if (!in_unit(0) || !in_unit(a.vertex_count - 1) || !in_unit(a.vertex_count >> 1)) return false;
+        for (uint32_t v = 1; v + 1 < a.vertex_count; v++) {
+            if (!in_unit(v)) return false;
         }
         any = true;
     }
@@ -1165,6 +1169,12 @@ private:
     struct Recorded {
         VkPipeline pipeline = VK_NULL_HANDLE;
         bool viewport_set = false, scissor_set = false, blend_set = false;
+        bool blend_argb_set = false;
+        uint32_t blend_argb = 0;
+        bool vp_key_valid = false;
+        uint32_t vp_w = 0, vp_h = 0, vp_gw = 0, vp_gh = 0;
+        uint32_t vp_x = 0, vp_y = 0, vp_vw = 0, vp_vh = 0, vp_sc_count = 0;
+        uint32_t vp_sc[4]{};
         VkViewport viewport{};
         VkRect2D scissor{};
         float blend[4] = {};
@@ -1288,6 +1298,7 @@ private:
     void CaptureShaders(const State& s, const Assembled& a, const DrawShaders& sh, const PixelKey& pk);
     void CaptureShader(const char* kind, uint64_t key, const std::string& src);
     void SetTextureViewsAndSamplers(const State& s, const Assembled& a, DrawTextures& stages, Bindings& b);
+    bool UnitTexcoordsCached(const Assembled& a);
     void StageSamplers(const State& s, const DrawTextures& stages, bool clamp, VkSampler (&out)[4]);
     void SetViewportScissor(const State& s, uint32_t gw, uint32_t gh);
     void SetBlendFactorStencilRef(const State& s, const PsoKey& k);
@@ -1425,6 +1436,15 @@ private:
     std::unordered_map<uint64_t, uint64_t> shader_src_;  // vertex and pixel program keys to source hash
     std::unordered_map<uint64_t, VkPipeline> psos_;
     std::unordered_map<uint64_t, VkSampler> samplers_;
+    struct StageSamplerKey {
+        uint32_t mag = 0, min = 0, mip = 0, max_aniso = 0;
+        uint32_t addr_u = 0, addr_v = 0, addr_w = 0;
+        uint32_t lod_bias = 0, max_mip = 0, border = 0;
+        uint32_t flags = 0;
+        bool operator==(const StageSamplerKey&) const = default;
+    };
+    StageSamplerKey last_sampler_key_[4]{};
+    VkSampler last_sampler_[4]{};
     std::unordered_map<uint64_t, Target> targets_;
     std::unordered_map<uint64_t, Tex> textures_;  // by data address, a P8 texture's with its palette's above
     // Static guest vertex buffer cache: raw guest VBs that stay byte-identical across frames are promoted into a
@@ -2357,6 +2377,7 @@ void VulkanBackend::SetTopology(VkPrimitiveTopology topology) {
 
 void VulkanBackend::SetBlendConstants(const float (&f)[4]) {
     Recorded& r = recorded_;
+    r.blend_argb_set = false;
     if (r.blend_set && !std::memcmp(r.blend, f, sizeof(r.blend))) return;
     r.blend_set = true;
     std::memcpy(r.blend, f, sizeof(r.blend));
@@ -2396,6 +2417,7 @@ void VulkanBackend::BindVertexBuffers(uint32_t count, const VkBuffer* buffers, c
 }
 
 void VulkanBackend::SetFullViewport(uint32_t w, uint32_t h) {
+    recorded_.vp_key_valid = false;
     SetViewport(0, 0, float(w), float(h));
     SetScissor({0, 0, int32_t(w), int32_t(h)});
 }
@@ -3511,11 +3533,35 @@ void VulkanBackend::StageSamplers(const State& s, const DrawTextures& stages, bo
             out[i] = dummy_sampler_;
             continue;
         }
-        VkSamplerCreateInfo sd{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
         const auto& t = s.tss[size_t(i)];
         uint32_t mag = t[kTssMagFilter];
         uint32_t min = t[kTssMinFilter];
         uint32_t mip = t[kTssMipFilter];
+        uint32_t u = t[kTssAddressU];
+        uint32_t v = t[kTssAddressV];
+        uint32_t w = t[kTssAddressW];
+        bool mipped = mip && stages.levels[i] > 1;
+        bool shadow = stages.info[i].shadow != 0;
+        uint32_t u_eff = clamp && u == kTaddressWrap ? kTaddressClamp : u;
+        uint32_t v_eff = clamp && v == kTaddressWrap ? kTaddressClamp : v;
+        bool bordered = u_eff == 4 || v_eff == 4 || w == 4;
+        StageSamplerKey sk{mag,
+                           min,
+                           mip,
+                           t[kTssMaxAnisotropy],
+                           u_eff,
+                           v_eff,
+                           w,
+                           t[kTssMipLodBias],
+                           t[kTssMaxMipLevel],
+                           bordered ? t[kTssBorderColor] : 0u,
+                           (mipped ? 1u : 0u) | (shadow ? 2u : 0u) | ((aniso & 0x1Fu) << 2) |
+                               ((shadow ? (s.rs[kRsShadowFunc] & 0xFFu) : 0u) << 8)};
+        if (last_sampler_[i] != VK_NULL_HANDLE && sk == last_sampler_key_[i]) {
+            out[i] = last_sampler_[i];
+            continue;
+        }
+        VkSamplerCreateInfo sd{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
         auto lin = [](uint32_t f) { return f >= kTexfLinear; };
         sd.minFilter = lin(min) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
         sd.magFilter = lin(mag) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
@@ -3523,8 +3569,7 @@ void VulkanBackend::StageSamplers(const State& s, const DrawTextures& stages, bo
         bool anisotropic = min == kTexfAnisotropic || mag == kTexfAnisotropic;
         uint32_t an = anisotropic ? std::max<uint32_t>(t[kTssMaxAnisotropy], 1) : 1;
         // forced only where the title filters across mip levels and the texture has them
-        bool mipped = mip && stages.levels[i] > 1;
-        if (aniso && lin(min) && mipped && !stages.info[i].shadow) an = aniso;
+        if (aniso && lin(min) && mipped && !shadow) an = aniso;
         if (an > 1 && max_aniso_ > 1) {
             // D3D12's anisotropic filter is linear all the way
             sd.minFilter = sd.magFilter = VK_FILTER_LINEAR;
@@ -3533,15 +3578,13 @@ void VulkanBackend::StageSamplers(const State& s, const DrawTextures& stages, bo
             sd.maxAnisotropy = std::min(float(std::min<uint32_t>(an, 16)), max_aniso_);
         }
         // clamp: the draw's coordinates all lie in 0..1 (UnitTexcoords), so wrap is read as clamp
-        uint32_t u = t[kTssAddressU];
-        uint32_t v = t[kTssAddressV];
-        sd.addressModeU = Address(clamp && u == kTaddressWrap ? kTaddressClamp : u);
-        sd.addressModeV = Address(clamp && v == kTaddressWrap ? kTaddressClamp : v);
-        sd.addressModeW = Address(t[kTssAddressW]);
+        sd.addressModeU = Address(u_eff);
+        sd.addressModeV = Address(v_eff);
+        sd.addressModeW = Address(w);
         sd.mipLodBias = Bits(t[kTssMipLodBias]);
         sd.minLod = float(t[kTssMaxMipLevel]);
         sd.maxLod = mip ? VK_LOD_CLAMP_NONE : sd.minLod;
-        if (stages.info[i].shadow) {
+        if (shadow) {
             // the console tests texel OP r, Vulkan tests r OP texel
             static const uint8_t swap[8] = {0, 4, 2, 6, 1, 5, 3, 7};
             sd.minFilter = sd.magFilter = lin(min) || lin(mag) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
@@ -3551,24 +3594,30 @@ void VulkanBackend::StageSamplers(const State& s, const DrawTextures& stages, bo
             sd.anisotropyEnable = VK_FALSE;
             sd.maxAnisotropy = 1;
         }
-        bool bordered = sd.addressModeU == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||
-                        sd.addressModeV == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||
-                        sd.addressModeW == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
-        VkSamplerCustomBorderColorCreateInfoEXT border{VK_STRUCTURE_TYPE_SAMPLER_CUSTOM_BORDER_COLOR_CREATE_INFO_EXT};
-        float rgba[4];
-        Color(t[kTssBorderColor], rgba);
-        if (bordered && custom_border_) {
-            sd.borderColor = VK_BORDER_COLOR_FLOAT_CUSTOM_EXT;
-            std::memcpy(border.customBorderColor.float32, rgba, sizeof(rgba));
-            out[i] = EnsureSampler(sd, &border);
-            continue;
+        VkSampler sampler = VK_NULL_HANDLE;
+        if (bordered) {
+            VkSamplerCustomBorderColorCreateInfoEXT border{VK_STRUCTURE_TYPE_SAMPLER_CUSTOM_BORDER_COLOR_CREATE_INFO_EXT};
+            float rgba[4];
+            Color(t[kTssBorderColor], rgba);
+            if (custom_border_) {
+                sd.borderColor = VK_BORDER_COLOR_FLOAT_CUSTOM_EXT;
+                std::memcpy(border.customBorderColor.float32, rgba, sizeof(rgba));
+                sampler = EnsureSampler(sd, &border);
+            } else {
+                // without custom border colours the nearest of the three Vulkan has
+                bool white = rgba[0] + rgba[1] + rgba[2] > 1.5f;
+                sd.borderColor = rgba[3] < 0.5f ? VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK
+                                 : white        ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE
+                                                : VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
+                sampler = EnsureSampler(sd, nullptr);
+            }
+        } else {
+            sd.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
+            sampler = EnsureSampler(sd, nullptr);
         }
-        // without custom border colours the nearest of the three Vulkan has
-        bool white = rgba[0] + rgba[1] + rgba[2] > 1.5f;
-        sd.borderColor = rgba[3] < 0.5f ? VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK
-                         : white        ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE
-                                        : VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
-        out[i] = EnsureSampler(sd, nullptr);
+        last_sampler_key_[i] = sk;
+        last_sampler_[i] = sampler;
+        out[i] = sampler;
     }
 }
 
@@ -4189,6 +4238,40 @@ void VulkanBackend::CaptureShaders(const State& s, const Assembled& a, const Dra
     CaptureShader("ps", sh.pkey, PixelHlsl(pk));
 }
 
+bool VulkanBackend::UnitTexcoordsCached(const Assembled& a) {
+    if (a.vertices.empty() && a.buffer_count == 1 && a.buffers[0].src && a.buffers[0].src != a.gathered[0].data()) {
+        auto it = static_vbs_.find({a.buffers[0].src, a.buffers[0].bytes});
+        if (it != static_vbs_.end() && it->second.buffer != VK_NULL_HANDLE) {
+            StaticVb& e = it->second;
+            uint64_t frame = presents_ + 1;
+            uint64_t epoch = (sync_epoch_ << 40) ^ frame;
+            if (e.checked_epoch != epoch) {
+                uint64_t h = Hash(a.buffers[0].src, a.buffers[0].bytes);
+                if (h == e.hash) {
+                    e.checked_epoch = epoch;
+                    e.last_frame = frame;
+                } else {
+                    e.buffer = VK_NULL_HANDLE;
+                    e.stable = 0;
+                    e.cooldown = 30;
+                    e.hash = h;
+                    e.checked_epoch = epoch;
+                    e.last_frame = frame;
+                    e.unit_uv_valid = 0;
+                    return UnitTexcoords(a);
+                }
+            }
+            if (e.unit_uv_valid && e.unit_uv_regs == a.regs) return e.unit_uv_val != 0;
+            bool res = UnitTexcoords(a);
+            e.unit_uv_regs = a.regs;
+            e.unit_uv_valid = 1;
+            e.unit_uv_val = res ? 1 : 0;
+            return res;
+        }
+    }
+    return UnitTexcoords(a);
+}
+
 // a stage without a texture reads a black one of its kind; the samplers read the views after
 void VulkanBackend::SetTextureViewsAndSamplers(const State& s, const Assembled& a, DrawTextures& stages, Bindings& b) {
     for (int i = 0; i < 4; i++) {
@@ -4200,14 +4283,28 @@ void VulkanBackend::SetTextureViewsAndSamplers(const State& s, const Assembled& 
         uint8_t kind = stages.info[i].kind;
         b.views[i] = dummy_[kind == kTex3D ? 1 : kind == kTexCube ? 2 : 0]->view;
     }
-    StageSamplers(s, stages, AnyStageWraps(s, stages.res) && UnitTexcoords(a), b.samplers);
+    StageSamplers(s, stages, AnyStageWraps(s, stages.res) && UnitTexcoordsCached(a), b.samplers);
 }
 
 // viewport covers the target, the guest viewport is in the shader; scissor clips to it
 void VulkanBackend::SetViewportScissor(const State& s, uint32_t gw, uint32_t gh) {
-    float W = float(bound_rt_ ? bound_rt_->w : bound_ds_->w);
-    float H = float(bound_rt_ ? bound_rt_->h : bound_ds_->h);
-    if(s.vr_space==3) {SetFullViewport(uint32_t(W),uint32_t(H));return;}
+    uint32_t wi = bound_rt_ ? bound_rt_->w : bound_ds_->w;
+    uint32_t hi = bound_rt_ ? bound_rt_->h : bound_ds_->h;
+    if (s.vr_space == 3) {
+        SetFullViewport(wi, hi);
+        return;
+    }
+    Recorded& r = recorded_;
+    uint32_t sc_cnt = s.scissor_count ? 1u : 0u;
+    if (r.vp_key_valid && r.vp_w == wi && r.vp_h == hi && r.vp_gw == gw && r.vp_gh == gh &&
+        r.vp_x == s.viewport.x && r.vp_y == s.viewport.y && r.vp_vw == s.viewport.w && r.vp_vh == s.viewport.h &&
+        r.vp_sc_count == sc_cnt &&
+        (!sc_cnt || (r.vp_sc[0] == s.scissors[0] && r.vp_sc[1] == s.scissors[1] && r.vp_sc[2] == s.scissors[2] &&
+                     r.vp_sc[3] == s.scissors[3]))) {
+        return;
+    }
+    float W = float(wi);
+    float H = float(hi);
     SetViewport(0, 0, W, H);
     float sx = W / gw;
     float sy = H / gh;
@@ -4215,20 +4312,36 @@ void VulkanBackend::SetViewportScissor(const State& s, uint32_t gw, uint32_t gh)
     int32_t y0 = int32_t(s.viewport.y * sy);
     int32_t x1 = int32_t((s.viewport.x + s.viewport.w) * sx);
     int32_t y1 = int32_t((s.viewport.y + s.viewport.h) * sy);
-    if (s.scissor_count) {
+    if (sc_cnt) {
         x0 = std::max(x0, int32_t(s.scissors[0] * sx));
         y0 = std::max(y0, int32_t(s.scissors[1] * sy));
         x1 = std::min(x1, int32_t(s.scissors[2] * sx));
         y1 = std::min(y1, int32_t(s.scissors[3] * sy));
+        for (int i = 0; i < 4; i++) r.vp_sc[i] = s.scissors[size_t(i)];
     }
-    SetScissor({std::clamp<int32_t>(x0, 0, int32_t(W)), std::clamp<int32_t>(y0, 0, int32_t(H)),
-                std::clamp<int32_t>(x1, 0, int32_t(W)), std::clamp<int32_t>(y1, 0, int32_t(H))});
+    SetScissor({std::clamp<int32_t>(x0, 0, int32_t(wi)), std::clamp<int32_t>(y0, 0, int32_t(hi)),
+                std::clamp<int32_t>(x1, 0, int32_t(wi)), std::clamp<int32_t>(y1, 0, int32_t(hi))});
+    r.vp_key_valid = true;
+    r.vp_w = wi;
+    r.vp_h = hi;
+    r.vp_gw = gw;
+    r.vp_gh = gh;
+    r.vp_x = s.viewport.x;
+    r.vp_y = s.viewport.y;
+    r.vp_vw = s.viewport.w;
+    r.vp_vh = s.viewport.h;
+    r.vp_sc_count = sc_cnt;
 }
 
 void VulkanBackend::SetBlendFactorStencilRef(const State& s, const PsoKey& k) {
-    float bf[4];
-    Color(SimpleState(s, kMBlendColor), bf);
-    SetBlendConstants(bf);
+    uint32_t raw_blend = SimpleState(s, kMBlendColor);
+    if (!recorded_.blend_argb_set || recorded_.blend_argb != raw_blend) {
+        float bf[4];
+        Color(raw_blend, bf);
+        SetBlendConstants(bf);
+        recorded_.blend_argb = raw_blend;
+        recorded_.blend_argb_set = true;
+    }
     uint32_t ref = SimpleState(s, kMStencilRef) & 0xFF;
     if (k.ao_mark) ref = Translucent(s, k) ? kAoStencilBit : 0;
     SetStencilReference(ref);
