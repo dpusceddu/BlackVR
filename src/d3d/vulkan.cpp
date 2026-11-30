@@ -840,9 +840,9 @@ struct Target {
 };
 
 // MemSig hashes a surface up to kSigWholeMax bytes whole, a bigger one as evenly spaced samples
-constexpr uint32_t kSigWholeMax = 65536;
 constexpr uint32_t kSigSamples = 64;
 constexpr uint32_t kSigSampleBytes = 64;
+constexpr uint32_t kSigWholeMax = kSigSamples * kSigSampleBytes;
 
 uint64_t MemSig(uint32_t data, uint32_t total) {
     const uint8_t* p = static_cast<const uint8_t*>(kernel::HostPtr(data));
