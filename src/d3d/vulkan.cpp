@@ -2417,8 +2417,18 @@ void VulkanBackend::ReleaseTarget(std::unordered_map<uint64_t, Target>::iterator
 bool VulkanBackend::CreateTargetResource(Target& t) {
     // the view and its scaled-down copies take the eye image's shape; shadow maps and other targets keep the scale
     bool view_shaped = uint64_t(t.gw) * guest_h_ == uint64_t(t.gh) * guest_w_;
-    t.w = std::max(1u, uint32_t(std::lround(t.gw * (view_shaped ? scale_x_ : scale_))));
-    t.h = std::max(1u, uint32_t(std::lround(t.gh * (view_shaped ? scale_y_ : scale_))));
+#ifdef __ANDROID__
+    // Sub-resolution view targets (160x120 / 80x60 glow and blur chain) stay at guest size on Quest: avoids a 9.6x
+    // pixel blowup and 25-36 tap spreadtap box filter loops across every blur pass.
+    if (view_shaped && t.gw < guest_w_) {
+        t.w = t.gw;
+        t.h = t.gh;
+    } else
+#endif
+    {
+        t.w = std::max(1u, uint32_t(std::lround(t.gw * (view_shaped ? scale_x_ : scale_))));
+        t.h = std::max(1u, uint32_t(std::lround(t.gh * (view_shaped ? scale_y_ : scale_))));
+    }
     // the game's small maps and blur chain stay as they are
     uint32_t samples = t.gw == guest_w_ && t.gh == guest_h_ ? msaa_ : 1;
     constexpr VkImageUsageFlags kCommon = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
