@@ -151,6 +151,10 @@ struct Perf {
     double sig = 0;
     double texup = 0;
     double compile = 0;
+    double pso = 0;
+    double consts = 0;
+    double desc = 0;
+    double geom = 0;
     double clear = 0;
     double copy = 0;
     double present = 0;
@@ -186,6 +190,9 @@ struct Perf {
     uint64_t copies = 0;
     uint64_t transitions = 0;
     uint64_t clear_flushes = 0;
+    uint64_t vsc_hits = 0;
+    uint64_t dc_hits = 0;
+    uint64_t desc_writes = 0;
 };
 Perf g_perf;
 struct PerfScope {
@@ -2380,7 +2387,10 @@ void VulkanBackend::PushBindings(const Bindings& b) {
         w[n].pImageInfo = &samplers[i];
         n++;
     }
-    if (n) push_descriptors_(cl_, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, n, w);
+    if (n) {
+        g_perf.desc_writes += n;
+        push_descriptors_(cl_, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, n, w);
+    }
 }
 
 VkDescriptorBufferInfo VulkanBackend::ConstantBuffer(const void* data, uint64_t bytes) {
@@ -3937,6 +3947,7 @@ void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const
     if (!vr_vertex_constants_.buffer) {
         if (last_vsc_valid_ && std::memcmp(s.vsc.data(), last_vsc_.data(), sizeof(s.vsc)) == 0) {
             vr_vertex_constants_ = last_vsc_cb_;
+            g_perf.vsc_hits++;
         } else {
             vr_vertex_constants_ = ConstantBuffer(s.vsc.data(), sizeof(s.vsc));
             std::memcpy(last_vsc_.data(), s.vsc.data(), sizeof(s.vsc));
@@ -4017,6 +4028,7 @@ void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const
     (void)k;
     if (last_dc_valid_ && std::memcmp(&c, &last_dc_, sizeof(c)) == 0) {
         b.cb[1] = last_dc_cb_;
+        g_perf.dc_hits++;
     } else {
         b.cb[1] = ConstantBuffer(&c, sizeof(c));
         std::memcpy(&last_dc_, &c, sizeof(c));
@@ -4281,14 +4293,17 @@ void VulkanBackend::DrawOne(const State& s, uint32_t prim, uint32_t start, uint3
     if (!BindTargets(s)) return;
 
     // vertex shader
+    auto perf_pso = PerfNow();
     DrawShaders sh = ClassifyShaders(s, a);
     if (sh.prog) EnsureProgramHash(s);
     sh.vkey = VertexKey(s, a, sh);
     EnsureVertexShader(s, a, sh);
+    g_perf.pso += PerfMs(perf_pso);
 
     // stage textures, then the pixel shader made for them
     DrawTextures stages;
     if (!BindStageTexturesAndTargets(s, stages)) return;
+    perf_pso = PerfNow();
     PixelKey pk = MakePixelKey(s, stages.info);
     sh.near_depth = NearDepth(s);
     sh.pkey = Hash(&pk, sizeof(pk)) ^ (sh.near_depth ? kNearDepthSalt : 0);
@@ -4301,13 +4316,16 @@ void VulkanBackend::DrawOne(const State& s, uint32_t prim, uint32_t start, uint3
     VkPipeline pso = EnsurePipeline(k, sh.vs_code, sh.ps_code);
     if (!pso) return;
     BindPipeline(pso);
+    g_perf.pso += PerfMs(perf_pso);
 
     // constants
+    auto perf_c = PerfNow();
     GuestExtent size;
     SurfaceSize(bound_rt_ ? s.rt : s.zs, size.w, size.h);
     DrawConstants& c = draw_c_;
     Bindings b;
     UploadConstants(s, sh, k, stages, size, c, b);
+    g_perf.consts += PerfMs(perf_c);
 
     if (cap_) {
         CaptureDraw(s, prim, count, k, c, stages);
@@ -4316,13 +4334,17 @@ void VulkanBackend::DrawOne(const State& s, uint32_t prim, uint32_t start, uint3
     }
 
     // texture views and samplers, viewport and scissor, blend factor and stencil reference
+    auto perf_d = PerfNow();
     SetTextureViewsAndSamplers(s, a, stages, b);
     PushBindings(b);
     SetViewportScissor(s, size.w, size.h);
     SetBlendFactorStencilRef(s, k);
+    g_perf.desc += PerfMs(perf_d);
 
     // geometry
+    auto perf_g = PerfNow();
     DrawGeometry(a);
+    g_perf.geom += PerfMs(perf_g);
 }
 
 
@@ -5208,11 +5230,11 @@ void LogPerf() {
         Perf& p = g_perf;
         double n = double(perf_frames);
         double host = p.draw + p.clear + p.copy + p.present + p.sync;
-        LOGR("perf: %.1f fps %.2f ms/frame | host %.2f (draw %.2f: assemble %.2f bind %.2f [check %.2f, upload %.2f] compile %.2f; "
-             "clear %.2f copy %.2f sync %.2f present %.2f [swap %.2f wait %.2f]) other %.2f",
+        LOGR("perf: %.1f fps %.2f ms/frame | host %.2f (draw %.2f: assemble %.2f bind %.2f [check %.2f, upload %.2f] "
+             "pso %.2f const %.2f desc %.2f geom %.2f compile %.2f; clear %.2f copy %.2f sync %.2f present %.2f [swap %.2f wait %.2f]) other %.2f",
              n * 1000.0 / el, el / n, host / n, p.draw / n, p.assemble / n, p.bind / n, p.sig / n, p.texup / n,
-             p.compile / n, p.clear / n, p.copy / n, p.sync / n, p.present / n, p.swap / n, p.wait / n,
-             (el - host) / n);
+             p.pso / n, p.consts / n, p.desc / n, p.geom / n, p.compile / n, p.clear / n, p.copy / n, p.sync / n,
+             p.present / n, p.swap / n, p.wait / n, (el - host) / n);
         LOGR("perf: title thread per frame: recording %.2f ms, waiting %.2f ms (%.1f waits: read-back %.2f resource %.2f fence %.2f "
              "flush %.2f copy %.2f, next frame %.2f) | read-backs waited for: %.1f lock, %.1f NOOVERWRITE",
              g_perf_capture_ns.exchange(0) / n / 1e6, g_perf_wait_ns.exchange(0) / n / 1e6,
@@ -5233,12 +5255,13 @@ void LogPerf() {
             double other = std::max(0.0, p.gpu_total - accounted);
             LOGR("perf: gpu %.2f ms (scene_z %.2f scene_c %.2f subres %.2f present %.2f other %.2f) | "
                  "passes %.1f | color L/C/D %.1f/%.1f/%.1f depth L/C/D %.1f/%.1f/%.1f | "
-                 "barriers %.1f feedbacks %.1f copies %.1f flushes %.1f",
+                 "barriers %.1f feedbacks %.1f copies %.1f flushes %.1f | vsc_hit %.0f dc_hit %.0f desc_w %.0f",
                  p.gpu_total / gn, p.gpu_pass[0] / gn, p.gpu_pass[1] / gn, p.gpu_pass[2] / gn,
                  p.gpu_pass[3] / gn, other / gn, p.passes / n,
                  p.c_load / n, p.c_clear / n, p.c_discard / n,
                  p.d_load / n, p.d_clear / n, p.d_discard / n,
-                 p.transitions / n, p.feedbacks / n, p.copies / n, p.clear_flushes / n);
+                 p.transitions / n, p.feedbacks / n, p.copies / n, p.clear_flushes / n,
+                 p.vsc_hits / n, p.dc_hits / n, p.desc_writes / n);
         }
         g_perf = Perf{};
         perf_start = PerfClock::now();
