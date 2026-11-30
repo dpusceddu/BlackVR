@@ -201,7 +201,7 @@ bool CaptureOn() {
 }
 
 const char* kBlitHlsl = R"(
-cbuffer B : register(b1) { float4 uvrect; float4 opts; float4 extra; };
+cbuffer B : register(b1) { float4 uvrect; float4 opts; };
 Texture2D img : register(t0);
 Texture2D lut : register(t1);
 SamplerState ls : register(s0);
@@ -215,19 +215,23 @@ O vs(uint id : SV_VertexID) {
     return o;
 }
 float4 psmain(O i) : SV_Target {
-    float4 c = 0;
-    int n = max((int)opts.z, 1);
-    float2 px = fwidth(i.uv);
-    for (int y = 0; y < n; y++)
-        for (int x = 0; x < n; x++) c += img.SampleLevel(ls, i.uv + px * ((float2(x, y) + 0.5) / n - 0.5), 0);
-    c /= n * n;
+    float4 c;
+    int n = (int)opts.z;
+    if (n <= 1) {
+        c = img.SampleLevel(ls, i.uv, 0);
+    } else {
+        c = 0;
+        float2 px = fwidth(i.uv);
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++) c += img.SampleLevel(ls, i.uv + px * ((float2(x, y) + 0.5) / n - 0.5), 0);
+        c /= n * n;
+    }
     c.rgb *= opts.w;
-    if (opts.x > 0) c.rgb = float3(lut.Sample(ps, float2(c.r, 0.5)).r, lut.Sample(ps, float2(c.g, 0.5)).g, lut.Sample(ps, float2(c.b, 0.5)).b);
-    if (extra.x > 0) {
-        float3 s = saturate(c.rgb);
-        float3 lo = s / 12.92;
-        float3 hi = pow(max((s + 0.055) / 1.055, 0.0), 2.4);
-        c.rgb = lerp(hi, lo, step(s, 0.04045));
+    if (opts.x > 0) {
+        float3 u = saturate(c.rgb) * (255.0 / 256.0) + (0.5 / 256.0);
+        c.rgb = float3(lut.SampleLevel(ls, float2(u.r, 0.5), 0).r,
+                       lut.SampleLevel(ls, float2(u.g, 0.5), 0).g,
+                       lut.SampleLevel(ls, float2(u.b, 0.5), 0).b);
     }
     return float4(c.rgb, opts.y > 0 ? c.a : 1);
 }
@@ -1412,6 +1416,7 @@ private:
     };
     std::vector<CapTex> cap_tex_;
     ImageRef lut_;
+    ImageRef lut_srgb_;  // same ramp in BGRA8_SRGB so direct sRGB swapchain blits decode to linear in hardware
     uint8_t ramp_[768] = {};
     bool ramp_dirty_ = false;
     bool gamma_ = false;
@@ -1793,10 +1798,11 @@ void VulkanBackend::CreateFrames() {
 void VulkanBackend::CreateDefaults() {
     constexpr VkImageUsageFlags kSampled = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     lut_ = CreateImage(kBgra, 256, 1, kSampled);
+    lut_srgb_ = CreateImage(VK_FORMAT_B8G8R8A8_SRGB, 256, 1, kSampled);
     dummy_[0] = CreateImage(kBgra, 1, 1, kSampled);
     dummy_[1] = CreateImage(kBgra, 1, 1, kSampled, 1, 1, 2);
     dummy_[2] = CreateImage(kBgra, 1, 1, kSampled, 1, 1, 1, true);
-    for (ImageRef* i : {&lut_, &dummy_[0], &dummy_[1], &dummy_[2]}) {
+    for (ImageRef* i : {&dummy_[0], &dummy_[1], &dummy_[2]}) {
         Transition(**i, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         VkClearColorValue black{};
         VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, VK_REMAINING_MIP_LEVELS, 0,
@@ -1804,6 +1810,10 @@ void VulkanBackend::CreateDefaults() {
         vkCmdClearColorImage(cl_, (*i)->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
         Transition(**i, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
+    for (int i = 0; i < 256; i++) ramp_[i] = ramp_[256 + i] = ramp_[512 + i] = uint8_t(i);
+    UploadGammaRamp();
+    Transition(*lut_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    Transition(*lut_srgb_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
 bool VulkanBackend::InitUi() {
@@ -2833,15 +2843,15 @@ void VulkanBackend::DrawFullScreen(VkPipeline pso, Bindings& b, bool samplers_se
 void VulkanBackend::Blit(Image* src, const float uvrect[4], const BlitOptions& o) {
     VkPipeline pso = EnsureBlitPipeline(o.rtv, o.over, o.samples);
     if (!pso) return;
+    Image* lut = o.linear_out ? lut_srgb_.get() : lut_.get();
     Transition(*src, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    Transition(*lut_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    float c[12] = {uvrect[0], uvrect[1], uvrect[2], uvrect[3],
-                   o.gamma ? 1.0f : 0.0f, o.alpha ? 1.0f : 0.0f, float(o.taps), o.mul,
-                   o.linear_out ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
+    Transition(*lut, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    float c[8] = {uvrect[0], uvrect[1], uvrect[2], uvrect[3],
+                  (o.gamma || o.linear_out) ? 1.0f : 0.0f, o.alpha ? 1.0f : 0.0f, float(o.taps), o.mul};
     Bindings b;
     b.cb[0] = b.cb[1] = ConstantBuffer(c, sizeof(c));
     b.views[0] = ViewsOf(*src, o.layer).view;
-    b.views[1] = lut_->view;
+    b.views[1] = lut->view;
     DrawFullScreen(pso, b);
 }
 
@@ -5050,11 +5060,13 @@ void VulkanBackend::UploadGammaRamp() {
     }
     gamma_ = !identity;
     Transition(*lut_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    Transition(*lut_srgb_, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     VkBufferImageCopy c{};
     c.bufferOffset = a.off;
     c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     c.imageExtent = {256, 1, 1};
     vkCmdCopyBufferToImage(cl_, a.buffer, lut_->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+    vkCmdCopyBufferToImage(cl_, a.buffer, lut_srgb_->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
 }
 
 void VulkanBackend::ReleaseOldTextures() {
@@ -5205,6 +5217,7 @@ void VulkanBackend::Present(const Surface& front) {
     if (t && LatchCpuWrite(*t)) UploadTarget(*t, front);
     if (ramp_dirty_) UploadGammaRamp();
     Transition(*lut_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    Transition(*lut_srgb_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
     // each eye's finished picture, its layer of the frame, with the scope's on its eyepiece while an eye is at it
     EyeImage eyes[2] = {};
