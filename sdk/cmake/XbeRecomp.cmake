@@ -24,20 +24,20 @@ FetchContent_Declare(imgui GIT_REPOSITORY https://github.com/ocornut/imgui.git G
 FetchContent_MakeAvailable(zydis tomlplusplus)
 
 # The recompiler runs where the build runs. The Quest's build can't run its own, so it takes one built for this machine,
-# XBE_HOST_RECOMP, which XBE_TOOLS_ONLY builds alone (tools/build-quest.sh)
+# XBE_HOST_RECOMP, which XBE_TOOLS_ONLY builds alone (tools/build-quest.sh). Also build xbe_recomp for Android so a
+# distributable Quest APK can translate default.xbe on the headset.
+file(GLOB XBE_RECOMP_SOURCES CONFIGURE_DEPENDS ${XBE_SDK_DIR}/tools/recomp/*.cpp)
+add_executable(xbe_recomp ${XBE_RECOMP_SOURCES})
+set_target_properties(xbe_recomp PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/compiler)
+target_include_directories(xbe_recomp PRIVATE ${XBE_SDK_DIR}/runtime ${XBE_SDK_DIR}/tools/recomp)
+target_compile_definitions(xbe_recomp PRIVATE _CRT_SECURE_NO_WARNINGS)
+target_link_libraries(xbe_recomp PRIVATE Zydis tomlplusplus::tomlplusplus)
 if(ANDROID)
     if(NOT XBE_HOST_RECOMP)
         message(FATAL_ERROR "The Quest's build needs XBE_HOST_RECOMP, an xbe_recomp built for this machine")
     endif()
     set(XBE_RECOMP_COMMAND ${XBE_HOST_RECOMP})
 else()
-    # x86 to C++ recompiler
-    file(GLOB XBE_RECOMP_SOURCES CONFIGURE_DEPENDS ${XBE_SDK_DIR}/tools/recomp/*.cpp)
-    add_executable(xbe_recomp ${XBE_RECOMP_SOURCES})
-    set_target_properties(xbe_recomp PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/compiler)
-    target_include_directories(xbe_recomp PRIVATE ${XBE_SDK_DIR}/runtime ${XBE_SDK_DIR}/tools/recomp)
-    target_compile_definitions(xbe_recomp PRIVATE _CRT_SECURE_NO_WARNINGS)
-    target_link_libraries(xbe_recomp PRIVATE Zydis tomlplusplus::tomlplusplus)
     set(XBE_RECOMP_COMMAND xbe_recomp)
 
     # XDK signature scanner that writes a new title's config

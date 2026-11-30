@@ -49,10 +49,24 @@ struct Image {
 };
 
 // as cmake/XbeRecomp.cmake compiles the game code for a build from source
+#ifdef __ANDROID__
+constexpr const char* kClangFlags[] = {"-target",          "aarch64-linux-android34",
+                                       "-std=c++20",       "-O2",
+                                       "-march=armv8.2-a", "-fPIC",
+                                       "-fno-strict-aliasing",
+                                       "-fno-builtin-sin", "-fno-builtin-cos",
+                                       "-fno-builtin-sinf","-fno-builtin-cosf",
+                                       "-DNDEBUG",         "-DX86_GAME_CODE",
+                                       "-nostdinc",        "-nostdinc++",
+                                       "-w"};
+constexpr uint64_t kJobMemory = 768ull << 20;   // conservative on 6-8 GB headsets so clang does not OOM
+constexpr uint64_t kDiskNeeded = 600ull << 20;  // work dir is deleted right after linking on Quest
+#else
 constexpr const char* kClangFlags[] = {"-std=c++20", "-O2", "-march=x86-64-v2", "-fPIC", "-fno-strict-aliasing",
                                        "-DNDEBUG", "-DX86_GAME_CODE", "-nostdinc", "-nostdinc++", "-w"};
 constexpr uint64_t kJobMemory = 512ull << 20;  // a compiler's peak on the biggest file is about half of this
 constexpr uint64_t kDiskNeeded = 1ull << 30;    // the image's sources, objects and shared object, with room to spare
+#endif
 
 enum class Stage { Translating, Compiling, Linking, Ready };
 
@@ -77,7 +91,44 @@ int64_t NowMs() {
     return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
+#ifdef __ANDROID__
+fs::path NativeLibDir() {
+    const char* p = std::getenv("BLACK_NATIVE_LIB_DIR");
+    return p && *p ? fs::path(p) : fs::path{};
+}
+fs::path InternalDir() {
+    if (const char* p = std::getenv("BLACK_INTERNAL_DIR"); p && *p) return fs::path(p);
+    const char* p = SDL_GetAndroidInternalStoragePath();
+    return p && *p ? fs::path(p) : ExeDir();
+}
+fs::path CacheDir() {
+    if (const char* p = std::getenv("BLACK_CACHE_DIR"); p && *p) return fs::path(p);
+    return InternalDir() / "cache";
+}
+fs::path CompilerDir() { return InternalDir() / "compiler"; }
+fs::path RecompTool() { return NativeLibDir() / "libxbe_recomp.so"; }
+bool IsMulticallLlvm() {
+    std::error_code ec;
+    return fs::is_regular_file(NativeLibDir() / "libllvm_tool.so", ec);
+}
+fs::path Clang() {
+    std::error_code ec;
+    fs::path multi = NativeLibDir() / "libllvm_tool.so";
+    if (fs::is_regular_file(multi, ec)) return multi;
+    fs::path single = NativeLibDir() / "libclang_tool.so";
+    return fs::is_regular_file(single, ec) ? single : fs::path{};
+}
+fs::path Lld() {
+    std::error_code ec;
+    fs::path multi = NativeLibDir() / "libllvm_tool.so";
+    if (fs::is_regular_file(multi, ec)) return multi;
+    fs::path single = NativeLibDir() / "liblld_tool.so";
+    return fs::is_regular_file(single, ec) ? single : fs::path{};
+}
+fs::path SelfExe() { return NativeLibDir() / "libmain.so"; }
+#else
 fs::path CompilerDir() { return ExeDir() / "compiler"; }
+fs::path RecompTool() { return CompilerDir() / "xbe_recomp"; }
 
 // a program on PATH, as the shell finds it; empty when there is none
 fs::path FindTool(std::string_view name) {
@@ -100,6 +151,7 @@ fs::path SelfExe() {
     std::error_code ec;
     return fs::read_symlink("/proc/self/exe", ec);
 }
+#endif
 
 // the config in compiler/config whose [xbe] path is this xbe; an included one has no path
 fs::path ConfigFor(const std::string& xbe) {
@@ -120,9 +172,15 @@ std::vector<Image> Images() {
     return images;
 }
 
+#ifdef __ANDROID__
+fs::path WorkDir(const Image& image) { return CacheDir() / "work" / image.name; }
+fs::path CodeSo(const Image&) { return InternalDir() / "libblack_code.so"; }
+fs::path StampFile(const Image& image) { return InternalDir() / (image.name + ".built.txt"); }
+#else
 fs::path WorkDir(const Image& image) { return CompilerDir() / "work" / image.name; }
 fs::path CodeSo(const Image& image) { return ExeDir() / (image.name + ".so"); }
 fs::path StampFile(const Image& image) { return WorkDir(image) / "built.txt"; }
+#endif
 fs::path HookedHeader(const Image& image) { return CompilerDir() / (image.name + ".hooked.h"); }
 fs::path CompileLog() { return ExeDir() / "logs" / "compile.log"; }
 
@@ -143,7 +201,8 @@ struct Target {
 // a shared object serves the executable whose overrides it binds to and the xbe it was translated from
 bool StampFor(const std::vector<uint8_t>& xbe, std::string& stamp) {
     struct stat exe {};
-    if (stat("/proc/self/exe", &exe)) return false;
+    fs::path self = SelfExe();
+    if (self.empty() || stat(self.c_str(), &exe)) return false;
     uint64_t time = uint64_t(exe.st_mtim.tv_sec) * 1000000000ull + uint64_t(exe.st_mtim.tv_nsec);
     stamp = std::to_string(uint64_t(exe.st_size)) + " " + std::to_string(time) + " " + Sha1(xbe);
     return true;
@@ -248,7 +307,11 @@ size_t Slots() {
     cpu_set_t set;
     size_t by_cpu = sched_getaffinity(0, sizeof(set), &set) == 0 ? size_t(CPU_COUNT(&set)) : 1;
     size_t by_memory = size_t(AvailableMemory() / kJobMemory);
+#ifdef __ANDROID__
+    return std::clamp<size_t>(std::min(by_memory, by_cpu), 1, 3);
+#else
     return std::clamp<size_t>(std::min(by_memory, by_cpu), 1, 64);
+#endif
 }
 
 // starts and waits on the build's processes; each ends with the thread that started it, so with the game
@@ -261,10 +324,11 @@ public:
     }
 
     // -1 when it did not start; its output goes to logs/compile.log
-    pid_t Start(const std::vector<std::string>& command, const fs::path& dir) {
+    pid_t Start(const fs::path& exe, const std::vector<std::string>& command, const fs::path& dir) {
         std::vector<char*> argv;
         for (const std::string& arg : command) argv.push_back(const_cast<char*>(arg.c_str()));
         argv.push_back(nullptr);
+        std::string prog = exe.string();
         std::string where = dir.string();
         pid_t pid = fork();
         if (pid == 0) {
@@ -275,16 +339,17 @@ public:
                 dup2(log_, STDOUT_FILENO);
                 dup2(log_, STDERR_FILENO);
             }
-            if (chdir(where.c_str()) == 0) execv(argv[0], argv.data());
+            if (chdir(where.c_str()) == 0) execv(prog.c_str(), argv.data());
             _exit(127);
         }
         if (pid < 0) {
-            LOGE("game code: could not start %s (%s)", command[0].c_str(), std::strerror(errno));
+            LOGE("game code: could not start %s (%s)", prog.c_str(), std::strerror(errno));
             return -1;
         }
         running_.push_back(pid);
         return pid;
     }
+    pid_t Start(const std::vector<std::string>& command, const fs::path& dir) { return Start(command[0], command, dir); }
 
     // the process's exit code once it has ended (127 when it could not be run, 128 and up for a signal), else -1
     int Poll(pid_t pid) {
@@ -329,7 +394,7 @@ bool Translate(std::vector<Target>& targets, Processes& run) {
         fs::path work = WorkDir(*target.image);
         fs::path xbe = work / target.image->xbe;
         std::ofstream(xbe, std::ios::binary).write(reinterpret_cast<const char*>(target.xbe.data()), target.xbe.size());
-        pid_t process = run.Start({(CompilerDir() / "xbe_recomp").string(), target.image->config.string(),
+        pid_t process = run.Start({RecompTool().string(), target.image->config.string(),
                                    xbe.string(), work.string(), "--xdk", (CompilerDir() / "xdk").string()},
                                   work);
         if (process < 0) return RecordFailure("xbe_recomp could not be started.");
@@ -345,7 +410,11 @@ bool Translate(std::vector<Target>& targets, Processes& run) {
 
 std::vector<std::string> CompileCommand(const Job& job, const Image& image) {
     fs::path include = CompilerDir() / "include";
+#ifdef __ANDROID__
+    std::vector<std::string> command{IsMulticallLlvm() ? std::string("clang") : Clang().string()};
+#else
     std::vector<std::string> command{Clang().string()};
+#endif
     command.insert(command.end(), std::begin(kClangFlags), std::end(kClangFlags));
     command.insert(command.end(), {"-isystem", (include / "freestanding").string(), "-I", include.string(), "-include",
                                    HookedHeader(image).string(), "-c", job.source.filename().string(), "-o",
@@ -383,7 +452,7 @@ bool Compile(std::vector<std::pair<Job, const Image*>>& jobs, Processes& run) {
     while (next < jobs.size() || !running.empty()) {
         for (; running.size() < slots && next < jobs.size(); next++) {
             const Job& job = jobs[next].first;
-            pid_t process = run.Start(CompileCommand(job, *jobs[next].second), job.source.parent_path());
+            pid_t process = run.Start(Clang(), CompileCommand(job, *jobs[next].second), job.source.parent_path());
             if (process < 0) {
                 RecordFailure("clang could not be started.");
                 return run.Cancel();
@@ -413,10 +482,25 @@ bool Link(const Target& target, Processes& run) {
     fs::path so = CodeSo(image);
     fs::path temp = so;
     temp += ".tmp";
+#ifdef __ANDROID__
+    std::vector<std::string> command{IsMulticallLlvm() ? std::string("ld.lld") : Lld().string(),
+                                     "-shared", "-Bsymbolic-functions", "--eh-frame-hdr", "--hash-style=both",
+                                     "-S", "-soname", "libblack_code.so", "-o", temp.string(), "x86_func_mapping.o"};
+    for (uint32_t i = 0; i < PartitionCount(image); i++) command.push_back("x86_recomp." + std::to_string(i) + ".o");
+    command.push_back((NativeLibDir() / "libmain.so").string());
+    fs::path syslib = CompilerDir() / "syslib";
+    for (const char* lib : {"libm.so", "libdl.so", "libc.so"}) {
+        std::error_code ec;
+        fs::path stub = syslib / lib;
+        command.push_back(fs::is_regular_file(stub, ec) ? stub.string() : (fs::path("/system/lib64") / lib).string());
+    }
+    pid_t process = run.Start(Lld(), command, work);
+#else
     std::vector<std::string> command{Lld().string(), "-shared", "-Bsymbolic-functions",
                                      "--eh-frame-hdr", "--hash-style=both", "-o", temp.string(), "x86_func_mapping.o"};
     for (uint32_t i = 0; i < PartitionCount(image); i++) command.push_back("x86_recomp." + std::to_string(i) + ".o");
     pid_t process = run.Start(command, work);
+#endif
     if (process < 0) return RecordFailure("ld.lld could not be started.");
     std::vector<int> codes;
     if (!run.WaitAll({process}, codes)) return false;
@@ -425,6 +509,10 @@ bool Link(const Target& target, Processes& run) {
     fs::rename(temp, so, ec);
     if (ec) return RecordFailure("Saving " + so.filename().string() + " failed.");
     std::ofstream(StampFile(image)) << target.stamp << "\n";
+#ifdef __ANDROID__
+    // Reclaim temporary C++ sources and object files on Quest storage once linked.
+    fs::remove_all(work, ec);
+#endif
     return true;
 }
 
@@ -448,21 +536,31 @@ bool Build(std::vector<Target>& targets) {
 std::string Blocker(const std::vector<Target>& targets) {
     const char* missing = "The compiler folder is missing files. Extract the whole release again, then start the game.";
     std::error_code ec;
-    if (!fs::exists(CompilerDir() / "xbe_recomp", ec)) return missing;
+    if (!fs::exists(RecompTool(), ec)) return missing;
     if (Clang().empty() || Lld().empty())
+#ifdef __ANDROID__
+        return "This Quest APK does not include the on-device compiler. Copy a prebuilt libblack_code.so into "
+               "Android/data/org.blackvr.game/files/ or install the full Quest release APK.";
+#else
         return "The first start compiles the game's code for your PC with clang and lld. Install them, then start the "
                "game again:\n\n"
                "  Fedora:          sudo dnf install clang lld\n"
                "  Ubuntu, Debian:  sudo apt install clang lld\n"
                "  Arch:            sudo pacman -S clang lld";
+#endif
     for (const Target& target : targets) {
         if (target.image->config.empty() || !fs::exists(HookedHeader(*target.image), ec)) return missing;
         fs::create_directories(WorkDir(*target.image), ec);
         if (ec) return "The game's folder cannot be written to. Move it somewhere you can write to, such as your home folder.";
     }
     struct statvfs disk {};
-    if (statvfs(CompilerDir().c_str(), &disk) == 0 && uint64_t(disk.f_bavail) * disk.f_frsize < kDiskNeeded)
-        return "Preparing the game needs 1 GB of free space on the drive it is on.";
+#ifdef __ANDROID__
+    fs::path disk_path = CacheDir();
+#else
+    fs::path disk_path = CompilerDir();
+#endif
+    if (statvfs(disk_path.c_str(), &disk) == 0 && uint64_t(disk.f_bavail) * disk.f_frsize < kDiskNeeded)
+        return "Preparing the game needs free space on storage.";
     return {};
 }
 
@@ -569,17 +667,27 @@ bool BuildWithWindow(std::vector<Target>& targets) {
         ShowMessage(blocker);
         return false;
     }
+    g_progress.stage = Stage::Translating;
+    g_progress.bytes_done = 0;
+    g_progress.bytes_total = 0;
+    g_progress.files_done = 0;
+    g_progress.files_total = 0;
+    g_progress.cancel = false;
+    g_progress.done = false;
     std::string title = "Preparing " + Utf8(kGame.short_title);
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
+#ifndef __ANDROID__
     if (!SDL_CreateWindowAndRenderer(title.c_str(), 720, 200, SDL_WINDOW_HIGH_PIXEL_DENSITY, &window, &renderer))
         LOGW("Game code: no progress window (%s)", SDL_GetError());
+#endif
     bool ok = false;
     std::thread worker([&] {
         ok = Build(targets);
         if (ok) g_progress.stage = Stage::Ready;
         g_progress.done = true;
     });
+    uint32_t last_logged = ~0u;
     while (!g_progress.done) {
         SDL_Event e;
         while (SDL_PollEvent(&e))
@@ -589,6 +697,15 @@ bool BuildWithWindow(std::vector<Target>& targets) {
             SDL_GetCurrentRenderOutputSize(renderer, &w, &h);
             Paint(renderer, w, h);
         }
+#ifdef __ANDROID__
+        uint32_t done_files = g_progress.files_done.load();
+        if (g_progress.stage == Stage::Compiling && done_files != last_logged) {
+            last_logged = done_files;
+            LOGR("Game code: %s (%s)", StageText().c_str(), TimeLeftText().c_str());
+        }
+#else
+        (void)last_logged;
+#endif
         SDL_Delay(33);
     }
     worker.join();
@@ -598,24 +715,81 @@ bool BuildWithWindow(std::vector<Target>& targets) {
     return ok;
 }
 
+#ifdef __ANDROID__
+// Tier 2: load a PC-prebuilt libblack_code.so placed in external storage (copied to executable internal storage).
+bool TryLoadExternalPrebuilt() {
+    std::error_code ec;
+    fs::path ext;
+    for (fs::path candidate : {ExeDir() / "libblack_code.so", ExeDir() / "assets" / "libblack_code.so"}) {
+        if (fs::is_regular_file(candidate, ec)) {
+            ext = candidate;
+            break;
+        }
+    }
+    if (ext.empty()) return false;
+    struct stat st {};
+    if (stat(ext.c_str(), &st)) return false;
+    std::string ext_stamp = std::to_string(uint64_t(st.st_size)) + " " +
+                            std::to_string(uint64_t(st.st_mtim.tv_sec) * 1000000000ull + uint64_t(st.st_mtim.tv_nsec));
+    fs::path internal = InternalDir() / "libblack_code.so";
+    fs::path stamp_path = InternalDir() / "external_so.stamp";
+    bool need_copy = !fs::is_regular_file(internal, ec);
+    if (!need_copy) {
+        std::ifstream f(stamp_path);
+        std::string line;
+        need_copy = !(std::getline(f, line) && line == ext_stamp);
+    }
+    if (need_copy) {
+        fs::path tmp = internal;
+        tmp += ".tmp";
+        if (!fs::copy_file(ext, tmp, fs::copy_options::overwrite_existing, ec)) {
+            LOGW("Game code: could not copy prebuilt %s (%s)", ext.c_str(), ec.message().c_str());
+            return false;
+        }
+        fs::rename(tmp, internal, ec);
+        if (ec) {
+            LOGW("Game code: could not move prebuilt %s (%s)", internal.c_str(), ec.message().c_str());
+            return false;
+        }
+        std::ofstream(stamp_path) << ext_stamp << "\n";
+        LOGR("Game code: installed PC-prebuilt %s into internal storage", ext.c_str());
+    }
+    if (dispatch::Load(internal)) {
+        LOGR("Game code: loaded PC-prebuilt %s", internal.c_str());
+        return true;
+    }
+    LOGW("Game code: PC-prebuilt %s failed to load; falling back", ext.c_str());
+    return false;
+}
+#endif
+
 }  // namespace
 
 bool PrepareGameCode(const GameFiles& game) {
 #ifdef __ANDROID__
-    // the Quest's APK carries the game code beside the executable's library, built with it (CMakeLists.txt)
-    (void)game;
-    if (dispatch::Load("libblack_code.so")) return true;
-    ShowMessage("The game's code could not be loaded, see the log in the logs folder.");
-    return false;
+    // Tier 1: APK-bundled libblack_code.so (developer build or PC-patched APK).
+    {
+        std::error_code ec;
+        if (fs::is_regular_file(NativeLibDir() / "libblack_code.so", ec) && dispatch::Load("libblack_code.so")) {
+            LOGR("Game code: loaded APK-bundled libblack_code.so");
+            return true;
+        }
+    }
+    // Tier 2: PC-prebuilt libblack_code.so placed in external storage.
+    if (TryLoadExternalPrebuilt()) return true;
+    // Tier 3: cached on-Quest build or on-Quest compilation from game.iso.
+    fs::path lock_dir = CacheDir() / "work";
+#else
+    fs::path lock_dir = CompilerDir() / "work";
 #endif
     // one build at a time: a second copy of the game started meanwhile waits for it, then finds the shared object current
     std::error_code ec;
-    fs::create_directories(CompilerDir() / "work", ec);
-    int lock = open((CompilerDir() / "work" / ".lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    fs::create_directories(lock_dir, ec);
+    int lock = open((lock_dir / ".lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
     if (lock >= 0) flock(lock, LOCK_EX);
     std::vector<Image> images = Images();
     std::vector<Target> stale = StaleTargets(game, images);
-    for (const Target& target : stale) LOGR("Game code: building %s.so", target.image->name.c_str());
+    for (const Target& target : stale) LOGR("Game code: building %s", CodeSo(*target.image).filename().c_str());
     bool built = stale.empty() || BuildWithWindow(stale);
     if (lock >= 0) close(lock);
     if (!built) return false;
