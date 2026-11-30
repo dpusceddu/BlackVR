@@ -39,7 +39,7 @@ set_source_files_properties(src/common/gyro.cpp src/app/game_code.cpp
     PROPERTIES INCLUDE_DIRECTORIES "${sdl3_SOURCE_DIR}/include")
 if(NOT WIN32)
     file(GLOB GAME_SDL_SOURCES CONFIGURE_DEPENDS src/*/*_linux.cpp)
-    set_source_files_properties(${GAME_SDL_SOURCES} src/d3d/vulkan.cpp src/common/mouse_keyboard.cpp src/common/menu.cpp
+    set_source_files_properties(${GAME_SDL_SOURCES} src/d3d/vulkan.cpp src/vr/quest_screen.cpp src/common/mouse_keyboard.cpp src/common/menu.cpp
         src/common/game_info.cpp src/common/focus_pause.cpp src/common/game_files.cpp
         PROPERTIES INCLUDE_DIRECTORIES "${sdl3_SOURCE_DIR}/include")
 endif()

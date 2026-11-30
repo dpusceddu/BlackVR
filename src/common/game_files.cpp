@@ -21,6 +21,9 @@
 #include "image_symbols.h"
 #include "kernel/crypto.h"
 #include "kernel/disc.h"
+#ifdef __ANDROID__
+#include "vr/quest_screen.h"
+#endif
 
 extern const char kImageSha1[];  // the xbe recompiled into this executable, written by CMake
 #ifndef _WIN32
@@ -231,7 +234,16 @@ bool FindGame(GameFiles& game) {
     }
 
     if (other_name.empty()) {
+#ifdef __ANDROID__
+        LOGE("Game files not found in %s", (ExeDir() / "assets").c_str());
+        vr::ShowQuestMessage(
+            "Black VR - Game Files Needed",
+            "Copy your original Xbox Black .iso into:\n\n"
+            "  Android/data/org.blackvr.game/files/assets/\n\n"
+            "You can copy it over USB or with SideQuest, then launch Black VR again.");
+#else
         ShowError(kGame.missing);
+#endif
         return false;
     }
     std::wstring text = other_name.filename().wstring() +

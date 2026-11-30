@@ -33,13 +33,17 @@ bool OpenXR::Check(XrResult result, const char* operation) {
 
 bool OpenXR::Initialize() {
 #ifdef __ANDROID__
-    // the Android loader finds the runtime through the app's context, before any other call
-    PFN_xrInitializeLoaderKHR init_loader=nullptr;
-    xrGetInstanceProcAddr(XR_NULL_HANDLE,"xrInitializeLoaderKHR",reinterpret_cast<PFN_xrVoidFunction*>(&init_loader));
-    XrLoaderInitInfoAndroidKHR loader{XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR};
-    loader.applicationVM=app::AndroidVm(); loader.applicationContext=app::AndroidActivity();
-    if(!init_loader || !loader.applicationVM || !loader.applicationContext ||
-       !Check(init_loader(reinterpret_cast<const XrLoaderInitInfoBaseHeaderKHR*>(&loader)),"initialize the loader")) return false;
+    // the Android loader finds the runtime through the app's context, before any other call (once per process)
+    static bool loader_initialized = false;
+    if (!loader_initialized) {
+        PFN_xrInitializeLoaderKHR init_loader=nullptr;
+        xrGetInstanceProcAddr(XR_NULL_HANDLE,"xrInitializeLoaderKHR",reinterpret_cast<PFN_xrVoidFunction*>(&init_loader));
+        XrLoaderInitInfoAndroidKHR loader{XR_TYPE_LOADER_INIT_INFO_ANDROID_KHR};
+        loader.applicationVM=app::AndroidVm(); loader.applicationContext=app::AndroidActivity();
+        if(!init_loader || !loader.applicationVM || !loader.applicationContext ||
+           !Check(init_loader(reinterpret_cast<const XrLoaderInitInfoBaseHeaderKHR*>(&loader)),"initialize the loader")) return false;
+        loader_initialized = true;
+    }
 #endif
     XrInstanceCreateInfo info{XR_TYPE_INSTANCE_CREATE_INFO};
     std::strcpy(info.applicationInfo.applicationName,"Black VR");
@@ -606,6 +610,7 @@ OpenXR::~OpenXR() {
     for(auto space:aim_spaces_) if(space) xrDestroySpace(space);
     if(body_tracker_) destroy_body_tracker_(body_tracker_);
     if(local_) xrDestroySpace(local_); if(view_) xrDestroySpace(view_); if(stage_) xrDestroySpace(stage_);
+    if(running_ && session_) { xrEndSession(session_); running_=false; }
     if(session_) xrDestroySession(session_);
     if(actions_) xrDestroyActionSet(actions_);
     if(instance_) xrDestroyInstance(instance_);

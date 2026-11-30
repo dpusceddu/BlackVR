@@ -42,6 +42,7 @@ public:
     bool Ready() const { return session_ != XR_NULL_HANDLE; }
     bool FrameOpen() const { return frame_open_; }
     bool Immersive() const { return immersive_; }
+    bool QuitRequested() const { return quit_requested_; }
     const std::array<XrView,2>& Views() const { return views_; }
     // width over height of the left eye's swapchain image, 0 before the session has one
     float EyeAspect() const { return eyes_[0].height ? float(eyes_[0].width)/float(eyes_[0].height) : 0.f; }

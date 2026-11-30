@@ -1,0 +1,31 @@
+#pragma once
+#include <string>
+
+namespace vr {
+
+#ifdef __ANDROID__
+// Minimal OpenXR virtual-screen renderer used on Quest before the game's Vulkan backend starts:
+// shows first-launch compilation progress or missing-ISO/error instructions right inside the headset.
+class QuestScreen {
+public:
+    QuestScreen() = default;
+    ~QuestScreen();
+    QuestScreen(const QuestScreen&) = delete;
+    QuestScreen& operator=(const QuestScreen&) = delete;
+
+    bool Open();
+    void Close();
+    void Present(const std::string& title, const std::string& stage, const std::string& detail,
+                 float fraction, const std::string& footer);
+    bool QuitRequested() const;
+
+private:
+    struct Impl;
+    Impl* impl_ = nullptr;
+};
+
+// Shows a blocking message screen in VR until the user presses a button/trigger or quits.
+void ShowQuestMessage(const std::string& title, const std::string& body);
+#endif
+
+}  // namespace vr

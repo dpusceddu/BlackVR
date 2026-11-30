@@ -30,6 +30,9 @@
 #include "core/log.h"
 #include "image_symbols.h"
 #include "kernel/disc.h"
+#ifdef __ANDROID__
+#include "vr/quest_screen.h"
+#endif
 
 namespace dispatch {
 bool Load(const std::filesystem::path& so);  // cpu/dispatch.cpp
@@ -648,6 +651,7 @@ std::string CompileLogTail() {
 void ShowMessage(const std::string& text) {
     LOGE("Game code: %s", text.c_str());
 #ifdef __ANDROID__
+    vr::ShowQuestMessage(Utf8(kGame.short_title), text);
     return;
 #endif
     std::string title = Utf8(kGame.title);
@@ -677,7 +681,10 @@ bool BuildWithWindow(std::vector<Target>& targets) {
     std::string title = "Preparing " + Utf8(kGame.short_title);
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
-#ifndef __ANDROID__
+#ifdef __ANDROID__
+    vr::QuestScreen vr_screen;
+    bool vr_open = vr_screen.Open();
+#else
     if (!SDL_CreateWindowAndRenderer(title.c_str(), 720, 200, SDL_WINDOW_HIGH_PIXEL_DENSITY, &window, &renderer))
         LOGW("Game code: no progress window (%s)", SDL_GetError());
 #endif
@@ -703,12 +710,22 @@ bool BuildWithWindow(std::vector<Target>& targets) {
             last_logged = done_files;
             LOGR("Game code: %s (%s)", StageText().c_str(), TimeLeftText().c_str());
         }
+        if (vr_open) {
+            if (vr_screen.QuitRequested()) g_progress.cancel = true;
+            else vr_screen.Present(title, StageText(), TimeLeftText(), Fraction(),
+                                   "This happens once. Please wait for compilation to finish.");
+        } else {
+            SDL_Delay(33);
+        }
 #else
         (void)last_logged;
-#endif
         SDL_Delay(33);
+#endif
     }
     worker.join();
+#ifdef __ANDROID__
+    vr_screen.Close();
+#endif
     if (renderer) SDL_DestroyRenderer(renderer);
     if (window) SDL_DestroyWindow(window);
     if (!ok && !g_progress.cancel) ShowFailure();
