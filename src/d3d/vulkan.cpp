@@ -1471,6 +1471,7 @@ private:
     };
     struct StaticVb {
         uint64_t hash = 0;
+        uint64_t sample_sig = 0;
         uint64_t checked_epoch = 0;
         uint64_t last_frame = 0;
         uint32_t stable = 0;
@@ -4278,6 +4279,19 @@ void VulkanBackend::CaptureShaders(const State& s, const Assembled& a, const Dra
     CaptureShader("ps", sh.pkey, PixelHlsl(pk));
 }
 
+uint64_t VbSampleSig(const uint8_t* src, uint32_t bytes) {
+    constexpr uint32_t kVbSamples = 4;
+    constexpr uint32_t kVbSampleBytes = 512;
+    constexpr uint32_t kVbWholeMax = kVbSamples * kVbSampleBytes;  // 2048 B
+    uint64_t sig = Hash(&bytes, sizeof(bytes));
+    if (bytes <= kVbWholeMax) return Hash(src, bytes, sig);
+    for (uint32_t i = 0; i < kVbSamples; i++) {
+        const uint8_t* sample = src + uint64_t(bytes - kVbSampleBytes) * i / (kVbSamples - 1);
+        sig = Hash(sample, kVbSampleBytes, sig);
+    }
+    return sig;
+}
+
 bool VulkanBackend::UnitTexcoordsCached(const Assembled& a) {
     if (a.vertices.empty() && a.buffer_count == 1 && a.buffers[0].src && a.buffers[0].src != a.gathered[0].data()) {
         auto it = static_vbs_.find({a.buffers[0].src, a.buffers[0].bytes});
@@ -4286,15 +4300,15 @@ bool VulkanBackend::UnitTexcoordsCached(const Assembled& a) {
             uint64_t frame = presents_ + 1;
             uint64_t epoch = (sync_epoch_ << 40) ^ frame;
             if (e.checked_epoch != epoch) {
-                uint64_t h = Hash(a.buffers[0].src, a.buffers[0].bytes);
-                if (h == e.hash) {
+                uint64_t sig = VbSampleSig(a.buffers[0].src, a.buffers[0].bytes);
+                if (sig == e.sample_sig) {
                     e.checked_epoch = epoch;
                     e.last_frame = frame;
                 } else {
                     e.buffer = VK_NULL_HANDLE;
                     e.stable = 0;
                     e.cooldown = 30;
-                    e.hash = h;
+                    e.hash = Hash(a.buffers[0].src, a.buffers[0].bytes);
                     e.checked_epoch = epoch;
                     e.last_frame = frame;
                     e.unit_uv_valid = 0;
@@ -4409,8 +4423,8 @@ bool VulkanBackend::ResolveStaticVb(const uint8_t* src, uint32_t bytes, VkBuffer
                 g_perf.vb_saved += bytes;
                 return true;
             }
-            uint64_t h = Hash(src, bytes);
-            if (h == e.hash) {
+            uint64_t sig = VbSampleSig(src, bytes);
+            if (sig == e.sample_sig) {
                 e.checked_epoch = epoch;
                 e.last_frame = frame;
                 out_buf = e.buffer;
@@ -4422,7 +4436,7 @@ bool VulkanBackend::ResolveStaticVb(const uint8_t* src, uint32_t bytes, VkBuffer
             e.buffer = VK_NULL_HANDLE;
             e.stable = 0;
             e.cooldown = 30;
-            e.hash = h;
+            e.hash = Hash(src, bytes);
             e.checked_epoch = epoch;
             e.last_frame = frame;
             e.unit_uv_valid = 0;
@@ -4455,6 +4469,7 @@ bool VulkanBackend::ResolveStaticVb(const uint8_t* src, uint32_t bytes, VkBuffer
                 static_vb_used_ = off + bytes;
                 StaticVb& promoted = static_vbs_[key];
                 promoted.hash = h;
+                promoted.sample_sig = VbSampleSig(src, bytes);
                 promoted.checked_epoch = epoch;
                 promoted.last_frame = frame;
                 promoted.stable = 2;
