@@ -193,6 +193,8 @@ struct Perf {
     uint64_t vsc_hits = 0;
     uint64_t dc_hits = 0;
     uint64_t desc_writes = 0;
+    uint64_t vb_hits = 0;
+    uint64_t vb_saved = 0;
 };
 Perf g_perf;
 struct PerfScope {
@@ -1171,6 +1173,11 @@ private:
         VkBuffer index = VK_NULL_HANDLE;
         VkDeviceSize index_offset = 0;
         VkIndexType index_type = VK_INDEX_TYPE_UINT16;
+        uint32_t vb_count = 0;
+        VkBuffer vb[16]{};
+        VkDeviceSize vb_off[16]{};
+        VkDeviceSize vb_size[16]{};
+        VkDeviceSize vb_stride[16]{};
         VkDescriptorBufferInfo cb[2]{};
         VkImageView views[4]{};
         VkSampler samplers[4]{};
@@ -1181,6 +1188,8 @@ private:
     void SetBlendConstants(const float (&f)[4]);
     void SetStencilReference(uint32_t ref);
     void BindIndexBuffer(VkBuffer buffer, VkDeviceSize offset, VkIndexType type);
+    void BindVertexBuffers(uint32_t count, const VkBuffer* buffers, const VkDeviceSize* offsets,
+                           const VkDeviceSize* sizes, const VkDeviceSize* strides);
     void SetScissor(const Rect& r);
     void SetFullViewport(uint32_t w, uint32_t h);
     void SetBlitTarget(Image* rtv, uint32_t w, uint32_t h, uint32_t layer = 0);
@@ -1282,6 +1291,7 @@ private:
     void StageSamplers(const State& s, const DrawTextures& stages, bool clamp, VkSampler (&out)[4]);
     void SetViewportScissor(const State& s, uint32_t gw, uint32_t gh);
     void SetBlendFactorStencilRef(const State& s, const PsoKey& k);
+    bool ResolveStaticVb(const uint8_t* src, uint32_t bytes, VkBuffer& out_buf, VkDeviceSize& out_off);
     void DrawGeometry(const Assembled& a);
     // shaders by source hash: Compile returns the module and sets hash
     VkShaderModule Compile(const std::string& src, const char* entry, const char* profile, uint64_t& hash);
@@ -1417,6 +1427,39 @@ private:
     std::unordered_map<uint64_t, VkSampler> samplers_;
     std::unordered_map<uint64_t, Target> targets_;
     std::unordered_map<uint64_t, Tex> textures_;  // by data address, a P8 texture's with its palette's above
+    // Static guest vertex buffer cache: raw guest VBs that stay byte-identical across frames are promoted into a
+    // persistent GPU buffer, validated with exact full-buffer wyhash once per frame (or after Sync/Flush).
+    struct StaticVbKey {
+        const uint8_t* src;
+        uint32_t bytes;
+        bool operator==(const StaticVbKey&) const = default;
+    };
+    struct StaticVbKeyHash {
+        size_t operator()(const StaticVbKey& k) const {
+            return size_t(reinterpret_cast<uintptr_t>(k.src) * 0x9E3779B97F4A7C15ull ^
+                          uint64_t(k.bytes) * 0xBF58476D1CE4E5B9ull);
+        }
+    };
+    struct StaticVb {
+        uint64_t hash = 0;
+        uint64_t checked_epoch = 0;
+        uint64_t last_frame = 0;
+        uint32_t stable = 0;
+        uint32_t cooldown = 0;
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkDeviceSize off = 0;
+        uint16_t unit_uv_regs = 0;
+        uint8_t unit_uv_valid = 0;
+        uint8_t unit_uv_val = 0;
+    };
+    static constexpr uint64_t kStaticVbPoolSize = 16ull << 20;
+    static constexpr uint32_t kStaticVbMinBytes = 512;
+    static constexpr uint32_t kStaticVbMaxBytes = 2u << 20;
+    static constexpr size_t kStaticVbMaxEntries = 4096;
+    BufferRef static_vb_;
+    uint64_t static_vb_used_ = 0;
+    uint64_t sync_epoch_ = 0;
+    std::unordered_map<StaticVbKey, StaticVb, StaticVbKeyHash> static_vbs_;
     struct FramePalette {
         uint64_t frame = 0, epoch = 0;  // read in that frame, after that lock
         StagePalette palette;
@@ -1510,6 +1553,8 @@ VulkanBackend::~VulkanBackend() {
             if (f.ts_pool) vkDestroyQueryPool(dev_, f.ts_pool, nullptr);
         }
     }
+    static_vbs_.clear();
+    static_vb_.reset();
     xr_.reset();
 }
 
@@ -2333,6 +2378,23 @@ void VulkanBackend::BindIndexBuffer(VkBuffer buffer, VkDeviceSize offset, VkInde
     vkCmdBindIndexBuffer(cl_, buffer, offset, type);
 }
 
+void VulkanBackend::BindVertexBuffers(uint32_t count, const VkBuffer* buffers, const VkDeviceSize* offsets,
+                                      const VkDeviceSize* sizes, const VkDeviceSize* strides) {
+    Recorded& r = recorded_;
+    if (r.vb_count == count && std::memcmp(r.vb, buffers, count * sizeof(VkBuffer)) == 0 &&
+        std::memcmp(r.vb_off, offsets, count * sizeof(VkDeviceSize)) == 0 &&
+        std::memcmp(r.vb_size, sizes, count * sizeof(VkDeviceSize)) == 0 &&
+        std::memcmp(r.vb_stride, strides, count * sizeof(VkDeviceSize)) == 0) {
+        return;
+    }
+    r.vb_count = count;
+    std::memcpy(r.vb, buffers, count * sizeof(VkBuffer));
+    std::memcpy(r.vb_off, offsets, count * sizeof(VkDeviceSize));
+    std::memcpy(r.vb_size, sizes, count * sizeof(VkDeviceSize));
+    std::memcpy(r.vb_stride, strides, count * sizeof(VkDeviceSize));
+    vkCmdBindVertexBuffers2(cl_, 0, count, buffers, offsets, sizes, strides);
+}
+
 void VulkanBackend::SetFullViewport(uint32_t w, uint32_t h) {
     SetViewport(0, 0, float(w), float(h));
     SetScissor({0, 0, int32_t(w), int32_t(h)});
@@ -2443,7 +2505,10 @@ void VulkanBackend::Submit(bool wait) {
     }
 }
 
-void VulkanBackend::Flush() { Submit(true); }
+void VulkanBackend::Flush() {
+    sync_epoch_++;
+    Submit(true);
+}
 
 void VulkanBackend::WaitFence(uint64_t value) {
     VkSemaphoreWaitInfo wi{VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO};
@@ -4175,19 +4240,119 @@ VkPrimitiveTopology PrimitiveTopology(const Assembled& a) {
     return a.strip ? VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
 }
 
+bool VulkanBackend::ResolveStaticVb(const uint8_t* src, uint32_t bytes, VkBuffer& out_buf, VkDeviceSize& out_off) {
+    if (!src || bytes < kStaticVbMinBytes || bytes > kStaticVbMaxBytes) return false;
+    uint64_t frame = presents_ + 1;
+    uint64_t epoch = (sync_epoch_ << 40) ^ frame;
+    StaticVbKey key{src, bytes};
+    auto it = static_vbs_.find(key);
+    if (it != static_vbs_.end()) {
+        StaticVb& e = it->second;
+        if (e.buffer != VK_NULL_HANDLE) {
+            if (e.checked_epoch == epoch) {
+                out_buf = e.buffer;
+                out_off = e.off;
+                g_perf.vb_hits++;
+                g_perf.vb_saved += bytes;
+                return true;
+            }
+            uint64_t h = Hash(src, bytes);
+            if (h == e.hash) {
+                e.checked_epoch = epoch;
+                e.last_frame = frame;
+                out_buf = e.buffer;
+                out_off = e.off;
+                g_perf.vb_hits++;
+                g_perf.vb_saved += bytes;
+                return true;
+            }
+            e.buffer = VK_NULL_HANDLE;
+            e.stable = 0;
+            e.cooldown = 30;
+            e.hash = h;
+            e.checked_epoch = epoch;
+            e.last_frame = frame;
+            e.unit_uv_valid = 0;
+            return false;
+        }
+        if (e.cooldown > 0) {
+            if (e.last_frame != frame) {
+                e.cooldown--;
+                e.last_frame = frame;
+            }
+            return false;
+        }
+        if (e.checked_epoch == epoch) return false;
+        uint64_t h = Hash(src, bytes);
+        if (h == e.hash) {
+            e.stable++;
+            e.checked_epoch = epoch;
+            e.last_frame = frame;
+            if (e.stable >= 2) {
+                uint64_t off = (static_vb_used_ + 15) & ~uint64_t(15);
+                if (!static_vb_ || off + bytes > kStaticVbPoolSize || static_vbs_.size() >= kStaticVbMaxEntries) {
+                    if (static_vb_) CurrentFrame().garbage_buffers.push_back(std::move(static_vb_));
+                    static_vbs_.clear();
+                    static_vb_used_ = 0;
+                    static_vb_ = CreateBuffer(kStaticVbPoolSize, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, false);
+                    if (!static_vb_) return false;
+                    off = 0;
+                }
+                std::memcpy(static_vb_->map + off, src, bytes);
+                static_vb_used_ = off + bytes;
+                StaticVb& promoted = static_vbs_[key];
+                promoted.hash = h;
+                promoted.checked_epoch = epoch;
+                promoted.last_frame = frame;
+                promoted.stable = 2;
+                promoted.buffer = static_vb_->buffer;
+                promoted.off = off;
+                out_buf = promoted.buffer;
+                out_off = promoted.off;
+                return true;
+            }
+            return false;
+        }
+        e.hash = h;
+        e.stable = 0;
+        e.cooldown = 30;
+        e.checked_epoch = epoch;
+        e.last_frame = frame;
+        e.unit_uv_valid = 0;
+        return false;
+    }
+    if (static_vbs_.size() >= kStaticVbMaxEntries) {
+        if (static_vb_) CurrentFrame().garbage_buffers.push_back(std::move(static_vb_));
+        static_vbs_.clear();
+        static_vb_used_ = 0;
+    }
+    StaticVb& e = static_vbs_[key];
+    e.hash = Hash(src, bytes);
+    e.checked_epoch = epoch;
+    e.last_frame = frame;
+    return false;
+}
+
 void VulkanBackend::DrawGeometry(const Assembled& a) {
     auto& buffers=vr_vertex_buffers_;auto& offsets=vr_vertex_offsets_;
     auto& sizes=vr_vertex_sizes_;auto& strides=vr_vertex_strides_;
     for (uint32_t i = 0; !vr_geometry_uploaded_ && i < a.buffer_count; i++) {
         const VertexBuffer& b = a.buffers[i];
-        Alloc vb = Upload(std::max<uint32_t>(b.bytes, 4), 16);
-        if (b.bytes) std::memcpy(vb.cpu, b.src, b.bytes);
-        buffers[i] = vb.buffer;
-        offsets[i] = vb.off;
+        bool raw_guest = a.vertices.empty() && b.src != a.gathered[i].data();
+        VkBuffer buf = VK_NULL_HANDLE;
+        VkDeviceSize off = 0;
+        if (!raw_guest || !ResolveStaticVb(b.src, b.bytes, buf, off)) {
+            Alloc vb = Upload(std::max<uint32_t>(b.bytes, 4), 16);
+            if (b.bytes) std::memcpy(vb.cpu, b.src, b.bytes);
+            buf = vb.buffer;
+            off = vb.off;
+        }
+        buffers[i] = buf;
+        offsets[i] = off;
         sizes[i] = std::max<uint32_t>(b.bytes, 4);
         strides[i] = b.stride;
     }
-    if (a.buffer_count) vkCmdBindVertexBuffers2(cl_, 0, a.buffer_count, buffers.data(), offsets.data(), sizes.data(), strides.data());
+    if (a.buffer_count) BindVertexBuffers(a.buffer_count, buffers.data(), offsets.data(), sizes.data(), strides.data());
     SetTopology(PrimitiveTopology(a));
     if (a.index_count) {
         uint32_t ibytes = a.index_count * (a.index16 ? 2 : 4);
@@ -5255,13 +5420,14 @@ void LogPerf() {
             double other = std::max(0.0, p.gpu_total - accounted);
             LOGR("perf: gpu %.2f ms (scene_z %.2f scene_c %.2f subres %.2f present %.2f other %.2f) | "
                  "passes %.1f | color L/C/D %.1f/%.1f/%.1f depth L/C/D %.1f/%.1f/%.1f | "
-                 "barriers %.1f feedbacks %.1f copies %.1f flushes %.1f | vsc_hit %.0f dc_hit %.0f desc_w %.0f",
+                 "barriers %.1f feedbacks %.1f copies %.1f flushes %.1f | vsc_hit %.0f dc_hit %.0f desc_w %.0f vb_hit %.0f (%.1f MB)",
                  p.gpu_total / gn, p.gpu_pass[0] / gn, p.gpu_pass[1] / gn, p.gpu_pass[2] / gn,
                  p.gpu_pass[3] / gn, other / gn, p.passes / n,
                  p.c_load / n, p.c_clear / n, p.c_discard / n,
                  p.d_load / n, p.d_clear / n, p.d_discard / n,
                  p.transitions / n, p.feedbacks / n, p.copies / n, p.clear_flushes / n,
-                 p.vsc_hits / n, p.dc_hits / n, p.desc_writes / n);
+                 p.vsc_hits / n, p.dc_hits / n, p.desc_writes / n,
+                 p.vb_hits / n, p.vb_saved / n / 1048576.0);
         }
         g_perf = Perf{};
         perf_start = PerfClock::now();
@@ -5430,6 +5596,7 @@ VulkanBackend::CopySource VulkanBackend::PrepareCopySource(Target& t, const Shri
 
 // the CPU reads a surface the GPU drew: bring the pixels back
 void VulkanBackend::Sync(uint32_t data, uint32_t) {
+    sync_epoch_++;
     auto it = targets_.find(TargetMapKey(data, false));
     if (it == targets_.end() || !it->second.drawn) return;
     PerfScope perf_sync{g_perf.sync};
