@@ -7,6 +7,9 @@
 #else
 #include <smmintrin.h>
 #endif
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -78,21 +81,51 @@ size_t At(const State& s, const void* p) {
 }
 // bytes of the simple render states from method first to method last
 size_t SimpleBytes(uint32_t first, uint32_t last) { return size_t(last - first) + sizeof(uint32_t); }
-std::vector<Range> StateRanges() {
+struct StateLayout {
+    std::vector<Range> always;
+    std::vector<Range> simple;
+    std::vector<Range> fixed_xf;
+    Range psc;
+    Range scissors;
+    Range proj;
+    Range mat_lights;
+    size_t vsc_off;
+};
+StateLayout BuildStateLayout() {
     static const State s;
-    return {
+    StateLayout l;
+    l.always = {
+        {At(s, &s.rs), At(s, &s.textures) - At(s, &s.rs)},
+        {At(s, &s.index_buffer), At(s, &s.vs) - At(s, &s.index_buffer)},
+        {At(s, &s.viewport), sizeof(s.viewport)},
+        {At(s, &s.scissor_count), sizeof(s.scissor_count)},
+        {At(s, &s.ss_offset_x), At(s, &s.dirty_vsc) - At(s, &s.ss_offset_x)},
+    };
+    l.simple = {
         {At(s, &s.simple[kMAlphaTestEnable >> 2]), SimpleBytes(kMAlphaTestEnable, kMDepthOffset)},
         {At(s, &s.simple[kMPsConstant0 >> 2]), SimpleBytes(kMPsConstant0, kMPsAlphaOutputs - 4)},
         {At(s, &s.simple[kMPsFinalConstant0 >> 2]), SimpleBytes(kMPsFinalConstant0, kMPsFinalConstant1)},
-        {At(s, &s.rs), At(s, &s.textures) - At(s, &s.rs)},
-        {At(s, &s.index_buffer), At(s, &s.vs) - At(s, &s.index_buffer)},
-        {At(s, &s.vsc), At(s, &s.rt) - At(s, &s.vsc)},
-        {At(s, &s.scissor_count), At(s, &s.transforms) - At(s, &s.scissor_count)},
-        {At(s, &s.transforms[2]), 2 * sizeof(s.transforms[0])},
+    };
+    l.fixed_xf = {
+        {At(s, &s.transforms[2]), sizeof(s.transforms[0])},
         {At(s, &s.transforms[16]), 4 * sizeof(s.transforms[0])},
         {At(s, &s.transforms[256]), sizeof(s.transforms[0])},
-        {At(s, &s.material), sizeof(State) - At(s, &s.material)},
     };
+    l.psc = {At(s, &s.psc), sizeof(s.psc)};
+    l.scissors = {At(s, &s.scissors), sizeof(s.scissors)};
+    l.proj = {At(s, &s.transforms[3]), sizeof(s.transforms[0])};
+    l.mat_lights = {At(s, &s.material), At(s, &s.ss_offset_x) - At(s, &s.material)};
+    l.vsc_off = At(s, &s.vsc);
+    return l;
+}
+inline uint32_t FirstBit(uint64_t m) {
+#if defined(_MSC_VER)
+    unsigned long idx = 0;
+    _BitScanForward64(&idx, m);
+    return uint32_t(idx);
+#else
+    return uint32_t(__builtin_ctzll(m));
+#endif
 }
 
 // 16 bytes at a time: the bits where they differ gathered, and whether any is set (SSE4.1, or NEON on ARM)
@@ -140,7 +173,7 @@ uint64_t Ns(Clock::time_point t) {
 
 class Threaded final : public Backend {
 public:
-    explicit Threaded(std::unique_ptr<Backend> inner) : inner_(std::move(inner)), ranges_(StateRanges()) {
+    explicit Threaded(std::unique_ptr<Backend> inner) : inner_(std::move(inner)), layout_(BuildStateLayout()) {
         ring_ = mem::AllocSystem(kHeaderRing, 64);
         cur_ = NewBatch();
         std::thread([this] { Run(); }).detach();
@@ -344,16 +377,21 @@ private:
         return c.at;
     }
 
-    // a field of the render thread's State, when it differs from what was sent
-    void Delta(const void* field, const void* value, size_t n) {
-        uint8_t* sent = reinterpret_cast<uint8_t*>(&sent_) + At(sent_, field);
-        if (Same(sent, static_cast<const uint8_t*>(value), n)) return;
-        std::memcpy(sent, value, n);
-        uint32_t head[2] = {uint32_t(At(sent_, field)), uint32_t(n)};
+    void EmitDelta(const void* field, const void* value, size_t n) {
+        size_t off = At(sent_, field);
+        std::memcpy(reinterpret_cast<uint8_t*>(&sent_) + off, value, n);
+        uint32_t head[2] = {uint32_t(off), uint32_t(n)};
         size_t at = cur_->bytes.size();
         cur_->bytes.resize(at + 8 + n);
         std::memcpy(cur_->bytes.data() + at, head, 8);
         std::memcpy(cur_->bytes.data() + at + 8, value, n);
+    }
+
+    // a field of the render thread's State, when it differs from what was sent
+    void Delta(const void* field, const void* value, size_t n) {
+        const uint8_t* sent = reinterpret_cast<const uint8_t*>(&sent_) + At(sent_, field);
+        if (Same(sent, static_cast<const uint8_t*>(value), n)) return;
+        EmitDelta(field, value, n);
     }
 
     // the pieces of a range that changed, the last one shorter when the range ends inside it
@@ -362,7 +400,7 @@ private:
         size_t off = r.off;
         size_t end = r.off + r.len;
         for (; off + kPiece <= end; off += kPiece) {
-            if (!SamePiece(sent + off, now + off)) Delta(sent + off, now + off, kPiece);
+            if (!SamePiece(sent + off, now + off)) EmitDelta(sent + off, now + off, kPiece);
         }
         if (off < end) Delta(sent + off, now + off, end - off);
     }
@@ -370,18 +408,68 @@ private:
     // what changed since the last command, in 64 byte pieces
     void SendState(const State& s) {
         const uint8_t* now = reinterpret_cast<const uint8_t*>(&s);
+        const uint8_t* sent = reinterpret_cast<const uint8_t*>(&sent_);
         Cmd c{Op::State};
         size_t first = cur_->bytes.size();
-        for (const Range& r : ranges_) SendRange(now, r);
+        bool same_obj = last_state_ == &s;
+        last_state_ = &s;
+        uint32_t dirty = same_obj ? s.dirty_bits : ~0u;
+        uint64_t vsc_dirty = same_obj ? (s.dirty_vsc & ((1ull << 48) - 1)) : ((1ull << 48) - 1);
+        bool prog = (s.vs_handle & 1) && s.vs && !s.vs->program.empty();
+        for (const Range& r : layout_.always) SendRange(now, r);
+        uint32_t cleared = 0;
+        if (dirty & State::kDirtySimple) {
+            for (const Range& r : layout_.simple) SendRange(now, r);
+            cleared |= State::kDirtySimple;
+        }
+        if (vsc_dirty) {
+            static_assert(sizeof(State::vsc) == 48 * kPiece);
+            uint64_t m = vsc_dirty;
+            while (m) {
+                uint32_t chunk = FirstBit(m);
+                m &= m - 1;
+                size_t off = layout_.vsc_off + size_t(chunk) * kPiece;
+                if (!SamePiece(sent + off, now + off)) EmitDelta(sent + off, now + off, kPiece);
+            }
+            s.dirty_vsc = 0;
+        }
+        if (dirty & State::kDirtyPsc) {
+            SendRange(now, layout_.psc);
+            cleared |= State::kDirtyPsc;
+        }
+        if ((dirty & State::kDirtyScissors) && s.scissor_count) {
+            SendRange(now, layout_.scissors);
+            cleared |= State::kDirtyScissors;
+        }
+        if (dirty & State::kDirtyProj) {
+            SendRange(now, layout_.proj);
+            cleared |= State::kDirtyProj;
+        }
+        if (!prog) {
+            if (dirty & State::kDirtyFixedXf) {
+                for (const Range& r : layout_.fixed_xf) SendRange(now, r);
+                cleared |= State::kDirtyFixedXf;
+            }
+            if (dirty & State::kDirtyMatLights) {
+                SendRange(now, layout_.mat_lights);
+                cleared |= State::kDirtyMatLights;
+            }
+        }
+        if (same_obj) s.dirty_bits &= ~cleared;
+        else s.dirty_bits = ~cleared;
         std::array<uint32_t, 4> textures;
         for (size_t i = 0; i < 4; i++) textures[i] = Header(s.textures[i]);
-        Delta(&sent_.textures, &textures, sizeof(textures));
+        if (textures != sent_.textures) EmitDelta(&sent_.textures, &textures, sizeof(textures));
         std::array<uint32_t, 4> palettes;
         for (size_t i = 0; i < 4; i++) palettes[i] = Header(s.palettes[i]);
-        Delta(&sent_.palettes, &palettes, sizeof(palettes));
-        auto streams = s.streams;
-        for (auto& st : streams) st.vb = Header(st.vb);
-        Delta(&sent_.streams, &streams, sizeof(streams));
+        if (palettes != sent_.palettes) EmitDelta(&sent_.palettes, &palettes, sizeof(palettes));
+        for (size_t i = 0; i < s.streams.size(); i++) {
+            if (!s.streams[i].vb && !sent_.streams[i].vb && s.streams[i].stride == sent_.streams[i].stride) continue;
+            State::Stream st{Header(s.streams[i].vb), s.streams[i].stride};
+            if (st.vb != sent_.streams[i].vb || st.stride != sent_.streams[i].stride) {
+                EmitDelta(&sent_.streams[i], &st, sizeof(st));
+            }
+        }
         Surface rt = s.rt;
         Surface zs = s.zs;
         rt.header = Header(rt.header);
@@ -502,7 +590,8 @@ private:
     }
 
     std::unique_ptr<Backend> inner_;
-    std::vector<Range> ranges_;
+    StateLayout layout_;
+    const State* last_state_ = nullptr;
 
     // the title's thread
     struct HeaderCopy {

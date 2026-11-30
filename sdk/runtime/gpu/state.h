@@ -187,6 +187,26 @@ struct State {
     float zscale = 16777215.0f;  // depth buffer units per 1.0
     uint32_t vr_space = 0; // 0 untouched, 1 world, 2 head-relative HUD, 3 tracked solid geometry, 4 HUD on the body
     std::array<float,8> vr_game_head{}; // game camera, or a tracked object's anchor in space 3, a face's camera in 4
+
+    // Title-thread dirty tracking for render_thread::SendState (excluded from copied state ranges)
+    enum DirtyBit : uint32_t {
+        kDirtySimple = 1u << 0,
+        kDirtyPsc = 1u << 1,
+        kDirtyScissors = 1u << 2,
+        kDirtyProj = 1u << 3,
+        kDirtyFixedXf = 1u << 4,
+        kDirtyMatLights = 1u << 5,
+    };
+    mutable uint64_t dirty_vsc = (1ull << 48) - 1;  // 48 x 64-byte chunks of vsc
+    mutable uint32_t dirty_bits = ~0u;
+    void MarkVsc(uint32_t reg) const { dirty_vsc |= 1ull << (reg >> 2); }
+    void MarkVscRange(uint32_t reg, uint32_t count) const {
+        if (!count || reg >= 192) return;
+        uint32_t end = reg + count > 192 ? 191 : reg + count - 1;
+        uint32_t b0 = reg >> 2;
+        uint32_t b1 = end >> 2;
+        dirty_vsc |= (~0ull >> (63 - (b1 - b0))) << b0;
+    }
 };
 
 }  // namespace gpu
