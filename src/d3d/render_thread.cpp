@@ -444,6 +444,7 @@ private:
     }
 
     void Run() {
+        kernel::UnpinHostThread();
         kernel::NameHostThread("render");
         for (;;) {
             Batch* b;

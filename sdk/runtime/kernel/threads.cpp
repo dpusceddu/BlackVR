@@ -84,26 +84,48 @@ void MarkExited(Thread& t, uint32_t code) {
 }
 
 
-#if defined(__aarch64__)
+#if defined(__aarch64__) && defined(__linux__)
 // Guest threads share one core on ARM. The Xbox had one CPU, and the game's code may rely on x86's ordering of memory
-// between threads, which ARM's weaker ordering breaks once they run on different cores. The last core this process
-// may use, or XBE_GUEST_CORE (-1 for none).
-void PinToGuestCore() {
-    static const int core = [] {
-        if (const char* v = std::getenv("XBE_GUEST_CORE")) return std::atoi(v);
-        cpu_set_t set;
-        CPU_ZERO(&set);
-        if (sched_getaffinity(0, sizeof set, &set)) return -1;
-        int last = -1;
-        for (int i = 0; i < CPU_SETSIZE; i++)
-            if (CPU_ISSET(i, &set)) last = i;
-        LOGR("threads: guest threads on core %d", last);
-        return last;
+// between threads, which ARM's weaker ordering breaks once they run on different cores. Non-guest host threads (render,
+// audio, Vulkan/OpenXR driver threads, timers) must not inherit that single-core mask or they serialize against the
+// title thread. The last core this process may use, or XBE_GUEST_CORE (-1 for none).
+struct AffinityConfig {
+    int guest_core = -1;
+    cpu_set_t host_set{};
+    bool has_host_set = false;
+};
+
+const AffinityConfig& Affinity() {
+    static const AffinityConfig cfg = [] {
+        AffinityConfig c;
+        cpu_set_t all;
+        CPU_ZERO(&all);
+        if (sched_getaffinity(0, sizeof all, &all)) return c;
+        if (const char* v = std::getenv("XBE_GUEST_CORE")) {
+            c.guest_core = std::atoi(v);
+        } else {
+            for (int i = 0; i < CPU_SETSIZE; i++)
+                if (CPU_ISSET(i, &all)) c.guest_core = i;
+        }
+        if (c.guest_core >= 0) {
+            c.host_set = all;
+            CPU_CLR(c.guest_core, &c.host_set);
+            if (CPU_COUNT(&c.host_set) == 0) c.host_set = all;
+            c.has_host_set = true;
+            LOGR("threads: guest threads on core %d, host threads on %d other cores", c.guest_core,
+                 CPU_COUNT(&c.host_set));
+        }
+        return c;
     }();
-    if (core < 0) return;
+    return cfg;
+}
+
+void PinToGuestCore() {
+    const AffinityConfig& cfg = Affinity();
+    if (cfg.guest_core < 0) return;
     cpu_set_t one;
     CPU_ZERO(&one);
-    CPU_SET(core, &one);
+    CPU_SET(cfg.guest_core, &one);
     sched_setaffinity(0, sizeof one, &one);
 }
 #endif
@@ -126,7 +148,7 @@ void Spawn(std::function<void()> fn) {
     pthread_t th;
     pthread_create(&th, &attr, [](void* p) -> void* {
         std::unique_ptr<std::function<void()>> g(static_cast<std::function<void()>*>(p));
-#if defined(__aarch64__)
+#if defined(__aarch64__) && defined(__linux__)
         PinToGuestCore();
 #endif
         (*g)();
@@ -150,6 +172,28 @@ void NameHostThread(const char* name) {
     if (set) set(GetCurrentThread(), w);
 #else
     pthread_setname_np(pthread_self(), name);
+#endif
+}
+
+void UnpinHostThread() {
+#if defined(__aarch64__) && defined(__linux__)
+    const AffinityConfig& cfg = Affinity();
+    if (cfg.has_host_set) sched_setaffinity(0, sizeof cfg.host_set, &cfg.host_set);
+#endif
+}
+
+HostThreadScope::HostThreadScope() {
+#if defined(__aarch64__) && defined(__linux__)
+    if (t_current && Affinity().has_host_set) {
+        UnpinHostThread();
+        restore_ = true;
+    }
+#endif
+}
+
+HostThreadScope::~HostThreadScope() {
+#if defined(__aarch64__) && defined(__linux__)
+    if (restore_) PinToGuestCore();
 #endif
 }
 

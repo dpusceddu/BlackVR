@@ -167,6 +167,15 @@ Thread* Current();
 ThreadRef CurrentRef();
 void StartHostThread(const char* name, std::function<void(X86Context&)> fn);
 void NameHostThread(const char* name);  // the calling host thread, as debuggers and profilers list it
+void UnpinHostThread();                 // restore non-guest host threads off the ARM64 guest core
+struct HostThreadScope {                // temporarily unpin while spawning host/driver threads from a guest thread
+    HostThreadScope();
+    ~HostThreadScope();
+    HostThreadScope(const HostThreadScope&) = delete;
+    HostThreadScope& operator=(const HostThreadScope&) = delete;
+private:
+    bool restore_ = false;
+};
 void RunDpcs(X86Context& ctx);
 void InitKernelData();
 void LogGuestStack(X86Context& ctx, int words);

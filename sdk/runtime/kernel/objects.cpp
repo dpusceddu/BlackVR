@@ -388,6 +388,8 @@ void QueueDpc(uint32_t dpc, uint32_t arg1, uint32_t arg2) {
 }
 
 static void TimerLoop() {
+    UnpinHostThread();
+    NameHostThread("timer");
     using namespace std::chrono;
     std::unique_lock<std::mutex> lock(g_timer_lock);
     for (;;) {
