@@ -661,9 +661,13 @@ bool UnitTexcoords(const Assembled& a) {
 constexpr uint32_t kTaddressWrap = 1;
 constexpr uint32_t kTaddressClamp = 3;
 
-// UnitTexcoords only changes stages that wrap
-bool AnyStageWraps(const State& s) {
-    for (const auto& t : s.tss) {
+struct Image;
+
+// UnitTexcoords only changes bound stages that wrap
+bool AnyStageWraps(const State& s, Image* const res[4]) {
+    for (int i = 0; i < 4; i++) {
+        if (!res[i]) continue;
+        const auto& t = s.tss[size_t(i)];
         if (t[kTssAddressU] == kTaddressWrap || t[kTssAddressV] == kTaddressWrap) return true;
     }
     return false;
@@ -1160,6 +1164,9 @@ private:
         VkBuffer index = VK_NULL_HANDLE;
         VkDeviceSize index_offset = 0;
         VkIndexType index_type = VK_INDEX_TYPE_UINT16;
+        VkDescriptorBufferInfo cb[2]{};
+        VkImageView views[4]{};
+        VkSampler samplers[4]{};
     };
     Recorded recorded_;
     void BindPipeline(VkPipeline pso);
@@ -1411,6 +1418,7 @@ private:
     const StagePalette& ReadStagePalette(const State& s, int stage, const TextureDesc& d);
     std::unordered_map<uint64_t, VkPipeline> blit_psos_;
     ImageRef dummy_[3];  // what a stage without a texture reads: 2D, 3D, cube
+    VkSampler dummy_sampler_ = VK_NULL_HANDLE;
     // one frame capture: every draw in a text file, each target as the frame leaves it, the textures it read
     FILE* cap_ = nullptr;
     std::filesystem::path cap_dir_;
@@ -1824,6 +1832,10 @@ void VulkanBackend::CreateDefaults() {
     UploadGammaRamp();
     Transition(*lut_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     Transition(*lut_srgb_, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    si.addressModeU = si.addressModeV = si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    si.maxLod = VK_LOD_CLAMP_NONE;
+    dummy_sampler_ = EnsureSampler(si, nullptr);
 }
 
 bool VulkanBackend::InitUi() {
@@ -2333,6 +2345,11 @@ void VulkanBackend::PushBindings(const Bindings& b) {
     uint32_t n = 0;
     for (uint32_t i = 0; i < 2; i++) {
         if (!b.cb[i].buffer) continue;
+        if (b.cb[i].buffer == recorded_.cb[i].buffer && b.cb[i].offset == recorded_.cb[i].offset &&
+            b.cb[i].range == recorded_.cb[i].range) {
+            continue;
+        }
+        recorded_.cb[i] = b.cb[i];
         w[n] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         w[n].dstBinding = kBindingCb + i;
         w[n].descriptorCount = 1;
@@ -2341,7 +2358,10 @@ void VulkanBackend::PushBindings(const Bindings& b) {
         n++;
     }
     for (uint32_t i = 0; i < 4; i++) {
-        images[i] = {VK_NULL_HANDLE, b.views[i] ? b.views[i] : dummy_[0]->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkImageView view = b.views[i] ? b.views[i] : dummy_[0]->view;
+        if (view == recorded_.views[i]) continue;
+        recorded_.views[i] = view;
+        images[i] = {VK_NULL_HANDLE, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         w[n] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         w[n].dstBinding = kBindingTex + i;
         w[n].descriptorCount = 1;
@@ -2350,7 +2370,8 @@ void VulkanBackend::PushBindings(const Bindings& b) {
         n++;
     }
     for (uint32_t i = 0; i < 4; i++) {
-        if (!b.samplers[i]) continue;
+        if (!b.samplers[i] || b.samplers[i] == recorded_.samplers[i]) continue;
+        recorded_.samplers[i] = b.samplers[i];
         samplers[i] = {b.samplers[i], VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
         w[n] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         w[n].dstBinding = kBindingSampler + i;
@@ -2359,7 +2380,7 @@ void VulkanBackend::PushBindings(const Bindings& b) {
         w[n].pImageInfo = &samplers[i];
         n++;
     }
-    push_descriptors_(cl_, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, n, w);
+    if (n) push_descriptors_(cl_, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, n, w);
 }
 
 VkDescriptorBufferInfo VulkanBackend::ConstantBuffer(const void* data, uint64_t bytes) {
@@ -3411,6 +3432,10 @@ constexpr uint32_t kTexfAnisotropic = 3;
 void VulkanBackend::StageSamplers(const State& s, const DrawTextures& stages, bool clamp, VkSampler (&out)[4]) {
     uint32_t aniso = app::Get().aniso;
     for (int i = 0; i < 4; i++) {
+        if (!stages.res[i]) {
+            out[i] = dummy_sampler_;
+            continue;
+        }
         VkSamplerCreateInfo sd{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
         const auto& t = s.tss[size_t(i)];
         uint32_t mag = t[kTssMagFilter];
@@ -4098,7 +4123,7 @@ void VulkanBackend::SetTextureViewsAndSamplers(const State& s, const Assembled& 
         uint8_t kind = stages.info[i].kind;
         b.views[i] = dummy_[kind == kTex3D ? 1 : kind == kTexCube ? 2 : 0]->view;
     }
-    StageSamplers(s, stages, AnyStageWraps(s) && UnitTexcoords(a), b.samplers);
+    StageSamplers(s, stages, AnyStageWraps(s, stages.res) && UnitTexcoords(a), b.samplers);
 }
 
 // viewport covers the target, the guest viewport is in the shader; scissor clips to it
@@ -5080,6 +5105,7 @@ void VulkanBackend::RenderUi() {
     if (!dd || !dd->CmdListsCount) return;
     EnsureRendering();
     ImGui_ImplVulkan_RenderDrawData(dd, cl_);
+    recorded_ = {};
 }
 
 
