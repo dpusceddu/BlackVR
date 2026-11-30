@@ -376,8 +376,12 @@ bool OpenXR::BeginFrame() {
                 running_=Check(xrBeginSession(session_,&begin),"begin session");
                 if(!running_) {RequestQuit("could not begin VR session");return false;}
                 if(perf_settings_offered_) {
-                    bool cpu_ok=XR_SUCCEEDED(set_perf_level_(session_,XR_PERF_SETTINGS_DOMAIN_CPU_EXT,
-                                                             XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT));
+                    XrPerfSettingsLevelEXT cpu=XR_PERF_SETTINGS_LEVEL_BOOST_EXT;
+                    bool cpu_ok=XR_SUCCEEDED(set_perf_level_(session_,XR_PERF_SETTINGS_DOMAIN_CPU_EXT,cpu));
+                    if(!cpu_ok) {
+                        cpu=XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT;
+                        cpu_ok=XR_SUCCEEDED(set_perf_level_(session_,XR_PERF_SETTINGS_DOMAIN_CPU_EXT,cpu));
+                    }
                     XrPerfSettingsLevelEXT gpu=XR_PERF_SETTINGS_LEVEL_BOOST_EXT;
                     bool gpu_ok=XR_SUCCEEDED(set_perf_level_(session_,XR_PERF_SETTINGS_DOMAIN_GPU_EXT,gpu));
                     if(!gpu_ok) {
@@ -385,7 +389,7 @@ bool OpenXR::BeginFrame() {
                         gpu_ok=XR_SUCCEEDED(set_perf_level_(session_,XR_PERF_SETTINGS_DOMAIN_GPU_EXT,gpu));
                     }
                     LOGR("VR: performance levels requested (CPU %s, GPU %s)",
-                         cpu_ok ? "sustained high":"failed",
+                         !cpu_ok ? "failed":cpu==XR_PERF_SETTINGS_LEVEL_BOOST_EXT ? "boost":"sustained high",
                          !gpu_ok ? "failed":gpu==XR_PERF_SETTINGS_LEVEL_BOOST_EXT ? "boost":"sustained high");
                 }
             }
