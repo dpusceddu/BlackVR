@@ -135,8 +135,13 @@ javac -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$ANDROID_JAR" 
 AAPT_VER=()
 [ -n "${BLACK_VERSION_CODE:-}" ] && AAPT_VER+=(--version-code "$BLACK_VERSION_CODE")
 [ -n "${BLACK_VERSION_NAME:-}" ] && AAPT_VER+=(--version-name "$BLACK_VERSION_NAME")
+AAPT_RES=()
+if [ -d android/res ]; then
+    "$BUILD_TOOLS/aapt2" compile --dir android/res -o $STAGE/res.zip
+    AAPT_RES=($STAGE/res.zip)
+fi
 "$BUILD_TOOLS/aapt2" link --manifest android/AndroidManifest.xml -I "$ANDROID_JAR" --min-sdk-version $API \
-    --target-sdk-version $API "${AAPT_VER[@]}" -o $STAGE/unsigned.apk
+    --target-sdk-version $API "${AAPT_VER[@]}" "${AAPT_RES[@]}" -o $STAGE/unsigned.apk
 cp $STAGE/dex/classes.dex $STAGE/files/
 
 "$LLVM/llvm-strip" --strip-unneeded -o $STAGE/files/lib/arm64-v8a/libmain.so $OUT/libmain.so
