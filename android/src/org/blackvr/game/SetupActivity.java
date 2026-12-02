@@ -77,11 +77,22 @@ public class SetupActivity extends Activity {
                 } catch (Throwable t) {
                     android.util.Log.e("Black", "nativeRunSetup failed", t);
                 }
-                final boolean succeeded = ok;
+                boolean playNow = false;
+                if (ok && !cancelled) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                        }
+                    });
+                    playNow = showPrompt("Black VR", "RECOMPILATION COMPLETE",
+                            "Black VR is ready to play.", "PLAY", "EXIT");
+                }
+                final boolean launchVr = playNow;
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        if (succeeded && !cancelled) {
+                        if (launchVr && !cancelled) {
                             launchVrAndFinish();
                         } else {
                             finish();
