@@ -436,7 +436,11 @@ std::vector<std::string> CompileCommand(const Job& job, const Image& image) {
 // an object is written beside its final name and moved there once whole
 bool FinishJob(const Job& job, int code) {
     std::string name = job.source.parent_path().filename().string() + "/" + job.source.filename().string();
+#ifdef __ANDROID__
+    if (code) return RecordFailure("Recompiling " + name + " failed.");
+#else
     if (code) return RecordFailure("Compiling " + name + " failed.");
+#endif
     fs::path temp = job.object;
     temp += ".tmp";
     std::error_code ec;
@@ -580,22 +584,44 @@ std::string Blocker(const std::vector<Target>& targets) {
     fs::path disk_path = CompilerDir();
 #endif
     if (statvfs(disk_path.c_str(), &disk) == 0 && uint64_t(disk.f_bavail) * disk.f_frsize < kDiskNeeded)
+#ifdef __ANDROID__
+        return "Recompiling the game needs free space on storage.";
+#else
         return "Preparing the game needs free space on storage.";
+#endif
     return {};
 }
 
 std::string StageText() {
     switch (g_progress.stage.load()) {
         case Stage::Translating:
+#ifdef __ANDROID__
+            return "Translating game code";
+#else
             return "Translating the game's code";
+#endif
         case Stage::Compiling:
+#ifdef __ANDROID__
+            return "Recompiling game code (" +
+                   std::to_string(std::min(g_progress.files_done + 1, g_progress.files_total.load())) + " / " +
+                   std::to_string(g_progress.files_total) + ")";
+#else
             return "Compiling the game's code, file " +
                    std::to_string(std::min(g_progress.files_done + 1, g_progress.files_total.load())) + " of " +
                    std::to_string(g_progress.files_total);
+#endif
         case Stage::Linking:
+#ifdef __ANDROID__
+            return "Linking game code";
+#else
             return "Linking the game's code";
+#endif
         default:
+#ifdef __ANDROID__
+            return "Starting game";
+#else
             return "Starting the game";
+#endif
     }
 }
 
@@ -668,7 +694,7 @@ std::string CompileLogTail() {
 void ShowMessage(const std::string& text) {
     LOGE("Game code: %s", text.c_str());
 #ifdef __ANDROID__
-    vr::ShowQuestMessage(Utf8(kGame.short_title), text);
+    vr::ShowQuestMessage("Black VR", text);
     return;
 #endif
     std::string title = Utf8(kGame.title);
@@ -676,7 +702,11 @@ void ShowMessage(const std::string& text) {
 }
 
 void ShowFailure() {
+#ifdef __ANDROID__
+    std::string text = "Recompiling the game failed. " + g_failure;
+#else
     std::string text = "Preparing the game failed. " + g_failure;
+#endif
     if (std::string tail = CompileLogTail(); !tail.empty()) text += "\n\nThe last lines of the log:\n\n" + tail;
     text += "\n\nThe full details are in logs/compile.log.";
     ShowMessage(text);
@@ -695,7 +725,11 @@ bool BuildWithWindow(std::vector<Target>& targets) {
     g_progress.files_total = 0;
     g_progress.cancel = false;
     g_progress.done = false;
+#ifdef __ANDROID__
+    std::string title = "Recompiling " + Utf8(kGame.short_title);
+#else
     std::string title = "Preparing " + Utf8(kGame.short_title);
+#endif
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
 #ifdef __ANDROID__
@@ -734,17 +768,17 @@ bool BuildWithWindow(std::vector<Target>& targets) {
         uint32_t done_files = g_progress.files_done.load();
         if (g_progress.stage == Stage::Compiling && done_files != last_logged) {
             last_logged = done_files;
-            LOGR("Game code: %s (%s)", StageText().c_str(), TimeLeftText().c_str());
+            LOGR("Game code: %s", StageText().c_str());
         }
         if (setup_2d) {
             if (vr::QuestSetupCancelled()) g_progress.cancel = true;
-            else vr::QuestSetupUpdate(title, StageText(), TimeLeftText(), Fraction(),
-                                      "This happens once. Please wait for compilation to finish.");
+            else vr::QuestSetupUpdate(title, StageText(), {}, Fraction(),
+                                      "This happens once. Please wait for recompilation to finish.");
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         } else if (vr_open) {
             if (vr_screen.QuitRequested()) g_progress.cancel = true;
-            else vr_screen.Present(title, StageText(), TimeLeftText(), Fraction(),
-                                   "This happens once. Please wait for compilation to finish.");
+            else vr_screen.Present(title, StageText(), {}, Fraction(),
+                                   "This happens once. Please wait for recompilation to finish.");
         } else {
             SDL_Delay(33);
         }

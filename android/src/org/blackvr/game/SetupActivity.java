@@ -249,6 +249,7 @@ public class SetupActivity extends Activity {
 
         private final RectF primaryRect = new RectF();
         private final RectF secondaryRect = new RectF();
+        private int pressedButton = 0;  // 0 none, 1 primary, 2 secondary
         private float scale = 1f;
         private float offsetX = 0f;
         private float offsetY = 0f;
@@ -359,7 +360,7 @@ public class SetupActivity extends Activity {
             paint.setTextSize(19f);
             paint.setLetterSpacing(0.14f);
             paint.setColor(Color.rgb(88, 100, 92));
-            canvas.drawText("QUEST STANDALONE  //  FIRST-TIME SETUP", colX + 2f, 166f, paint);
+            canvas.drawText("FIRST-TIME SETUP", colX + 2f, 166f, paint);
 
             // Signature white horizontal crosshair focus bar across the active status line.
             final float barY = 236f;
@@ -457,24 +458,22 @@ public class SetupActivity extends Activity {
                 drawWrapped(canvas, detail, colX, y + 22f, maxW + 48f, 32f, paint);
 
                 if (interactive && primaryLabel != null && !primaryLabel.isEmpty()) {
-                    float btnY = 592f;
-                    float btnH = 58f;
+                    float btnY = 588f;
+                    float btnH = 60f;
                     paint.setTypeface(boldFace);
                     paint.setTextSize(23f);
-                    paint.setLetterSpacing(0.08f);
+                    paint.setLetterSpacing(0.09f);
                     String pLabel = upper(primaryLabel);
-                    float pW = Math.max(240f, paint.measureText(pLabel) + 84f);
+                    float pW = Math.max(260f, paint.measureText(pLabel) + 72f);
                     primaryRect.set(colX, btnY, colX + pW, btnY + btnH);
-                    drawButton(canvas, primaryRect, "A", pLabel, Color.rgb(122, 184, 88),
-                            Color.rgb(24, 34, 22), Color.rgb(244, 247, 243));
+                    drawButton(canvas, primaryRect, pLabel, true, pressedButton == 1);
 
                     if (secondaryLabel != null && !secondaryLabel.isEmpty()) {
                         String sLabel = upper(secondaryLabel);
-                        float sW = Math.max(160f, paint.measureText(sLabel) + 84f);
-                        float sx = primaryRect.right + 28f;
+                        float sW = Math.max(150f, paint.measureText(sLabel) + 64f);
+                        float sx = primaryRect.right + 24f;
                         secondaryRect.set(sx, btnY, sx + sW, btnY + btnH);
-                        drawButton(canvas, secondaryRect, "B", sLabel, Color.rgb(194, 96, 86),
-                                Color.rgb(36, 22, 22), Color.rgb(166, 178, 168));
+                        drawButton(canvas, secondaryRect, sLabel, false, pressedButton == 2);
                     }
                 }
             }
@@ -482,40 +481,33 @@ public class SetupActivity extends Activity {
             canvas.restore();
         }
 
-        private void drawButton(Canvas canvas, RectF r, String key, String label, int ringColor,
-                                int badgeFill, int textColor) {
+        private void drawButton(Canvas canvas, RectF r, String label, boolean primary, boolean pressed) {
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(Color.argb(225, 6, 10, 8));
+            if (primary) {
+                paint.setColor(pressed ? Color.rgb(42, 36, 22) : Color.rgb(18, 22, 19));
+            } else {
+                paint.setColor(pressed ? Color.rgb(30, 34, 31) : Color.rgb(10, 14, 12));
+            }
             canvas.drawRect(r, paint);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(2f);
-            paint.setColor(ringColor);
-            canvas.drawRect(r, paint);
-            paint.setStyle(Paint.Style.FILL);
 
-            float cx = r.left + 28f;
-            float cy = r.centerY();
-            paint.setColor(badgeFill);
-            canvas.drawCircle(cx, cy, 14f, paint);
+            // Crisp Black-style vertical end caps and subtle top/bottom border.
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(2.5f);
-            paint.setColor(ringColor);
-            canvas.drawCircle(cx, cy, 14f, paint);
+            paint.setStrokeWidth(primary ? 2f : 1.5f);
+            paint.setColor(primary ? Color.rgb(218, 194, 144) : Color.rgb(92, 106, 96));
+            canvas.drawRect(r, paint);
             paint.setStyle(Paint.Style.FILL);
+            if (primary) {
+                paint.setColor(Color.rgb(234, 211, 162));
+                canvas.drawRect(r.left, r.top, r.left + 4f, r.bottom, paint);
+            }
 
             paint.setTypeface(boldFace);
-            paint.setTextSize(18f);
-            paint.setLetterSpacing(0f);
-            paint.setColor(Color.rgb(232, 244, 224));
-            Paint.FontMetrics kfm = paint.getFontMetrics();
-            float kw = paint.measureText(key);
-            canvas.drawText(key, cx - kw * 0.5f, cy - (kfm.ascent + kfm.descent) * 0.5f, paint);
-
-            paint.setTextSize(22f);
-            paint.setLetterSpacing(0.08f);
-            paint.setColor(textColor);
+            paint.setTextSize(23f);
+            paint.setLetterSpacing(0.09f);
+            paint.setColor(primary ? Color.rgb(246, 248, 244) : Color.rgb(166, 178, 168));
             Paint.FontMetrics lfm = paint.getFontMetrics();
-            canvas.drawText(label, r.left + 54f, cy - (lfm.ascent + lfm.descent) * 0.5f, paint);
+            float lw = paint.measureText(label);
+            canvas.drawText(label, r.centerX() - lw * 0.5f, r.centerY() - (lfm.ascent + lfm.descent) * 0.5f, paint);
         }
 
         private void drawWrapped(Canvas canvas, String text, float x, float y, float maxW, float lineH, Paint p) {
@@ -551,16 +543,27 @@ public class SetupActivity extends Activity {
 
         @Override
         public boolean onTouchEvent(MotionEvent event) {
-            if (!interactive || event.getAction() != MotionEvent.ACTION_UP) return true;
+            if (!interactive) return true;
             float lx = (event.getX() - offsetX) / scale;
             float ly = (event.getY() - offsetY) / scale;
-            if (!primaryRect.isEmpty() && primaryRect.contains(lx, ly)) {
-                resolvePrompt(true);
-                return true;
-            }
-            if (!secondaryRect.isEmpty() && secondaryRect.contains(lx, ly)) {
-                resolvePrompt(false);
-                return true;
+            int hit = 0;
+            if (!primaryRect.isEmpty() && primaryRect.contains(lx, ly)) hit = 1;
+            else if (!secondaryRect.isEmpty() && secondaryRect.contains(lx, ly)) hit = 2;
+
+            int action = event.getAction();
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
+                if (pressedButton != hit) {
+                    pressedButton = hit;
+                    invalidate();
+                }
+            } else if (action == MotionEvent.ACTION_UP) {
+                pressedButton = 0;
+                invalidate();
+                if (hit == 1) resolvePrompt(true);
+                else if (hit == 2) resolvePrompt(false);
+            } else if (action == MotionEvent.ACTION_CANCEL) {
+                pressedButton = 0;
+                invalidate();
             }
             return true;
         }

@@ -723,7 +723,7 @@ void QuestScreen::Present(const std::string& title, const std::string& stage, co
         // Wide-tracked metallic-brass title header (matching Black's menu title placement).
         std::string header = ToUpper(title.empty() ? "BLACK VR" : title);
         d.bold_font.DrawText(d.mapped, kColX, 82, 54, header, kBrassTop, kBrassBot, 6, true);
-        d.regular_font.DrawText(d.mapped, kColX + 2, 146, 19, "QUEST STANDALONE  //  FIRST-TIME SETUP", kSubtle, 3);
+        d.regular_font.DrawText(d.mapped, kColX + 2, 146, 19, "FIRST-TIME SETUP", kSubtle, 3);
 
         // Signature horizontal white crosshair focus bar across the active status line.
         constexpr int kBarY = 236;

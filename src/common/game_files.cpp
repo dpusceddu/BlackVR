@@ -271,10 +271,7 @@ bool FindGame(GameFiles& game) {
 
     // No ISO in assets/ or saved URI: let the player pick one directly on the headset.
     if (other_name.empty()) {
-        std::string body =
-            "Select your original Xbox Black (.iso) disc image (USA or Europe).\n\n"
-            "You can pick it from Downloads or anywhere on your Quest, or copy it into:\n"
-            "Android/data/org.blackvr.game/files/assets/";
+        std::string body = "Select your original Xbox Black (.iso) disc image (USA or Europe).";
         while (other_name.empty()) {
             if (!vr::ShowQuestActionPrompt("Black VR", "GAME ISO REQUIRED", body, "SELECT ISO FILE", "EXIT")) {
                 LOGE("Game files not found in %s", assets.c_str());
@@ -282,9 +279,7 @@ bool FindGame(GameFiles& game) {
             }
             int picked_fd = CallActivityInt("pickIsoFd");
             if (picked_fd < 0) {
-                body = "No file was selected.\n\n"
-                       "Press A to choose your original Xbox Black (.iso) disc image, or copy it into:\n"
-                       "Android/data/org.blackvr.game/files/assets/";
+                body = "No file selected. Select your original Xbox Black (.iso) disc image to continue.";
                 continue;
             }
             std::string reason;
@@ -292,7 +287,7 @@ bool FindGame(GameFiles& game) {
             if (!other_name.empty()) break;
             CallActivityVoid("clearSavedIso");
             body = "That file could not be used (" + reason + ").\n\n"
-                   "Please select your original Xbox Black (.iso) disc image (USA or Europe).";
+                   "Select your original Xbox Black (.iso) disc image (USA or Europe).";
         }
     }
 #endif
