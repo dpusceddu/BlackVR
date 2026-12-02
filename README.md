@@ -12,8 +12,8 @@ Black VR is developed and played on Meta Quest 3 (standalone) and Linux with a Q
 ## Playing
 
 1. Download the release for your system from the [Releases](../../releases) page and unpack it.
-2. Put your game in the `assets` folder: the disc image (`.iso`), or the extracted files with `default.xbe` among them.
-3. Start the game (see below). The first start compiles the game's code for your PC, behind a progress window: under a minute on a fast PC, several on a slow one. It happens once; a different copy of the game compiles again.
+2. Start the game (see below). On first start, select your original Xbox Black disc image (`.iso`, USA or Europe) from anywhere on disk — or place the `.iso` (or extracted files with `default.xbe`) in the `assets` folder beforehand.
+3. The first start compiles the game's code for your PC, behind a setup window: under a minute on a fast PC, several on a slow one. It happens once; a different copy of the game compiles again.
 
 Saves (`hdd`), logs (`logs`) and settings (`black.toml`) are written in the game's folder.
 

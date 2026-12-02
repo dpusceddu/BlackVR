@@ -13,8 +13,14 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <fstream>
+#include <mutex>
+
+#ifndef __ANDROID__
+#include <SDL3/SDL.h>
+#endif
 
 #include "app/app.h"
 #include "core/log.h"
@@ -179,6 +185,96 @@ bool ConvertEurope(std::vector<uint8_t>& xbe) {
 int CallActivityInt(const char* method) { return vr::QuestActivityCallInt(method); }
 std::string CallActivityString(const char* method) { return vr::QuestActivityCallString(method); }
 void CallActivityVoid(const char* method) { vr::QuestActivityCallVoid(method); }
+#else
+fs::path SavedIsoFile() { return ExeDir() / "saved_iso.txt"; }
+
+std::string PathToUtf8(const fs::path& path) {
+    std::u8string u8 = path.u8string();
+    return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+}
+
+fs::path Utf8ToPath(const std::string& utf8) {
+    return fs::path(std::u8string(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size()));
+}
+
+fs::path LoadSavedIsoPath() {
+    std::ifstream f(SavedIsoFile(), std::ios::binary);
+    std::string line;
+    if (!f || !std::getline(f, line)) return {};
+    while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+    return line.empty() ? fs::path{} : Utf8ToPath(line);
+}
+
+void SaveIsoPath(const fs::path& path) {
+    std::ofstream f(SavedIsoFile(), std::ios::binary | std::ios::trunc);
+    if (f) f << PathToUtf8(path) << "\n";
+}
+
+void ClearSavedIsoPath() {
+    std::error_code ec;
+    fs::remove(SavedIsoFile(), ec);
+}
+
+enum class PickStatus { Selected, Cancelled, Error };
+
+struct PickState {
+    std::mutex lock;
+    std::atomic<bool> done{false};
+    PickStatus status = PickStatus::Cancelled;
+    std::string path;
+    std::string error;
+};
+
+void SDLCALL OnIsoDialogDone(void* userdata, const char* const* filelist, int) {
+    auto* state = static_cast<PickState*>(userdata);
+    std::lock_guard guard(state->lock);
+    if (!filelist) {
+        state->status = PickStatus::Error;
+        const char* err = SDL_GetError();
+        state->error = err ? err : "unknown error";
+    } else if (!filelist[0] || !filelist[0][0]) {
+        state->status = PickStatus::Cancelled;
+    } else {
+        state->status = PickStatus::Selected;
+        state->path = filelist[0];
+    }
+    state->done.store(true, std::memory_order_release);
+}
+
+PickStatus PickIsoFile(fs::path& out_path, std::string& error) {
+    static constexpr SDL_DialogFileFilter kFilters[] = {
+        {"Xbox Disc Image (*.iso)", "iso"},
+        {"All Files", "*"},
+    };
+    PickState state;
+    SDL_ShowOpenFileDialog(OnIsoDialogDone, &state, nullptr, kFilters, 2, nullptr, false);
+    while (!state.done.load(std::memory_order_acquire)) {
+        if (SDL_WasInit(SDL_INIT_VIDEO)) SDL_PumpEvents();
+        SDL_Delay(16);
+    }
+    std::lock_guard guard(state.lock);
+    if (state.status == PickStatus::Selected) {
+        out_path = Utf8ToPath(state.path);
+    } else if (state.status == PickStatus::Error) {
+        error = state.error;
+    }
+    return state.status;
+}
+
+bool PromptForIso(const std::string& body) {
+    static constexpr SDL_MessageBoxButtonData kButtons[] = {
+        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Select ISO File..."},
+        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Exit"},
+    };
+    SDL_MessageBoxData data{};
+    data.flags = SDL_MESSAGEBOX_INFORMATION;
+    data.title = "Black VR";
+    data.message = body.c_str();
+    data.numbuttons = 2;
+    data.buttons = kButtons;
+    int button_id = 0;
+    return SDL_ShowMessageBox(&data, &button_id) && button_id == 1;
+}
 #endif
 
 }  // namespace
@@ -286,6 +382,70 @@ bool FindGame(GameFiles& game) {
             if (try_saf_fd(picked_fd, reason)) return true;
             if (!other_name.empty()) break;
             CallActivityVoid("clearSavedIso");
+            body = "That file could not be used (" + reason + ").\n\n"
+                   "Select your original Xbox Black (.iso) disc image (USA or Europe).";
+        }
+    }
+#else
+    if (assets.empty()) assets = ExeDir() / "assets";
+    auto try_iso_path = [&](const fs::path& iso, std::string& reason) -> bool {
+        if (iso.empty() || !fs::is_regular_file(iso, ec)) {
+            reason = "file not found";
+            return false;
+        }
+        auto disc = std::make_unique<kernel::Disc>();
+        std::string error;
+        if (!disc->Open(iso, error)) {
+            reason = PathToUtf8(iso.filename()) + ": " + error;
+            LOGW("game: %s", reason.c_str());
+            return false;
+        }
+        if (!disc->Load(IMAGE_XBE, xbe)) {
+            reason = PathToUtf8(iso.filename()) + " has no " + std::string(IMAGE_XBE);
+            LOGW("game: %s", reason.c_str());
+            return false;
+        }
+        return consider(iso, std::move(xbe), std::move(disc));
+    };
+
+    // Reopen a previously picked ISO path without copying the 3 GB image into assets/.
+    if (other_name.empty()) {
+        fs::path saved = LoadSavedIsoPath();
+        if (!saved.empty()) {
+            std::string reason;
+            if (try_iso_path(saved, reason)) return true;
+            if (other_name.empty()) {
+                LOGW("game: saved ISO %s unusable (%s), clearing", PathToUtf8(saved).c_str(), reason.c_str());
+                ClearSavedIsoPath();
+            }
+        }
+    }
+
+    // No game in assets/ or saved path: let the player pick their .iso directly.
+    if (other_name.empty()) {
+        std::string body = "Select your original Xbox Black (.iso) disc image (USA or Europe).";
+        while (other_name.empty()) {
+            if (!PromptForIso(body)) {
+                LOGE("Game files not found in %s", PathToUtf8(assets).c_str());
+                return false;
+            }
+            fs::path picked;
+            std::string dialog_err;
+            PickStatus status = PickIsoFile(picked, dialog_err);
+            if (status == PickStatus::Error) {
+                LOGW("game: file dialog unavailable (%s)", dialog_err.c_str());
+                break;
+            }
+            if (status == PickStatus::Cancelled) {
+                body = "No file selected. Select your original Xbox Black (.iso) disc image to continue.";
+                continue;
+            }
+            std::string reason;
+            if (try_iso_path(picked, reason)) {
+                SaveIsoPath(picked);
+                return true;
+            }
+            if (!other_name.empty()) break;
             body = "That file could not be used (" + reason + ").\n\n"
                    "Select your original Xbox Black (.iso) disc image (USA or Europe).";
         }
