@@ -79,8 +79,8 @@ if [ "$MODE" = release ]; then
         cmake -S $LLVM_SRC/llvm -B $LLVM_BUILD -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-$API -DANDROID_STL=c++_static \
-            -DCMAKE_BUILD_TYPE=MinSizeRel \
-            -DCMAKE_C_FLAGS="-march=armv8.2-a" -DCMAKE_CXX_FLAGS="-march=armv8.2-a" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_FLAGS="-march=armv8.2-a -g0" -DCMAKE_CXX_FLAGS="-march=armv8.2-a -g0" \
             -DLLVM_TARGETS_TO_BUILD=AArch64 \
             -DLLVM_ENABLE_PROJECTS="clang;lld" \
             -DLLVM_TOOL_LLVM_DRIVER_BUILD=ON \

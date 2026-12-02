@@ -341,7 +341,9 @@ public:
         if (pid == 0) {
             // only calls that are safe between fork and exec
             prctl(PR_SET_PDEATHSIG, SIGKILL);
+#ifndef __ANDROID__
             setpriority(PRIO_PROCESS, 0, 10);
+#endif
             if (log_ >= 0) {
                 dup2(log_, STDOUT_FILENO);
                 dup2(log_, STDERR_FILENO);

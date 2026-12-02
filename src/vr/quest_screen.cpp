@@ -456,6 +456,10 @@ struct QuestScreen::Impl {
     std::vector<uint32_t> backdrop;
     FontFace bold_font;
     FontFace regular_font;
+    bool uploaded = false;
+    std::string last_title, last_stage, last_detail, last_footer, last_secondary;
+    int last_fill_w = -2;
+    int last_pct = -2;
 
     void Destroy() {
         if (dev) vkDeviceWaitIdle(dev);
@@ -481,6 +485,8 @@ bool QuestScreen::Open() {
     Close();
     auto* d = new Impl;
     d->xr = std::make_unique<OpenXR>();
+    // Keep GPU cool during 2D status/compilation screens so CPU gets the thermal budget.
+    d->xr->SetRequestedPerfLevels(XR_PERF_SETTINGS_LEVEL_BOOST_EXT, XR_PERF_SETTINGS_LEVEL_POWER_SAVINGS_EXT);
     if (!d->xr->Initialize()) {
         d->Destroy();
         delete d;
@@ -640,110 +646,129 @@ void QuestScreen::Present(const std::string& title, const std::string& stage, co
     vkWaitForFences(d.dev, 1, &d.fence, VK_TRUE, UINT64_MAX);
     vkResetFences(d.dev, 1, &d.fence);
 
-    // Copy pre-rendered Black-style nocturnal olive/aperture backdrop.
-    std::memcpy(d.mapped, d.backdrop.data(), d.backdrop.size() * sizeof(uint32_t));
-
     constexpr int kStripR = 472;
     constexpr int kColX = 532;
     constexpr int kBoxL = 516;
     constexpr int kBoxR = 1132;
     constexpr int kMaxW = kBoxR - kColX;
 
-    constexpr Color kBrassTop{234, 211, 162, 255};
-    constexpr Color kBrassBot{122, 99, 58, 255};
-    constexpr Color kWhite{244, 247, 243, 255};
-    constexpr Color kRule{232, 238, 230, 255};
-    constexpr Color kMuted{122, 136, 126, 255};
-    constexpr Color kBody{194, 204, 196, 255};
-    constexpr Color kSubtle{88, 100, 92, 255};
-
-    // Wide-tracked metallic-brass title header (matching Black's menu title placement).
-    std::string header = ToUpper(title.empty() ? "BLACK VR" : title);
-    d.bold_font.DrawText(d.mapped, kColX, 82, 54, header, kBrassTop, kBrassBot, 6, true);
-    d.regular_font.DrawText(d.mapped, kColX + 2, 146, 19, "QUEST STANDALONE  //  FIRST-TIME SETUP", kSubtle, 3);
-
-    // Signature horizontal white crosshair focus bar across the active status line.
-    constexpr int kBarY = 236;
-    constexpr int kBarH = 48;
-    constexpr int kLineY = kBarY + kBarH / 2;
-    FillRect(d.mapped, kStripR + 2, kLineY, kBoxL - (kStripR + 2), 2, kRule);
-    FillRect(d.mapped, kBoxR, kLineY, int(kWidth) - kBoxR, 2, kRule);
-    FillRect(d.mapped, kBoxL, kBarY, kBoxR - kBoxL, kBarH, {2, 4, 3, 215});
-    FillRect(d.mapped, kBoxL, kBarY, 2, kBarH, kRule);
-    FillRect(d.mapped, kBoxR - 2, kBarY, 2, kBarH, kRule);
-
-    std::string active = ToUpper(!stage.empty() ? stage : "STATUS");
-    int active_px = 27;
-    int active_track = 2;
-    while (active_px > 18 && d.bold_font.MeasureWidth(active_px, active, active_track) > kMaxW - 16) {
-        active_px -= 2;
-        if (active_px <= 23) active_track = 1;
-        if (active_px <= 20) active_track = 0;
-    }
-    int active_y = kBarY + (kBarH - active_px) / 2 - 1;
-    d.bold_font.DrawText(d.mapped, kColX, active_y, active_px, active, kWhite, active_track, true);
-
-    int y = kBarY + kBarH + 34;
-
+    int cur_pct = -1;
+    int cur_fill_w = -1;
     if (fraction >= 0.0f) {
         float clamped = std::clamp(fraction, 0.0f, 1.0f);
-        int pct = int(clamped * 100.0f + 0.5f);
+        cur_pct = int(clamped * 100.0f + 0.5f);
         int bar_w = kMaxW - 96;
-        int bar_h = 22;
+        cur_fill_w = int(float(bar_w - 4) * clamped);
+    }
+    bool dirty = !d.uploaded || title != d.last_title || stage != d.last_stage || detail != d.last_detail ||
+                 footer != d.last_footer || secondary_footer != d.last_secondary || cur_fill_w != d.last_fill_w ||
+                 cur_pct != d.last_pct;
 
-        // Recessed progress trough with crisp brass-gold fill and fine tick scale below.
-        FillRect(d.mapped, kColX, y, bar_w, bar_h, {4, 7, 6, 235});
-        FillRect(d.mapped, kColX, y, bar_w, 1, {76, 88, 80, 255});
-        FillRect(d.mapped, kColX, y + bar_h - 1, bar_w, 1, {76, 88, 80, 255});
-        FillRect(d.mapped, kColX, y, 1, bar_h, {76, 88, 80, 255});
-        FillRect(d.mapped, kColX + bar_w - 1, y, 1, bar_h, {76, 88, 80, 255});
+    if (dirty) {
+        d.last_title = title;
+        d.last_stage = stage;
+        d.last_detail = detail;
+        d.last_footer = footer;
+        d.last_secondary = secondary_footer;
+        d.last_fill_w = cur_fill_w;
+        d.last_pct = cur_pct;
 
-        int fill_w = int(float(bar_w - 4) * clamped);
-        if (fill_w > 0) {
-            FillGradV(d.mapped, kColX + 2, y + 2, fill_w, bar_h - 4, kBrassTop, {158, 130, 76, 255});
-            FillRect(d.mapped, kColX + 2 + fill_w - 2, y + 2, 2, bar_h - 4, kWhite);
-        }
+        // Copy pre-rendered Black-style nocturnal olive/aperture backdrop.
+        std::memcpy(d.mapped, d.backdrop.data(), d.backdrop.size() * sizeof(uint32_t));
 
-        // Calibration ticks under the meter.
-        for (int i = 0; i <= 20; i++) {
-            int tx = kColX + (bar_w - 1) * i / 20;
-            bool major = (i % 5) == 0;
-            FillRect(d.mapped, tx, y + bar_h + 4, 1, major ? 8 : 4, major ? kMuted : kSubtle);
-        }
+        constexpr Color kBrassTop{234, 211, 162, 255};
+        constexpr Color kBrassBot{122, 99, 58, 255};
+        constexpr Color kWhite{244, 247, 243, 255};
+        constexpr Color kRule{232, 238, 230, 255};
+        constexpr Color kMuted{122, 136, 126, 255};
+        constexpr Color kBody{194, 204, 196, 255};
+        constexpr Color kSubtle{88, 100, 92, 255};
 
-        // Right-aligned live percentage.
-        std::string pct_text = std::to_string(pct) + "%";
-        int pw = d.bold_font.MeasureWidth(26, pct_text, 2);
-        d.bold_font.DrawText(d.mapped, kBoxR - pw, y - 3, 26, pct_text, kWhite, 2, true);
+        // Wide-tracked metallic-brass title header (matching Black's menu title placement).
+        std::string header = ToUpper(title.empty() ? "BLACK VR" : title);
+        d.bold_font.DrawText(d.mapped, kColX, 82, 54, header, kBrassTop, kBrassBot, 6, true);
+        d.regular_font.DrawText(d.mapped, kColX + 2, 146, 19, "QUEST STANDALONE  //  FIRST-TIME SETUP", kSubtle, 3);
 
-        y += bar_h + 36;
-        if (!detail.empty()) {
-            d.bold_font.DrawText(d.mapped, kColX, y, 25, ToUpper(detail), kMuted, 2);
-            y += 38;
+        // Signature horizontal white crosshair focus bar across the active status line.
+        constexpr int kBarY = 236;
+        constexpr int kBarH = 48;
+        constexpr int kLineY = kBarY + kBarH / 2;
+        FillRect(d.mapped, kStripR + 2, kLineY, kBoxL - (kStripR + 2), 2, kRule);
+        FillRect(d.mapped, kBoxR, kLineY, int(kWidth) - kBoxR, 2, kRule);
+        FillRect(d.mapped, kBoxL, kBarY, kBoxR - kBoxL, kBarH, {2, 4, 3, 215});
+        FillRect(d.mapped, kBoxL, kBarY, 2, kBarH, kRule);
+        FillRect(d.mapped, kBoxR - 2, kBarY, 2, kBarH, kRule);
+
+        std::string active = ToUpper(!stage.empty() ? stage : "STATUS");
+        int active_px = 27;
+        int active_track = 2;
+        while (active_px > 18 && d.bold_font.MeasureWidth(active_px, active, active_track) > kMaxW - 16) {
+            active_px -= 2;
+            if (active_px <= 23) active_track = 1;
+            if (active_px <= 20) active_track = 0;
         }
-        if (!footer.empty()) {
-            d.regular_font.DrawWrapped(d.mapped, kColX, 588, kMaxW, 672, 21, 28, ToUpper(footer), kSubtle, 1);
-        }
-    } else {
-        // Message / instruction layout (e.g. missing ISO or build error).
-        if (!detail.empty()) {
-            d.regular_font.DrawWrapped(d.mapped, kColX, y, kMaxW + 48, 576, 23, 31, detail, kBody, 0);
-        }
-        if (!footer.empty()) {
-            // Circular green-ringed (A) prompt badge aligned to the same menu column, like Black's "A CONFIRM".
-            int badge_cy = 626;
-            FillCircleAA(d.mapped, float(kColX + 14), float(badge_cy), 14.0f, {24, 34, 22, 255}, {122, 184, 88, 255},
-                         2.5f);
-            int aw = d.bold_font.MeasureWidth(19, "A", 0);
-            d.bold_font.DrawText(d.mapped, kColX + 14 - aw / 2, badge_cy - 10, 19, "A", {188, 232, 148, 255}, 0);
-            int next_x = d.bold_font.DrawText(d.mapped, kColX + 40, badge_cy - 13, 24, ToUpper(footer), kWhite, 2, true);
-            if (!secondary_footer.empty()) {
-                int bx = next_x + 48;
-                FillCircleAA(d.mapped, float(bx + 14), float(badge_cy), 14.0f, {36, 22, 22, 255},
-                             {194, 96, 86, 255}, 2.5f);
-                int bw = d.bold_font.MeasureWidth(19, "B", 0);
-                d.bold_font.DrawText(d.mapped, bx + 14 - bw / 2, badge_cy - 10, 19, "B", {238, 152, 142, 255}, 0);
-                d.bold_font.DrawText(d.mapped, bx + 40, badge_cy - 13, 24, ToUpper(secondary_footer), kMuted, 2, true);
+        int active_y = kBarY + (kBarH - active_px) / 2 - 1;
+        d.bold_font.DrawText(d.mapped, kColX, active_y, active_px, active, kWhite, active_track, true);
+
+        int y = kBarY + kBarH + 34;
+
+        if (fraction >= 0.0f) {
+            int bar_w = kMaxW - 96;
+            int bar_h = 22;
+
+            // Recessed progress trough with crisp brass-gold fill and fine tick scale below.
+            FillRect(d.mapped, kColX, y, bar_w, bar_h, {4, 7, 6, 235});
+            FillRect(d.mapped, kColX, y, bar_w, 1, {76, 88, 80, 255});
+            FillRect(d.mapped, kColX, y + bar_h - 1, bar_w, 1, {76, 88, 80, 255});
+            FillRect(d.mapped, kColX, y, 1, bar_h, {76, 88, 80, 255});
+            FillRect(d.mapped, kColX + bar_w - 1, y, 1, bar_h, {76, 88, 80, 255});
+
+            if (cur_fill_w > 0) {
+                FillGradV(d.mapped, kColX + 2, y + 2, cur_fill_w, bar_h - 4, kBrassTop, {158, 130, 76, 255});
+                FillRect(d.mapped, kColX + 2 + cur_fill_w - 2, y + 2, 2, bar_h - 4, kWhite);
+            }
+
+            // Calibration ticks under the meter.
+            for (int i = 0; i <= 20; i++) {
+                int tx = kColX + (bar_w - 1) * i / 20;
+                bool major = (i % 5) == 0;
+                FillRect(d.mapped, tx, y + bar_h + 4, 1, major ? 8 : 4, major ? kMuted : kSubtle);
+            }
+
+            // Right-aligned live percentage.
+            std::string pct_text = std::to_string(cur_pct) + "%";
+            int pw = d.bold_font.MeasureWidth(26, pct_text, 2);
+            d.bold_font.DrawText(d.mapped, kBoxR - pw, y - 3, 26, pct_text, kWhite, 2, true);
+
+            y += bar_h + 36;
+            if (!detail.empty()) {
+                d.bold_font.DrawText(d.mapped, kColX, y, 25, ToUpper(detail), kMuted, 2);
+                y += 38;
+            }
+            if (!footer.empty()) {
+                d.regular_font.DrawWrapped(d.mapped, kColX, 588, kMaxW, 672, 21, 28, ToUpper(footer), kSubtle, 1);
+            }
+        } else {
+            // Message / instruction layout (e.g. missing ISO or build error).
+            if (!detail.empty()) {
+                d.regular_font.DrawWrapped(d.mapped, kColX, y, kMaxW + 48, 576, 23, 31, detail, kBody, 0);
+            }
+            if (!footer.empty()) {
+                // Circular green-ringed (A) prompt badge aligned to the same menu column, like Black's "A CONFIRM".
+                int badge_cy = 626;
+                FillCircleAA(d.mapped, float(kColX + 14), float(badge_cy), 14.0f, {24, 34, 22, 255}, {122, 184, 88, 255},
+                             2.5f);
+                int aw = d.bold_font.MeasureWidth(19, "A", 0);
+                d.bold_font.DrawText(d.mapped, kColX + 14 - aw / 2, badge_cy - 10, 19, "A", {188, 232, 148, 255}, 0);
+                int next_x = d.bold_font.DrawText(d.mapped, kColX + 40, badge_cy - 13, 24, ToUpper(footer), kWhite, 2, true);
+                if (!secondary_footer.empty()) {
+                    int bx = next_x + 48;
+                    FillCircleAA(d.mapped, float(bx + 14), float(badge_cy), 14.0f, {36, 22, 22, 255},
+                                 {194, 96, 86, 255}, 2.5f);
+                    int bw = d.bold_font.MeasureWidth(19, "B", 0);
+                    d.bold_font.DrawText(d.mapped, bx + 14 - bw / 2, badge_cy - 10, 19, "B", {238, 152, 142, 255}, 0);
+                    d.bold_font.DrawText(d.mapped, bx + 40, badge_cy - 13, 24, ToUpper(secondary_footer), kMuted, 2, true);
+                }
             }
         }
     }
@@ -753,28 +778,32 @@ void QuestScreen::Present(const std::string& title, const std::string& stage, co
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkBeginCommandBuffer(d.cmd, &bi);
 
-    VkImageMemoryBarrier to_dst{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
-    to_dst.srcQueueFamilyIndex = to_dst.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    to_dst.image = d.img;
-    to_dst.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    to_dst.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    to_dst.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    to_dst.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    vkCmdPipelineBarrier(d.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
-                         nullptr, 1, &to_dst);
+    if (dirty) {
+        VkImageMemoryBarrier to_dst{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        to_dst.srcQueueFamilyIndex = to_dst.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        to_dst.image = d.img;
+        to_dst.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        to_dst.oldLayout = d.uploaded ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED;
+        to_dst.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        to_dst.srcAccessMask = d.uploaded ? VK_ACCESS_TRANSFER_READ_BIT : 0;
+        to_dst.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        vkCmdPipelineBarrier(d.cmd, d.uploaded ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                             VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &to_dst);
 
-    VkBufferImageCopy copy{};
-    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    copy.imageExtent = {kWidth, kHeight, 1};
-    vkCmdCopyBufferToImage(d.cmd, d.staging_buf, d.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+        VkBufferImageCopy copy{};
+        copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        copy.imageExtent = {kWidth, kHeight, 1};
+        vkCmdCopyBufferToImage(d.cmd, d.staging_buf, d.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
 
-    VkImageMemoryBarrier to_src = to_dst;
-    to_src.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    to_src.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    to_src.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    to_src.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-    vkCmdPipelineBarrier(d.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
-                         nullptr, 1, &to_src);
+        VkImageMemoryBarrier to_src = to_dst;
+        to_src.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        to_src.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        to_src.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        to_src.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        vkCmdPipelineBarrier(d.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
+                             nullptr, 1, &to_src);
+        d.uploaded = true;
+    }
 
     d.xr->CopyScreen(d.cmd, d.img, VK_FORMAT_R8G8B8A8_UNORM, kWidth, kHeight);
     vkEndCommandBuffer(d.cmd);

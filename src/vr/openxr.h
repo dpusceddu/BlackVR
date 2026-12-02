@@ -47,6 +47,10 @@ public:
     // width over height of the left eye's swapchain image, 0 before the session has one
     float EyeAspect() const { return eyes_[0].height ? float(eyes_[0].width)/float(eyes_[0].height) : 0.f; }
     XrTime DisplayTime() const { return frame_.predictedDisplayTime; }
+    void SetRequestedPerfLevels(XrPerfSettingsLevelEXT cpu, XrPerfSettingsLevelEXT gpu) {
+        req_cpu_perf_ = cpu;
+        req_gpu_perf_ = gpu;
+    }
 private:
     void RequestQuit(const char* reason);
     bool Check(XrResult, const char* operation);
@@ -137,5 +141,7 @@ private:
     // Performance hints, when the runtime offers XR_EXT_performance_settings.
     bool perf_settings_offered_=false;
     PFN_xrPerfSettingsSetPerformanceLevelEXT set_perf_level_=nullptr;
+    XrPerfSettingsLevelEXT req_cpu_perf_=XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT;
+    XrPerfSettingsLevelEXT req_gpu_perf_=XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT;
 };
 } // namespace vr
