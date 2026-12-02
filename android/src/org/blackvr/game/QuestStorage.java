@@ -18,6 +18,7 @@ import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 
 // Shared file/env/ISO helpers used by both BlackActivity (immersive VR) and SetupActivity (2D :setup panel).
 final class QuestStorage {
@@ -191,19 +192,31 @@ final class QuestStorage {
                             new File(new File(ext, "assets"), "libblack_code.so").isFile())) {
             return true;
         }
-        // Tier 3: cached on-Quest build matching current libmain.so size & mtime.
+        // Tier 3: cached on-Quest build matching current compiler/ABI fingerprint (falls back to libmain.so size+mtime).
         File internalSo = new File(ctx.getFilesDir(), "libblack_code.so");
         File stampFile = new File(ctx.getFilesDir(), "Black.built.txt");
-        File libMain = new File(nativeDir, "libmain.so");
-        if (!internalSo.isFile() || !stampFile.isFile() || !libMain.isFile()) return false;
-        try {
-            StructStat st = Os.stat(libMain.getAbsolutePath());
-            long mtimeNs = st.st_mtim.tv_sec * 1000000000L + st.st_mtim.tv_nsec;
-            String expectedPrefix = st.st_size + " " + mtimeNs + " ";
-            try (BufferedReader br = new BufferedReader(new FileReader(stampFile))) {
-                String line = br.readLine();
-                return line != null && line.startsWith(expectedPrefix);
+        if (!internalSo.isFile() || !stampFile.isFile()) return false;
+        String expectedPrefix = null;
+        try (InputStream in = ctx.getAssets().open("compiler/abi.txt");
+             BufferedReader br = new BufferedReader(new InputStreamReader(in))) {
+            String abi = br.readLine();
+            if (abi != null && !abi.isEmpty()) expectedPrefix = abi.trim() + " ";
+        } catch (IOException ignored) {
+        }
+        if (expectedPrefix == null) {
+            File libMain = new File(nativeDir, "libmain.so");
+            if (!libMain.isFile()) return false;
+            try {
+                StructStat st = Os.stat(libMain.getAbsolutePath());
+                long mtimeNs = st.st_mtim.tv_sec * 1000000000L + st.st_mtim.tv_nsec;
+                expectedPrefix = st.st_size + " " + mtimeNs + " ";
+            } catch (Exception e) {
+                return false;
             }
+        }
+        try (BufferedReader br = new BufferedReader(new FileReader(stampFile))) {
+            String line = br.readLine();
+            return line != null && line.startsWith(expectedPrefix);
         } catch (Exception e) {
             return false;
         }

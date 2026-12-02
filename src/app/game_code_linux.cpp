@@ -203,6 +203,18 @@ struct Target {
 
 // a shared object serves the executable whose overrides it binds to and the xbe it was translated from
 bool StampFor(const std::vector<uint8_t>& xbe, std::string& stamp) {
+#ifdef __ANDROID__
+    if (std::ifstream f(CompilerDir() / "abi.txt"); f) {
+        std::string abi;
+        if (std::getline(f, abi) && !abi.empty()) {
+            while (!abi.empty() && (abi.back() == '\r' || abi.back() == '\n' || abi.back() == ' ')) abi.pop_back();
+            if (!abi.empty()) {
+                stamp = abi + " " + Sha1(xbe);
+                return true;
+            }
+        }
+    }
+#endif
     struct stat exe {};
     fs::path self = SelfExe();
     if (self.empty() || stat(self.c_str(), &exe)) return false;
@@ -877,6 +889,22 @@ bool PrepareGameCode(const GameFiles& game) {
     if (!built) return false;
     for (const Image& image : images)
         if (image.xbe == IMAGE_XBE && dispatch::Load(CodeSo(image))) return true;
+#ifdef __ANDROID__
+    // Safety belt: if a cached libblack_code.so failed to dlopen after an APK update, invalidate and recompile once.
+    if (stale.empty()) {
+        LOGW("Game code: cached libblack_code.so failed to load; recompiling");
+        for (const Image& image : images) {
+            fs::remove(StampFile(image), ec);
+            fs::remove(CodeSo(image), ec);
+        }
+        stale = StaleTargets(game, images);
+        if (!stale.empty() && BuildWithWindow(stale)) {
+            for (const Image& image : images)
+                if (image.xbe == IMAGE_XBE && dispatch::Load(CodeSo(image))) return true;
+        }
+        return false;
+    }
+#endif
     ShowMessage("The game's code could not be loaded, see the log in the logs folder.");
     return false;
 }

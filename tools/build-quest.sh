@@ -155,6 +155,17 @@ if [ "$MODE" = release ]; then
     cp -R $OUT/compiler/config $OUT/compiler/include $OUT/compiler/xdk \
         $OUT/compiler/Black.hooked.h $OUT/compiler/LLVM-LICENSE.txt $STAGE/files/assets/compiler/
     cp "$SYSLIB"/libc.so "$SYSLIB"/libm.so "$SYSLIB"/libdl.so $STAGE/files/assets/compiler/syslib/
+    python3 -c '
+import hashlib, pathlib, sys
+h = hashlib.sha256()
+root = pathlib.Path(sys.argv[1])
+paths = [root / "lib/arm64-v8a/libxbe_recomp.so", root / "assets/compiler/Black.hooked.h"]
+for sub in ("assets/compiler/config", "assets/compiler/include", "assets/compiler/xdk"):
+    paths.extend(sorted(p for p in (root / sub).rglob("*") if p.is_file()))
+for p in paths:
+    h.update(str(p.relative_to(root)).encode() + b"\0" + p.read_bytes() + b"\0")
+(root / "assets/compiler/abi.txt").write_text(h.hexdigest() + "\n")
+' "$STAGE/files"
     (cd $STAGE/files && zip -qr ../unsigned.apk classes.dex lib assets)
 else
     "$LLVM/llvm-strip" --strip-unneeded -o $STAGE/files/lib/arm64-v8a/libblack_code.so $OUT/libblack_code.so
