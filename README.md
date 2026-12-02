@@ -1,13 +1,13 @@
 # Black VR
 
-Black, the 2006 Xbox shooter, in PC VR. You aim with the gun in your hand, hold long guns with both hands, and reload by hand: magazines from your hip, pumps, bolts, the revolver's cylinder and the grenade launcher's barrel. It runs natively on Linux and Windows through OpenXR and Vulkan.
+Black, the 2006 Xbox shooter, in VR. You aim with the gun in your hand, hold long guns with both hands, and reload by hand: magazines from your hip, pumps, bolts, the revolver's cylinder and the grenade launcher's barrel. It runs natively on Meta Quest, Linux and Windows through OpenXR and Vulkan.
 
 It is built on [TGP482's native PC port](https://github.com/TGP482/BLACK-XBERecomp), made with the [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp) static recompiler, and [datfooldive's Linux port](https://github.com/datfooldive/BLACK-XBERecomp-Linux) of it.
 
 > [!NOTE]
 > No game files are included. You need your own copy of Black for the Xbox, USA or Europe release.
 
-Black VR is developed on Linux with a Quest 3 streamed through [WiVRn](https://github.com/WiVRn/WiVRn). The Windows build uses the same renderer and VR code, but nobody has played it in a headset yet.
+Black VR is developed and played on Meta Quest 3 (standalone) and Linux with a Quest 3 streamed through [WiVRn](https://github.com/WiVRn/WiVRn). Quest 2, Quest 3S, Quest Pro and Windows use the same renderer and VR code, but haven't been tried in a headset yet.
 
 ## Playing
 
@@ -16,6 +16,17 @@ Black VR is developed on Linux with a Quest 3 streamed through [WiVRn](https://g
 3. Start the game (see below). The first start compiles the game's code for your PC, behind a progress window: under a minute on a fast PC, several on a slow one. It happens once; a different copy of the game compiles again.
 
 Saves (`hdd`), logs (`logs`) and settings (`black.toml`) are written in the game's folder.
+
+### Meta Quest
+
+No game files or recompiled game code are included in the Quest APK.
+
+1. Enable Developer Mode on your Quest and install `black-vr-release.apk` from [Releases](../../releases) (via SideQuest, Meta Quest Developer Hub, `adb install`, or an on-headset file manager).
+2. Copy your original Xbox Black disc image (`.iso`, USA or Europe) anywhere onto the headset — for example into `Download/` over USB.
+3. Open **Black VR** from **Unknown Sources**. On first launch, a 2D setup panel opens in Passthrough: click **SELECT ISO FILE** and choose your `.iso`.
+4. Wait once for on-headset recompilation to finish (about 2–3 minutes on Quest 3), then click **PLAY**. Every launch after that goes straight into immersive VR.
+
+Saves (`hdd`), logs (`logs`) and settings (`black.toml`) live in `Android/data/org.blackvr.game/files/` on the headset and are preserved across in-place APK updates. You can also place an ISO or extracted files directly in `Android/data/org.blackvr.game/files/assets/` instead of using the file picker.
 
 ### Linux
 
@@ -168,6 +179,7 @@ Known limitations:
 
 ## Requirements
 
+- **Meta Quest**: Quest 3 (tested standalone; Quest 2 / 3S / Pro targeted on Horizon OS / Android 14+, not yet tried in a headset), ~4 GB free storage for the ISO and saves.
 - **Linux**: a 64-bit distribution with glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40, Arch or newer), with clang and lld installed. **Windows**: Windows 10 64-bit.
 - A CPU with SSE4.2 and POPCNT (Intel Core 1st generation, AMD FX or newer).
 - A GPU with a Vulkan 1.3 driver supporting `VK_KHR_push_descriptor` (Mesa 23, NVIDIA 535 or newer).
@@ -185,6 +197,11 @@ python3 tools/prepare_assets.py 'Black (USA).iso' --compact
 **Linux.** Install Clang, LLD, CMake, Ninja, Git, pkg-config, the Vulkan loader and headers, shaderc and the OpenXR loader, plus SDL3's build dependencies. `./build.sh` lists the packages for Arch, Debian/Ubuntu and Fedora when something is missing. Run `./build.sh`, then `./run-vr.sh`. The first build recompiles the whole game, 15 to 60 minutes on a slower PC.
 
 **Windows.** Install [Visual Studio 2022](https://visualstudio.microsoft.com/downloads/) with Desktop development with C++, C++ Clang tools and C++ CMake tools, and the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows). Run `build.bat`, then `out\build\release\BLACK.exe`.
+
+**Meta Quest.** Install the Android SDK (platform, build-tools and NDK), JDK, CMake, Ninja, Git and Python 3.
+- `./tools/build-quest.sh [install]` builds a fast dev APK (`out/build/quest/black-vr.apk`) carrying `libblack_code.so` (not redistributable).
+- `./tools/build-quest.sh release [install]` cross-compiles an AArch64-only `clang` + `ld.lld` multicall binary and packages a redistributable APK (`out/build/quest/black-vr-release.apk`) with no game code. Set `BLACK_KEYSTORE`, `BLACK_KEY_ALIAS`, `BLACK_STORE_PASS` / `BLACK_KEY_PASS`, and optionally `BLACK_VERSION_CODE` / `BLACK_VERSION_NAME` to sign a public release.
+- `./tools/build-quest.sh push-code` builds `libblack_code.so` on your computer and pushes it to `Android/data/org.blackvr.game/files/` on a connected Quest.
 
 **Releases** are built on Linux. `tools/build-linux.sh` builds in a podman container, so the archive runs on older distributions too. `tools/build-windows.sh --accept-microsoft-license` cross-compiles the Windows zip; the flag accepts Microsoft's licence for the C++ runtime and Windows SDK it fetches through [xwin](https://github.com/Jake-Shadle/xwin). Neither archive contains game code: players' first start compiles it from their own copy.
 
