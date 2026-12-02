@@ -79,6 +79,7 @@ public class BlackActivity extends SDLActivity {
         setEnv("BLACK_NATIVE_LIB_DIR", getApplicationInfo().nativeLibraryDir);
         setEnv("BLACK_INTERNAL_DIR", getFilesDir().getAbsolutePath());
         setEnv("BLACK_CACHE_DIR", getCacheDir().getAbsolutePath());
+        setEnv("TMPDIR", getCacheDir().getAbsolutePath());
         extractCompilerAssets();
         Bundle extras = getIntent().getExtras();
         if (extras != null) {

@@ -74,7 +74,7 @@ if [ "$MODE" = release ]; then
             rm -rf $LLVM_SRC
             git clone -q --depth 1 --filter=blob:none --sparse --branch $LLVM_TAG \
                 https://github.com/llvm/llvm-project.git $LLVM_SRC
-            git -C $LLVM_SRC sparse-checkout set cmake llvm clang lld third-party
+            git -C $LLVM_SRC sparse-checkout set cmake llvm clang lld third-party libunwind
         fi
         cmake -S $LLVM_SRC/llvm -B $LLVM_BUILD -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \

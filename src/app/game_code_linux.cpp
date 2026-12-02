@@ -217,7 +217,11 @@ bool Current(const Target& target) {
     fs::file_time_type built = fs::last_write_time(CodeSo(*target.image), ec);
     if (ec) return false;
     std::ifstream f(StampFile(*target.image));
+#ifdef __ANDROID__
+    if (!f) return false;
+#else
     if (!f) return built > fs::last_write_time(SelfExe(), ec);
+#endif
     std::string line;
     return std::getline(f, line) && line == target.stamp;
 }
@@ -414,7 +418,9 @@ bool Translate(std::vector<Target>& targets, Processes& run) {
 std::vector<std::string> CompileCommand(const Job& job, const Image& image) {
     fs::path include = CompilerDir() / "include";
 #ifdef __ANDROID__
-    std::vector<std::string> command{IsMulticallLlvm() ? std::string("clang") : Clang().string()};
+    std::vector<std::string> command;
+    command.push_back(Clang().string());
+    if (IsMulticallLlvm()) command.push_back("clang");
 #else
     std::vector<std::string> command{Clang().string()};
 #endif
@@ -486,9 +492,11 @@ bool Link(const Target& target, Processes& run) {
     fs::path temp = so;
     temp += ".tmp";
 #ifdef __ANDROID__
-    std::vector<std::string> command{IsMulticallLlvm() ? std::string("ld.lld") : Lld().string(),
-                                     "-shared", "-Bsymbolic-functions", "--eh-frame-hdr", "--hash-style=both",
-                                     "-S", "-soname", "libblack_code.so", "-o", temp.string(), "x86_func_mapping.o"};
+    std::vector<std::string> command{Lld().string()};
+    if (IsMulticallLlvm()) command.push_back("ld.lld");
+    command.insert(command.end(),
+                   {"-shared", "-Bsymbolic-functions", "--eh-frame-hdr", "--hash-style=both",
+                    "-S", "-soname", "libblack_code.so", "-o", temp.string(), "x86_func_mapping.o"});
     for (uint32_t i = 0; i < PartitionCount(image); i++) command.push_back("x86_recomp." + std::to_string(i) + ".o");
     command.push_back((NativeLibDir() / "libmain.so").string());
     fs::path syslib = CompilerDir() / "syslib";
