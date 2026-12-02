@@ -14,7 +14,6 @@ These rules apply to anyone changing this repository, human or agent.
 - The subject is an imperative sentence of 72 characters or fewer.
 - The body says why the change was made and what was measured.
 - No AI attribution lines.
-- Never push. The maintainer pushes.
 
 ## Checking a change
 
