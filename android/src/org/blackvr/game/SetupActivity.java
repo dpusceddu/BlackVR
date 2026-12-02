@@ -28,26 +28,39 @@ import java.util.concurrent.CountDownLatch;
 public class SetupActivity extends Activity {
     private static final int REQ_PICK_ISO = 4202;
 
-    static {
-        System.loadLibrary("main");
-    }
-
     private native boolean nativeRunSetup();
 
     private BlackSetupView setupView;
     private volatile boolean cancelled = false;
+    private volatile boolean launchedVr = false;
     private volatile CountDownLatch pickLatch;
     private volatile int pickedFd = -1;
     private volatile CountDownLatch promptLatch;
     private volatile boolean promptResult = false;
     private Bundle launchExtras;
 
+    private void launchVrAndFinish() {
+        launchedVr = true;
+        Intent vr = new Intent(SetupActivity.this, BlackActivity.class);
+        vr.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        if (launchExtras != null) vr.putExtras(launchExtras);
+        vr.putExtra("skip_setup", true);
+        startActivity(vr);
+        finish();
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         launchExtras = getIntent().getExtras();
 
+        // Fast path: game ISO and current libblack_code.so are already ready -> jump straight into immersive VR.
+        if (!QuestStorage.needsSetup(this)) {
+            launchVrAndFinish();
+            return;
+        }
+
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         QuestStorage.exportCommonEnv(this);
         QuestStorage.extractCompilerAssets(this);
 
@@ -59,6 +72,7 @@ public class SetupActivity extends Activity {
             public void run() {
                 boolean ok = false;
                 try {
+                    System.loadLibrary("main");
                     ok = nativeRunSetup();
                 } catch (Throwable t) {
                     android.util.Log.e("Black", "nativeRunSetup failed", t);
@@ -68,13 +82,10 @@ public class SetupActivity extends Activity {
                     @Override
                     public void run() {
                         if (succeeded && !cancelled) {
-                            Intent vr = new Intent(SetupActivity.this, BlackActivity.class);
-                            vr.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                            if (launchExtras != null) vr.putExtras(launchExtras);
-                            vr.putExtra("skip_setup", true);
-                            startActivity(vr);
+                            launchVrAndFinish();
+                        } else {
+                            finish();
                         }
-                        finish();
                     }
                 });
             }
@@ -92,7 +103,9 @@ public class SetupActivity extends Activity {
         promptLatch = null;
         if (pr != null) pr.countDown();
         super.onDestroy();
-        android.os.Process.killProcess(android.os.Process.myPid());
+        if (setupView != null) {
+            android.os.Process.killProcess(android.os.Process.myPid());
+        }
     }
 
     // --- JNI callbacks invoked from native setup thread ---
