@@ -56,8 +56,16 @@
             android:exported="false"
             android:process=":setup"
             android:taskAffinity="org.blackvr.game.setup"
+            android:screenOrientation="landscape"
             android:resizeableActivity="true"
             android:theme="@android:style/Theme.Black.NoTitleBar"
-            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|uiMode" />
+            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|uiMode">
+            <layout
+                android:defaultWidth="1024dp"
+                android:defaultHeight="576dp"
+                android:minWidth="640dp"
+                android:minHeight="360dp"
+                android:gravity="center" />
+        </activity>
     </application>
 </manifest>
