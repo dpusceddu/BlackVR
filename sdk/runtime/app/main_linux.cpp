@@ -380,6 +380,8 @@ std::filesystem::path ExeDir() {
 #ifdef __ANDROID__
         // the app's folder on the headset's shared storage, which a computer reaches over USB: assets, logs, hdd
         // and settings, as beside the executable elsewhere
+        if (const char* env_ext = std::getenv("BLACK_EXTERNAL_DIR"); env_ext && *env_ext)
+            return std::filesystem::path(env_ext);
         const char* external = SDL_GetAndroidExternalStoragePath();
         if (external) return std::filesystem::path(external);
 #endif

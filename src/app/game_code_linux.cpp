@@ -62,7 +62,7 @@ constexpr const char* kClangFlags[] = {"-target",          "aarch64-linux-androi
                                        "-DNDEBUG",         "-DX86_GAME_CODE",
                                        "-nostdinc",        "-nostdinc++",
                                        "-w"};
-constexpr uint64_t kJobMemory = 768ull << 20;   // conservative on 6-8 GB headsets so clang does not OOM
+constexpr uint64_t kJobMemory = 384ull << 20;   // measured clang RSS is ~100 MB; safe on 6-8 GB headsets
 constexpr uint64_t kDiskNeeded = 600ull << 20;  // work dir is deleted right after linking on Quest
 #else
 constexpr const char* kClangFlags[] = {"-std=c++20", "-O2", "-march=x86-64-v2", "-fPIC", "-fno-strict-aliasing",
@@ -315,7 +315,7 @@ size_t Slots() {
     size_t by_cpu = sched_getaffinity(0, sizeof(set), &set) == 0 ? size_t(CPU_COUNT(&set)) : 1;
     size_t by_memory = size_t(AvailableMemory() / kJobMemory);
 #ifdef __ANDROID__
-    return std::clamp<size_t>(std::min(by_memory, by_cpu), 1, 3);
+    return std::clamp<size_t>(std::min(by_memory, by_cpu), 1, 6);
 #else
     return std::clamp<size_t>(std::min(by_memory, by_cpu), 1, 64);
 #endif
@@ -451,7 +451,14 @@ bool FinishJob(const Job& job, int code) {
 bool Compile(std::vector<std::pair<Job, const Image*>>& jobs, Processes& run) {
     std::sort(jobs.begin(), jobs.end(), [](const auto& a, const auto& b) { return a.first.bytes > b.first.bytes; });
     size_t slots = Slots();
+#ifdef __ANDROID__
+    std::string cpuset;
+    std::getline(std::ifstream("/proc/self/cpuset"), cpuset);
+    LOGR("Game code: compiling %zu files, %zu at a time (cpuset=%s, avail=%llu MB)", jobs.size(), slots,
+         cpuset.c_str(), static_cast<unsigned long long>(AvailableMemory() >> 20));
+#else
     LOGR("Game code: compiling %zu files, %zu at a time", jobs.size(), slots);
+#endif
     for (const auto& job : jobs) g_progress.bytes_total += job.first.bytes;
     g_progress.files_total = uint32_t(jobs.size());
     g_progress.first_wave = uint32_t(std::min(slots, jobs.size()));
@@ -692,8 +699,9 @@ bool BuildWithWindow(std::vector<Target>& targets) {
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
 #ifdef __ANDROID__
+    bool setup_2d = vr::QuestSetupActive();
     vr::QuestScreen vr_screen;
-    bool vr_open = vr_screen.Open();
+    bool vr_open = !setup_2d && vr_screen.Open();
 #else
     if (!SDL_CreateWindowAndRenderer(title.c_str(), 720, 200, SDL_WINDOW_HIGH_PIXEL_DENSITY, &window, &renderer))
         LOGW("Game code: no progress window (%s)", SDL_GetError());
@@ -706,9 +714,17 @@ bool BuildWithWindow(std::vector<Target>& targets) {
     });
     uint32_t last_logged = ~0u;
     while (!g_progress.done) {
+#ifdef __ANDROID__
+        if (!setup_2d) {
+            SDL_Event e;
+            while (SDL_PollEvent(&e))
+                if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) g_progress.cancel = true;
+        }
+#else
         SDL_Event e;
         while (SDL_PollEvent(&e))
             if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) g_progress.cancel = true;
+#endif
         if (renderer) {
             int w = 0, h = 0;
             SDL_GetCurrentRenderOutputSize(renderer, &w, &h);
@@ -720,7 +736,12 @@ bool BuildWithWindow(std::vector<Target>& targets) {
             last_logged = done_files;
             LOGR("Game code: %s (%s)", StageText().c_str(), TimeLeftText().c_str());
         }
-        if (vr_open) {
+        if (setup_2d) {
+            if (vr::QuestSetupCancelled()) g_progress.cancel = true;
+            else vr::QuestSetupUpdate(title, StageText(), TimeLeftText(), Fraction(),
+                                      "This happens once. Please wait for compilation to finish.");
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        } else if (vr_open) {
             if (vr_screen.QuitRequested()) g_progress.cancel = true;
             else vr_screen.Present(title, StageText(), TimeLeftText(), Fraction(),
                                    "This happens once. Please wait for compilation to finish.");
@@ -734,7 +755,7 @@ bool BuildWithWindow(std::vector<Target>& targets) {
     }
     worker.join();
 #ifdef __ANDROID__
-    vr_screen.Close();
+    if (vr_open) vr_screen.Close();
 #endif
     if (renderer) SDL_DestroyRenderer(renderer);
     if (window) SDL_DestroyWindow(window);

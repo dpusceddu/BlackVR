@@ -22,9 +22,6 @@
 #include "kernel/crypto.h"
 #include "kernel/disc.h"
 #ifdef __ANDROID__
-#include <SDL3/SDL_system.h>
-#include <jni.h>
-
 #include "vr/quest_screen.h"
 #endif
 
@@ -179,59 +176,9 @@ bool ConvertEurope(std::vector<uint8_t>& xbe) {
 }
 
 #ifdef __ANDROID__
-int CallActivityInt(const char* method) {
-    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
-    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
-    if (!env || !activity) return -1;
-    jclass cls = env->GetObjectClass(activity);
-    jmethodID mid = cls ? env->GetMethodID(cls, method, "()I") : nullptr;
-    int result = mid ? int(env->CallIntMethod(activity, mid)) : -1;
-    if (env->ExceptionCheck()) {
-        env->ExceptionClear();
-        result = -1;
-    }
-    if (cls) env->DeleteLocalRef(cls);
-    env->DeleteLocalRef(activity);
-    return result;
-}
-
-std::string CallActivityString(const char* method) {
-    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
-    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
-    if (!env || !activity) return "game.iso";
-    jclass cls = env->GetObjectClass(activity);
-    jmethodID mid = cls ? env->GetMethodID(cls, method, "()Ljava/lang/String;") : nullptr;
-    std::string out = "game.iso";
-    if (mid) {
-        auto jstr = static_cast<jstring>(env->CallObjectMethod(activity, mid));
-        if (env->ExceptionCheck()) {
-            env->ExceptionClear();
-        } else if (jstr) {
-            if (const char* utf = env->GetStringUTFChars(jstr, nullptr)) {
-                out = utf;
-                env->ReleaseStringUTFChars(jstr, utf);
-            }
-            env->DeleteLocalRef(jstr);
-        }
-    }
-    if (cls) env->DeleteLocalRef(cls);
-    env->DeleteLocalRef(activity);
-    return out;
-}
-
-void CallActivityVoid(const char* method) {
-    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
-    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
-    if (!env || !activity) return;
-    jclass cls = env->GetObjectClass(activity);
-    jmethodID mid = cls ? env->GetMethodID(cls, method, "()V") : nullptr;
-    if (mid) {
-        env->CallVoidMethod(activity, mid);
-        if (env->ExceptionCheck()) env->ExceptionClear();
-    }
-    if (cls) env->DeleteLocalRef(cls);
-    env->DeleteLocalRef(activity);
-}
+int CallActivityInt(const char* method) { return vr::QuestActivityCallInt(method); }
+std::string CallActivityString(const char* method) { return vr::QuestActivityCallString(method); }
+void CallActivityVoid(const char* method) { vr::QuestActivityCallVoid(method); }
 #endif
 
 }  // namespace

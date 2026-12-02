@@ -2,9 +2,12 @@
 
 #ifdef __ANDROID__
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_system.h>
+#include <jni.h>
 #include <vulkan/vulkan.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -20,6 +23,7 @@
 #define STB_TRUETYPE_IMPLEMENTATION
 #include <imstb_truetype.h>
 
+#include "app/app.h"
 #include "core/log.h"
 #include "vr/openxr.h"
 #include "vr/types.h"
@@ -27,6 +31,38 @@
 namespace vr {
 
 namespace {
+
+JavaVM* g_setup_vm = nullptr;
+jobject g_setup_activity = nullptr;
+
+struct ActiveJni {
+    JNIEnv* env = nullptr;
+    jobject activity = nullptr;
+    bool local_activity = false;
+    bool attached = false;
+
+    ActiveJni() {
+        if (g_setup_vm && g_setup_activity) {
+            jint st = g_setup_vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
+            if (st == JNI_EDETACHED) {
+                if (g_setup_vm->AttachCurrentThread(&env, nullptr) == JNI_OK) attached = true;
+                else env = nullptr;
+            } else if (st != JNI_OK) {
+                env = nullptr;
+            }
+            activity = g_setup_activity;
+            return;
+        }
+        env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+        activity = static_cast<jobject>(SDL_GetAndroidActivity());
+        local_activity = activity != nullptr;
+    }
+
+    ~ActiveJni() {
+        if (local_activity && env && activity) env->DeleteLocalRef(activity);
+        if (attached && g_setup_vm) g_setup_vm->DetachCurrentThread();
+    }
+};
 
 constexpr uint32_t kWidth = 1280;
 constexpr uint32_t kHeight = 720;
@@ -816,6 +852,23 @@ void QuestScreen::Present(const std::string& title, const std::string& stage, co
 }
 
 void ShowQuestMessage(const std::string& title, const std::string& body) {
+    if (QuestSetupActive()) {
+        ActiveJni j;
+        if (!j.env || !j.activity) return;
+        jclass cls = j.env->GetObjectClass(j.activity);
+        jmethodID mid = cls ? j.env->GetMethodID(cls, "showMessage", "(Ljava/lang/String;Ljava/lang/String;)V")
+                            : nullptr;
+        if (mid) {
+            jstring jt = j.env->NewStringUTF(title.c_str());
+            jstring jb = j.env->NewStringUTF(body.c_str());
+            j.env->CallVoidMethod(j.activity, mid, jt, jb);
+            if (j.env->ExceptionCheck()) j.env->ExceptionClear();
+            j.env->DeleteLocalRef(jt);
+            j.env->DeleteLocalRef(jb);
+        }
+        if (cls) j.env->DeleteLocalRef(cls);
+        return;
+    }
     QuestScreen screen;
     if (!screen.Open()) return;
     auto start = std::chrono::steady_clock::now();
@@ -842,6 +895,36 @@ void ShowQuestMessage(const std::string& title, const std::string& body) {
 
 bool ShowQuestActionPrompt(const std::string& title, const std::string& stage, const std::string& body,
                            const std::string& confirm_label, const std::string& cancel_label) {
+    if (QuestSetupActive()) {
+        ActiveJni j;
+        if (!j.env || !j.activity) return false;
+        jclass cls = j.env->GetObjectClass(j.activity);
+        jmethodID mid =
+            cls ? j.env->GetMethodID(
+                      cls, "showPrompt",
+                      "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z")
+                : nullptr;
+        bool ok = false;
+        if (mid) {
+            jstring j1 = j.env->NewStringUTF(title.c_str());
+            jstring j2 = j.env->NewStringUTF(stage.c_str());
+            jstring j3 = j.env->NewStringUTF(body.c_str());
+            jstring j4 = j.env->NewStringUTF(confirm_label.c_str());
+            jstring j5 = j.env->NewStringUTF(cancel_label.c_str());
+            ok = j.env->CallBooleanMethod(j.activity, mid, j1, j2, j3, j4, j5) == JNI_TRUE;
+            if (j.env->ExceptionCheck()) {
+                j.env->ExceptionClear();
+                ok = false;
+            }
+            j.env->DeleteLocalRef(j1);
+            j.env->DeleteLocalRef(j2);
+            j.env->DeleteLocalRef(j3);
+            j.env->DeleteLocalRef(j4);
+            j.env->DeleteLocalRef(j5);
+        }
+        if (cls) j.env->DeleteLocalRef(cls);
+        return ok;
+    }
     QuestScreen screen;
     if (!screen.Open()) return false;
     auto start = std::chrono::steady_clock::now();
@@ -871,5 +954,101 @@ bool ShowQuestActionPrompt(const std::string& title, const std::string& stage, c
     return false;
 }
 
+bool QuestSetupActive() { return g_setup_vm != nullptr && g_setup_activity != nullptr; }
+
+void QuestSetupUpdate(const std::string& title, const std::string& stage, const std::string& detail,
+                      float fraction, const std::string& footer) {
+    if (!QuestSetupActive()) return;
+    ActiveJni j;
+    if (!j.env || !j.activity) return;
+    jclass cls = j.env->GetObjectClass(j.activity);
+    jmethodID mid =
+        cls ? j.env->GetMethodID(cls, "updateProgress",
+                                 "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;FLjava/lang/String;)V")
+            : nullptr;
+    if (mid) {
+        jstring j1 = j.env->NewStringUTF(title.c_str());
+        jstring j2 = j.env->NewStringUTF(stage.c_str());
+        jstring j3 = j.env->NewStringUTF(detail.c_str());
+        jstring j4 = j.env->NewStringUTF(footer.c_str());
+        j.env->CallVoidMethod(j.activity, mid, j1, j2, j3, jfloat(fraction), j4);
+        if (j.env->ExceptionCheck()) j.env->ExceptionClear();
+        j.env->DeleteLocalRef(j1);
+        j.env->DeleteLocalRef(j2);
+        j.env->DeleteLocalRef(j3);
+        j.env->DeleteLocalRef(j4);
+    }
+    if (cls) j.env->DeleteLocalRef(cls);
+}
+
+bool QuestSetupCancelled() { return QuestSetupActive() && QuestActivityCallInt("isSetupCancelled") != 0; }
+
+int QuestActivityCallInt(const char* method) {
+    ActiveJni j;
+    if (!j.env || !j.activity) return -1;
+    jclass cls = j.env->GetObjectClass(j.activity);
+    jmethodID mid = cls ? j.env->GetMethodID(cls, method, "()I") : nullptr;
+    int result = mid ? int(j.env->CallIntMethod(j.activity, mid)) : -1;
+    if (j.env->ExceptionCheck()) {
+        j.env->ExceptionClear();
+        result = -1;
+    }
+    if (cls) j.env->DeleteLocalRef(cls);
+    return result;
+}
+
+std::string QuestActivityCallString(const char* method) {
+    ActiveJni j;
+    if (!j.env || !j.activity) return "game.iso";
+    jclass cls = j.env->GetObjectClass(j.activity);
+    jmethodID mid = cls ? j.env->GetMethodID(cls, method, "()Ljava/lang/String;") : nullptr;
+    std::string out = "game.iso";
+    if (mid) {
+        auto jstr = static_cast<jstring>(j.env->CallObjectMethod(j.activity, mid));
+        if (j.env->ExceptionCheck()) {
+            j.env->ExceptionClear();
+        } else if (jstr) {
+            if (const char* utf = j.env->GetStringUTFChars(jstr, nullptr)) {
+                out = utf;
+                j.env->ReleaseStringUTFChars(jstr, utf);
+            }
+            j.env->DeleteLocalRef(jstr);
+        }
+    }
+    if (cls) j.env->DeleteLocalRef(cls);
+    return out;
+}
+
+void QuestActivityCallVoid(const char* method) {
+    ActiveJni j;
+    if (!j.env || !j.activity) return;
+    jclass cls = j.env->GetObjectClass(j.activity);
+    jmethodID mid = cls ? j.env->GetMethodID(cls, method, "()V") : nullptr;
+    if (mid) {
+        j.env->CallVoidMethod(j.activity, mid);
+        if (j.env->ExceptionCheck()) j.env->ExceptionClear();
+    }
+    if (cls) j.env->DeleteLocalRef(cls);
+}
+
 }  // namespace vr
+
+extern "C" JNIEXPORT jboolean JNICALL Java_org_blackvr_game_SetupActivity_nativeRunSetup(JNIEnv* env, jobject thiz) {
+    JavaVM* vm = nullptr;
+    if (env->GetJavaVM(&vm) != JNI_OK || !vm) return JNI_FALSE;
+    vr::g_setup_vm = vm;
+    vr::g_setup_activity = env->NewGlobalRef(thiz);
+    logx::Init((app::ExeDir() / "logs").string(), "setup", false);
+    {
+        std::error_code ec;
+        std::filesystem::create_directories(app::ExeDir() / "assets", ec);
+    }
+    app::GameFiles game;
+    bool ok = app::FindGame(game) && app::PrepareGameCode(game);
+    jobject ref = vr::g_setup_activity;
+    vr::g_setup_activity = nullptr;
+    vr::g_setup_vm = nullptr;
+    if (ref) env->DeleteGlobalRef(ref);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
 #endif

@@ -1,0 +1,568 @@
+package org.blackvr.game;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowManager;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+
+// 2D panel activity running in :setup (outside Horizon OS's 3-core /immersive cpuset so all 6 CPU cores are used
+// for first-launch recompilation and Android's document picker opens smoothly without VR mode transitions).
+public class SetupActivity extends Activity {
+    private static final int REQ_PICK_ISO = 4202;
+
+    static {
+        System.loadLibrary("main");
+    }
+
+    private native boolean nativeRunSetup();
+
+    private BlackSetupView setupView;
+    private volatile boolean cancelled = false;
+    private volatile CountDownLatch pickLatch;
+    private volatile int pickedFd = -1;
+    private volatile CountDownLatch promptLatch;
+    private volatile boolean promptResult = false;
+    private Bundle launchExtras;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        launchExtras = getIntent().getExtras();
+
+        QuestStorage.exportCommonEnv(this);
+        QuestStorage.extractCompilerAssets(this);
+
+        setupView = new BlackSetupView(this);
+        setContentView(setupView);
+
+        Thread worker = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                boolean ok = false;
+                try {
+                    ok = nativeRunSetup();
+                } catch (Throwable t) {
+                    android.util.Log.e("Black", "nativeRunSetup failed", t);
+                }
+                final boolean succeeded = ok;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (succeeded && !cancelled) {
+                            Intent vr = new Intent(SetupActivity.this, BlackActivity.class);
+                            vr.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                            if (launchExtras != null) vr.putExtras(launchExtras);
+                            vr.putExtra("skip_setup", true);
+                            startActivity(vr);
+                        }
+                        finish();
+                    }
+                });
+            }
+        }, "BlackSetup");
+        worker.start();
+    }
+
+    @Override
+    protected void onDestroy() {
+        cancelled = true;
+        CountDownLatch pl = pickLatch;
+        pickLatch = null;
+        if (pl != null) pl.countDown();
+        CountDownLatch pr = promptLatch;
+        promptLatch = null;
+        if (pr != null) pr.countDown();
+        super.onDestroy();
+        android.os.Process.killProcess(android.os.Process.myPid());
+    }
+
+    // --- JNI callbacks invoked from native setup thread ---
+
+    public int isSetupCancelled() {
+        return cancelled ? 1 : 0;
+    }
+
+    public int openSavedIsoFd() {
+        return QuestStorage.openSavedIsoFd(this);
+    }
+
+    public String getSavedIsoName() {
+        return QuestStorage.getSavedIsoName(this);
+    }
+
+    public void clearSavedIso() {
+        QuestStorage.clearSavedIso(this);
+    }
+
+    public int pickIsoFd() {
+        final CountDownLatch latch = new CountDownLatch(1);
+        pickedFd = -1;
+        pickLatch = latch;
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType("*/*");
+                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                    startActivityForResult(intent, REQ_PICK_ISO);
+                } catch (Exception e) {
+                    android.util.Log.e("Black", "pickIsoFd could not start picker: " + e);
+                    pickedFd = -1;
+                    latch.countDown();
+                }
+            }
+        });
+        try {
+            latch.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return -1;
+        }
+        return pickedFd;
+    }
+
+    public void updateProgress(final String title, final String stage, final String detail,
+                               final float fraction, final String footer) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                setupView.setState(title, stage, detail, fraction, footer, null, false);
+            }
+        });
+    }
+
+    public boolean showPrompt(final String title, final String stage, final String body,
+                              final String confirmLabel, final String cancelLabel) {
+        final CountDownLatch latch = new CountDownLatch(1);
+        promptResult = false;
+        promptLatch = latch;
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                setupView.setState(title, stage, body, -1.0f, confirmLabel, cancelLabel, true);
+            }
+        });
+        try {
+            latch.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+        return promptResult && !cancelled;
+    }
+
+    public void showMessage(final String title, final String body) {
+        showPrompt(title, "NOTICE", body, "CLOSE", null);
+    }
+
+    private void resolvePrompt(boolean confirmed) {
+        CountDownLatch latch = promptLatch;
+        if (latch == null) return;
+        promptResult = confirmed;
+        promptLatch = null;
+        latch.countDown();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_PICK_ISO) {
+            int fd = -1;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                Uri uri = data.getData();
+                try {
+                    getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (Exception e) {
+                    android.util.Log.w("Black", "takePersistableUriPermission failed: " + e);
+                }
+                try {
+                    ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(uri, "r");
+                    if (pfd != null) {
+                        fd = pfd.detachFd();
+                        QuestStorage.saveIso(this, uri, QuestStorage.queryDisplayName(this, uri));
+                    }
+                } catch (Exception e) {
+                    android.util.Log.e("Black", "openFileDescriptor failed: " + e);
+                }
+            }
+            pickedFd = fd;
+            CountDownLatch latch = pickLatch;
+            pickLatch = null;
+            if (latch != null) latch.countDown();
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (promptLatch != null) {
+            if (keyCode == KeyEvent.KEYCODE_BUTTON_A || keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                keyCode == KeyEvent.KEYCODE_ENTER) {
+                resolvePrompt(true);
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_BUTTON_B || keyCode == KeyEvent.KEYCODE_BACK) {
+                resolvePrompt(false);
+                return true;
+            }
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    // Custom Canvas view matching Black's menu aesthetic (1280x720 logical layout scaled cleanly to the 2D panel).
+    private final class BlackSetupView extends View {
+        private static final float LOGICAL_W = 1280f;
+        private static final float LOGICAL_H = 720f;
+
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Typeface boldFace;
+        private final Typeface regularFace;
+
+        private String title = "BLACK VR";
+        private String stage = "INITIALIZING";
+        private String detail = "";
+        private float fraction = -1.0f;
+        private String primaryLabel = null;
+        private String secondaryLabel = null;
+        private boolean interactive = false;
+
+        private final RectF primaryRect = new RectF();
+        private final RectF secondaryRect = new RectF();
+        private float scale = 1f;
+        private float offsetX = 0f;
+        private float offsetY = 0f;
+
+        BlackSetupView(Context context) {
+            super(context);
+            boldFace = loadFace(new String[] {"/system/fonts/SourceSansPro-Bold.ttf",
+                                              "/system/fonts/DroidSans-Bold.ttf"}, Typeface.DEFAULT_BOLD);
+            regularFace = loadFace(new String[] {"/system/fonts/SourceSansPro-SemiBold.ttf",
+                                                 "/system/fonts/SourceSansPro-Regular.ttf"}, Typeface.SANS_SERIF);
+        }
+
+        private Typeface loadFace(String[] paths, Typeface fallback) {
+            for (String p : paths) {
+                File f = new File(p);
+                if (f.isFile()) {
+                    try {
+                        return Typeface.createFromFile(f);
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+            return fallback;
+        }
+
+        void setState(String title, String stage, String detail, float fraction,
+                      String primaryLabel, String secondaryLabel, boolean interactive) {
+            this.title = title != null ? title : "BLACK VR";
+            this.stage = stage != null ? stage : "";
+            this.detail = detail != null ? detail : "";
+            this.fraction = fraction;
+            this.primaryLabel = primaryLabel;
+            this.secondaryLabel = secondaryLabel;
+            this.interactive = interactive;
+            invalidate();
+        }
+
+        private String upper(String s) {
+            return s == null ? "" : s.toUpperCase(Locale.US);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            int vw = getWidth();
+            int vh = getHeight();
+            if (vw <= 0 || vh <= 0) return;
+
+            canvas.drawColor(Color.rgb(4, 7, 6));
+            scale = Math.min(vw / LOGICAL_W, vh / LOGICAL_H);
+            offsetX = (vw - LOGICAL_W * scale) * 0.5f;
+            offsetY = (vh - LOGICAL_H * scale) * 0.5f;
+
+            canvas.save();
+            canvas.translate(offsetX, offsetY);
+            canvas.scale(scale, scale);
+
+            // Nocturnal olive-charcoal diagonal gradient backdrop.
+            paint.setShader(new LinearGradient(0f, 0f, LOGICAL_W, LOGICAL_H,
+                    new int[] {Color.rgb(5, 8, 7), Color.rgb(16, 25, 20), Color.rgb(7, 11, 9)},
+                    new float[] {0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            paint.setStyle(Paint.Style.FILL);
+            canvas.drawRect(0f, 0f, LOGICAL_W, LOGICAL_H, paint);
+            paint.setShader(null);
+
+            // Left vertical black aperture band with double pale-sage caliper rails and tick marks.
+            final float stripL = 248f;
+            final float stripR = 472f;
+            paint.setColor(Color.rgb(1, 2, 2));
+            canvas.drawRect(stripL, 0f, stripR, LOGICAL_H, paint);
+            paint.setColor(Color.rgb(16, 20, 18));
+            canvas.drawRect(stripL + 8f, 0f, stripL + 10f, LOGICAL_H, paint);
+            canvas.drawRect(stripR - 10f, 0f, stripR - 8f, LOGICAL_H, paint);
+
+            paint.setColor(Color.rgb(204, 212, 202));
+            canvas.drawRect(stripL - 2f, 0f, stripL + 1f, LOGICAL_H, paint);
+            canvas.drawRect(stripR - 1f, 0f, stripR + 2f, LOGICAL_H, paint);
+            paint.setColor(Color.rgb(128, 138, 130));
+            canvas.drawRect(stripL + 4f, 0f, stripL + 5f, LOGICAL_H, paint);
+            canvas.drawRect(stripR - 5f, 0f, stripR - 4f, LOGICAL_H, paint);
+
+            for (int y = 4; y < (int) LOGICAL_H; y += 8) {
+                boolean major = (y % 40) == 4;
+                float len = major ? 12f : 6f;
+                paint.setColor(major ? Color.rgb(170, 180, 170) : Color.rgb(96, 108, 100));
+                canvas.drawRect(stripL - 2f - len, y, stripL - 2f, y + 1f, paint);
+                canvas.drawRect(stripR + 2f, y, stripR + 2f + len, y + 1f, paint);
+            }
+
+            final float colX = 532f;
+            final float boxL = 516f;
+            final float boxR = 1132f;
+            final float maxW = boxR - colX;
+
+            // Brushed metallic-brass title header.
+            String header = upper(title.isEmpty() ? "BLACK VR" : title);
+            paint.setTypeface(boldFace);
+            paint.setTextSize(54f);
+            paint.setLetterSpacing(0.12f);
+            paint.setColor(Color.argb(170, 0, 0, 0));
+            canvas.drawText(header, colX + 2f, 132f, paint);
+            paint.setShader(new LinearGradient(0f, 82f, 0f, 136f,
+                    Color.rgb(234, 211, 162), Color.rgb(122, 99, 58), Shader.TileMode.CLAMP));
+            canvas.drawText(header, colX, 130f, paint);
+            paint.setShader(null);
+
+            paint.setTypeface(regularFace);
+            paint.setTextSize(19f);
+            paint.setLetterSpacing(0.14f);
+            paint.setColor(Color.rgb(88, 100, 92));
+            canvas.drawText("QUEST STANDALONE  //  FIRST-TIME SETUP", colX + 2f, 166f, paint);
+
+            // Signature white horizontal crosshair focus bar across the active status line.
+            final float barY = 236f;
+            final float barH = 48f;
+            final float lineY = barY + barH * 0.5f;
+            paint.setColor(Color.rgb(232, 238, 230));
+            canvas.drawRect(stripR + 2f, lineY, boxL, lineY + 2f, paint);
+            canvas.drawRect(boxR, lineY, LOGICAL_W, lineY + 2f, paint);
+            paint.setColor(Color.argb(215, 2, 4, 3));
+            canvas.drawRect(boxL, barY, boxR, barY + barH, paint);
+            paint.setColor(Color.rgb(232, 238, 230));
+            canvas.drawRect(boxL, barY, boxL + 2f, barY + barH, paint);
+            canvas.drawRect(boxR - 2f, barY, boxR, barY + barH, paint);
+
+            String active = upper(stage.isEmpty() ? "STATUS" : stage);
+            paint.setTypeface(boldFace);
+            float activeSize = 27f;
+            paint.setLetterSpacing(0.08f);
+            paint.setTextSize(activeSize);
+            while (activeSize > 17f && paint.measureText(active) > maxW - 18f) {
+                activeSize -= 2f;
+                paint.setTextSize(activeSize);
+                if (activeSize <= 21f) paint.setLetterSpacing(0.03f);
+            }
+            Paint.FontMetrics fm = paint.getFontMetrics();
+            float activeBase = barY + (barH - (fm.descent - fm.ascent)) * 0.5f - fm.ascent;
+            paint.setColor(Color.rgb(244, 247, 243));
+            canvas.drawText(active, colX, activeBase, paint);
+
+            primaryRect.setEmpty();
+            secondaryRect.setEmpty();
+
+            float y = barY + barH + 34f;
+            if (fraction >= 0f) {
+                float clamped = Math.max(0f, Math.min(1f, fraction));
+                int pct = Math.round(clamped * 100f);
+                float barW = maxW - 96f;
+                float meterH = 22f;
+
+                paint.setColor(Color.argb(235, 4, 7, 6));
+                canvas.drawRect(colX, y, colX + barW, y + meterH, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(1.5f);
+                paint.setColor(Color.rgb(76, 88, 80));
+                canvas.drawRect(colX, y, colX + barW, y + meterH, paint);
+                paint.setStyle(Paint.Style.FILL);
+
+                float fillW = (barW - 4f) * clamped;
+                if (fillW > 0f) {
+                    paint.setShader(new LinearGradient(0f, y + 2f, 0f, y + meterH - 2f,
+                            Color.rgb(234, 211, 162), Color.rgb(158, 130, 76), Shader.TileMode.CLAMP));
+                    canvas.drawRect(colX + 2f, y + 2f, colX + 2f + fillW, y + meterH - 2f, paint);
+                    paint.setShader(null);
+                    paint.setColor(Color.rgb(244, 247, 243));
+                    canvas.drawRect(colX + 2f + Math.max(0f, fillW - 2f), y + 2f, colX + 2f + fillW, y + meterH - 2f,
+                            paint);
+                }
+
+                for (int i = 0; i <= 20; i++) {
+                    float tx = colX + (barW - 1f) * i / 20f;
+                    boolean major = (i % 5) == 0;
+                    paint.setColor(major ? Color.rgb(122, 136, 126) : Color.rgb(88, 100, 92));
+                    canvas.drawRect(tx, y + meterH + 4f, tx + 1f, y + meterH + (major ? 12f : 8f), paint);
+                }
+
+                paint.setTypeface(boldFace);
+                paint.setTextSize(26f);
+                paint.setLetterSpacing(0.06f);
+                paint.setColor(Color.rgb(244, 247, 243));
+                String pctText = pct + "%";
+                float pw = paint.measureText(pctText);
+                canvas.drawText(pctText, boxR - pw, y + 20f, paint);
+
+                y += meterH + 56f;
+                if (!detail.isEmpty()) {
+                    paint.setTypeface(boldFace);
+                    paint.setTextSize(24f);
+                    paint.setLetterSpacing(0.06f);
+                    paint.setColor(Color.rgb(122, 136, 126));
+                    canvas.drawText(upper(detail), colX, y, paint);
+                }
+
+                if (primaryLabel != null && !primaryLabel.isEmpty()) {
+                    paint.setTypeface(regularFace);
+                    paint.setTextSize(21f);
+                    paint.setLetterSpacing(0.05f);
+                    paint.setColor(Color.rgb(88, 100, 92));
+                    drawWrapped(canvas, upper(primaryLabel), colX, 608f, maxW, 28f, paint);
+                }
+            } else {
+                paint.setTypeface(regularFace);
+                paint.setTextSize(23f);
+                paint.setLetterSpacing(0.01f);
+                paint.setColor(Color.rgb(194, 204, 196));
+                drawWrapped(canvas, detail, colX, y + 22f, maxW + 48f, 32f, paint);
+
+                if (interactive && primaryLabel != null && !primaryLabel.isEmpty()) {
+                    float btnY = 592f;
+                    float btnH = 58f;
+                    paint.setTypeface(boldFace);
+                    paint.setTextSize(23f);
+                    paint.setLetterSpacing(0.08f);
+                    String pLabel = upper(primaryLabel);
+                    float pW = Math.max(240f, paint.measureText(pLabel) + 84f);
+                    primaryRect.set(colX, btnY, colX + pW, btnY + btnH);
+                    drawButton(canvas, primaryRect, "A", pLabel, Color.rgb(122, 184, 88),
+                            Color.rgb(24, 34, 22), Color.rgb(244, 247, 243));
+
+                    if (secondaryLabel != null && !secondaryLabel.isEmpty()) {
+                        String sLabel = upper(secondaryLabel);
+                        float sW = Math.max(160f, paint.measureText(sLabel) + 84f);
+                        float sx = primaryRect.right + 28f;
+                        secondaryRect.set(sx, btnY, sx + sW, btnY + btnH);
+                        drawButton(canvas, secondaryRect, "B", sLabel, Color.rgb(194, 96, 86),
+                                Color.rgb(36, 22, 22), Color.rgb(166, 178, 168));
+                    }
+                }
+            }
+
+            canvas.restore();
+        }
+
+        private void drawButton(Canvas canvas, RectF r, String key, String label, int ringColor,
+                                int badgeFill, int textColor) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Color.argb(225, 6, 10, 8));
+            canvas.drawRect(r, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(2f);
+            paint.setColor(ringColor);
+            canvas.drawRect(r, paint);
+            paint.setStyle(Paint.Style.FILL);
+
+            float cx = r.left + 28f;
+            float cy = r.centerY();
+            paint.setColor(badgeFill);
+            canvas.drawCircle(cx, cy, 14f, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(2.5f);
+            paint.setColor(ringColor);
+            canvas.drawCircle(cx, cy, 14f, paint);
+            paint.setStyle(Paint.Style.FILL);
+
+            paint.setTypeface(boldFace);
+            paint.setTextSize(18f);
+            paint.setLetterSpacing(0f);
+            paint.setColor(Color.rgb(232, 244, 224));
+            Paint.FontMetrics kfm = paint.getFontMetrics();
+            float kw = paint.measureText(key);
+            canvas.drawText(key, cx - kw * 0.5f, cy - (kfm.ascent + kfm.descent) * 0.5f, paint);
+
+            paint.setTextSize(22f);
+            paint.setLetterSpacing(0.08f);
+            paint.setColor(textColor);
+            Paint.FontMetrics lfm = paint.getFontMetrics();
+            canvas.drawText(label, r.left + 54f, cy - (lfm.ascent + lfm.descent) * 0.5f, paint);
+        }
+
+        private void drawWrapped(Canvas canvas, String text, float x, float y, float maxW, float lineH, Paint p) {
+            if (text == null || text.isEmpty()) return;
+            String[] paragraphs = text.split("\n", -1);
+            float cy = y;
+            for (String para : paragraphs) {
+                if (para.isEmpty()) {
+                    cy += lineH * 0.65f;
+                    continue;
+                }
+                List<String> lines = new ArrayList<String>();
+                String[] words = para.split(" ");
+                StringBuilder cur = new StringBuilder();
+                for (String w : words) {
+                    String cand = cur.length() == 0 ? w : (cur.toString() + " " + w);
+                    if (cur.length() > 0 && p.measureText(cand) > maxW) {
+                        lines.add(cur.toString());
+                        cur.setLength(0);
+                        cur.append(w);
+                    } else {
+                        cur.setLength(0);
+                        cur.append(cand);
+                    }
+                }
+                if (cur.length() > 0) lines.add(cur.toString());
+                for (String line : lines) {
+                    canvas.drawText(line, x, cy, p);
+                    cy += lineH;
+                }
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (!interactive || event.getAction() != MotionEvent.ACTION_UP) return true;
+            float lx = (event.getX() - offsetX) / scale;
+            float ly = (event.getY() - offsetY) / scale;
+            if (!primaryRect.isEmpty() && primaryRect.contains(lx, ly)) {
+                resolvePrompt(true);
+                return true;
+            }
+            if (!secondaryRect.isEmpty() && secondaryRect.contains(lx, ly)) {
+                resolvePrompt(false);
+                return true;
+            }
+            return true;
+        }
+    }
+}
