@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # Meta Quest build from source:
 #   tools/build-quest.sh [install]          Dev APK carrying libblack_code.so (fast iteration; not redistributable)
-#   tools/build-quest.sh release [install]  Distributable SideQuest APK (no libblack_code.so; compiles from game.iso on Quest)
+#   tools/build-quest.sh release [install]  Distributable APK (no libblack_code.so; recompiles from ISO on Quest)
 #   tools/build-quest.sh push-code          Build libblack_code.so on this computer and push it to the connected Quest
+#
+# Optional signing & version env vars for public releases:
+#   BLACK_KEYSTORE=/path/to/release.keystore  BLACK_KEY_ALIAS=blackvr
+#   BLACK_STORE_PASS=...                      BLACK_KEY_PASS=... (defaults to BLACK_STORE_PASS)
+#   BLACK_VERSION_CODE=2                      BLACK_VERSION_NAME=0.2
 #
 # Needs the Android SDK (a platform and build-tools) with an NDK, a JDK, cmake and ninja.
 set -euo pipefail
@@ -127,8 +132,11 @@ rm -rf $STAGE && mkdir -p $STAGE/classes $STAGE/dex $STAGE/files/lib/arm64-v8a
 javac -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$ANDROID_JAR" -d $STAGE/classes \
     $(find $OUT/_deps/sdl3-src/android-project/app/src/main/java android/src -name '*.java')
 "$BUILD_TOOLS/d8" --release --min-api $API --lib "$ANDROID_JAR" --output $STAGE/dex $(find $STAGE/classes -name '*.class')
+AAPT_VER=()
+[ -n "${BLACK_VERSION_CODE:-}" ] && AAPT_VER+=(--version-code "$BLACK_VERSION_CODE")
+[ -n "${BLACK_VERSION_NAME:-}" ] && AAPT_VER+=(--version-name "$BLACK_VERSION_NAME")
 "$BUILD_TOOLS/aapt2" link --manifest android/AndroidManifest.xml -I "$ANDROID_JAR" --min-sdk-version $API \
-    --target-sdk-version $API -o $STAGE/unsigned.apk
+    --target-sdk-version $API "${AAPT_VER[@]}" -o $STAGE/unsigned.apk
 cp $STAGE/dex/classes.dex $STAGE/files/
 
 "$LLVM/llvm-strip" --strip-unneeded -o $STAGE/files/lib/arm64-v8a/libmain.so $OUT/libmain.so
@@ -149,12 +157,25 @@ else
 fi
 
 "$BUILD_TOOLS/zipalign" -f -p 4 $STAGE/unsigned.apk $STAGE/aligned.apk
-# the debug signing key, made once
-KEY=out/build/quest-debug.keystore  # outside $OUT, so a clean build still installs over the last
-[ -f $KEY ] || keytool -genkeypair -keystore $KEY -storepass blackvr -keypass blackvr -alias blackvr -keyalg RSA \
-    -keysize 2048 -validity 10000 -dname "CN=Black VR debug" >/dev/null 2>&1
-"$BUILD_TOOLS/apksigner" sign --ks $KEY --ks-pass pass:blackvr --key-pass pass:blackvr --out $APK $STAGE/aligned.apk
-echo "      $APK ($(du -h $APK | cut -f1))"
+if [ -n "${BLACK_KEYSTORE:-}" ]; then
+    [ -f "$BLACK_KEYSTORE" ] || fail "BLACK_KEYSTORE not found: $BLACK_KEYSTORE"
+    KEY_ALIAS=${BLACK_KEY_ALIAS:-blackvr}
+    STORE_PASS=${BLACK_STORE_PASS:-}
+    KEY_PASS=${BLACK_KEY_PASS:-$STORE_PASS}
+    SIGN_ARGS=(--ks "$BLACK_KEYSTORE" --ks-key-alias "$KEY_ALIAS")
+    [ -n "$STORE_PASS" ] && SIGN_ARGS+=(--ks-pass "pass:$STORE_PASS")
+    [ -n "$KEY_PASS" ] && SIGN_ARGS+=(--key-pass "pass:$KEY_PASS")
+    "$BUILD_TOOLS/apksigner" sign "${SIGN_ARGS[@]}" --out $APK $STAGE/aligned.apk
+    SIGN_DESC="release key ($KEY_ALIAS)"
+else
+    # the debug signing key, made once
+    KEY=out/build/quest-debug.keystore  # outside $OUT, so a clean build still installs over the last
+    [ -f $KEY ] || keytool -genkeypair -keystore $KEY -storepass blackvr -keypass blackvr -alias blackvr -keyalg RSA \
+        -keysize 2048 -validity 10000 -dname "CN=Black VR debug" >/dev/null 2>&1
+    "$BUILD_TOOLS/apksigner" sign --ks $KEY --ks-pass pass:blackvr --key-pass pass:blackvr --out $APK $STAGE/aligned.apk
+    SIGN_DESC="debug key"
+fi
+echo "      $APK ($(du -h $APK | cut -f1), signed with $SIGN_DESC)"
 
 if [ "$INSTALL" = 1 ]; then
     echo "[5/5] Installing on the headset"
