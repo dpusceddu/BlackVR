@@ -177,6 +177,16 @@ std::vector<Image> Images() {
     return images;
 }
 
+fs::path AbiStampFile() { return CompilerDir() / "abi.txt"; }
+
+std::string ReadAbiStamp() {
+    std::ifstream f(AbiStampFile());
+    std::string abi;
+    if (!f || !std::getline(f, abi)) return {};
+    while (!abi.empty() && (abi.back() == '\r' || abi.back() == '\n' || abi.back() == ' ')) abi.pop_back();
+    return abi;
+}
+
 #ifdef __ANDROID__
 fs::path WorkDir(const Image& image) { return CacheDir() / "work" / image.name; }
 fs::path CodeSo(const Image&) { return InternalDir() / "libblack_code.so"; }
@@ -184,7 +194,10 @@ fs::path StampFile(const Image& image) { return InternalDir() / (image.name + ".
 #else
 fs::path WorkDir(const Image& image) { return CompilerDir() / "work" / image.name; }
 fs::path CodeSo(const Image& image) { return ExeDir() / (image.name + ".so"); }
-fs::path StampFile(const Image& image) { return WorkDir(image) / "built.txt"; }
+fs::path ReleaseStampFile(const Image& image) { return ExeDir() / (image.name + ".built.txt"); }
+fs::path StampFile(const Image& image) {
+    return ReadAbiStamp().empty() ? WorkDir(image) / "built.txt" : ReleaseStampFile(image);
+}
 #endif
 fs::path HookedHeader(const Image& image) { return CompilerDir() / (image.name + ".hooked.h"); }
 fs::path CompileLog() { return ExeDir() / "logs" / "compile.log"; }
@@ -203,20 +216,12 @@ struct Target {
     std::string stamp;
 };
 
-// a shared object serves the executable whose overrides it binds to and the xbe it was translated from
+// a shared object serves the compiler/ABI inputs (in releases) or the executable (in dev builds) and the xbe
 bool StampFor(const std::vector<uint8_t>& xbe, std::string& stamp) {
-#ifdef __ANDROID__
-    if (std::ifstream f(CompilerDir() / "abi.txt"); f) {
-        std::string abi;
-        if (std::getline(f, abi) && !abi.empty()) {
-            while (!abi.empty() && (abi.back() == '\r' || abi.back() == '\n' || abi.back() == ' ')) abi.pop_back();
-            if (!abi.empty()) {
-                stamp = abi + " " + Sha1(xbe);
-                return true;
-            }
-        }
+    if (std::string abi = ReadAbiStamp(); !abi.empty()) {
+        stamp = abi + " " + Sha1(xbe);
+        return true;
     }
-#endif
     struct stat exe {};
     fs::path self = SelfExe();
     if (self.empty() || stat(self.c_str(), &exe)) return false;
@@ -234,7 +239,8 @@ bool Current(const Target& target) {
 #ifdef __ANDROID__
     if (!f) return false;
 #else
-    if (!f) return built > fs::last_write_time(SelfExe(), ec);
+    if (!f && !ReadAbiStamp().empty()) f.open(WorkDir(*target.image) / "built.txt");
+    if (!f) return ReadAbiStamp().empty() && built > fs::last_write_time(SelfExe(), ec);
 #endif
     std::string line;
     return std::getline(f, line) && line == target.stamp;
@@ -873,12 +879,14 @@ bool PrepareGameCode(const GameFiles& game) {
     if (!built) return false;
     for (const Image& image : images)
         if (image.xbe == IMAGE_XBE && dispatch::Load(CodeSo(image))) return true;
-#ifdef __ANDROID__
-    // Safety belt: if a cached libblack_code.so failed to dlopen after an APK update, invalidate and recompile once.
+    // Safety belt: if a cached shared object failed to dlopen after an update, invalidate and recompile once.
     if (stale.empty()) {
-        LOGW("Game code: cached libblack_code.so failed to load; recompiling");
+        LOGW("Game code: cached shared object failed to load; recompiling");
         for (const Image& image : images) {
             fs::remove(StampFile(image), ec);
+#ifndef __ANDROID__
+            fs::remove(WorkDir(image) / "built.txt", ec);
+#endif
             fs::remove(CodeSo(image), ec);
         }
         stale = StaleTargets(game, images);
@@ -888,7 +896,6 @@ bool PrepareGameCode(const GameFiles& game) {
         }
         return false;
     }
-#endif
     ShowMessage("The game's code could not be loaded, see the log in the logs folder.");
     return false;
 }

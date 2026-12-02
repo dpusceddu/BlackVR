@@ -101,9 +101,22 @@ std::vector<Image> Images() {
     return images;
 }
 
+fs::path AbiStampFile() { return CompilerDir() / "abi.txt"; }
+
+std::string ReadAbiStamp() {
+    std::ifstream f(AbiStampFile());
+    std::string abi;
+    if (!f || !std::getline(f, abi)) return {};
+    while (!abi.empty() && (abi.back() == '\r' || abi.back() == '\n' || abi.back() == ' ')) abi.pop_back();
+    return abi;
+}
+
 fs::path WorkDir(const Image& image) { return CompilerDir() / "work" / image.exe; }
 fs::path CodeDll(const Image& image) { return ExeDir() / (image.exe + L".dll"); }
-fs::path StampFile(const Image& image) { return WorkDir(image) / "built.txt"; }
+fs::path ReleaseStampFile(const Image& image) { return ExeDir() / (image.exe + L".built.txt"); }
+fs::path StampFile(const Image& image) {
+    return ReadAbiStamp().empty() ? WorkDir(image) / "built.txt" : ReleaseStampFile(image);
+}
 std::wstring Quote(const fs::path& path) { return L"\"" + path.wstring() + L"\""; }
 fs::path CompileLog() { return ExeDir() / "logs" / "compile.log"; }
 
@@ -121,8 +134,12 @@ struct Target {
     std::string stamp;
 };
 
-// a DLL serves the executable it was linked against and the xbe it was translated from
+// a DLL serves the compiler/ABI inputs (in releases) or the executable (in dev builds) and the xbe
 bool StampFor(const Image& image, const std::vector<uint8_t>& xbe, std::string& stamp) {
+    if (std::string abi = ReadAbiStamp(); !abi.empty()) {
+        stamp = abi + " " + Sha1(xbe);
+        return true;
+    }
     WIN32_FILE_ATTRIBUTE_DATA exe{};
     fs::path path = ExeDir() / (image.exe + L".exe");
     if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &exe)) return false;
@@ -138,7 +155,8 @@ bool Current(const Target& target) {
     fs::file_time_type built = fs::last_write_time(CodeDll(*target.image), ec);
     if (ec) return false;
     std::ifstream f(StampFile(*target.image));
-    if (!f) return built > fs::last_write_time(ExeDir() / (target.image->exe + L".exe"), ec);
+    if (!f && !ReadAbiStamp().empty()) f.open(WorkDir(*target.image) / "built.txt");
+    if (!f) return ReadAbiStamp().empty() && built > fs::last_write_time(ExeDir() / (target.image->exe + L".exe"), ec);
     std::string line;
     return std::getline(f, line) && line == target.stamp;
 }
@@ -582,6 +600,22 @@ bool PrepareGameCode(const GameFiles& game) {
     if (!built) return false;
     for (const Image& image : images)
         if (image.xbe == IMAGE_XBE && dispatch::Load(CodeDll(image))) return true;
+    // Safety belt: if a cached DLL failed to load after an update, invalidate and recompile once.
+    if (stale.empty()) {
+        LOGW("Game code: cached DLL failed to load; recompiling");
+        std::error_code ec;
+        for (const Image& image : images) {
+            fs::remove(StampFile(image), ec);
+            fs::remove(WorkDir(image) / "built.txt", ec);
+            fs::remove(CodeDll(image), ec);
+        }
+        stale = StaleTargets(game, images);
+        if (!stale.empty() && BuildWithWindow(stale)) {
+            for (const Image& image : images)
+                if (image.xbe == IMAGE_XBE && dispatch::Load(CodeDll(image))) return true;
+        }
+        return false;
+    }
     MessageBoxW(nullptr, L"The game's code could not be loaded, see the log in the logs folder.", kGame.title,
                 MB_ICONERROR);
     return false;

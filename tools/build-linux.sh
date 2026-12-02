@@ -51,6 +51,7 @@ run "rm -rf $OUT/release
      cp -L /usr/local/lib/libopenxr_loader.so.1 $STAGE/lib/
      # the compiler folder without its work folder: no game code goes in the archive, the first start builds it
      tar -C $OUT -cf - --exclude=work compiler | tar -xf - -C $STAGE
+     python3 tools/abi_stamp.py $STAGE/compiler
      cp run-vr.sh $STAGE/
      cp tools/launch-vr.sh tools/install-vr-launcher.sh $STAGE/tools/
      cp README.md LICENSE $STAGE/

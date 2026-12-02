@@ -124,6 +124,7 @@ mkdir -p "$STAGE/assets"
 cp $OUT/BLACK.exe $OUT/openxr_loader.dll README.md LICENSE "$STAGE/"
 # the compiler folder without its work folder: no game code goes in the zip, the first start builds it
 (cd $OUT && tar -cf - --exclude=work compiler) | tar -xf - -C "$STAGE"
+python3 tools/abi_stamp.py "$STAGE/compiler" --pe "$STAGE/BLACK.exe"
 # the notices of what BLACK.exe and openxr_loader.dll link in
 L=$STAGE/licenses
 mkdir -p "$L"
