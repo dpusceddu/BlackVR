@@ -32,6 +32,8 @@
 #include "kernel/disc.h"
 #ifdef __ANDROID__
 #include "vr/quest_screen.h"
+#else
+#include "common/setup_window.h"
 #endif
 
 namespace dispatch {
@@ -607,33 +609,15 @@ std::string Blocker(const std::vector<Target>& targets) {
 std::string StageText() {
     switch (g_progress.stage.load()) {
         case Stage::Translating:
-#ifdef __ANDROID__
             return "Translating game code";
-#else
-            return "Translating the game's code";
-#endif
         case Stage::Compiling:
-#ifdef __ANDROID__
             return "Recompiling game code (" +
                    std::to_string(std::min(g_progress.files_done + 1, g_progress.files_total.load())) + " / " +
                    std::to_string(g_progress.files_total) + ")";
-#else
-            return "Compiling the game's code, file " +
-                   std::to_string(std::min(g_progress.files_done + 1, g_progress.files_total.load())) + " of " +
-                   std::to_string(g_progress.files_total);
-#endif
         case Stage::Linking:
-#ifdef __ANDROID__
             return "Linking game code";
-#else
-            return "Linking the game's code";
-#endif
         default:
-#ifdef __ANDROID__
-            return "Starting game";
-#else
-            return "Starting the game";
-#endif
+            return "Recompilation complete";
     }
 }
 
@@ -641,12 +625,12 @@ std::string StageText() {
 std::string TimeLeftText() {
     if (g_progress.stage != Stage::Compiling) return {};
     uint64_t done = g_progress.bytes_done;
-    if (g_progress.files_done < g_progress.first_wave || !done) return "Working out the time left";
+    if (g_progress.files_done < g_progress.first_wave || !done) return "Estimating time remaining";
     double elapsed = double(NowMs() - g_progress.compile_start);
     double left = elapsed * double(g_progress.bytes_total - done) / double(done);
     int minutes = int(left / 60000.0 + 0.5);
-    if (minutes < 1) return "Less than a minute left";
-    return "About " + std::to_string(minutes) + (minutes == 1 ? " minute left" : " minutes left");
+    if (minutes < 1) return "Less than a minute remaining";
+    return "About " + std::to_string(minutes) + (minutes == 1 ? " minute remaining" : " minutes remaining");
 }
 
 float Fraction() {
@@ -660,33 +644,23 @@ float Fraction() {
     }
 }
 
-// SDL's built-in 8 pixel font, scaled
-void Text(SDL_Renderer* r, float x, float y, float scale, const std::string& text, SDL_Color c) {
-    SDL_SetRenderScale(r, scale, scale);
-    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, 255);
-    SDL_RenderDebugText(r, x / scale, y / scale, text.c_str());
-    SDL_SetRenderScale(r, 1, 1);
+#ifndef __ANDROID__
+bool ConfirmCancel(SDL_Window* parent) {
+    static constexpr SDL_MessageBoxButtonData kButtons[] = {
+        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, "Continue"},
+        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 1, "Stop"},
+    };
+    SDL_MessageBoxData data{};
+    data.flags = SDL_MESSAGEBOX_WARNING;
+    data.window = parent;
+    data.title = "Black VR";
+    data.message = "Stop recompiling the game? What is done so far is kept, and the next start carries on.";
+    data.numbuttons = 2;
+    data.buttons = kButtons;
+    int button_id = 0;
+    return SDL_ShowMessageBox(&data, &button_id) && button_id == 1;
 }
-
-void Paint(SDL_Renderer* r, int w, int h) {
-    constexpr SDL_Color kText{230, 224, 214, 255}, kDim{158, 148, 128, 255};
-    float unit = std::max(1.0f, float(h) / 200.0f);
-    SDL_SetRenderDrawColor(r, 9, 8, 6, 255);
-    SDL_RenderClear(r);
-    float x = 24 * unit;
-    std::string title = "Preparing " + Utf8(kGame.short_title);
-    Text(r, x, 28 * unit, 3 * unit, title, kText);
-    Text(r, x, 80 * unit, 2 * unit, StageText(), kText);
-    SDL_FRect bar{x, 112 * unit, float(w) - 2 * x, 14 * unit};
-    SDL_SetRenderDrawColor(r, 31, 26, 18, 255);
-    SDL_RenderFillRect(r, &bar);
-    bar.w *= Fraction();
-    SDL_SetRenderDrawColor(r, 184, 148, 77, 255);
-    SDL_RenderFillRect(r, &bar);
-    Text(r, x, 140 * unit, 2 * unit, TimeLeftText(), kDim);
-    Text(r, x, 170 * unit, unit * 1.5f, "This happens once. Closing the window stops it.", kDim);
-    SDL_RenderPresent(r);
-}
+#endif
 
 // the last lines of logs/compile.log, where a compiler's error is
 std::string CompileLogTail() {
@@ -737,20 +711,14 @@ bool BuildWithWindow(std::vector<Target>& targets) {
     g_progress.files_total = 0;
     g_progress.cancel = false;
     g_progress.done = false;
-#ifdef __ANDROID__
-    std::string title = "Recompiling " + Utf8(kGame.short_title);
-#else
-    std::string title = "Preparing " + Utf8(kGame.short_title);
-#endif
-    SDL_Window* window = nullptr;
-    SDL_Renderer* renderer = nullptr;
+    std::string title = "Black VR";
 #ifdef __ANDROID__
     bool setup_2d = vr::QuestSetupActive();
     vr::QuestScreen vr_screen;
     bool vr_open = !setup_2d && vr_screen.Open();
 #else
-    if (!SDL_CreateWindowAndRenderer(title.c_str(), 720, 200, SDL_WINDOW_HIGH_PIXEL_DENSITY, &window, &renderer))
-        LOGW("Game code: no progress window (%s)", SDL_GetError());
+    SetupWindow setup_window;
+    bool has_window = setup_window.Open(title);
 #endif
     bool ok = false;
     std::thread worker([&] {
@@ -766,17 +734,6 @@ bool BuildWithWindow(std::vector<Target>& targets) {
             while (SDL_PollEvent(&e))
                 if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) g_progress.cancel = true;
         }
-#else
-        SDL_Event e;
-        while (SDL_PollEvent(&e))
-            if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) g_progress.cancel = true;
-#endif
-        if (renderer) {
-            int w = 0, h = 0;
-            SDL_GetCurrentRenderOutputSize(renderer, &w, &h);
-            Paint(renderer, w, h);
-        }
-#ifdef __ANDROID__
         uint32_t done_files = g_progress.files_done.load();
         if (g_progress.stage == Stage::Compiling && done_files != last_logged) {
             last_logged = done_files;
@@ -796,17 +753,44 @@ bool BuildWithWindow(std::vector<Target>& targets) {
         }
 #else
         (void)last_logged;
+        if (has_window) {
+            if (!setup_window.UpdateProgress(title, StageText(), TimeLeftText(), Fraction(),
+                                             "This happens once. Closing the window pauses progress.")) {
+                if (ConfirmCancel(setup_window.NativeWindow())) g_progress.cancel = true;
+            }
+        } else {
+            SDL_Event e;
+            while (SDL_PollEvent(&e))
+                if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) g_progress.cancel = true;
+        }
         SDL_Delay(33);
 #endif
     }
     worker.join();
 #ifdef __ANDROID__
     if (vr_open) vr_screen.Close();
-#endif
-    if (renderer) SDL_DestroyRenderer(renderer);
-    if (window) SDL_DestroyWindow(window);
     if (!ok && !g_progress.cancel) ShowFailure();
     return ok;
+#else
+    if (!ok) {
+        setup_window.Close();
+        if (!g_progress.cancel) ShowFailure();
+        return false;
+    }
+    bool start_now = true;
+    if (has_window) {
+        setup_window.FlashAttention();
+        SetupWindow::PromptOptions opts;
+        opts.title = title;
+        opts.stage = "RECOMPILATION COMPLETE";
+        opts.body = "Black VR is ready to play.";
+        opts.primary_label = "PLAY";
+        opts.secondary_label = "EXIT";
+        start_now = setup_window.ShowPrompt(opts);
+        setup_window.Close();
+    }
+    return start_now;
+#endif
 }
 
 #ifdef __ANDROID__

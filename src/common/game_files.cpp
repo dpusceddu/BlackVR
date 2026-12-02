@@ -29,6 +29,8 @@
 #include "kernel/disc.h"
 #ifdef __ANDROID__
 #include "vr/quest_screen.h"
+#else
+#include "common/setup_window.h"
 #endif
 
 extern const char kImageSha1[];  // the xbe recompiled into this executable, written by CMake
@@ -241,15 +243,17 @@ void SDLCALL OnIsoDialogDone(void* userdata, const char* const* filelist, int) {
     state->done.store(true, std::memory_order_release);
 }
 
-PickStatus PickIsoFile(fs::path& out_path, std::string& error) {
+PickStatus PickIsoFile(SetupWindow* setup, fs::path& out_path, std::string& error) {
     static constexpr SDL_DialogFileFilter kFilters[] = {
         {"Xbox Disc Image (*.iso)", "iso"},
         {"All Files", "*"},
     };
     PickState state;
-    SDL_ShowOpenFileDialog(OnIsoDialogDone, &state, nullptr, kFilters, 2, nullptr, false);
+    SDL_Window* parent = setup ? setup->NativeWindow() : nullptr;
+    SDL_ShowOpenFileDialog(OnIsoDialogDone, &state, parent, kFilters, 2, nullptr, false);
     while (!state.done.load(std::memory_order_acquire)) {
-        if (SDL_WasInit(SDL_INIT_VIDEO)) SDL_PumpEvents();
+        if (setup && setup->IsOpen()) setup->PumpEvents();
+        else if (SDL_WasInit(SDL_INIT_VIDEO)) SDL_PumpEvents();
         SDL_Delay(16);
     }
     std::lock_guard guard(state.lock);
@@ -261,7 +265,7 @@ PickStatus PickIsoFile(fs::path& out_path, std::string& error) {
     return state.status;
 }
 
-bool PromptForIso(const std::string& body) {
+bool PromptForIsoFallback(const std::string& body) {
     static constexpr SDL_MessageBoxButtonData kButtons[] = {
         {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Select ISO File..."},
         {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Exit"},
@@ -423,15 +427,29 @@ bool FindGame(GameFiles& game) {
 
     // No game in assets/ or saved path: let the player pick their .iso directly.
     if (other_name.empty()) {
+        SetupWindow setup;
+        bool has_window = setup.Open("Black VR");
         std::string body = "Select your original Xbox Black (.iso) disc image (USA or Europe).";
         while (other_name.empty()) {
-            if (!PromptForIso(body)) {
+            bool confirmed = false;
+            if (has_window) {
+                SetupWindow::PromptOptions opts;
+                opts.title = "Black VR";
+                opts.stage = "GAME ISO REQUIRED";
+                opts.body = body;
+                opts.primary_label = "SELECT ISO FILE";
+                opts.secondary_label = "EXIT";
+                confirmed = setup.ShowPrompt(opts);
+            } else {
+                confirmed = PromptForIsoFallback(body);
+            }
+            if (!confirmed) {
                 LOGE("Game files not found in %s", PathToUtf8(assets).c_str());
                 return false;
             }
             fs::path picked;
             std::string dialog_err;
-            PickStatus status = PickIsoFile(picked, dialog_err);
+            PickStatus status = PickIsoFile(has_window ? &setup : nullptr, picked, dialog_err);
             if (status == PickStatus::Error) {
                 LOGW("game: file dialog unavailable (%s)", dialog_err.c_str());
                 break;

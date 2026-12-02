@@ -35,12 +35,12 @@ endif()
 file(GLOB XBE_HOST_SOURCES CONFIGURE_DEPENDS src/*/*.cpp)
 list(FILTER XBE_HOST_SOURCES EXCLUDE REGEX "/src/game/")
 xbe_platform_sources(XBE_HOST_SOURCES)
-set_source_files_properties(src/common/gyro.cpp src/common/game_files.cpp src/app/game_code.cpp
+set_source_files_properties(src/common/gyro.cpp src/common/game_files.cpp src/common/setup_window.cpp src/app/game_code.cpp
     PROPERTIES INCLUDE_DIRECTORIES "${sdl3_SOURCE_DIR}/include")
 if(NOT WIN32)
     file(GLOB GAME_SDL_SOURCES CONFIGURE_DEPENDS src/*/*_linux.cpp)
     set_source_files_properties(${GAME_SDL_SOURCES} src/d3d/vulkan.cpp src/vr/quest_screen.cpp src/common/mouse_keyboard.cpp src/common/menu.cpp
-        src/common/game_info.cpp src/common/focus_pause.cpp src/common/game_files.cpp
+        src/common/game_info.cpp src/common/focus_pause.cpp src/common/game_files.cpp src/common/setup_window.cpp
         PROPERTIES INCLUDE_DIRECTORIES "${sdl3_SOURCE_DIR}/include")
 endif()
 
