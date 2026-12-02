@@ -22,6 +22,9 @@
 #include "kernel/crypto.h"
 #include "kernel/disc.h"
 #ifdef __ANDROID__
+#include <SDL3/SDL_system.h>
+#include <jni.h>
+
 #include "vr/quest_screen.h"
 #endif
 
@@ -175,6 +178,62 @@ bool ConvertEurope(std::vector<uint8_t>& xbe) {
     return true;
 }
 
+#ifdef __ANDROID__
+int CallActivityInt(const char* method) {
+    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (!env || !activity) return -1;
+    jclass cls = env->GetObjectClass(activity);
+    jmethodID mid = cls ? env->GetMethodID(cls, method, "()I") : nullptr;
+    int result = mid ? int(env->CallIntMethod(activity, mid)) : -1;
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        result = -1;
+    }
+    if (cls) env->DeleteLocalRef(cls);
+    env->DeleteLocalRef(activity);
+    return result;
+}
+
+std::string CallActivityString(const char* method) {
+    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (!env || !activity) return "game.iso";
+    jclass cls = env->GetObjectClass(activity);
+    jmethodID mid = cls ? env->GetMethodID(cls, method, "()Ljava/lang/String;") : nullptr;
+    std::string out = "game.iso";
+    if (mid) {
+        auto jstr = static_cast<jstring>(env->CallObjectMethod(activity, mid));
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        } else if (jstr) {
+            if (const char* utf = env->GetStringUTFChars(jstr, nullptr)) {
+                out = utf;
+                env->ReleaseStringUTFChars(jstr, utf);
+            }
+            env->DeleteLocalRef(jstr);
+        }
+    }
+    if (cls) env->DeleteLocalRef(cls);
+    env->DeleteLocalRef(activity);
+    return out;
+}
+
+void CallActivityVoid(const char* method) {
+    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (!env || !activity) return;
+    jclass cls = env->GetObjectClass(activity);
+    jmethodID mid = cls ? env->GetMethodID(cls, method, "()V") : nullptr;
+    if (mid) {
+        env->CallVoidMethod(activity, mid);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+    if (cls) env->DeleteLocalRef(cls);
+    env->DeleteLocalRef(activity);
+}
+#endif
+
 }  // namespace
 
 bool FindGame(GameFiles& game) {
@@ -233,11 +292,69 @@ bool FindGame(GameFiles& game) {
         if (consider(iso, std::move(xbe), std::move(disc))) return true;
     }
 
+#ifdef __ANDROID__
+    if (assets.empty()) {
+        assets = ExeDir() / "assets";
+        fs::create_directories(assets, ec);
+    }
+    auto try_saf_fd = [&](int fd, std::string& reason) -> bool {
+        if (fd < 0) return false;
+        std::string name = CallActivityString("getSavedIsoName");
+        auto disc = std::make_unique<kernel::Disc>();
+        std::string error;
+        if (!disc->OpenFd(fd, name, error)) {
+            reason = name + ": " + error;
+            LOGW("game: SAF %s", reason.c_str());
+            return false;
+        }
+        if (!disc->Load(IMAGE_XBE, xbe)) {
+            reason = name + " has no " + std::string(IMAGE_XBE);
+            LOGW("game: SAF %s", reason.c_str());
+            return false;
+        }
+        return consider(name, std::move(xbe), std::move(disc));
+    };
+
+    // Reopen a previously picked Android document URI without copying the 3 GB image.
+    if (other_name.empty()) {
+        std::string reason;
+        int saved_fd = CallActivityInt("openSavedIsoFd");
+        if (saved_fd >= 0 && try_saf_fd(saved_fd, reason)) return true;
+    }
+
+    // No ISO in assets/ or saved URI: let the player pick one directly on the headset.
+    if (other_name.empty()) {
+        std::string body =
+            "Select your original Xbox Black (.iso) disc image (USA or Europe).\n\n"
+            "You can pick it from Downloads or anywhere on your Quest, or copy it into:\n"
+            "Android/data/org.blackvr.game/files/assets/";
+        while (other_name.empty()) {
+            if (!vr::ShowQuestActionPrompt("Black VR", "GAME ISO REQUIRED", body, "SELECT ISO FILE", "EXIT")) {
+                LOGE("Game files not found in %s", assets.c_str());
+                return false;
+            }
+            int picked_fd = CallActivityInt("pickIsoFd");
+            if (picked_fd < 0) {
+                body = "No file was selected.\n\n"
+                       "Press A to choose your original Xbox Black (.iso) disc image, or copy it into:\n"
+                       "Android/data/org.blackvr.game/files/assets/";
+                continue;
+            }
+            std::string reason;
+            if (try_saf_fd(picked_fd, reason)) return true;
+            if (!other_name.empty()) break;
+            CallActivityVoid("clearSavedIso");
+            body = "That file could not be used (" + reason + ").\n\n"
+                   "Please select your original Xbox Black (.iso) disc image (USA or Europe).";
+        }
+    }
+#endif
+
     if (other_name.empty()) {
 #ifdef __ANDROID__
         LOGE("Game files not found in %s", (ExeDir() / "assets").c_str());
         vr::ShowQuestMessage(
-            "Black VR - Game Files Needed",
+            "Black VR",
             "Copy your original Xbox Black .iso into:\n\n"
             "  Android/data/org.blackvr.game/files/assets/\n\n"
             "You can copy it over USB or with SideQuest, then launch Black VR again.");

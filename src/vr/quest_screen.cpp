@@ -630,7 +630,7 @@ void QuestScreen::Close() {
 bool QuestScreen::QuitRequested() const { return !impl_ || impl_->xr->QuitRequested(); }
 
 void QuestScreen::Present(const std::string& title, const std::string& stage, const std::string& detail,
-                          float fraction, const std::string& footer) {
+                          float fraction, const std::string& footer, const std::string& secondary_footer) {
     if (!impl_) return;
     Impl& d = *impl_;
     if (!d.xr->BeginFrame() || !d.xr->FrameOpen()) {
@@ -736,7 +736,15 @@ void QuestScreen::Present(const std::string& title, const std::string& stage, co
                          2.5f);
             int aw = d.bold_font.MeasureWidth(19, "A", 0);
             d.bold_font.DrawText(d.mapped, kColX + 14 - aw / 2, badge_cy - 10, 19, "A", {188, 232, 148, 255}, 0);
-            d.bold_font.DrawText(d.mapped, kColX + 40, badge_cy - 13, 24, ToUpper(footer), kWhite, 2, true);
+            int next_x = d.bold_font.DrawText(d.mapped, kColX + 40, badge_cy - 13, 24, ToUpper(footer), kWhite, 2, true);
+            if (!secondary_footer.empty()) {
+                int bx = next_x + 48;
+                FillCircleAA(d.mapped, float(bx + 14), float(badge_cy), 14.0f, {36, 22, 22, 255},
+                             {194, 96, 86, 255}, 2.5f);
+                int bw = d.bold_font.MeasureWidth(19, "B", 0);
+                d.bold_font.DrawText(d.mapped, bx + 14 - bw / 2, badge_cy - 10, 19, "B", {238, 152, 142, 255}, 0);
+                d.bold_font.DrawText(d.mapped, bx + 40, badge_cy - 13, 24, ToUpper(secondary_footer), kMuted, 2, true);
+            }
         }
     }
 
@@ -801,6 +809,37 @@ void ShowQuestMessage(const std::string& title, const std::string& body) {
         }
         if (elapsed.count() > 60000) break;
     }
+}
+
+bool ShowQuestActionPrompt(const std::string& title, const std::string& stage, const std::string& body,
+                           const std::string& confirm_label, const std::string& cancel_label) {
+    QuestScreen screen;
+    if (!screen.Open()) return false;
+    auto start = std::chrono::steady_clock::now();
+    bool armed = false;
+    while (!screen.QuitRequested()) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            if (e.type == SDL_EVENT_QUIT) return false;
+        }
+        screen.Present(title, stage, body, -1.0f, confirm_label, cancel_label);
+        auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+        if (elapsed.count() > 450) {
+            Tracking tr = ReadTracking();
+            bool confirm = false;
+            bool cancel = false;
+            for (const auto& h : tr.hands) {
+                if (h.primary || h.trigger > 0.7f) confirm = true;
+                if (h.secondary || h.menu) cancel = true;
+            }
+            if (!confirm && !cancel) {
+                armed = true;
+            } else if (armed) {
+                return confirm && !cancel;
+            }
+        }
+    }
+    return false;
 }
 
 }  // namespace vr

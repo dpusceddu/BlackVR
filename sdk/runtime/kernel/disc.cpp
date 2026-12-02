@@ -87,6 +87,23 @@ bool Disc::Open(const std::filesystem::path& path, std::string& error) {
         error = "cannot open the file";
         return false;
     }
+    return OpenOpened(error);
+}
+
+#ifndef _WIN32
+bool Disc::OpenFd(int fd, const std::filesystem::path& label, std::string& error) {
+    path_ = label;
+    file_ = fd;
+    if (file_ < 0) {
+        file_ = -1;
+        error = "cannot open the file";
+        return false;
+    }
+    return OpenOpened(error);
+}
+#endif
+
+bool Disc::OpenOpened(std::string& error) {
     for (uint64_t base : kPartitions) {
         uint8_t volume[kSector];
         if (ReadAt(base + kVolume, volume, kSector) != kSector || std::memcmp(volume, kMagic, kMagicSize) != 0 ||

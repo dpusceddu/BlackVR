@@ -25,6 +25,10 @@ public:
     ~Disc();
     // false with the reason when the file is no Xbox disc image
     bool Open(const std::filesystem::path& path, std::string& error);
+#ifndef _WIN32
+    // takes ownership of an already-open seekable file descriptor (e.g. Android SAF document fd)
+    bool OpenFd(int fd, const std::filesystem::path& label, std::string& error);
+#endif
     // from the root, any case, ".." steps up; null when missing
     const Entry* Find(const std::vector<std::string>& parts) const;
     const Entry* Find(std::string_view path) const;  // backslash separated
@@ -35,6 +39,7 @@ public:
     const std::filesystem::path& Path() const { return path_; }
 
 private:
+    bool OpenOpened(std::string& error);
     uint32_t ReadAt(uint64_t at, void* out, uint32_t len) const;
     bool ReadDir(Entry& dir, int depth);
 

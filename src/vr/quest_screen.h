@@ -16,7 +16,7 @@ public:
     bool Open();
     void Close();
     void Present(const std::string& title, const std::string& stage, const std::string& detail,
-                 float fraction, const std::string& footer);
+                 float fraction, const std::string& footer, const std::string& secondary_footer = {});
     bool QuitRequested() const;
 
 private:
@@ -26,6 +26,10 @@ private:
 
 // Shows a blocking message screen in VR until the user presses a button/trigger or quits.
 void ShowQuestMessage(const std::string& title, const std::string& body);
+
+// Shows a blocking prompt in VR with (A) confirm and (B) cancel; returns true if confirmed.
+bool ShowQuestActionPrompt(const std::string& title, const std::string& stage, const std::string& body,
+                           const std::string& confirm_label, const std::string& cancel_label = "EXIT");
 #endif
 
 }  // namespace vr
