@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <iterator>
 
 #ifdef _WIN32
@@ -13,8 +15,6 @@
 #include <windows.h>
 #else
 #include <clocale>
-#include <cstdlib>
-#include <cstring>
 
 #include <SDL3/SDL.h>
 #endif
@@ -203,6 +203,7 @@ void ApplyDeadZone(input::Pad& pad, float zone) {
 
 void Pad(int port, input::Pad& pad) {
     vr::SetMovement(vr::Movement(std::min(Opt().vr_movement, 2u)));
+    vr::SetTurn(Opt().vr_turn);
     if (vr::ApplyPad(port, pad)) {
         input::SeenPad(pad);
         if(app::MenuOpen()) pad=input::Pad{.connected=pad.connected};
@@ -302,6 +303,12 @@ void Init() {
     BootLanguage();  // latched before the panel can change the setting
     input::LoadBindings();
     audio::SetOutputMode(Opt().audio_output);
+    if (const char* v = std::getenv("BLACK_VR_TURN"); v && std::strcmp(v, "smooth") == 0) {
+        Opt().vr_turn = 0;
+    } else if (const char* v = std::getenv("BLACK_VR_SNAP_DEGREES"); v && *v) {
+        Opt().vr_turn = uint32_t(std::clamp(std::lround(std::strtof(v, nullptr)), 15l, 90l));
+    }
+    vr::SetTurn(Opt().vr_turn);
 #ifndef _WIN32
     // the window opens on the setting's monitor, which Windows moves it to when it is made
     UpdateWindowMonitor(nullptr);
@@ -383,6 +390,7 @@ const app::GameInfo app::kGame = {
                 {"gyro_recenter_button", nullptr, &game::Opt().gyro.recenter_button},
                 {"menu_animations", &game::Opt().menu_animations, nullptr},
                 {"vr_movement", nullptr, &game::Opt().vr_movement},
+                {"vr_turn", nullptr, &game::Opt().vr_turn},
                 {"vr_aim_dot", &game::Opt().vr_aim_dot, nullptr},
                 {"vr_reload_hints", &game::Opt().vr_reload_hints, nullptr},
                 {"vr_player_body", &game::Opt().vr_player_body, nullptr},

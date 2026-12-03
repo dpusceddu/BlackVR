@@ -18,6 +18,8 @@ int BodyTrackingWanted() {return body_wanted;}
 std::atomic<int> high_fidelity_wanted{-1};
 void WantHighFidelityBody(bool high) {high_fidelity_wanted=high ? 1:0;}
 int HighFidelityBodyWanted() {return high_fidelity_wanted;}
+std::atomic<uint32_t> turn_degrees{30};
+void SetTurn(uint32_t degrees) {turn_degrees.store(degrees,std::memory_order_relaxed);}
 Tracking ReadTracking() { std::lock_guard guard(lock); return current; }
 Tracking ReadGameTracking() {std::lock_guard guard(lock);return game_tracking;}
 Tracking LatchGameTracking() {std::lock_guard guard(lock);game_tracking=current;return game_tracking;}
@@ -94,8 +96,9 @@ bool HeadLook(float& yaw_degrees,float& pitch_degrees,float current_pitch_degree
     pitch_degrees=game_pitch-current_pitch_degrees;
     last_yaw=yaw;
     float turn=tracking.hands[1].stick_x;
-    static bool smooth=[] {auto* value=std::getenv("BLACK_VR_TURN");return value && std::string(value)=="smooth";}();
-    static float snap=[] {auto* value=std::getenv("BLACK_VR_SNAP_DEGREES");return value ? std::clamp(std::strtof(value,nullptr),15.f,90.f):30.f;}();
+    uint32_t deg=turn_degrees.load(std::memory_order_relaxed);
+    bool smooth=deg==0;
+    float snap=std::clamp(float(deg),15.f,90.f);
     if(smooth) {
         if(std::fabs(turn)>.2f) yaw_degrees-=std::copysign((std::fabs(turn)-.2f)/.8f*90.f*dt,turn);
     } else {

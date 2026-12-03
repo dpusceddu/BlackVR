@@ -77,6 +77,8 @@ constexpr uint32_t kColourBlindModes[] = {0, 1, 2, 3};
 const char* const kColourBlindNames[] = {"OFF", "PROTANOPIA", "DEUTERANOPIA", "TRITANOPIA"};
 // game::Options::vr_movement
 const char* const kVrMovementNames[] = {"HEAD", "HEAD, LATCHED", "LEFT HAND"};
+// game::Options::vr_turn (0 = smooth, >0 = snap degrees)
+constexpr uint32_t kVrTurnValues[] = {15, 30, 45, 60, 90, 0};
 constexpr uint32_t kDumpFormats[] = {0, 1};
 const char* const kDumpFormatNames[] = {"PNG", "DDS"};
 constexpr uint32_t kAudioOutputs[] = {audio::kOutputAuto, audio::kOutputMono, audio::kOutputStereo,
@@ -274,7 +276,8 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kControllerVertical, kPadAimHorizontal, kPadAimVertical, kInvertPadX, kTextureReplacement,
              kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing, kDebugFlourishes,
              kVrAimDot, kVrReloadHints, kRecoilGun, kRecoilLift, kRecoilBack, kRecoilSpeed,
-             kRecoilTwoHand, kRecoilCap, kRecoilResetGun, kRecoilResetShared, kVrPlayerBody, kVrBodyTracking, kVrMovement };
+             kRecoilTwoHand, kRecoilCap, kRecoilResetGun, kRecoilResetShared, kVrPlayerBody, kVrBodyTracking,
+             kVrMovement, kVrTurn };
 
 using rows::Kind;
 using rows::Row;
@@ -352,6 +355,7 @@ constexpr Row kVrPanelRecompRows[] = {
 
 constexpr Row kVrRows[] = {
     {Kind::Value, kVrMovement, "MOVEMENT"},
+    {Kind::Value, kVrTurn, "TURNING"},
     {Kind::Value, kVrAimDot, "AIM DOT"},
     {Kind::Value, kVrReloadHints, "RELOAD HINTS"},
     {Kind::Value, kVrPlayerBody, "PLAYER BODY"},
@@ -680,6 +684,12 @@ void StepInputRow(int id, int step, char (&text)[64]) {
         case kVrMovement:
             StepName(o.vr_movement, kVrMovementNames, step, text);
             break;
+        case kVrTurn: {
+            if (step) StepTable(kVrTurnValues, o.vr_turn, step);
+            if (o.vr_turn == 0) std::snprintf(text, sizeof(text), "SMOOTH");
+            else std::snprintf(text, sizeof(text), "SNAP %u DEG", o.vr_turn);
+            break;
+        }
         case kDeadZone: {
             float zone = o.controller_dead_zone > 0.0f ? o.controller_dead_zone : game::kGameDeadZone;
             // 0.1 to 1.0 in steps of 0.1
@@ -812,6 +822,7 @@ void RestoreDefaults(int page) {
     if (page == kVrDebugPage) return;  // debug rows provide their own explicit resets
     if (page == kVrPage) {
         o.vr_movement = game::Options{}.vr_movement;
+        o.vr_turn = game::Options{}.vr_turn;
         o.vr_aim_dot = game::Options{}.vr_aim_dot;
         o.vr_reload_hints = game::Options{}.vr_reload_hints;
         o.vr_player_body = game::Options{}.vr_player_body;
@@ -835,6 +846,7 @@ void RestoreDefaults(int page) {
     Get().fps_cap = kFpsCapRefresh;
     o = game::Options{};
     o.vr_movement = keep.vr_movement;
+    o.vr_turn = keep.vr_turn;
     o.vr_aim_dot = keep.vr_aim_dot;
     o.vr_reload_hints = keep.vr_reload_hints;
     o.vr_player_body = keep.vr_player_body;
