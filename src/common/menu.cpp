@@ -31,6 +31,7 @@
 #include "common/options.h"
 #include "common/translations.h"
 #include "game/debug.h"
+#include "vr/types.h"
 
 namespace app {
 
@@ -296,7 +297,6 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kMaxFps, "MAX FRAME RATE"},
     {Kind::Value, kFpsCounter, "FPS COUNTER"},
     {Kind::Value, kFmvScale, "FMV SCALE"},
-    {Kind::Value, kColourBlind, "COLOUR BLIND MODE"},
     {Kind::Heading, -1, "GRAPHICS"},
     {Kind::Value, kAmbientOcclusion, "AMBIENT OCCLUSION"},
     {Kind::Value, kMsaa, "MSAA"},
@@ -310,10 +310,44 @@ constexpr Row kSettingsRows[] = {
     {Kind::Value, kPauseOnFocusLoss, "PAUSE ON FOCUS LOSS"},
     {Kind::Value, kLanguage, "LANGUAGE"},
     {Kind::Value, kAudioOutput, "AUDIO OUTPUT"},
-    {Kind::Heading, -1, "TEXTURES"},
-    {Kind::Value, kTextureReplacement, "TEXTURE REPLACEMENT"},
-    {Kind::Value, kTextureDumping, "TEXTURE DUMPING"},
-    {Kind::Value, kDumpFormat, "DUMP FORMAT"},
+};
+
+// Settings that actually take effect in immersive VR (in-headset menu).
+constexpr Row kVrRecompRows[] = {
+    {Kind::Heading, -1, "GRAPHICS"},
+    {Kind::Value, kRenderResolution, "RENDER RESOLUTION"},
+    {Kind::Value, kMsaa, "MSAA"},
+    {Kind::Value, kAniso, "ANISOTROPIC FILTERING"},
+    {Kind::Value, kAmbientOcclusion, "AMBIENT OCCLUSION"},
+    {Kind::Value, kDrawDistance, "DRAW DISTANCE"},
+    {Kind::Value, kFmvScale, "FMV SCALE"},
+    {Kind::Value, kFpsCounter, "FPS COUNTER"},
+    {Kind::Heading, -1, "GENERAL"},
+    {Kind::Value, kSkipIntros, "SKIP INTROS"},
+    {Kind::Value, kMenuAnimations, "MENU ANIMATIONS"},
+    {Kind::Value, kLanguage, "LANGUAGE"},
+    {Kind::Value, kAudioOutput, "AUDIO OUTPUT"},
+};
+
+// In VR on PC, the F10 desktop panel also keeps monitor/window rows for the desktop mirror.
+constexpr Row kVrPanelRecompRows[] = {
+    {Kind::Heading, -1, "DISPLAY"},
+    {Kind::Value, kMonitor, "MONITOR"},
+    {Kind::Value, kDisplayMode, "DISPLAY MODE"},
+    {Kind::Value, kResolution, "RESOLUTION"},
+    {Kind::Heading, -1, "GRAPHICS"},
+    {Kind::Value, kRenderResolution, "RENDER RESOLUTION"},
+    {Kind::Value, kMsaa, "MSAA"},
+    {Kind::Value, kAniso, "ANISOTROPIC FILTERING"},
+    {Kind::Value, kAmbientOcclusion, "AMBIENT OCCLUSION"},
+    {Kind::Value, kDrawDistance, "DRAW DISTANCE"},
+    {Kind::Value, kFmvScale, "FMV SCALE"},
+    {Kind::Value, kFpsCounter, "FPS COUNTER"},
+    {Kind::Heading, -1, "GENERAL"},
+    {Kind::Value, kSkipIntros, "SKIP INTROS"},
+    {Kind::Value, kMenuAnimations, "MENU ANIMATIONS"},
+    {Kind::Value, kLanguage, "LANGUAGE"},
+    {Kind::Value, kAudioOutput, "AUDIO OUTPUT"},
 };
 
 constexpr Row kVrRows[] = {
@@ -948,7 +982,7 @@ void DrawRows(int page) {
         page = g_subpage;
     }
     size_t count = 0;
-    const Row* list = rows::Page(page, &count);
+    const Row* list = rows::Page(page, &count, true);
     for (size_t i = 0; i < count; i++) {
         const Row& r = list[i];
         if (r.kind == Kind::Heading || r.kind == Kind::Subheading) Section(r.label);
@@ -971,7 +1005,12 @@ void DrawTabs() {
     int step = ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) - ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false);
     // a selection made here shows from the next frame, the tab drawn this one still reads as selected
     bool set = step && CaptureFree();
-    int pages = int(std::size(kPages));
+    int pages = vr::ReadTracking().active ? 2 : int(std::size(kPages));
+    if (g_page >= pages) {
+        g_page = kSettingsPage;
+        g_subpage = -1;
+        g_capture = -1;
+    }
     if (set) { g_page = StepIndex(g_page, step, pages); g_subpage = -1; }
     ImGui::PushStyleColor(ImGuiCol_Tab, kTab);
     ImGui::PushStyleColor(ImGuiCol_TabHovered, kTabHovered);
@@ -1061,7 +1100,7 @@ void DrawPanel() {
 
 }  // namespace
 
-const rows::Row* rows::Page(int page, size_t* count) {
+const rows::Row* rows::Page(int page, size_t* count, bool desktop_panel) {
     if (page == kVrPage) {
         *count = std::size(kVrRows);
         return kVrRows;
@@ -1078,13 +1117,31 @@ const rows::Row* rows::Page(int page, size_t* count) {
         *count = std::size(kControllerRows);
         return kControllerRows;
     }
-    static const std::vector<Row> rows = [] {
+    if (vr::ReadTracking().active) {
+        if (desktop_panel) {
+            static const std::vector<Row> vr_panel = [] {
+                std::vector<Row> out(std::begin(kVrPanelRecompRows), std::end(kVrPanelRecompRows));
+                if (!game::HasLanguages()) std::erase_if(out, [](const Row& row) { return row.id == kLanguage; });
+                return out;
+            }();
+            *count = vr_panel.size();
+            return vr_panel.data();
+        }
+        static const std::vector<Row> vr_in_game = [] {
+            std::vector<Row> out(std::begin(kVrRecompRows), std::end(kVrRecompRows));
+            if (!game::HasLanguages()) std::erase_if(out, [](const Row& row) { return row.id == kLanguage; });
+            return out;
+        }();
+        *count = vr_in_game.size();
+        return vr_in_game.data();
+    }
+    static const std::vector<Row> flat = [] {
         std::vector<Row> out(std::begin(kSettingsRows), std::end(kSettingsRows));
         if (!game::HasLanguages()) std::erase_if(out, [](const Row& row) { return row.id == kLanguage; });
         return out;
     }();
-    *count = rows.size();
-    return rows.data();
+    *count = flat.size();
+    return flat.data();
 }
 
 std::string rows::Value(const Row& row, int step) {

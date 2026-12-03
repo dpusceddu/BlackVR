@@ -24,7 +24,7 @@ struct Row {
     int id;  // value id, bind input action, or child PageId
     const char* label;
 };
-const Row* Page(int page, size_t* count);         // PageId; VR Debug is nested inside VR Settings
+const Row* Page(int page, size_t* count, bool desktop_panel = false);  // PageId; VR Debug is nested inside VR Settings
 std::string Value(const Row& row, int step = 0);  // what the row shows, stepped first when step is not zero
 void Defaults(int page);
 // false for a row shown greyed that takes no change: HDR output without an HDR display

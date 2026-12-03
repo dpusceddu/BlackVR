@@ -16,6 +16,7 @@
 #include "core/log.h"
 #include "game/flash.h"
 #include "game/layout.h"
+#include "vr/types.h"
 #include "xdk/hle.h"
 
 using namespace kernel;
@@ -37,7 +38,7 @@ namespace {
 
 constexpr uint32_t kHashTable = 0x2AC908;
 const char* const kCaptions[] = {"RECOMP SETTINGS", "VR SETTINGS", "MOUSE AND KEYBOARD", "CONTROLLER", "VR DEBUG"};
-constexpr int kEntries = app::rows::kControllerPage + 1;  // VR Debug is reached through VR Settings
+constexpr int kMaxEntries = app::rows::kControllerPage + 1;  // VR Debug is reached through VR Settings
 constexpr int kSlots = 8;
 constexpr int kDepth = 100;
 constexpr int kEscape = 0x1B;
@@ -121,7 +122,7 @@ struct Field {
     uint32_t text;
     uint32_t data;
 };
-enum { kTitle, kEntry, kName = kEntry + kEntries, kValue = kName + kSlots, kFields = kValue + kSlots };
+enum { kTitle, kEntry, kName = kEntry + kMaxEntries, kValue = kName + kSlots, kFields = kValue + kSlots };
 constexpr uint32_t kFieldSize = 64;
 Field g_fields[kFields];
 
@@ -131,7 +132,9 @@ struct Page {
     bool failed = false;
     uint32_t first = 0;  // our first clip
     uint32_t lead = 0;   // the stock clip ours keep their places from
-    uint32_t entry[kEntries] = {};
+    uint32_t entry[kMaxEntries] = {};
+    int entry_page[kMaxEntries] = {};
+    int entry_count = 0;
     uint32_t prompt[kPrompts] = {};
     uint32_t name[kSlots] = {};
     uint32_t value[kSlots] = {};
@@ -205,8 +208,8 @@ void Follow(const Page& p) {
         G<float>(clip + flash::kClipY) = G<float>(p.lead + flash::kClipY) + y;
         std::memcpy(HostPtr(clip + flash::kClipColours), HostPtr(p.lead + flash::kClipColours), flash::kColoursSize);
     };
-    float entry_pitch = h.hint ? h.pitch * 2 / float(kEntries - 1) : h.pitch;
-    for (int i = 0; i < kEntries; i++) follow(p.entry[i], 0.0f, h.drop + entry_pitch * float(i));
+    float entry_pitch = (h.hint && p.entry_count > 3) ? h.pitch * 2 / float(p.entry_count - 1) : h.pitch;
+    for (int i = 0; i < p.entry_count; i++) follow(p.entry[i], 0.0f, h.drop + entry_pitch * float(i));
     for (int i = 0; i < kPrompts; i++) follow(p.prompt[i], h.prompt_x[i], h.prompt_y);
     for (int i = 0; i < kSlots; i++) {
         follow(p.name[i], h.name_x, h.pitch * float(i));
@@ -227,7 +230,7 @@ bool MovePrompts(X86Context& ctx, uint32_t holder) {
         if (!from) continue;
         char name[16];
         std::snprintf(name, sizeof(name), "RC_P%d", i);
-        if (!(p.prompt[i] = Copy(ctx, holder, from, name, kDepth + kEntries + i))) return false;
+        if (!(p.prompt[i] = Copy(ctx, holder, from, name, kDepth + kMaxEntries + i))) return false;
         Hide(Member(ctx, holder, std::strrchr(from, '.') + 1));
     }
     return true;
@@ -241,21 +244,29 @@ bool Entries(X86Context& ctx, uint32_t root, uint32_t holder) {
     uint32_t above = Member(ctx, root, h.last);
     p.lead = Member(ctx, holder, h.under);
     if (!top || !above || !flash::IsClip(p.lead)) return false;
-    for (int i = 0; i < kEntries; i++) {
+    p.entry_count = 0;
+    if (vr::ReadTracking().active) {
+        p.entry_page[p.entry_count++] = app::rows::kVrPage;
+        p.entry_page[p.entry_count++] = app::rows::kSettingsPage;
+    } else {
+        for (int i = 0; i < kMaxEntries; i++) p.entry_page[p.entry_count++] = i;
+    }
+    bool compact = h.hint && p.entry_count > 3;
+    for (int i = 0; i < p.entry_count; i++) {
         char name[16];
         std::snprintf(name, sizeof(name), "RC_E%d", i);
         if (!(p.entry[i] = Copy(ctx, holder, h.button, name, kDepth + i))) return false;
-        if (h.hint) {
+        if (compact) {
             G<float>(p.entry[i] + flash::kClipScaleX) = .8f;
             G<float>(p.entry[i] + flash::kClipScaleY) = .8f;
         }
-        if (!Show(ctx, kEntry + i, p.entry[i], nullptr, app::Ui(kCaptions[i]).c_str())) return false;
+        if (!Show(ctx, kEntry + i, p.entry[i], nullptr, app::Ui(kCaptions[p.entry_page[i]]).c_str())) return false;
     }
     if (!MovePrompts(ctx, holder)) return false;
     p.first = p.entry[0];
     Follow(p);
     CallGuest(ctx, flash::kRunActions, {R32(flash::kPlayer)});
-    for (int i = 0; i < kEntries; i++) {
+    for (int i = 0; i < p.entry_count; i++) {
         if (!Button(ctx, p.entry[i], top)) return false;
         if (!Set(ctx, p.entry[i], "actionSelectPage", String(ctx, h.page))) return false;
         Link(ctx, above, p.entry[i]);
@@ -492,7 +503,14 @@ void Build(X86Context& ctx, const Host& host, uint32_t root, uint32_t holder, ui
     p.failed = !(p.mode ? Rows(ctx, root, holder, menu) : Entries(ctx, root, holder));
     const char* shown = p.mode ? kCaptions[p.mode - 1] : "buttons";
     LOGI("options menu: %s, %s%s", host.page, shown, p.failed ? ", failed" : "");
-    if (!p.failed && !p.mode && g_last) Focus(ctx, p.entry[g_last - 1]);
+    if (!p.failed && !p.mode && g_last) {
+        for (int i = 0; i < p.entry_count; i++) {
+            if (p.entry_page[i] == g_last - 1) {
+                Focus(ctx, p.entry[i]);
+                break;
+            }
+        }
+    }
     size_t at = size_t(std::find(p.rows.begin(), p.rows.end(), back) - p.rows.begin());
     if (!p.failed && back && at < p.slots) Focus(ctx, p.name[at]);
     g_last = p.mode;
@@ -627,9 +645,10 @@ void Tick(X86Context& ctx, uint32_t ui) {
     uint32_t id = InputTaken(ui) ? R32(ui + kMenuInput) : 0;
     uint32_t focus = Member(ctx, menu, "mFocusButton");
     if (!p.mode) {
-        const uint32_t* at = std::find(std::begin(p.entry), std::end(p.entry), focus);
-        if (id == kInputConfirm && at != std::end(p.entry)) {
-            g_next = int(at - p.entry) + 1;
+        uint32_t* end = p.entry + p.entry_count;
+        uint32_t* at = std::find(p.entry, end, focus);
+        if (id == kInputConfirm && at != end) {
+            g_next = p.entry_page[int(at - p.entry)] + 1;
             g_group = nullptr;
         }
         return;
