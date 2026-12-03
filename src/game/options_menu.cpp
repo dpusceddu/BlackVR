@@ -37,14 +37,16 @@ using flash::Text;
 namespace {
 
 constexpr uint32_t kHashTable = 0x2AC908;
-const char* const kCaptions[] = {"RECOMP SETTINGS", "VR SETTINGS", "MOUSE AND KEYBOARD", "CONTROLLER", "VR DEBUG"};
-constexpr int kMaxEntries = app::rows::kControllerPage + 1;  // VR Debug is reached through VR Settings
+const char* const kCaptions[] = {"RECOMP SETTINGS", "VR SETTINGS", "MOUSE AND KEYBOARD",
+                                 "CONTROLLER",      "VR DEBUG",    "VR CONTROLS"};
+constexpr int kMaxEntries = app::rows::kControllerPage + 1;  // VR Debug is nested under VR Settings; VR Controls is VR-only
 constexpr int kSlots = 8;
 constexpr int kDepth = 100;
 constexpr int kEscape = 0x1B;
 constexpr int kSettingsMode = 1;  // a page's mode: 0 our buttons, else the caption shown plus one
 constexpr int kVrMode = app::rows::kVrPage + 1;
 constexpr int kVrDebugMode = app::rows::kVrDebugPage + 1;
+constexpr int kVrControlsMode = app::rows::kVrControlsPage + 1;
 constexpr int kPrompts = 2;
 
 // the selection bar, Main.ButtonSelector: its parts by depth; once shown it stops on frame 10, its data's frame 9
@@ -247,6 +249,7 @@ bool Entries(X86Context& ctx, uint32_t root, uint32_t holder) {
     p.entry_count = 0;
     if (vr::ReadTracking().active) {
         p.entry_page[p.entry_count++] = app::rows::kVrPage;
+        p.entry_page[p.entry_count++] = app::rows::kVrControlsPage;
         p.entry_page[p.entry_count++] = app::rows::kSettingsPage;
     } else {
         for (int i = 0; i < kMaxEntries; i++) p.entry_page[p.entry_count++] = i;
@@ -298,7 +301,8 @@ void Fill(Page& p) {
         if (heading == listing && inside) p.rows.push_back(&list[i]);
     }
     bool defaults = !Grouped(p.mode) || listing;
-    if (p.mode > kSettingsMode && p.mode != kVrDebugMode && defaults) p.rows.push_back(nullptr);
+    if (p.mode > kSettingsMode && p.mode != kVrDebugMode && p.mode != kVrControlsMode && defaults)
+        p.rows.push_back(nullptr);
     p.slots = std::min(p.slots, p.rows.size());
     p.top = 0;
 }
@@ -360,8 +364,8 @@ std::string ValueText(const Page& p, size_t i) {
     if ((p.capture == 1 || p.capture == 2) && p.bind == i) return app::Ui("PRESS A KEY");
     if (!row || row->kind == app::rows::Kind::Heading || row->kind == app::rows::Kind::Subheading) return " ";
     std::string value = app::rows::Value(*row);
-    // key names as they are
-    if (row->kind == app::rows::Kind::Bind && value != "UNBOUND") return value;
+    // key names and static control descriptions as they are
+    if ((row->kind == app::rows::Kind::Bind && value != "UNBOUND") || row->kind == app::rows::Kind::Info) return value;
     return app::Ui(value);
 }
 

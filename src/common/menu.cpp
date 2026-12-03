@@ -286,6 +286,7 @@ using rows::kVrPage;
 using rows::kKeyboardPage;
 using rows::kControllerPage;
 using rows::kVrDebugPage;
+using rows::kVrControlsPage;
 
 constexpr Row kSettingsRows[] = {
     {Kind::Heading, -1, "DISPLAY"},
@@ -380,6 +381,42 @@ constexpr Row kVrDebugRows[] = {
     {Kind::Value, kRecoilTwoHand, "TWO-HAND STRENGTH"},
     {Kind::Value, kRecoilCap, "ACCUMULATION CAP"},
     {Kind::Value, kRecoilResetShared, "RESET SHARED VALUES"},
+};
+
+// In-game VR controls reference: concise labels (<=18 chars) and values (<=26 chars) fit Black's 640x480 Flash menu.
+constexpr Row kVrControlsRows[] = {
+    {Kind::Heading, -1, "COMBAT & MOVEMENT"},
+    {Kind::Info, -1, "MOVE", "LEFT STICK"},
+    {Kind::Info, -1, "TURN", "RIGHT STICK LEFT / RIGHT"},
+    {Kind::Info, -1, "FIRE", "RIGHT TRIGGER"},
+    {Kind::Info, -1, "AIM / SCOPE", "L TRIGGER / EYE TO LENS"},
+    {Kind::Info, -1, "CROUCH", "L STICK CLICK / KNEEL"},
+    {Kind::Info, -1, "CHANGE WEAPON", "LEFT Y"},
+    {Kind::Info, -1, "FIRE MODE / ZOOM", "RIGHT STICK UP"},
+    {Kind::Info, -1, "HEALTH PACK", "RIGHT STICK DOWN"},
+    {Kind::Info, -1, "INTERACT / BACK", "RIGHT B"},
+    {Kind::Info, -1, "MELEE", "R STICK / PUNCH / SWING"},
+    {Kind::Info, -1, "PAUSE / OBJECTIVES", "L MENU / L GRIP + L MENU"},
+    {Kind::Info, -1, "RECENTRE", "L GRIP + Y / HOLD META"},
+    {Kind::Heading, -1, "HANDLING & GEAR"},
+    {Kind::Info, -1, "TWO-HAND HOLD", "L GRIP NEAR FORE-END"},
+    {Kind::Info, -1, "HAND GRENADE", "L GRIP R CHEST & THROW"},
+    {Kind::Info, -1, "QUICK GRENADE", "LEFT X"},
+    {Kind::Info, -1, "SUPPRESSOR", "PULL MUZZLE / L GRIP + X"},
+    {Kind::Info, -1, "WRIST HUD", "BACK OF LEFT FOREARM"},
+    {Kind::Info, -1, "FIST MELEE", "CLOSE L GRIP & PUNCH"},
+    {Kind::Info, -1, "GUN MELEE", "SWING STOCK OR PISTOL"},
+    {Kind::Heading, -1, "MANUAL RELOADING"},
+    {Kind::Info, -1, "FRESH AMMO", "L GRIP LEFT HIP POUCH"},
+    {Kind::Info, -1, "EJECT MAG", "HOLD RIGHT A / PULL OUT"},
+    {Kind::Info, -1, "INSERT MAG", "PUSH IN WELL / SLIDE P90"},
+    {Kind::Info, -1, "RACK SLIDE / BOLT", "GRIP & PULL BACK"},
+    {Kind::Info, -1, "SHOTGUN", "LOAD UNDER / PUMP FORE-END"},
+    {Kind::Info, -1, "REVOLVER HAMMER", "TAP RIGHT A TO COCK"},
+    {Kind::Info, -1, "REVOLVER RELOAD", "FLICK L, TIP UP, LOAD, R"},
+    {Kind::Info, -1, "GRENADE LAUNCHER", "PUSH BARREL / TIP / LOAD"},
+    {Kind::Info, -1, "M16A2 LAUNCHER", "L TRIGGER / SLIDE BARREL"},
+    {Kind::Info, -1, "HEAVY MG / RPG", "LIFT COVER / FRONT TUBE"},
 };
 
 const std::vector<Row>& InputRows() {
@@ -790,7 +827,8 @@ std::string KeyText(std::string keys) {
     return keys;
 }
 
-const char* const kPages[] = {"RECOMP SETTINGS", "VR SETTINGS", "MOUSE AND KEYBOARD", "CONTROLLER"};
+const char* const kPageTitles[] = {"RECOMP SETTINGS", "VR SETTINGS", "MOUSE AND KEYBOARD", "CONTROLLER",
+                                   "VR DEBUG",        "VR CONTROLS"};
 
 // the MOUSE AND KEYBOARD page's values, its binds aside
 void CopyKeyboardValues(game::Options& to, const game::Options& from) {
@@ -819,7 +857,7 @@ void CopyControllerValues(game::Options& to, const game::Options& from) {
 
 void RestoreDefaults(int page) {
     game::Options& o = game::Opt();
-    if (page == kVrDebugPage) return;  // debug rows provide their own explicit resets
+    if (page == kVrDebugPage || page == kVrControlsPage) return;  // no saved defaults to restore
     if (page == kVrPage) {
         o.vr_movement = game::Options{}.vr_movement;
         o.vr_turn = game::Options{}.vr_turn;
@@ -984,6 +1022,19 @@ void KeyRow(const Row& r) {
     g_capture_armed = false;
 }
 
+void InfoRow(const Row& r) {
+    RowBox box = MeasureRow();
+    RowLabel(box, r.label);
+    const char* value = r.value ? r.value : "";
+    float text_w = ImGui::CalcTextSize(value).x;
+    ImGui::SetCursorPos(ImVec2(box.row_x + box.row_w - text_w - ImGui::GetStyle().ItemInnerSpacing.x, box.row_y));
+    ImGui::AlignTextToFramePadding();
+    ImGui::PushStyleColor(ImGuiCol_Text, kDim);
+    ImGui::TextUnformatted(value);
+    ImGui::PopStyleColor();
+    EndRow(box);
+}
+
 void DrawRows(int page) {
     if (g_subpage >= 0) {
         if (OptionRow("BACK TO VR SETTINGS", Ui("BACK").c_str())) {
@@ -999,6 +1050,7 @@ void DrawRows(int page) {
         const Row& r = list[i];
         if (r.kind == Kind::Heading || r.kind == Kind::Subheading) Section(r.label);
         else if (r.kind == Kind::Value) ValueRow(r);
+        else if (r.kind == Kind::Info) InfoRow(r);
         else if (r.kind == Kind::Page) {
             if (OptionRow(r.label, Ui("OPEN").c_str())) g_subpage = r.id;
         }
@@ -1017,13 +1069,30 @@ void DrawTabs() {
     int step = ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) - ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false);
     // a selection made here shows from the next frame, the tab drawn this one still reads as selected
     bool set = step && CaptureFree();
-    int pages = vr::ReadTracking().active ? 2 : int(std::size(kPages));
-    if (g_page >= pages) {
-        g_page = kSettingsPage;
+    static constexpr int kVrTabs[] = {kSettingsPage, kVrPage, kVrControlsPage};
+    static constexpr int kFlatTabs[] = {kSettingsPage, kVrPage, kKeyboardPage, kControllerPage};
+    const bool vr = vr::ReadTracking().active;
+    const int* tabs = vr ? kVrTabs : kFlatTabs;
+    const int pages = vr ? int(std::size(kVrTabs)) : int(std::size(kFlatTabs));
+    int tab_index = 0;
+    bool found = false;
+    for (int i = 0; i < pages; i++) {
+        if (tabs[i] == g_page) {
+            tab_index = i;
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        g_page = tabs[0];
         g_subpage = -1;
         g_capture = -1;
     }
-    if (set) { g_page = StepIndex(g_page, step, pages); g_subpage = -1; }
+    if (set) {
+        tab_index = StepIndex(tab_index, step, pages);
+        g_page = tabs[tab_index];
+        g_subpage = -1;
+    }
     ImGui::PushStyleColor(ImGuiCol_Tab, kTab);
     ImGui::PushStyleColor(ImGuiCol_TabHovered, kTabHovered);
     ImGui::PushStyleColor(ImGuiCol_TabSelected, kHighlight);
@@ -1033,11 +1102,12 @@ void DrawTabs() {
         float gaps = ImGui::GetStyle().ItemInnerSpacing.x * float(pages - 1);
         float w = (ImGui::GetContentRegionAvail().x - gaps) / float(pages);
         for (int i = 0; i < pages; i++) {
+            int page_id = tabs[i];
             ImGui::SetNextItemWidth(w);
-            std::string tab = Ui(kPages[i]) + "###" + kPages[i];
-            if (ImGui::BeginTabItem(tab.c_str(), nullptr, set && i == g_page ? ImGuiTabItemFlags_SetSelected : 0)) {
-                if (!set && i != g_page) {
-                    g_page = i;
+            std::string tab = Ui(kPageTitles[page_id]) + "###" + kPageTitles[page_id];
+            if (ImGui::BeginTabItem(tab.c_str(), nullptr, set && page_id == g_page ? ImGuiTabItemFlags_SetSelected : 0)) {
+                if (!set && page_id != g_page) {
+                    g_page = page_id;
                     g_subpage = -1;
                     g_capture = -1;
                 }
@@ -1074,7 +1144,7 @@ void DrawFooter(float em) {
         else ToggleMenu();
     }
     ImGui::SameLine();
-    ImGui::BeginDisabled(g_subpage >= 0);
+    ImGui::BeginDisabled(g_subpage >= 0 || g_page == kVrControlsPage);
     if (ImGui::Button(Ui("Defaults", false).c_str(), ImVec2(bw, 0))) Defaults();
     ImGui::EndDisabled();
     ImGui::SameLine();
@@ -1121,6 +1191,10 @@ const rows::Row* rows::Page(int page, size_t* count, bool desktop_panel) {
         *count = std::size(kVrDebugRows);
         return kVrDebugRows;
     }
+    if (page == kVrControlsPage) {
+        *count = std::size(kVrControlsRows);
+        return kVrControlsRows;
+    }
     if (page == kKeyboardPage) {
         *count = InputRows().size();
         return InputRows().data();
@@ -1158,6 +1232,7 @@ const rows::Row* rows::Page(int page, size_t* count, bool desktop_panel) {
 
 std::string rows::Value(const Row& row, int step) {
     if (row.kind == Kind::Page) return Ui("OPEN");
+    if (row.kind == Kind::Info) return row.value ? row.value : "";
     return row.kind == Kind::Bind ? KeyText(input::Binding(size_t(row.id))) : RowText(row.id, step);
 }
 

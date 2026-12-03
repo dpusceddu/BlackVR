@@ -17,12 +17,13 @@ void* CursorImage();
 // the panel's rows, for the game's own options menu
 namespace rows {
 
-enum PageId { kSettingsPage, kVrPage, kKeyboardPage, kControllerPage, kVrDebugPage };
-enum class Kind { Heading, Subheading, Value, Bind, Page };
+enum PageId { kSettingsPage, kVrPage, kKeyboardPage, kControllerPage, kVrDebugPage, kVrControlsPage };
+enum class Kind { Heading, Subheading, Value, Bind, Page, Info };
 struct Row {
     Kind kind;
     int id;  // value id, bind input action, or child PageId
     const char* label;
+    const char* value = nullptr;  // read-only right-column text for Kind::Info
 };
 const Row* Page(int page, size_t* count, bool desktop_panel = false);  // PageId; VR Debug is nested inside VR Settings
 std::string Value(const Row& row, int step = 0);  // what the row shows, stepped first when step is not zero
