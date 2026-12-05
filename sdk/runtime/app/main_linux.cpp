@@ -384,6 +384,23 @@ std::filesystem::path ExeDir() {
             return std::filesystem::path(env_ext);
         const char* external = SDL_GetAndroidExternalStoragePath();
         if (external) return std::filesystem::path(external);
+#else
+        // Inside a read-only AppImage mount (or explicit override), store writable user data in XDG data home.
+        std::filesystem::path data;
+        if (const char* env_data = std::getenv("BLACK_DATA_DIR"); env_data && *env_data) {
+            data = env_data;
+        } else if (const char* appimage = std::getenv("APPIMAGE"); appimage && *appimage) {
+            if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) {
+                data = std::filesystem::path(xdg) / "black-vr";
+            } else if (const char* home = std::getenv("HOME"); home && *home) {
+                data = std::filesystem::path(home) / ".local" / "share" / "black-vr";
+            }
+        }
+        if (!data.empty()) {
+            std::error_code ec;
+            std::filesystem::create_directories(data, ec);
+            return data;
+        }
 #endif
         std::error_code ec;
         auto self = std::filesystem::read_symlink("/proc/self/exe", ec);

@@ -30,7 +30,10 @@ Saves (`hdd`), logs (`logs`) and settings (`black.toml`) live in `Android/data/o
 
 ### Linux
 
-The Linux release is self-contained (it bundles its own recompiler, so you don't need to install `clang` or `lld`). Start `./run-vr.sh`. `./black` alone plays on the desktop, without VR.
+The Linux release is self-contained (it bundles its own recompiler, so you don't need to install `clang` or `lld`).
+
+- **AppImage (recommended):** download `BlackVR-x86_64.AppImage`, make it executable (`chmod +x` or double-click in Gear Lever on Bazzite/SteamOS), and launch it. It starts in VR whenever a headset runtime is active (or on the desktop otherwise, or with `--no-vr`). Saves, settings, and recompiled game code live in `~/.local/share/black-vr/` and are preserved when updating the AppImage.
+- **Portable archive (`BLACK-VR-Linux.tar.xz`):** unpack it and start `./run-vr.sh` (`./black` alone plays on the desktop, without VR).
 
 With WiVRn, install the launcher once:
 

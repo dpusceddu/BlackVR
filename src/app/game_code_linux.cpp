@@ -132,7 +132,20 @@ fs::path Lld() {
 }
 fs::path SelfExe() { return NativeLibDir() / "libmain.so"; }
 #else
-fs::path CompilerDir() { return ExeDir() / "compiler"; }
+fs::path SelfExe() {
+    std::error_code ec;
+    return fs::read_symlink("/proc/self/exe", ec);
+}
+fs::path CompilerDir() {
+    // Bundled compiler files live beside the actual binary (e.g. inside an AppImage mount), even when writable
+    // user data (ExeDir()) is redirected to XDG data home.
+    if (fs::path self = SelfExe(); !self.empty()) {
+        std::error_code ec;
+        fs::path beside = self.parent_path() / "compiler";
+        if (fs::is_directory(beside, ec)) return beside;
+    }
+    return ExeDir() / "compiler";
+}
 fs::path RecompTool() { return CompilerDir() / "xbe_recomp"; }
 
 // a program on PATH, as the shell finds it; empty when there is none
@@ -163,10 +176,6 @@ fs::path Clang() {
 fs::path Lld() {
     if (fs::path multi = BundledLlvm(); !multi.empty()) return multi;
     return FindTool("ld.lld");
-}
-fs::path SelfExe() {
-    std::error_code ec;
-    return fs::read_symlink("/proc/self/exe", ec);
 }
 #endif
 
@@ -200,11 +209,16 @@ std::string ReadAbiStamp() {
 }
 
 #ifdef __ANDROID__
-fs::path WorkDir(const Image& image) { return CacheDir() / "work" / image.name; }
+fs::path WorkBase() { return CacheDir() / "work"; }
+fs::path WorkDir(const Image& image) { return WorkBase() / image.name; }
 fs::path CodeSo(const Image&) { return InternalDir() / "libblack_code.so"; }
 fs::path StampFile(const Image& image) { return InternalDir() / (image.name + ".built.txt"); }
 #else
-fs::path WorkDir(const Image& image) { return CompilerDir() / "work" / image.name; }
+fs::path WorkBase() {
+    // When running from a read-only bundle (AppImage), keep build intermediates under writable ExeDir().
+    return CompilerDir().parent_path() == ExeDir() ? CompilerDir() / "work" : ExeDir() / "work";
+}
+fs::path WorkDir(const Image& image) { return WorkBase() / image.name; }
 fs::path CodeSo(const Image& image) { return ExeDir() / (image.name + ".so"); }
 fs::path ReleaseStampFile(const Image& image) { return ExeDir() / (image.name + ".built.txt"); }
 fs::path StampFile(const Image& image) {
@@ -565,6 +579,8 @@ bool Link(const Target& target, Processes& run) {
 #ifdef __ANDROID__
     // Reclaim temporary C++ sources and object files on Quest storage once linked.
     fs::remove_all(work, ec);
+#else
+    if (CompilerDir().parent_path() != ExeDir()) fs::remove_all(work, ec);
 #endif
     return true;
 }
@@ -610,7 +626,7 @@ std::string Blocker(const std::vector<Target>& targets) {
 #ifdef __ANDROID__
     fs::path disk_path = CacheDir();
 #else
-    fs::path disk_path = CompilerDir();
+    fs::path disk_path = WorkBase();
 #endif
     if (statvfs(disk_path.c_str(), &disk) == 0 && uint64_t(disk.f_bavail) * disk.f_frsize < kDiskNeeded)
 #ifdef __ANDROID__
@@ -894,9 +910,9 @@ bool PrepareGameCode(const GameFiles& game) {
     // Tier 2: PC-prebuilt libblack_code.so placed in external storage.
     if (TryLoadExternalPrebuilt()) return true;
     // Tier 3: cached on-Quest build or on-Quest compilation from game.iso.
-    fs::path lock_dir = CacheDir() / "work";
+    fs::path lock_dir = WorkBase();
 #else
-    fs::path lock_dir = CompilerDir() / "work";
+    fs::path lock_dir = WorkBase();
 #endif
     // one build at a time: a second copy of the game started meanwhile waits for it, then finds the shared object current
     std::error_code ec;

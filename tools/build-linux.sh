@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# The Linux release: tools/build-linux.sh [--no-tar]
+# The Linux release: tools/build-linux.sh [--no-tar] [--no-appimage]
 #
 # Builds black in a container (tools/linux/Containerfile, Ubuntu 24.04 through podman), so the release runs on any
-# distribution with glibc 2.39 or newer, and packages BLACK-VR-Linux.tar.xz: the executable, the OpenXR loader it
-# brings, the compiler folder the first start recompiles the player's game code with (xbe_recomp, a stripped X86-only
-# multicall llvm providing clang + ld.lld, and headers), the launch scripts and the licences. It unpacks into a folder
-# of its own, BLACK-VR. The first run builds the container image and multicall llvm once (cached outside $OUT).
+# distribution with glibc 2.39 or newer, and packages both BlackVR-x86_64.AppImage and BLACK-VR-Linux.tar.xz:
+# the executable, the OpenXR loader, the compiler folder the first start recompiles the player's game code with
+# (xbe_recomp, a stripped X86-only multicall llvm providing clang + ld.lld, and headers), the launch scripts and
+# the licences. The first run builds the container image and multicall llvm once (cached outside $OUT).
 # assets/default.xbe must be present, as for build.sh: the build recompiles it to check the hooks against it, and no
-# game code goes into the archive.
+# game code goes into the release.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
@@ -16,11 +16,14 @@ OUT=out/build/linux
 LLVM_TAG=llvmorg-20.1.8
 LLVM_SRC=out/build/linux-llvm-src
 LLVM_BUILD=out/build/linux-llvm-build
+APPIMAGETOOL=out/build/linux-tools/appimagetool-x86_64.AppImage
 
 tar=1
+appimage=1
 for arg in "$@"; do
     case $arg in
         --no-tar) tar=0 ;;
+        --no-appimage) appimage=0 ;;
         *) echo "unknown option $arg"; exit 1 ;;
     esac
 done
@@ -100,8 +103,83 @@ run "rm -rf $OUT/release
          extra=\$(LD_LIBRARY_PATH=$STAGE/lib ldd \$f | awk '{print \$1}' | grep -vE '^(linux-vdso|/lib64/ld-linux|lib(c|m|dl|pthread|rt|stdc\+\+|gcc_s|vulkan|openxr_loader)\.so)' || true)
          [ -z \"\$extra\" ] || { echo \"\$f needs \$extra\"; exit 1; }
      done"
-[ $tar = 1 ] || exit 0
-ARCHIVE=$ROOT/BLACK-VR-Linux.tar.xz
-rm -f "$ARCHIVE"
-tar -C "$OUT/release" -cJf "$ARCHIVE" BLACK-VR
-echo "      $ARCHIVE ($(du -h "$ARCHIVE" | cut -f1))"
+
+if [ $tar = 1 ]; then
+    ARCHIVE=$ROOT/BLACK-VR-Linux.tar.xz
+    rm -f "$ARCHIVE"
+    tar -C "$OUT/release" -cJf "$ARCHIVE" BLACK-VR
+    echo "      $ARCHIVE ($(du -h "$ARCHIVE" | cut -f1))"
+fi
+
+if [ $appimage = 1 ]; then
+    mkdir -p "$(dirname "$APPIMAGETOOL")"
+    if [ ! -x "$APPIMAGETOOL" ]; then
+        curl -sSfL -o "$APPIMAGETOOL" \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+        chmod +x "$APPIMAGETOOL"
+    fi
+    APPDIR=$OUT/release/BlackVR.AppDir
+    rm -rf "$APPDIR"
+    mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/doc/black-vr"
+    cp "$STAGE/black" "$APPDIR/usr/bin/"
+    cp -a "$STAGE/lib" "$STAGE/compiler" "$APPDIR/usr/bin/"
+    cp -a "$STAGE/licenses" "$STAGE/README.md" "$STAGE/LICENSE" "$APPDIR/usr/share/doc/black-vr/"
+    cp android/res/mipmap-xxxhdpi/ic_launcher.png "$APPDIR/black-vr.png"
+    ln -sf black-vr.png "$APPDIR/.DirIcon"
+    cat > "$APPDIR/black-vr.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Black VR
+Comment=Black (2006 Xbox) in VR
+Exec=black-vr
+Icon=black-vr
+Categories=Game;ActionGame;
+Terminal=false
+EOF
+    cat > "$APPDIR/AppRun" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(dirname "$(readlink -f "$0")")"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export BLACK_VR="${BLACK_VR:-1}"
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --no-vr) export BLACK_VR=0 ;;
+        --screen) export BLACK_VR_IMMERSIVE=0 ;;
+        --button-reload) export BLACK_VR_MANUAL_RELOAD=0 ;;
+        --smooth-turn) export BLACK_VR_TURN=smooth ;;
+        --manual-pump) export BLACK_VR_MANUAL_PUMP=1 ;;
+        --auto-pump) export BLACK_VR_MANUAL_PUMP=0 ;;
+        --plane-hud) export BLACK_VR_HUD=plane ;;
+        --perf) export XBE_PERF=1 ;;
+        --help)
+            echo 'Usage: BlackVR-x86_64.AppImage [--no-vr] [--screen] [--button-reload] [--manual-pump|--auto-pump] [--smooth-turn] [--plane-hud] [--perf]'
+            exit 0 ;;
+        *) break ;;
+    esac
+    shift
+done
+if [[ "$BLACK_VR" != 0 && -z "${XR_RUNTIME_JSON:-}" && -S "$XDG_RUNTIME_DIR/wivrn/comp_ipc" && -f /usr/share/openxr/1/openxr_wivrn.json ]]; then
+    export XR_RUNTIME_JSON=/usr/share/openxr/1/openxr_wivrn.json
+fi
+DATA_DIR="${BLACK_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/black-vr}"
+mkdir -p "$DATA_DIR"
+if command -v flock >/dev/null 2>&1; then
+    exec 9>"$DATA_DIR/.lock"
+    if ! flock -w 3 9; then
+        echo 'Black VR is still running.' >&2
+        exit 1
+    fi
+fi
+if [[ "${BLACK_VR_GAMEMODE:-1}" != 0 ]] && command -v gamemoderun >/dev/null 2>&1; then
+    exec gamemoderun "$HERE/usr/bin/black" "$@"
+fi
+exec "$HERE/usr/bin/black" "$@"
+EOF
+    chmod +x "$APPDIR/AppRun"
+    APPIMAGE_OUT=$ROOT/BlackVR-x86_64.AppImage
+    rm -f "$APPIMAGE_OUT"
+    run "ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 $APPIMAGETOOL --no-appstream $APPDIR BlackVR-x86_64.AppImage >/dev/null"
+    chmod +x "$APPIMAGE_OUT"
+    echo "      $APPIMAGE_OUT ($(du -h "$APPIMAGE_OUT" | cut -f1))"
+fi
