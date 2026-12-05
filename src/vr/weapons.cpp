@@ -275,11 +275,6 @@ WeaponProfile Profile(const std::string& name) {
         // The M16's hand is behind its T-handle, the index and middle fingers hooked round it (its clip pulls it 3.8 cm).
         {{"M16","M45","BNS"},{-.2212f,.1167f,-.6663f,.7025f},{.0245f,.1181f,.1603f},{{-.0607f,.9320f,1.1370f},{-.2012f,.9934f,.7436f},{-.0237f,.3692f,.3205f},{-.0038f,-.0676f,-.4853f}},
          {{-.2942f,-.8284f,.4767f},{-.5481f,-.6721f,.4979f},{-.7915f,-.5260f,.3113f}},.1253f},
-        // The Uzi's knob is on the receiver's left, below the top cover: the hand comes from the left, the index hooked
-        // on the knob and the palm against it, the other fingers closed (its clip pulls it 10.6 cm). Its little finger
-        // has no tip bone; the rig runs one along the middle bone, as these curls do.
-        {{"SMG","SM5",""},{.0073f,-.1034f,-.7023f,.7043f},{-.0690f,.0659f,.0053f},{{.7710f,1.4874f,2.2037f},{.8423f,1.6307f,2.4191f},{1.4377f,2.8339f,4.2302f},{1.4377f,2.8339f,2.8339f}},
-         {{-.6324f,-.5339f,.5613f},{-.9880f,.1526f,.0254f},{-.9917f,.1141f,.0599f}},-.0297f},
         // The AK's clip racks the handle where its model has it, on the left; it is drawn mirrored, on the right, so its
         // hand is fitted to the receiver as drawn (between 10 and 24 cm ahead of the root) and the handle's knob, 1.5 cm
         // out from the receiver's right side and 3 cm below its top. An open hand rakes it: the forearm over the top from
@@ -306,6 +301,11 @@ WeaponProfile Profile(const std::string& name) {
         // the thumb and index pointing in at it, the thumb's tip over its top, the index's pad under it, facing the thumb.
         {{"P90","",""},{-.2642f,-.3343f,-.0074f,.9046f},{-.1087f,-.0082f,-.1272f},{{1.3366f,1.7569f,1.8374f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
          {{-.0036f,-.0043f,1.0000f},{-.3271f,-.2569f,.9094f},{-.5701f,-.4515f,.6864f}},-.1622f},
+        // The Uzi's knob is a fin 3 mm thick and 7 mm tall, 7.6 mm out from the receiver's left below the top cover. It is
+        // pinched as the G36's tab is, the thumb's tip over it and the index's pad under it, both pointing in at it. Its
+        // little finger has no tip bone; the rig runs one along the middle bone, as its curls do.
+        {{"SMG","SM5",""},{-.3410f,-.2395f,.0007f,.9091f},{-.1222f,.0446f,-.0099f},{{.9296f,1.1828f,1.8433f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,2.9500f}},
+         {{-.7947f,-.2393f,.5578f},{-.4979f,-.1063f,.8607f},{-.5637f,-.2017f,.8010f}},-.0449f},
     };
     for(const auto& rack:racks) if(code==rack.code[0] || code==rack.code[1] || code==rack.code[2]) {
         auto& fit=p.rack_fit;fit.valid=true;fit.rotation=rack.rotation;fit.palm=rack.palm;fit.fingers.valid=true;p.rack_front=rack.front;
