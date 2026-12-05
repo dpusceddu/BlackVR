@@ -297,6 +297,11 @@ WeaponProfile Profile(const std::string& name) {
         // tip reaching forward over the tab, the index's tip under it, the other fingers closed clear of the gun.
         {{"ASR","AS5",""},{-.0204f,-.0998f,.0109f,.9947f},{-.0815f,.0370f,-.0681f},{{.9808f,2.3686f,3.0913f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
          {{-.5134f,-.1206f,.8496f},{-.5794f,-.7559f,.3048f},{-.9368f,-.2080f,-.2813f}},-.1031f},
+        // The heavy machine gun's knob stands 1.7 cm out from the receiver's left, its belt and ammunition box just ahead
+        // and below; its clips press the bolt with the palm. It is pinched as the MP5's is, the thumb over the knob's
+        // middle and the curled index under its front, the fist clear of the belt and the box.
+        {{"HVY","",""},{.0225f,-.1161f,-.1017f,.9878f},{-.0881f,.0420f,-.0460f},{{1.0153f,2.3478f,2.9927f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.8782f,-.3121f,-.3624f},{-.7142f,-.3445f,.6093f},{-.5906f,-.4824f,.6469f}},-.081f},
     };
     for(const auto& rack:racks) if(code==rack.code[0] || code==rack.code[1] || code==rack.code[2]) {
         auto& fit=p.rack_fit;fit.valid=true;fit.rotation=rack.rotation;fit.palm=rack.palm;fit.fingers.valid=true;p.rack_front=rack.front;
