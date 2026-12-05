@@ -64,6 +64,14 @@ bool ActiveRuntimeIsWiVRn() {
     if (check_file("/etc/xdg/openxr/1/active_runtime.json")) return true;
     return false;
 }
+
+bool HasActiveRuntimeJson() {
+    const char* xdg = std::getenv("XDG_CONFIG_HOME");
+    const char* home = std::getenv("HOME");
+    if (xdg && *xdg && access((std::string(xdg) + "/openxr/1/active_runtime.json").c_str(), R_OK) == 0) return true;
+    if (home && *home && access((std::string(home) + "/.config/openxr/1/active_runtime.json").c_str(), R_OK) == 0) return true;
+    return access("/etc/xdg/openxr/1/active_runtime.json", R_OK) == 0;
+}
 #endif
 }
 
@@ -108,7 +116,7 @@ bool OpenXR::Initialize() {
         return r && *r && std::strcmp(r, "0") != 0;
     }();
     const WiVRnState wivrn = QueryWiVRnHeadset();
-    if (const char* cur = std::getenv("XR_RUNTIME_JSON"); !cur || !*cur) {
+    if (const char* cur = std::getenv("XR_RUNTIME_JSON"); (!cur || !*cur) && !HasActiveRuntimeJson()) {
         const char* runtime_dir = std::getenv("XDG_RUNTIME_DIR");
         std::string sock = runtime_dir && *runtime_dir
                                ? std::string(runtime_dir) + "/wivrn/comp_ipc"
