@@ -302,10 +302,10 @@ WeaponProfile Profile(const std::string& name) {
         // middle and the curled index under its front, the fist clear of the belt and the box.
         {{"HVY","",""},{.0225f,-.1161f,-.1017f,.9878f},{-.0881f,.0420f,-.0460f},{{1.0153f,2.3478f,2.9927f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
          {{-.8782f,-.3121f,-.3624f},{-.7142f,-.3445f,.6093f},{-.5906f,-.4824f,.6469f}},-.081f},
-        // The P90's left handle is 2 cm tall and 1.8 cm long, 1 cm out from the body. It is pinched at its rear end, the
-        // thumb over its top, the curled index under it: with the pinch at its middle the thumb meets the body.
-        {{"P90","",""},{.0249f,-.1289f,-.0581f,.9896f},{-.0769f,-.0146f,-.0497f},{{1.2159f,2.7492f,3.3724f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
-         {{-.8120f,-.5624f,-.1563f},{-.4445f,-.3931f,.8049f},{-.9806f,-.1428f,.1346f}},-.0847f},
+        // The P90's left handle is 2 cm tall and 1.8 cm long, 1 cm out from the body. It is pinched as the G36's tab is,
+        // the thumb and index pointing in at it, the thumb's tip over its top, the index's pad under it, facing the thumb.
+        {{"P90","",""},{-.2642f,-.3343f,-.0074f,.9046f},{-.1087f,-.0082f,-.1272f},{{1.3366f,1.7569f,1.8374f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.0036f,-.0043f,1.0000f},{-.3271f,-.2569f,.9094f},{-.5701f,-.4515f,.6864f}},-.1622f},
     };
     for(const auto& rack:racks) if(code==rack.code[0] || code==rack.code[1] || code==rack.code[2]) {
         auto& fit=p.rack_fit;fit.valid=true;fit.rotation=rack.rotation;fit.palm=rack.palm;fit.fingers.valid=true;p.rack_front=rack.front;
