@@ -691,6 +691,70 @@ void DeleteCompiler() {
     else LOGR("Game code: compiler folder deleted");
 }
 
+void InstallDesktopLauncher(const std::string& appimage_path) {
+    if (appimage_path.empty()) return;
+    const char* xdg = std::getenv("XDG_DATA_HOME");
+    const char* home = std::getenv("HOME");
+    fs::path data_home;
+    if (xdg && *xdg) data_home = xdg;
+    else if (home && *home) data_home = fs::path(home) / ".local/share";
+    else return;
+
+    std::error_code ec;
+    fs::path apps_dir = data_home / "applications";
+    fs::path icons_dir = data_home / "icons/hicolor/512x512/apps";
+    fs::create_directories(apps_dir, ec);
+    fs::create_directories(icons_dir, ec);
+
+    if (const char* appdir = std::getenv("APPDIR"); appdir && *appdir) {
+        fs::path src_icon = fs::path(appdir) / "black-vr.png";
+        if (fs::is_regular_file(src_icon, ec)) {
+            fs::copy_file(src_icon, icons_dir / "black-vr.png", fs::copy_options::overwrite_existing, ec);
+        }
+    }
+
+    std::string escaped;
+    escaped.reserve(appimage_path.size() + 8);
+    for (char c : appimage_path) {
+        if (c == '\\' || c == '"' || c == '$' || c == '`') escaped.push_back('\\');
+        escaped.push_back(c);
+    }
+
+    fs::path desktop = apps_dir / "black-vr.desktop";
+    {
+        std::ofstream out(desktop, std::ios::trunc);
+        if (!out) {
+            LOGW("Launcher: could not write %s", desktop.c_str());
+            return;
+        }
+        out << "[Desktop Entry]\n"
+               "# Managed by Black VR\n"
+               "Type=Application\n"
+               "Name=Black VR\n"
+               "Comment=Black (2006 Xbox) in VR\n"
+               "Exec=\"" << escaped << "\"\n"
+               "Icon=black-vr\n"
+               "StartupWMClass=black-vr\n"
+               "Categories=Game;ActionGame;X-WiVRn-VR;\n"
+               "Terminal=false\n";
+    }
+    LOGR("Launcher: installed %s -> %s", desktop.c_str(), appimage_path.c_str());
+
+    if (pid_t pid = fork(); pid == 0) {
+        int devnull = open("/dev/null", O_WRONLY);
+        if (devnull >= 0) {
+            dup2(devnull, STDOUT_FILENO);
+            dup2(devnull, STDERR_FILENO);
+            close(devnull);
+        }
+        execlp("update-desktop-database", "update-desktop-database", apps_dir.c_str(), static_cast<char*>(nullptr));
+        _exit(0);
+    } else if (pid > 0) {
+        int status = 0;
+        waitpid(pid, &status, 0);
+    }
+}
+
 bool ConfirmCancel(SDL_Window* parent) {
     static constexpr SDL_MessageBoxButtonData kButtons[] = {
         {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, "Continue"},
@@ -826,6 +890,9 @@ bool BuildWithWindow(std::vector<Target>& targets) {
     bool start_now = true;
     bool delete_compiler = false;
     bool offer_delete = !BundledLlvm().empty() && access(CompilerDir().c_str(), W_OK) == 0;
+    const char* appimage_env = std::getenv("APPIMAGE");
+    std::string appimage_path = appimage_env && *appimage_env ? std::string(appimage_env) : std::string();
+    bool add_launcher = !offer_delete && !appimage_path.empty();
     if (has_window) {
         uint64_t compiler_mb = offer_delete ? (CompilerBytes() >> 20) : 0;
         setup_window.FlashAttention();
@@ -840,11 +907,15 @@ bool BuildWithWindow(std::vector<Target>& targets) {
         if (offer_delete && compiler_mb > 0) {
             opts.checkbox_label = "Delete compiler files (" + std::to_string(compiler_mb) + " MB)";
             opts.checkbox_value = &delete_compiler;
+        } else if (!appimage_path.empty()) {
+            opts.checkbox_label = "Add to app menu and WiVRn launcher";
+            opts.checkbox_value = &add_launcher;
         }
         start_now = setup_window.ShowPrompt(opts);
         setup_window.Close();
     }
     if (delete_compiler) DeleteCompiler();
+    if (add_launcher && !appimage_path.empty()) InstallDesktopLauncher(appimage_path);
     return start_now;
 #endif
 }
