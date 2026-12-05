@@ -295,10 +295,11 @@ WeaponProfile Profile(const std::string& name) {
         {{"P90","",""},{-.0257f,-.4538f,-.0478f,.8895f},{-.1018f,-.0120f,-.0976f},{{.6323f,1.6300f,2.1979f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
          {{-.7079f,-.1594f,.6881f},{-.8152f,-.4193f,.3997f},{-.7995f,-.5798f,.1571f}},-.1326f},
         // The Uzi's knob is a fin 3 mm thick and 7 mm tall, 7.6 mm out from the receiver's left below the top cover. It is
-        // pinched as the G36's tab is, the thumb's tip over it and the index's pad under it, both pointing in at it. Its
-        // little finger has no tip bone; the rig runs one along the middle bone, as its curls do.
-        {{"SMG","SM5",""},{-.3410f,-.2395f,.0007f,.9091f},{-.1222f,.0446f,-.0099f},{{.9296f,1.1828f,1.8433f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,2.9500f}},
-         {{-.7947f,-.2393f,.5578f},{-.4979f,-.1063f,.8607f},{-.5637f,-.2017f,.8010f}},-.0449f},
+        // held in the G36's key pinch, the curled index under it, the thumb straight across its top; the index's last
+        // joint reaches it only 3 mm into the receiver's hull. Its little finger has no tip bone; the rig runs one along
+        // the middle bone, as its curls do.
+        {{"SMG","SM5",""},{-.0786f,-.4211f,-.1324f,.8938f},{-.1100f,.0346f,-.0190f},{{.6743f,1.6388f,2.6305f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,2.9500f}},
+         {{-.9336f,-.3572f,.0294f},{-.8795f,-.3621f,.3087f},{-.8814f,-.2771f,.3825f}},-.054f},
     };
     for(const auto& rack:racks) if(code==rack.code[0] || code==rack.code[1] || code==rack.code[2]) {
         auto& fit=p.rack_fit;fit.valid=true;fit.rotation=rack.rotation;fit.palm=rack.palm;fit.fingers.valid=true;p.rack_front=rack.front;
