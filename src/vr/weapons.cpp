@@ -290,6 +290,11 @@ WeaponProfile Profile(const std::string& name) {
         // The AK5, drawn unmirrored, keeps its knob on the left.
         {{"AK1","",""},{.4923f,-.3099f,-.4248f,.6936f},{-.0287f,.1139f,-.1648f},{{1.3964f,2.0529f,2.2999f},{1.4167f,1.9921f,2.0816f},{1.2430f,1.5990f,2.3385f},{.6792f,1.5441f,2.0506f}},
          {{-.7633f,.6405f,-.0843f},{-.6634f,.5567f,-.5000f},{-.7208f,.6048f,.3388f}},-.1998f},
+        // The MP5's knob stands 1.3 cm out from the left of its cocking tube; its clip only slaps it. It is pinched as a
+        // key is: the hand beside the gun, the thumb up and the palm towards it, the thumb's pad on the knob's top and
+        // the side of the curled index's middle segment under it, the other fingers closed in a fist clear of the gun.
+        {{"MP1","MP5",""},{.0090f,-.0311f,-.0282f,.9991f},{-.0760f,.0554f,-.1675f},{{1.0200f,2.4293f,2.8841f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.5570f,-.8279f,.0658f},{-.8430f,-.1503f,.5164f},{-.9092f,.1240f,.3975f}},-.2025f},
     };
     for(const auto& rack:racks) if(code==rack.code[0] || code==rack.code[1] || code==rack.code[2]) {
         auto& fit=p.rack_fit;fit.valid=true;fit.rotation=rack.rotation;fit.palm=rack.palm;fit.fingers.valid=true;p.rack_front=rack.front;
