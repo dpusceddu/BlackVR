@@ -3,9 +3,9 @@
 #
 # Builds black in a container (tools/linux/Containerfile, Ubuntu 24.04 through podman), so the release runs on any
 # distribution with glibc 2.39 or newer, and packages BLACK-VR-Linux.tar.xz: the executable, the OpenXR loader it
-# brings, the compiler folder the first start builds the player's game code with (xbe_recomp and its headers; clang and
-# ld.lld are the player's own), the launch scripts and the licences. It unpacks into a folder of its own, BLACK-VR.
-# The first run builds the container image once.
+# brings, the compiler folder the first start recompiles the player's game code with (xbe_recomp, a stripped X86-only
+# multicall llvm providing clang + ld.lld, and headers), the launch scripts and the licences. It unpacks into a folder
+# of its own, BLACK-VR. The first run builds the container image and multicall llvm once (cached outside $OUT).
 # assets/default.xbe must be present, as for build.sh: the build recompiles it to check the hooks against it, and no
 # game code goes into the archive.
 set -euo pipefail
@@ -13,6 +13,9 @@ cd "$(dirname "$0")/.."
 ROOT=$PWD
 IMAGE=black-vr-linux-build:1
 OUT=out/build/linux
+LLVM_TAG=llvmorg-20.1.8
+LLVM_SRC=out/build/linux-llvm-src
+LLVM_BUILD=out/build/linux-llvm-build
 
 tar=1
 for arg in "$@"; do
@@ -35,15 +38,39 @@ command -v podman >/dev/null || fail "Install podman."
 # the tree is mounted as it is: no SELinux relabelling, and files are written as the user running this
 run() { podman run --rm --security-opt label=disable --userns=keep-id -v "$ROOT:/src" -w /src "$IMAGE" bash -euc "$1"; }
 
-step 1/3 "Build environment ($IMAGE)"
+step 1/4 "Build environment ($IMAGE)"
 podman image exists "$IMAGE" || podman build -t "$IMAGE" -f tools/linux/Containerfile tools/linux
 
-step 2/3 "black"
+step 2/4 "X86 clang + ld.lld ($LLVM_TAG) for first-launch recompilation"
+if [ ! -f "$LLVM_BUILD/bin/llvm" ]; then
+    if [ ! -d "$LLVM_SRC/llvm" ]; then
+        rm -rf "$LLVM_SRC"
+        git clone -q --depth 1 --filter=blob:none --sparse --branch "$LLVM_TAG" \
+            https://github.com/llvm/llvm-project.git "$LLVM_SRC"
+        git -C "$LLVM_SRC" sparse-checkout set cmake llvm clang lld third-party libunwind
+    fi
+    run "cmake -S $LLVM_SRC/llvm -B $LLVM_BUILD -G Ninja \
+             -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DLLVM_USE_LINKER=lld \
+             -DCMAKE_C_FLAGS='-march=x86-64-v2 -g0' -DCMAKE_CXX_FLAGS='-march=x86-64-v2 -g0' \
+             -DLLVM_TARGETS_TO_BUILD=X86 \
+             -DLLVM_ENABLE_PROJECTS='clang;lld' \
+             -DLLVM_TOOL_LLVM_DRIVER_BUILD=ON \
+             -DLLVM_ENABLE_ZLIB=OFF -DLLVM_ENABLE_ZSTD=OFF -DLLVM_ENABLE_LIBXML2=OFF \
+             -DLLVM_ENABLE_TERMINFO=OFF -DLLVM_ENABLE_Z3_SOLVER=OFF -DLLVM_ENABLE_CURL=OFF \
+             -DLLVM_ENABLE_HTTPLIB=OFF -DLLVM_ENABLE_FFI=OFF \
+             -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF \
+             -DLLVM_INCLUDE_DOCS=OFF -DLLVM_ENABLE_BINDINGS=OFF -DLLVM_ENABLE_OCAMLDOC=OFF \
+             -DCLANG_ENABLE_ARCMT=OFF -DCLANG_ENABLE_STATIC_ANALYZER=OFF \
+             -DCLANG_INCLUDE_TESTS=OFF -DCLANG_INCLUDE_DOCS=OFF -DCLANG_PLUGIN_SUPPORT=OFF >/dev/null
+         ninja -C $LLVM_BUILD llvm"
+fi
+
+step 3/4 "black"
 run "cmake -S . -B $OUT -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
          -DCMAKE_C_FLAGS=-march=x86-64-v2 -DCMAKE_CXX_FLAGS=-march=x86-64-v2 >/dev/null
      cmake --build $OUT --target Black compiler_files"
 
-step 3/3 "Package"
+step 4/4 "Package"
 STAGE=$OUT/release/BLACK-VR
 run "rm -rf $OUT/release
      mkdir -p $STAGE/assets $STAGE/lib $STAGE/tools $STAGE/licenses
@@ -51,6 +78,8 @@ run "rm -rf $OUT/release
      cp -L /usr/local/lib/libopenxr_loader.so.1 $STAGE/lib/
      # the compiler folder without its work folder: no game code goes in the archive, the first start builds it
      tar -C $OUT -cf - --exclude=work compiler | tar -xf - -C $STAGE
+     strip --strip-unneeded -o $STAGE/compiler/llvm $LLVM_BUILD/bin/llvm
+     chmod +x $STAGE/compiler/llvm
      python3 tools/abi_stamp.py $STAGE/compiler
      cp run-vr.sh $STAGE/
      cp tools/launch-vr.sh tools/install-vr-launcher.sh $STAGE/tools/
@@ -67,7 +96,7 @@ run "rm -rf $OUT/release
      cp \$deps/zydis-src/LICENSE \$L/zydis.txt
      cp /usr/local/share/licenses/*.txt \$L/
      # nothing beyond what every distribution has: glibc, libstdc++, libgcc and the Vulkan loader
-     for f in $STAGE/black $STAGE/compiler/xbe_recomp; do
+     for f in $STAGE/black $STAGE/compiler/xbe_recomp $STAGE/compiler/llvm; do
          extra=\$(LD_LIBRARY_PATH=$STAGE/lib ldd \$f | awk '{print \$1}' | grep -vE '^(linux-vdso|/lib64/ld-linux|lib(c|m|dl|pthread|rt|stdc\+\+|gcc_s|vulkan|openxr_loader)\.so)' || true)
          [ -z \"\$extra\" ] || { echo \"\$f needs \$extra\"; exit 1; }
      done"
@@ -75,4 +104,4 @@ run "rm -rf $OUT/release
 ARCHIVE=$ROOT/BLACK-VR-Linux.tar.xz
 rm -f "$ARCHIVE"
 tar -C "$OUT/release" -cJf "$ARCHIVE" BLACK-VR
-echo "      $ARCHIVE"
+echo "      $ARCHIVE ($(du -h "$ARCHIVE" | cut -f1))"

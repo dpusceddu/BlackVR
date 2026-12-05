@@ -1,8 +1,8 @@
 // The recompiled game code on Linux, as game_code.cpp builds it on Windows: xbe_recomp from the compiler folder translates
-// the xbe to C++, the player's own clang compiles that and their ld.lld links it into <image>.so beside the executable,
-// behind a progress window. Every distribution packages clang and lld, and LLVM's own Linux builds need libraries newer
-// distributions have dropped, so the release brings no compiler of its own. A build from source makes the shared object itself (cmake/XbeRecomp.cmake), so only a release's
-// first start compiles. Finished objects are kept, so a closed window or a crash loses only the files in progress.
+// the xbe to C++, the bundled multicall llvm (or the player's clang and ld.lld in a dev build) compiles and links it
+// into <image>.so beside the executable, behind a setup window. A build from source makes the shared object itself
+// (cmake/XbeRecomp.cmake), so only a release's first start recompiles. Finished objects are kept, so a closed window or
+// a crash loses only the files in progress.
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/file.h>
@@ -150,8 +150,20 @@ fs::path FindTool(std::string_view name) {
     }
     return {};
 }
-fs::path Clang() { return FindTool("clang"); }
-fs::path Lld() { return FindTool("ld.lld"); }
+fs::path BundledLlvm() {
+    std::error_code ec;
+    fs::path p = CompilerDir() / "llvm";
+    return fs::is_regular_file(p, ec) && access(p.c_str(), X_OK) == 0 ? p : fs::path{};
+}
+bool IsMulticallLlvm() { return !BundledLlvm().empty(); }
+fs::path Clang() {
+    if (fs::path multi = BundledLlvm(); !multi.empty()) return multi;
+    return FindTool("clang");
+}
+fs::path Lld() {
+    if (fs::path multi = BundledLlvm(); !multi.empty()) return multi;
+    return FindTool("ld.lld");
+}
 fs::path SelfExe() {
     std::error_code ec;
     return fs::read_symlink("/proc/self/exe", ec);
@@ -439,13 +451,8 @@ bool Translate(std::vector<Target>& targets, Processes& run) {
 
 std::vector<std::string> CompileCommand(const Job& job, const Image& image) {
     fs::path include = CompilerDir() / "include";
-#ifdef __ANDROID__
-    std::vector<std::string> command;
-    command.push_back(Clang().string());
-    if (IsMulticallLlvm()) command.push_back("clang");
-#else
     std::vector<std::string> command{Clang().string()};
-#endif
+    if (IsMulticallLlvm()) command.push_back("clang");
     command.insert(command.end(), std::begin(kClangFlags), std::end(kClangFlags));
     command.insert(command.end(), {"-isystem", (include / "freestanding").string(), "-I", include.string(), "-include",
                                    HookedHeader(image).string(), "-c", job.source.filename().string(), "-o",
@@ -540,10 +547,12 @@ bool Link(const Target& target, Processes& run) {
     }
     pid_t process = run.Start(Lld(), command, work);
 #else
-    std::vector<std::string> command{Lld().string(), "-shared", "-Bsymbolic-functions",
-                                     "--eh-frame-hdr", "--hash-style=both", "-o", temp.string(), "x86_func_mapping.o"};
+    std::vector<std::string> command{Lld().string()};
+    if (IsMulticallLlvm()) command.push_back("ld.lld");
+    command.insert(command.end(), {"-shared", "-Bsymbolic-functions", "--eh-frame-hdr", "--hash-style=both", "-o",
+                                   temp.string(), "x86_func_mapping.o"});
     for (uint32_t i = 0; i < PartitionCount(image); i++) command.push_back("x86_recomp." + std::to_string(i) + ".o");
-    pid_t process = run.Start(command, work);
+    pid_t process = run.Start(Lld(), command, work);
 #endif
     if (process < 0) return RecordFailure("ld.lld could not be started.");
     std::vector<int> codes;
@@ -586,7 +595,7 @@ std::string Blocker(const std::vector<Target>& targets) {
         return "This Quest APK does not include the on-device compiler. Copy a prebuilt libblack_code.so into "
                "Android/data/org.blackvr.game/files/ or install the full Quest release APK.";
 #else
-        return "The first start compiles the game's code for your PC with clang and lld. Install them, then start the "
+        return "The first start recompiles the game's code for your PC with clang and lld. Install them, then start the "
                "game again:\n\n"
                "  Fedora:          sudo dnf install clang lld\n"
                "  Ubuntu, Debian:  sudo apt install clang lld\n"
@@ -651,6 +660,21 @@ float Fraction() {
 }
 
 #ifndef __ANDROID__
+uint64_t CompilerBytes() {
+    uint64_t bytes = 0;
+    std::error_code ec;
+    for (auto& e : fs::recursive_directory_iterator(CompilerDir(), ec))
+        if (e.is_regular_file(ec)) bytes += e.file_size(ec);
+    return bytes;
+}
+
+void DeleteCompiler() {
+    std::error_code ec;
+    fs::remove_all(CompilerDir(), ec);
+    if (ec) LOGE("Game code: deleting the compiler folder failed: %s", ec.message().c_str());
+    else LOGR("Game code: compiler folder deleted");
+}
+
 bool ConfirmCancel(SDL_Window* parent) {
     static constexpr SDL_MessageBoxButtonData kButtons[] = {
         {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, "Continue"},
@@ -784,7 +808,10 @@ bool BuildWithWindow(std::vector<Target>& targets) {
         return false;
     }
     bool start_now = true;
+    bool delete_compiler = false;
+    bool offer_delete = !BundledLlvm().empty() && access(CompilerDir().c_str(), W_OK) == 0;
     if (has_window) {
+        uint64_t compiler_mb = offer_delete ? (CompilerBytes() >> 20) : 0;
         setup_window.FlashAttention();
         SetupWindow::PromptOptions opts;
         opts.title = title;
@@ -792,9 +819,14 @@ bool BuildWithWindow(std::vector<Target>& targets) {
         opts.body = "Black VR is ready to play.";
         opts.primary_label = "PLAY";
         opts.secondary_label = "EXIT";
+        if (offer_delete && compiler_mb > 0) {
+            opts.checkbox_label = "Delete compiler files (" + std::to_string(compiler_mb) + " MB)";
+            opts.checkbox_value = &delete_compiler;
+        }
         start_now = setup_window.ShowPrompt(opts);
         setup_window.Close();
     }
+    if (delete_compiler) DeleteCompiler();
     return start_now;
 #endif
 }

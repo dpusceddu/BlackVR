@@ -13,7 +13,7 @@ Black VR is developed and played on Meta Quest 3 (standalone) and Linux with a Q
 
 1. Download the release for your system from the [Releases](../../releases) page and unpack it.
 2. Start the game (see below). On first start, select your original Xbox Black disc image (`.iso`, USA or Europe) from anywhere on disk — or place the `.iso` (or extracted files with `default.xbe`) in the `assets` folder beforehand.
-3. The first start compiles the game's code for your PC, behind a setup window: under a minute on a fast PC, several on a slow one. It happens once; a different copy of the game compiles again.
+3. The first start recompiles the game's code for your PC, behind a setup window: under a minute on a fast PC, several on a slow one. It happens once; a different copy of the game recompiles again.
 
 Saves (`hdd`), logs (`logs`) and settings (`black.toml`) are written in the game's folder.
 
@@ -30,15 +30,7 @@ Saves (`hdd`), logs (`logs`) and settings (`black.toml`) live in `Android/data/o
 
 ### Linux
 
-The first start compiles with your distribution's clang and lld, so install them first:
-
-```sh
-sudo dnf install clang lld      # Fedora
-sudo apt install clang lld      # Ubuntu, Debian
-sudo pacman -S clang lld        # Arch
-```
-
-Start `./run-vr.sh`. `./black` alone plays on the desktop, without VR.
+The Linux release is self-contained (it bundles its own recompiler, so you don't need to install `clang` or `lld`). Start `./run-vr.sh`. `./black` alone plays on the desktop, without VR.
 
 With WiVRn, install the launcher once:
 
