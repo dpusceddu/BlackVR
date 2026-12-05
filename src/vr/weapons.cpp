@@ -269,9 +269,6 @@ WeaponProfile Profile(const std::string& name) {
         // The rifles' charging handles are held as the guns' own cocking clips hold them (fpguns/*.db, their animation
         // banks sampled as the game samples them): the left hand at the clip's deepest pull while it still holds the
         // handle, taken back to the handle's rest. Their fronts keep the hand where the clip has it on the short handle.
-        // The G36's hand closes round the handle on the left under the carry handle (its clip pulls it 10 cm).
-        {{"ASR","AS5",""},{.2521f,.1376f,-.7025f,.6511f},{-.0610f,.0609f,-.0411f},{{.0288f,.9998f,1.9342f},{1.4378f,2.8340f,4.2303f},{1.1909f,2.3335f,3.4762f},{.5288f,1.0019f,1.4749f}},
-         {{-.4255f,-.4928f,.7590f},{-.9553f,.0046f,.2956f},{-.7910f,.3531f,-.4997f}},-.0761f},
         // The SM3's hand closes round its handle on the left of the receiver (its clip pulls it 6 cm).
         {{"SM3","MC5",""},{.2370f,-.2978f,-.2939f,.8768f},{-.1049f,.0593f,-.0009f},{{.3755f,1.6519f,1.8024f},{1.1909f,2.3551f,3.5193f},{1.2667f,2.4309f,3.5951f},{1.4006f,2.4290f,3.3082f}},
          {{-.8267f,-.3750f,.4195f},{-.9207f,-.2432f,.3053f},{-.8907f,.2314f,.3913f}},-.0359f},
@@ -295,6 +292,11 @@ WeaponProfile Profile(const std::string& name) {
         // the side of the curled index's middle segment under it, the other fingers closed in a fist clear of the gun.
         {{"MP1","MP5",""},{.0090f,-.0311f,-.0282f,.9991f},{-.0760f,.0554f,-.1675f},{{1.0200f,2.4293f,2.8841f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
          {{-.5570f,-.8279f,.0658f},{-.8430f,-.1503f,.5164f},{-.9092f,.1240f,.3975f}},-.2025f},
+        // The G36's handle is a tab 6 mm square, 1.5 cm out from the receiver's left side under the carry handle. It is
+        // pinched by the fingertips, as the MP5's knob is by the thumb and index: the hand beside the gun, the thumb's
+        // tip reaching forward over the tab, the index's tip under it, the other fingers closed clear of the gun.
+        {{"ASR","AS5",""},{-.0204f,-.0998f,.0109f,.9947f},{-.0815f,.0370f,-.0681f},{{.9808f,2.3686f,3.0913f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.5134f,-.1206f,.8496f},{-.5794f,-.7559f,.3048f},{-.9368f,-.2080f,-.2813f}},-.1031f},
     };
     for(const auto& rack:racks) if(code==rack.code[0] || code==rack.code[1] || code==rack.code[2]) {
         auto& fit=p.rack_fit;fit.valid=true;fit.rotation=rack.rotation;fit.palm=rack.palm;fit.fingers.valid=true;p.rack_front=rack.front;
