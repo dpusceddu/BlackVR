@@ -572,7 +572,9 @@ bool BuildWithWindow(std::vector<Target>& targets) {
         SetupWindow::PromptOptions opts;
         opts.title = "Black VR";
         opts.stage = "RECOMPILATION COMPLETE";
-        opts.body = "Black VR is ready to play.";
+        opts.body = "Black VR is ready.\n\n"
+                    "Click PLAY to launch now (starts in VR if a headset is connected, or on the desktop), "
+                    "or EXIT to launch later from your headset.";
         opts.primary_label = "PLAY";
         opts.secondary_label = "EXIT";
         opts.checkbox_label = "Delete compiler files (" + std::to_string(compiler_mb) + " MB)";

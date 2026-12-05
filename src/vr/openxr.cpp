@@ -5,6 +5,10 @@
 #include <cstring>
 #include <string>
 #include <cstdlib>
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 namespace vr {
 std::array<float,2> TakeHaptic(int hand);
@@ -43,6 +47,19 @@ bool OpenXR::Initialize() {
         if(!init_loader || !loader.applicationVM || !loader.applicationContext ||
            !Check(init_loader(reinterpret_cast<const XrLoaderInitInfoBaseHeaderKHR*>(&loader)),"initialize the loader")) return false;
         loader_initialized = true;
+    }
+#elif defined(__linux__)
+    // Detect WiVRn right before OpenXR starts so connecting a headset during first-launch setup works on PLAY.
+    if (const char* cur = std::getenv("XR_RUNTIME_JSON"); !cur || !*cur) {
+        const char* runtime_dir = std::getenv("XDG_RUNTIME_DIR");
+        std::string sock = runtime_dir && *runtime_dir
+                               ? std::string(runtime_dir) + "/wivrn/comp_ipc"
+                               : "/run/user/" + std::to_string(getuid()) + "/wivrn/comp_ipc";
+        struct stat st {};
+        if (stat(sock.c_str(), &st) == 0 && S_ISSOCK(st.st_mode) &&
+            access("/usr/share/openxr/1/openxr_wivrn.json", R_OK) == 0) {
+            setenv("XR_RUNTIME_JSON", "/usr/share/openxr/1/openxr_wivrn.json", 0);
+        }
     }
 #endif
     XrInstanceCreateInfo info{XR_TYPE_INSTANCE_CREATE_INFO};

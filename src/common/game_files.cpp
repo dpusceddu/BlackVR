@@ -525,8 +525,7 @@ bool FindGame(GameFiles& game) {
         bool copy_iso = true;
         std::string body =
             "Select your original Xbox Black (.iso) disc image (USA or Europe).\n\n"
-            "Leave the box below checked to copy the image into Black VR's data folder so your original file can be "
-            "moved or deleted. Uncheck it to read directly from where the file already sits.";
+            "Uncheck below to read the file in place instead of copying it.";
         while (other_name.empty()) {
             bool confirmed = false;
             if (has_window) {
