@@ -293,10 +293,10 @@ WeaponProfile Profile(const std::string& name) {
         {{"MP1","MP5",""},{.0090f,-.0311f,-.0282f,.9991f},{-.0760f,.0554f,-.1675f},{{1.0200f,2.4293f,2.8841f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
          {{-.5570f,-.8279f,.0658f},{-.8430f,-.1503f,.5164f},{-.9092f,.1240f,.3975f}},-.2025f},
         // The G36's handle is a tab 6 mm square, 1.5 cm out from the receiver's left side under the carry handle. It is
-        // pinched by the fingertips, as the MP5's knob is by the thumb and index: the hand beside the gun, the thumb's
-        // tip reaching forward over the tab, the index's tip under it, the other fingers closed clear of the gun.
-        {{"ASR","AS5",""},{-.0204f,-.0998f,.0109f,.9947f},{-.0815f,.0370f,-.0681f},{{.9808f,2.3686f,3.0913f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
-         {{-.5134f,-.1206f,.8496f},{-.5794f,-.7559f,.3048f},{-.9368f,-.2080f,-.2813f}},-.1031f},
+        // pinched as tweezers do: the thumb and index pointing in at it, nearly straight, the thumb's tip over the tab,
+        // the index's pad under its outer edge facing the thumb, the other fingers closed clear of the gun.
+        {{"ASR","AS5",""},{-.2277f,-.1780f,.0493f,.9561f},{-.1153f,.0527f,-.0813f},{{1.0742f,1.3530f,1.7624f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.6693f,-.2132f,.7118f},{-.3584f,-.0728f,.9307f},{-.5883f,-.1937f,.7851f}},-.1163f},
         // The heavy machine gun's knob stands 1.7 cm out from the receiver's left, its belt and ammunition box just ahead
         // and below; its clips press the bolt with the palm. It is pinched as the MP5's is, the thumb over the knob's
         // middle and the curled index under its front, the fist clear of the belt and the box.
