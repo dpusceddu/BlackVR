@@ -6,6 +6,9 @@ struct SDL_Window;
 
 namespace app {
 
+// Applies the embedded BVR app icon to an SDL desktop window (Wayland xdg_toplevel_icon_v1, X11, Windows).
+void ApplyWindowIcon(SDL_Window* window);
+
 // Black-styled 16:9 2D setup window shared by Windows and Linux for first-launch
 // ISO selection, recompilation progress, and completion confirmation.
 class SetupWindow {

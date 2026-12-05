@@ -597,7 +597,7 @@ int main(int argc, char** argv) {
 #endif
 
     std::string title = app::Narrow(app::kGame.title);
-    SDL_SetAppMetadata(title.c_str(), nullptr, nullptr);
+    SDL_SetAppMetadata(title.c_str(), nullptr, "black-vr");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         LOGE("SDL video failed: %s", SDL_GetError());
         app::ShowError(L"No display to open the game window on, see the log in the logs folder.");

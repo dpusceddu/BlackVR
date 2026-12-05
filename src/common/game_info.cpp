@@ -28,6 +28,9 @@
 #include "common/monitor.h"
 #include "common/mouse_keyboard.h"
 #include "common/options.h"
+#ifndef __ANDROID__
+#include "common/setup_window.h"
+#endif
 #include "core/log.h"
 #include "vr/game_input.h"
 #include "vr/types.h"
@@ -335,6 +338,13 @@ void Save(void* table) {
     t.insert("keys", keys);
 }
 
+void OnWindow(void* window) {
+#if !defined(_WIN32) && !defined(__ANDROID__)
+    app::ApplyWindowIcon(static_cast<SDL_Window*>(window));
+#endif
+    input::StartMouse(window);
+}
+
 }  // namespace
 
 Options& Opt() {
@@ -399,7 +409,7 @@ const app::GameInfo app::kGame = {
     .save = game::Save,
     .init = game::Init,
     .loaded = nullptr,
-    .window = input::StartMouse,
+    .window = game::OnWindow,
 #ifdef _WIN32
     .message = game::Message,
 #else

@@ -127,3 +127,14 @@ else()
         set_target_properties(Black PROPERTIES OUTPUT_NAME black)
     endif()
 endif()
+
+if(NOT ANDROID)
+    set(APP_ICON ${CMAKE_CURRENT_BINARY_DIR}/app_icon.cpp)
+    add_custom_command(OUTPUT ${APP_ICON}
+        COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_CURRENT_SOURCE_DIR}/android/res/mipmap-xxhdpi/ic_launcher.png
+                -DOUT=${APP_ICON} -DNAME=kAppIconPng -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/embed.cmake
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/android/res/mipmap-xxhdpi/ic_launcher.png
+                ${CMAKE_CURRENT_SOURCE_DIR}/tools/embed.cmake
+        VERBATIM)
+    target_sources(Black PRIVATE ${APP_ICON})
+endif()

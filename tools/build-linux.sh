@@ -133,6 +133,7 @@ Name=Black VR
 Comment=Black (2006 Xbox) in VR
 Exec=black-vr
 Icon=black-vr
+StartupWMClass=black-vr
 Categories=Game;ActionGame;
 Terminal=false
 EOF

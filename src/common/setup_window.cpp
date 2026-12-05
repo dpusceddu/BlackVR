@@ -20,7 +20,25 @@
 #include "core/input.h"
 #include "core/log.h"
 
+extern const uint8_t kAppIconPng[];
+extern const size_t kAppIconPngSize;
+
 namespace app {
+
+void ApplyWindowIcon(SDL_Window* window) {
+    if (!window || !kAppIconPngSize) return;
+    SDL_IOStream* io = SDL_IOFromConstMem(kAppIconPng, kAppIconPngSize);
+    if (!io) return;
+    SDL_Surface* icon = SDL_LoadPNG_IO(io, true);
+    if (!icon) {
+        LOGW("ApplyWindowIcon: SDL_LoadPNG_IO failed (%s)", SDL_GetError());
+        return;
+    }
+    if (!SDL_SetWindowIcon(window, icon)) {
+        LOGW("ApplyWindowIcon: SDL_SetWindowIcon failed (%s)", SDL_GetError());
+    }
+    SDL_DestroySurface(icon);
+}
 
 namespace {
 
@@ -544,6 +562,7 @@ bool SetupWindow::Open(const std::string& window_title) {
         delete d;
         return false;
     }
+    ApplyWindowIcon(d->window);
     SDL_SetWindowPosition(d->window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     if (!SDL_GetWindowSurface(d->window)) {
         LOGW("SetupWindow: SDL_GetWindowSurface failed (%s)", SDL_GetError());
