@@ -6,13 +6,66 @@
 #include <string>
 #include <cstdlib>
 #if defined(__linux__) && !defined(__ANDROID__)
+#include <cctype>
+#include <cstdio>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
 
 namespace vr {
 std::array<float,2> TakeHaptic(int hand);
-namespace {constexpr float kScreenDistance=2.5f;} // metres; the screen is 3.2 by 1.8, about 65 degrees across
+namespace {
+constexpr float kScreenDistance=2.5f; // metres; the screen is 3.2 by 1.8, about 65 degrees across
+
+#if defined(__linux__) && !defined(__ANDROID__)
+enum class WiVRnState { Unknown, Connected, Disconnected };
+
+WiVRnState QueryWiVRnHeadset() {
+    FILE* pipe = popen(
+        "busctl --user --timeout=1 get-property io.github.wivrn.Server /io/github/wivrn/Server "
+        "io.github.wivrn.Server HeadsetConnected 2>/dev/null",
+        "r");
+    if (!pipe) return WiVRnState::Unknown;
+    char buf[64]{};
+    const bool got = fgets(buf, sizeof(buf), pipe) != nullptr;
+    const int rc = pclose(pipe);
+    if (!got || rc != 0) return WiVRnState::Unknown;
+    if (std::strstr(buf, "true")) return WiVRnState::Connected;
+    if (std::strstr(buf, "false")) return WiVRnState::Disconnected;
+    return WiVRnState::Unknown;
+}
+
+bool ActiveRuntimeIsWiVRn() {
+    auto contains_wivrn = [](const std::string& s) {
+        std::string low = s;
+        for (char& c : low) c = char(std::tolower(static_cast<unsigned char>(c)));
+        return low.find("wivrn") != std::string::npos;
+    };
+    if (const char* env = std::getenv("XR_RUNTIME_JSON"); env && *env) return contains_wivrn(env);
+    auto check_file = [&](const std::string& path) {
+        char link[512]{};
+        ssize_t n = readlink(path.c_str(), link, sizeof(link) - 1);
+        if (n > 0) {
+            link[n] = '\0';
+            if (contains_wivrn(link)) return true;
+        }
+        FILE* f = fopen(path.c_str(), "r");
+        if (!f) return false;
+        char buf[512]{};
+        size_t rd = fread(buf, 1, sizeof(buf) - 1, f);
+        fclose(f);
+        buf[rd] = '\0';
+        return contains_wivrn(buf);
+    };
+    const char* xdg = std::getenv("XDG_CONFIG_HOME");
+    const char* home = std::getenv("HOME");
+    if (xdg && *xdg && check_file(std::string(xdg) + "/openxr/1/active_runtime.json")) return true;
+    if (home && *home && check_file(std::string(home) + "/.config/openxr/1/active_runtime.json")) return true;
+    if (check_file("/etc/xdg/openxr/1/active_runtime.json")) return true;
+    return false;
+}
+#endif
+}
 
 void OpenXR::RequestQuit(const char* reason) {
     if(quit_requested_) return;
@@ -49,17 +102,26 @@ bool OpenXR::Initialize() {
         loader_initialized = true;
     }
 #elif defined(__linux__)
-    // Detect WiVRn right before OpenXR starts so connecting a headset during first-launch setup works on PLAY.
+    // WiVRn leaves comp_ipc listening even when idle; connecting with no headset blocks xrCreateInstance indefinitely.
+    const bool vr_required = [] {
+        const char* r = std::getenv("BLACK_VR_REQUIRED");
+        return r && *r && std::strcmp(r, "0") != 0;
+    }();
+    const WiVRnState wivrn = QueryWiVRnHeadset();
     if (const char* cur = std::getenv("XR_RUNTIME_JSON"); !cur || !*cur) {
         const char* runtime_dir = std::getenv("XDG_RUNTIME_DIR");
         std::string sock = runtime_dir && *runtime_dir
                                ? std::string(runtime_dir) + "/wivrn/comp_ipc"
                                : "/run/user/" + std::to_string(getuid()) + "/wivrn/comp_ipc";
         struct stat st {};
-        if (stat(sock.c_str(), &st) == 0 && S_ISSOCK(st.st_mode) &&
+        if ((wivrn == WiVRnState::Connected || vr_required) && stat(sock.c_str(), &st) == 0 && S_ISSOCK(st.st_mode) &&
             access("/usr/share/openxr/1/openxr_wivrn.json", R_OK) == 0) {
             setenv("XR_RUNTIME_JSON", "/usr/share/openxr/1/openxr_wivrn.json", 0);
         }
+    }
+    if (!vr_required && wivrn == WiVRnState::Disconnected && ActiveRuntimeIsWiVRn()) {
+        LOGR("VR: WiVRn server is running with no headset connected; skipping OpenXR");
+        return false;
     }
 #endif
     XrInstanceCreateInfo info{XR_TYPE_INSTANCE_CREATE_INFO};

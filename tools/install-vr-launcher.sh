@@ -8,7 +8,9 @@ fi
 configure_wivrn=0
 [[ "${1:-}" == --wivrn ]] && configure_wivrn=1
 destination="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-mkdir -p "$destination"
+icon_dir="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/512x512/apps"
+mkdir -p "$destination" "$icon_dir"
+cp "$root/android/res/mipmap-xxxhdpi/ic_launcher.png" "$icon_dir/black-vr.png"
 cat > "$destination/black-vr.desktop" <<EOF
 [Desktop Entry]
 Type=Application
@@ -16,7 +18,8 @@ Name=Black VR
 Comment=Play Black with Quest / OpenXR motion controls
 Exec="$root/tools/launch-vr.sh"
 Path=$root
-Icon=applications-games
+Icon=black-vr
+StartupWMClass=black-vr
 Terminal=false
 Categories=Game;X-WiVRn-VR;
 Actions=ButtonReload;Screen;
@@ -37,7 +40,8 @@ Name=Black VR (frame timings)
 Comment=Play Black VR and log frame timings, which can slow it down
 Exec="$root/tools/launch-vr.sh" --perf
 Path=$root
-Icon=applications-games
+Icon=black-vr
+StartupWMClass=black-vr
 Terminal=false
 Categories=Game;X-WiVRn-VR;
 EOF

@@ -160,9 +160,6 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
-if [[ "$BLACK_VR" != 0 && -z "${XR_RUNTIME_JSON:-}" && -S "$XDG_RUNTIME_DIR/wivrn/comp_ipc" && -f /usr/share/openxr/1/openxr_wivrn.json ]]; then
-    export XR_RUNTIME_JSON=/usr/share/openxr/1/openxr_wivrn.json
-fi
 DATA_DIR="${BLACK_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/black-vr}"
 mkdir -p "$DATA_DIR"
 if command -v flock >/dev/null 2>&1; then
