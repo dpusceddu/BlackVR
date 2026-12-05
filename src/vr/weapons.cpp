@@ -286,10 +286,9 @@ WeaponProfile Profile(const std::string& name) {
         {{"ASR","AS5",""},{-.1030f,-.5257f,-.0647f,.8419f},{-.1020f,.0489f,-.1042f},{{.6981f,1.9199f,2.5307f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
          {{-.8626f,-.4297f,.2671f},{-.8626f,-.4297f,.2671f},{-.9207f,-.2663f,.2851f}},-.1392f},
         // The heavy machine gun's knob stands 1.7 cm out from the receiver's left, its belt and ammunition box just ahead
-        // and below; its clips press the bolt with the palm. It is held in the MP5's key pinch, the hand unchanged and
-        // placed as the G36's is, clear of the belt and the box.
-        {{"HVY","",""},{.0380f,.0306f,.0317f,.9983f},{-.0689f,.0289f,-.0405f},{{1.0200f,2.4293f,2.8841f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
-         {{-.5570f,-.8279f,.0658f},{-.8430f,-.1503f,.5164f},{-.9092f,.1240f,.3975f}},-.0755f},
+        // and below; its clips press the bolt with the palm. It is held in the MP5's photo key grip, placed as the MP5's is.
+        {{"HVY","",""},{.0267f,-.4222f,.1039f,.9001f},{-.0918f,.0211f,-.0690f},{{.6981f,1.9199f,2.5307f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.8626f,-.4297f,.2671f},{-.8626f,-.4297f,.2671f},{-.9207f,-.2663f,.2851f}},-.104f},
         // The P90's left handle is 2 cm tall and 1.8 cm long, 1 cm out from the body. It is held in the MP5's photo key
         // grip, placed as the MP5's is; the handle, taller than the MP5's knob, sits 1.3 cm off the knob's place.
         {{"P90","",""},{.1447f,-.4609f,.1196f,.8674f},{-.0818f,-.0417f,-.1061f},{{.6981f,1.9199f,2.5307f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
