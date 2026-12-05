@@ -275,13 +275,6 @@ WeaponProfile Profile(const std::string& name) {
         // The M16's hand is behind its T-handle, the index and middle fingers hooked round it (its clip pulls it 3.8 cm).
         {{"M16","M45","BNS"},{-.2212f,.1167f,-.6663f,.7025f},{.0245f,.1181f,.1603f},{{-.0607f,.9320f,1.1370f},{-.2012f,.9934f,.7436f},{-.0237f,.3692f,.3205f},{-.0038f,-.0676f,-.4853f}},
          {{-.2942f,-.8284f,.4767f},{-.5481f,-.6721f,.4979f},{-.7915f,-.5260f,.3113f}},.1253f},
-        // The AK's clip racks the handle where its model has it, on the left; it is drawn mirrored, on the right, so its
-        // hand is fitted to the receiver as drawn (between 10 and 24 cm ahead of the root) and the handle's knob, 1.5 cm
-        // out from the receiver's right side and 3 cm below its top. An open hand rakes it: the forearm over the top from
-        // the left, the palm flat on the right side, the fingers nearly straight down it, the index's edge against the
-        // knob's front face and the thumb closed behind the knob. The AK5, drawn unmirrored, keeps its knob on the left.
-        {{"AK1","",""},{-.1270f,.6950f,.7022f,-.0885f},{.0313f,.1283f,-.1654f},{{.3919f,.5245f,.6080f},{.3919f,.5245f,.6080f},{.3919f,.5245f,.6080f},{.3919f,.5245f,.6080f}},
-         {{-.9139f,-.3876f,.1210f},{-.9111f,-.3889f,.1365f},{-.8925f,-.4157f,.1750f}},-.2004f},
         // The MP5's knob stands 1.3 cm out from the left of its cocking tube; its clip only slaps it. It is pinched as a
         // key is: the hand beside the gun, the thumb up and the palm towards it, the thumb's pad on the knob's top and
         // the side of the curled index's middle segment under it, the other fingers closed in a fist clear of the gun.
