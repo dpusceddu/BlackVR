@@ -298,10 +298,10 @@ WeaponProfile Profile(const std::string& name) {
         {{"ASR","AS5",""},{-.2277f,-.1780f,.0493f,.9561f},{-.1153f,.0527f,-.0813f},{{1.0742f,1.3530f,1.7624f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
          {{-.6693f,-.2132f,.7118f},{-.3584f,-.0728f,.9307f},{-.5883f,-.1937f,.7851f}},-.1163f},
         // The heavy machine gun's knob stands 1.7 cm out from the receiver's left, its belt and ammunition box just ahead
-        // and below; its clips press the bolt with the palm. It is pinched as the MP5's is, the thumb over the knob's
-        // middle and the curled index under its front, the fist clear of the belt and the box.
-        {{"HVY","",""},{.0225f,-.1161f,-.1017f,.9878f},{-.0881f,.0420f,-.0460f},{{1.0153f,2.3478f,2.9927f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
-         {{-.8782f,-.3121f,-.3624f},{-.7142f,-.3445f,.6093f},{-.5906f,-.4824f,.6469f}},-.081f},
+        // and below; its clips press the bolt with the palm. It is pinched with the thumb and index opposed, the thumb
+        // nearly straight, its tip over the knob, the curled index's middle segment pressing up under it.
+        {{"HVY","",""},{.0106f,-.3004f,.0615f,.9518f},{-.1037f,.0260f,-.0517f},{{.7856f,1.2128f,2.4659f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.8703f,-.3752f,.3192f},{-.7458f,-.3999f,.5328f},{-.7681f,-.1759f,.6157f}},-.0867f},
         // The P90's left handle is 2 cm tall and 1.8 cm long, 1 cm out from the body. It is pinched as the G36's tab is,
         // the thumb and index pointing in at it, the thumb's tip over its top, the index's pad under it, facing the thumb.
         {{"P90","",""},{-.2642f,-.3343f,-.0074f,.9046f},{-.1087f,-.0082f,-.1272f},{{1.3366f,1.7569f,1.8374f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
