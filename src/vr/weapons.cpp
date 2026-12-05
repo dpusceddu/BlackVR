@@ -286,10 +286,10 @@ WeaponProfile Profile(const std::string& name) {
         {{"ASR","AS5",""},{-.0703f,-.4453f,-.2151f,.8663f},{-.1088f,.0693f,-.1017f},{{.7437f,1.6650f,2.3937f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
          {{-.7065f,-.4154f,.5730f},{-.8836f,-.4114f,.2237f},{-.9552f,-.2946f,.0303f}},-.1367f},
         // The heavy machine gun's knob stands 1.7 cm out from the receiver's left, its belt and ammunition box just ahead
-        // and below; its clips press the bolt with the palm. It is pinched with the thumb and index opposed, the thumb
-        // nearly straight, its tip over the knob, the curled index's middle segment pressing up under it.
-        {{"HVY","",""},{.0106f,-.3004f,.0615f,.9518f},{-.1037f,.0260f,-.0517f},{{.7856f,1.2128f,2.4659f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
-         {{-.8703f,-.3752f,.3192f},{-.7458f,-.3999f,.5328f},{-.7681f,-.1759f,.6157f}},-.0867f},
+        // and below; its clips press the bolt with the palm. It is held in the G36's key pinch, the curled index under
+        // the knob, its thumb side up by its last joint, the thumb pressing the knob's outer top.
+        {{"HVY","",""},{-.1068f,-.3357f,.0410f,.9350f},{-.1016f,.0398f,-.0449f},{{.7215f,1.6946f,2.1522f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.8990f,-.3938f,.1915f},{-.8833f,-.4682f,-.0250f},{-.8990f,-.2467f,.3619f}},-.0799f},
         // The P90's left handle is 2 cm tall and 1.8 cm long, 1 cm out from the body. It is held in the G36's key pinch,
         // the curled index under it, its thumb side up by its last joint, the thumb pressing its upper rear corner.
         {{"P90","",""},{-.0257f,-.4538f,-.0478f,.8895f},{-.1018f,-.0120f,-.0976f},{{.6323f,1.6300f,2.1979f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
