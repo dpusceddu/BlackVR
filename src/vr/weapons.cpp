@@ -282,10 +282,9 @@ WeaponProfile Profile(const std::string& name) {
         {{"MP1","MP5",""},{-.0676f,-.4838f,-.0780f,.8691f},{-.1001f,.0682f,-.2041f},{{.6981f,1.9199f,2.5307f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
          {{-.8626f,-.4297f,.2671f},{-.8626f,-.4297f,.2671f},{-.9207f,-.2663f,.2851f}},-.2391f},
         // The G36's handle is a tab 6 mm square, 1.5 cm out from the receiver's left side under the carry handle. It is
-        // held in the MP5's key pinch, the hand unchanged, only placed and turned: the tab sits where the MP5's knob does
-        // in the hand, between the thumb lying over it and the side of the curled index's middle segment under it.
-        {{"ASR","AS5",""},{.0321f,-.0998f,-.1513f,.9829f},{-.0844f,.0468f,-.0739f},{{1.0200f,2.4293f,2.8841f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
-         {{-.5570f,-.8279f,.0658f},{-.8430f,-.1503f,.5164f},{-.9092f,.1240f,.3975f}},-.1089f},
+        // held in the MP5's photo key grip, placed as the MP5's is.
+        {{"ASR","AS5",""},{-.1030f,-.5257f,-.0647f,.8419f},{-.1020f,.0489f,-.1042f},{{.6981f,1.9199f,2.5307f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.8626f,-.4297f,.2671f},{-.8626f,-.4297f,.2671f},{-.9207f,-.2663f,.2851f}},-.1392f},
         // The heavy machine gun's knob stands 1.7 cm out from the receiver's left, its belt and ammunition box just ahead
         // and below; its clips press the bolt with the palm. It is held in the MP5's key pinch, the hand unchanged and
         // placed as the G36's is, clear of the belt and the box.
