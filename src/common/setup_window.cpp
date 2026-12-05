@@ -545,6 +545,13 @@ bool SetupWindow::Open(const std::string& window_title) {
         return false;
     }
     SDL_SetWindowPosition(d->window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+    if (!SDL_GetWindowSurface(d->window)) {
+        LOGW("SetupWindow: SDL_GetWindowSurface failed (%s)", SDL_GetError());
+        SDL_DestroyWindow(d->window);
+        if (d->owns_video) SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        delete d;
+        return false;
+    }
     d->canvas = SDL_CreateSurface(kWidth, kHeight, SDL_PIXELFORMAT_RGBA32);
     if (!d->canvas) {
         LOGW("SetupWindow: SDL_CreateSurface failed (%s)", SDL_GetError());
