@@ -290,10 +290,10 @@ WeaponProfile Profile(const std::string& name) {
         // nearly straight, its tip over the knob, the curled index's middle segment pressing up under it.
         {{"HVY","",""},{.0106f,-.3004f,.0615f,.9518f},{-.1037f,.0260f,-.0517f},{{.7856f,1.2128f,2.4659f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
          {{-.8703f,-.3752f,.3192f},{-.7458f,-.3999f,.5328f},{-.7681f,-.1759f,.6157f}},-.0867f},
-        // The P90's left handle is 2 cm tall and 1.8 cm long, 1 cm out from the body. It is pinched as the G36's tab is,
-        // the thumb and index pointing in at it, the thumb's tip over its top, the index's pad under it, facing the thumb.
-        {{"P90","",""},{-.2642f,-.3343f,-.0074f,.9046f},{-.1087f,-.0082f,-.1272f},{{1.3366f,1.7569f,1.8374f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
-         {{-.0036f,-.0043f,1.0000f},{-.3271f,-.2569f,.9094f},{-.5701f,-.4515f,.6864f}},-.1622f},
+        // The P90's left handle is 2 cm tall and 1.8 cm long, 1 cm out from the body. It is held in the G36's key pinch,
+        // the curled index under it, its thumb side up by its last joint, the thumb pressing its upper rear corner.
+        {{"P90","",""},{-.0257f,-.4538f,-.0478f,.8895f},{-.1018f,-.0120f,-.0976f},{{.6323f,1.6300f,2.1979f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.7079f,-.1594f,.6881f},{-.8152f,-.4193f,.3997f},{-.7995f,-.5798f,.1571f}},-.1326f},
         // The Uzi's knob is a fin 3 mm thick and 7 mm tall, 7.6 mm out from the receiver's left below the top cover. It is
         // pinched as the G36's tab is, the thumb's tip over it and the index's pad under it, both pointing in at it. Its
         // little finger has no tip bone; the rig runs one along the middle bone, as its curls do.
