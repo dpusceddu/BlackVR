@@ -294,10 +294,10 @@ WeaponProfile Profile(const std::string& name) {
         {{"P90","",""},{.1447f,-.4609f,.1196f,.8674f},{-.0818f,-.0417f,-.1061f},{{.6981f,1.9199f,2.5307f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
          {{-.8626f,-.4297f,.2671f},{-.8626f,-.4297f,.2671f},{-.9207f,-.2663f,.2851f}},-.1411f},
         // The Uzi's knob is a fin 3 mm thick and 7 mm tall, 7.6 mm out from the receiver's left below the top cover. It is
-        // held in the MP5's key pinch, the hand unchanged and placed as the G36's is. Its little finger has no tip bone;
-        // the rig runs one along the middle bone, as its curls do.
-        {{"SMG","SM5",""},{-.0601f,-.1205f,-.0529f,.9895f},{-.0838f,.0191f,.0050f},{{1.0200f,2.4293f,2.8841f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,2.9500f}},
-         {{-.5570f,-.8279f,.0658f},{-.8430f,-.1503f,.5164f},{-.9092f,.1240f,.3975f}},-.03f},
+        // held in the MP5's photo key grip, placed as the MP5's is. Its little finger has no tip bone; the rig runs one
+        // along the middle bone, as its curls do.
+        {{"SMG","SM5",""},{-.1190f,-.5483f,.0397f,.8268f},{-.1008f,.0128f,-.0295f},{{.6981f,1.9199f,2.5307f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,2.9500f}},
+         {{-.8626f,-.4297f,.2671f},{-.8626f,-.4297f,.2671f},{-.9207f,-.2663f,.2851f}},-.0645f},
     };
     for(const auto& rack:racks) if(code==rack.code[0] || code==rack.code[1] || code==rack.code[2]) {
         auto& fit=p.rack_fit;fit.valid=true;fit.rotation=rack.rotation;fit.palm=rack.palm;fit.fingers.valid=true;p.rack_front=rack.front;
