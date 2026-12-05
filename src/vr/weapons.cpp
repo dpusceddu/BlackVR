@@ -275,11 +275,12 @@ WeaponProfile Profile(const std::string& name) {
         // The M16's hand is behind its T-handle, the index and middle fingers hooked round it (its clip pulls it 3.8 cm).
         {{"M16","M45","BNS"},{-.2212f,.1167f,-.6663f,.7025f},{.0245f,.1181f,.1603f},{{-.0607f,.9320f,1.1370f},{-.2012f,.9934f,.7436f},{-.0237f,.3692f,.3205f},{-.0038f,-.0676f,-.4853f}},
          {{-.2942f,-.8284f,.4767f},{-.5481f,-.6721f,.4979f},{-.7915f,-.5260f,.3113f}},.1253f},
-        // The MP5's knob stands 1.3 cm out from the left of its cocking tube; its clip only slaps it. It is pinched as a
-        // key is: the hand beside the gun, the thumb up and the palm towards it, the thumb's pad on the knob's top and
-        // the side of the curled index's middle segment under it, the other fingers closed in a fist clear of the gun.
-        {{"MP1","MP5",""},{.0090f,-.0311f,-.0282f,.9991f},{-.0760f,.0554f,-.1675f},{{1.0200f,2.4293f,2.8841f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
-         {{-.5570f,-.8279f,.0658f},{-.8430f,-.1503f,.5164f},{-.9092f,.1240f,.3975f}},-.2025f},
+        // The MP5's knob stands 1.3 cm out from the left of its cocking tube; its clip only slaps it. It is held in the
+        // key grip of the maintainer's reference photo (a hand built for it, not fitted): the index curled 40, 70 and 35
+        // degrees, the others in a fist, the thumb straight along under the index, the knob between the thumb's pad and
+        // the index's side by its last joint. The hand is placed and turned so that the knob sits there, the fist clear.
+        {{"MP1","MP5",""},{-.0676f,-.4838f,-.0780f,.8691f},{-.1001f,.0682f,-.2041f},{{.6981f,1.9199f,2.5307f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.8626f,-.4297f,.2671f},{-.8626f,-.4297f,.2671f},{-.9207f,-.2663f,.2851f}},-.2391f},
         // The G36's handle is a tab 6 mm square, 1.5 cm out from the receiver's left side under the carry handle. It is
         // held in the MP5's key pinch, the hand unchanged, only placed and turned: the tab sits where the MP5's knob does
         // in the hand, between the thumb lying over it and the side of the curled index's middle segment under it.
