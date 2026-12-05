@@ -284,12 +284,12 @@ WeaponProfile Profile(const std::string& name) {
         {{"SMG","SM5",""},{.0073f,-.1034f,-.7023f,.7043f},{-.0690f,.0659f,.0053f},{{.7710f,1.4874f,2.2037f},{.8423f,1.6307f,2.4191f},{1.4377f,2.8339f,4.2302f},{1.4377f,2.8339f,2.8339f}},
          {{-.6324f,-.5339f,.5613f},{-.9880f,.1526f,.0254f},{-.9917f,.1141f,.0599f}},-.0297f},
         // The AK's clip racks the handle where its model has it, on the left; it is drawn mirrored, on the right, so its
-        // hand is fitted to the receiver as drawn (its sections between 12 and 22 cm ahead of the root) and the handle's
-        // knob, as the pistols' are: over the top, the palm on the receiver's top left edge, the fingers down its right
-        // side, the index against the knob's front face, the others ahead of it. The thumb lies forward along the top.
-        // The AK5, drawn unmirrored, keeps its knob on the left.
-        {{"AK1","",""},{.4923f,-.3099f,-.4248f,.6936f},{-.0287f,.1139f,-.1648f},{{1.3964f,2.0529f,2.2999f},{1.4167f,1.9921f,2.0816f},{1.2430f,1.5990f,2.3385f},{.6792f,1.5441f,2.0506f}},
-         {{-.7633f,.6405f,-.0843f},{-.6634f,.5567f,-.5000f},{-.7208f,.6048f,.3388f}},-.1998f},
+        // hand is fitted to the receiver as drawn (between 10 and 24 cm ahead of the root) and the handle's knob, 1.5 cm
+        // out from the receiver's right side and 3 cm below its top. An open hand rakes it: the forearm over the top from
+        // the left, the palm flat on the right side, the fingers nearly straight down it, the index's edge against the
+        // knob's front face and the thumb closed behind the knob. The AK5, drawn unmirrored, keeps its knob on the left.
+        {{"AK1","",""},{-.1270f,.6950f,.7022f,-.0885f},{.0313f,.1283f,-.1654f},{{.3919f,.5245f,.6080f},{.3919f,.5245f,.6080f},{.3919f,.5245f,.6080f},{.3919f,.5245f,.6080f}},
+         {{-.9139f,-.3876f,.1210f},{-.9111f,-.3889f,.1365f},{-.8925f,-.4157f,.1750f}},-.2004f},
         // The MP5's knob stands 1.3 cm out from the left of its cocking tube; its clip only slaps it. It is pinched as a
         // key is: the hand beside the gun, the thumb up and the palm towards it, the thumb's pad on the knob's top and
         // the side of the curled index's middle segment under it, the other fingers closed in a fist clear of the gun.
