@@ -2071,12 +2071,29 @@ X86_FUNC(sub_001D25D0) {
     VrDrawBody(ctx,player);
     VrDrawGrenades(ctx,player);
 }
+// The planes the gun's open part and its magazine are mirrored across, from the weapon frame the gun was last
+// submitted with. The renderer runs up to a frame behind the game, and VrTick publishes the next tick's OpenSide
+// meanwhile, so a plane read from there could be a tick ahead of the gun it mirrored: the halves parted by however
+// far the gun had turned in a tick. Carried in the gun draw list's state instead, it reaches the renderer with it.
+static std::array<float,12> submitted_mirror{};
+static void SubmitMirror(const vr::WeaponFrame& gun) {
+    auto side=vr::OpenSidePlane(gun);
+    submitted_mirror={};
+    if(!side.valid) return;
+    auto put=[](size_t at,vr::Vec3 v) {submitted_mirror[at]=v.x;submitted_mirror[at+1]=v.y;submitted_mirror[at+2]=v.z;};
+    put(0,side.point);put(3,side.normal);
+    if(side.magazine_valid) {put(6,side.magazine_point);put(9,side.magazine_normal);}
+}
+void VrMirrorState(bool begin) {
+    std::lock_guard<std::recursive_mutex> guard(d3d::Lock());
+    d3d::State().vr_mirror=begin ? submitted_mirror:std::array<float,12>{};
+}
 static void SubmitFirstPerson(X86Context& ctx,uint8_t* base) {
     uint32_t player=ctx.ecx,anim=R32(player+0x328);
     vr::Matrix muzzle,local_inverse,player_inverse;
     if(!anim || !VrMuzzle(player,muzzle,true) || !R32(anim+0x44) ||
        !vr::Inverse(ReadMatrix(R32(anim+0x44)),local_inverse) || !vr::Inverse(ReadMatrix(player+0xD0),player_inverse)) {
-        __imp__sub_001D25D0(ctx,base);return;
+        submitted_mirror={};__imp__sub_001D25D0(ctx,base);return;
     }
     std::array<float,16> saved;
     std::memcpy(saved.data(),HostPtr(player+0x420),64);
@@ -2090,6 +2107,7 @@ static void SubmitFirstPerson(X86Context& ctx,uint8_t* base) {
     static const uint32_t stand_in=mem::AllocSystem(0x80);
     uint32_t locator=R32(anim+0x44),weapon=R32(player+0x29C);
     auto gun=vr::ReadWeapon();vr::Matrix held;
+    SubmitMirror(gun);
     bool away=weapon && (gun.suppressor==vr::SuppressorPlace::Hand || gun.suppressor==vr::SuppressorPlace::Chest) &&
         VrPose(player,gun.suppressor_pose,held);
     std::memcpy(HostPtr(stand_in+0x40),(away ? held:muzzle).m.data(),64);

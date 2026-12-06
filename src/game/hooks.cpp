@@ -238,6 +238,7 @@ X86_FUNC(sub_00176F60) {
     state.vr_space = 1;
     bool list = ctx.esi == R32(kDisplay) + kDisplayDrawLists + kGunDrawList * kDrawListSize;
     if (list) game::VrRig(true);
+    if (list) game::VrMirrorState(true);
     bool scale = list && g_gun != 1;
     // In VR the eye comes nearer the gun than the near plane whenever it aims down the sights,
     // and clipping there would cut the gun open.
@@ -246,6 +247,7 @@ X86_FUNC(sub_00176F60) {
     if (keep_near) d3d::NearDepth(kNearPlane);
     __imp__sub_00176F60(ctx, base);
     if (list) game::VrRig(false);
+    if (list) game::VrMirrorState(false);
     if (scale) d3d::ViewScale(1);
     if (keep_near) d3d::NearDepth(0);
     state.vr_space = previous_space;
