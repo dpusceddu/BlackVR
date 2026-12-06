@@ -306,10 +306,12 @@ WeaponProfile Profile(const std::string& name) {
         {{"P90","",""},{.2927f,-.3027f,-.1023f,.9013f},{-.0902f,-.0174f,-.1201f},{{.9599f,2.3562f,2.9671f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
          {{-.6524f,-.7152f,.2508f},{-.8030f,-.5099f,.3086f},{-.9334f,-.0115f,.3588f}},-.1551f},
         // The Uzi's knob is a fin 3 mm thick and 7 mm tall, 7.6 mm out from the receiver's left below the top cover. It is
-        // held in the MP5's photo key grip, placed as the MP5's is. Its little finger has no tip bone; the rig runs one
-        // along the middle bone, as its curls do.
-        {{"SMG","SM5",""},{-.1190f,-.5483f,.0397f,.8268f},{-.1008f,.0128f,-.0295f},{{.6981f,1.9199f,2.5307f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,2.9500f}},
-         {{-.8626f,-.4297f,.2671f},{-.8626f,-.4297f,.2671f},{-.9207f,-.2663f,.2851f}},-.0645f},
+        // held as the G36's tab is, in a hand with 8 mm between the thumb and the index for the thin fin: the flexed
+        // thumb on its top, the index under its front. The forearm is solved for the gun 10 cm below the aim; the
+        // knuckles 52 degrees in towards the gun and 38 up, the palm 29 degrees down, the wrist bent 8 degrees from it.
+        // Its little finger has no tip bone; the rig runs one along the middle bone, as its curls do.
+        {{"SMG","SM5",""},{.4138f,-.2966f,-.1447f,.8484f},{-.0878f,.0149f,-.0565f},{{.9599f,2.3562f,2.9671f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,2.9500f}},
+         {{-.7188f,-.6379f,.2763f},{-.8484f,-.4169f,.3261f},{-.9293f,.0935f,.3572f}},-.0915f},
         // The sniper rifle's handle is a knob 1 cm across, 8 mm out from the receiver's left above the magazine's front.
         // It is held as the G36's tab is, the thumb flexed onto its top, the index under it; the wrist straight on the
         // forearm solved for the gun 10 cm below the aim (the eye behind the scope), the knuckles 40 degrees in towards
