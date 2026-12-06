@@ -74,6 +74,9 @@ struct WeaponProfile {
     // Where the rig draws the model's origin (its *_Root bone) in the gun frame, which places the fitted grasps.
     bool root_known=false;Vec3 root_at;
     float support_capture=.12f;
+    // A fresh grip this near the fitted rack palm (the controller's grip point with the drawn hand on the handle)
+    // takes hold of the slide, before the support palm, the magazine or a feed cover if it is nearer them too.
+    float rack_capture=.065f;
     // How far ahead of the rear palm a native support palm must lie to count as on the gun.
     float native_reach=.12f;
     // The hand may also take hold anywhere along the bore up to this far ahead of the support palm, and is

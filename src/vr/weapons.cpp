@@ -924,6 +924,17 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         }
         return carried;
     };
+    // How far the fist is from the fitted rack palm, where a rifle's drawn hand holds its charging handle, while
+    // within the gun's rack capture of it. The slide's rail point lies inside the receiver, 4 to 10 cm from the
+    // handle, so a hand on the handle measured against it alone lost to the support palm or the magazine.
+    auto rack_reach=[&] {
+        const auto& profile=frame.profile;
+        if(!profile.rack_fit.valid || !profile.root_known || profile.pistol || !left.grip.valid) return 1e9f;
+        if(!profile.socketed || !profile.action || profile.pump || profile.breech) return 1e9f;
+        Vec3 hand=Rotate(Conjugate(frame.aim.rotation),left.grip.position-frame.aim.position);
+        float distance=(hand-(profile.root_at+profile.rack_fit.palm)).Length();
+        return distance<profile.rack_capture ? distance:1e9f;
+    };
     // How far the fist is from a feed cover's back, where a fresh grip takes hold of it: nearer it than the
     // magazine, and nearer than the bolt by a margin, as the bolt's grasp point lies inside the receiver under it.
     auto cover_reach=[&] {
@@ -931,7 +942,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(!c.enabled || !frame.manual || !left.grip.valid) return 1e9f;
         float distance=CoverDistance(c,cover,CoverHandPoint(c,frame.aim,left.grip));
         float bolt=profile.action ? ReadRail(profile.rail,frame.aim,rail_hand).distance:1e9f;
-        return distance<c.reach && distance+c.bolt_margin<bolt && distance<magazine_reach() ? distance:1e9f;
+        return distance<c.reach && distance+c.bolt_margin<bolt && distance<magazine_reach() && distance<rack_reach() ?
+            distance:1e9f;
     };
     // A hand taking hold nearer a slide or bolt, the magazine or a feed cover than the support palm works that instead.
     auto nearer_action=[&](float to_support) {
@@ -940,7 +952,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         bool bolt_nearer=p90.enabled ? P90BoltPriority(frame.aim,left.grip,profile.support_palm,profile.rail,to_support):
             ReadRail(profile.rail,frame.aim,rail_hand).distance<to_support;
         return (profile.socketed && profile.action && !profile.pump && !profile.breech &&
-                bolt_nearer) ||
+                (bolt_nearer || rack_reach()<to_support)) ||
             (magazine<.07f && magazine<to_support) || covered<to_support;
     };
     // The suppressor: a fresh grip anywhere along the fitted tube, clear of the support palm and nearer the
@@ -1205,7 +1217,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // A fresh grip on the seated magazine, nearer it than the slide or bolt, takes it out along its well
     // with its rounds: the gun is empty until a magazine is pushed home.
     if((frame.phase==ReloadPhase::Ready || sniper_pending) && grab && !frame.two_handed && magazine_reach()<.07f &&
-       (!(profile.socketed && profile.action) || magazine_reach()<ReadRail(profile.rail,frame.aim,rail_hand).distance)) {
+       (!(profile.socketed && profile.action) || magazine_reach()<ReadRail(profile.rail,frame.aim,rail_hand).distance) &&
+       magazine_reach()<rack_reach()) {
         held_rounds=ammo.loaded;empty_reload=ammo.loaded==0 || (profile.bolt_action && spent);ammo.loaded=0;
         frame.phase=ReloadPhase::FreshMagazine;mechanics.socket={true,1,1};leaving=true;
         if(p90.enabled) {
@@ -1346,7 +1359,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
                     Vec3 bore{profile.support_palm.x,profile.support_palm.y,std::clamp(hand.z,front,profile.support_palm.z)};
                     barrel=(hand-bore).Length()<profile.support_capture;
                 }
-                if(barrel) rail={true,false,ReadRail(profile.rail,frame.aim,rail_hand).along,0};
+                // A hand at the fitted grasp on the charging handle takes hold of it wherever the rail point is.
+                if(barrel || rack_reach()<1e9f) rail={true,false,ReadRail(profile.rail,frame.aim,rail_hand).along,0};
                 else GrabRail(profile.rail,rail,frame.aim,rail_hand);
                 if(rail.held && profile.breech) {rack_hand=hand;RequestHaptic(0,.2f,.025f);}
             }
