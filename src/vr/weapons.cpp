@@ -307,6 +307,12 @@ WeaponProfile Profile(const std::string& name) {
         // along the middle bone, as its curls do.
         {{"SMG","SM5",""},{-.1190f,-.5483f,.0397f,.8268f},{-.1008f,.0128f,-.0295f},{{.6981f,1.9199f,2.5307f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,2.9500f}},
          {{-.8626f,-.4297f,.2671f},{-.8626f,-.4297f,.2671f},{-.9207f,-.2663f,.2851f}},-.0645f},
+        // The sniper rifle's handle is a knob 1 cm across, 8 mm out from the receiver's left above the magazine's front.
+        // It is held as the G36's tab is, the thumb flexed onto its top, the index under it; the wrist straight on the
+        // forearm solved for the gun 10 cm below the aim (the eye behind the scope), the knuckles 40 degrees in towards
+        // the gun and 26 up, the palm facing the gun, 19 degrees down.
+        {{"SNR","",""},{.2709f,-.2867f,-.0941f,.9141f},{-.0844f,-.0046f,-.1307f},{{.9599f,2.3562f,2.9671f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.6524f,-.7152f,.2508f},{-.8030f,-.5099f,.3086f},{-.9334f,-.0115f,.3588f}},-.1657f},
     };
     for(const auto& rack:racks) if(code==rack.code[0] || code==rack.code[1] || code==rack.code[2]) {
         auto& fit=p.rack_fit;fit.valid=true;fit.rotation=rack.rotation;fit.palm=rack.palm;fit.fingers.valid=true;p.rack_front=rack.front;

@@ -492,8 +492,9 @@ void VrRig(bool begin) {
         else if(finger_shape==vr::HandShape::Fist || gun.hand_closure<.1f) finger_shape=vr::HandShape::Fist;
     }
     // A fingertip hook on the sniper handle stays loose; a full fist would curl
-    // through the receiver even though the controller remains outside it.
-    float finger_closure=gun.hand_closure*(sniper_hand && gun.slide_grabbed ? .5f:1.f);
+    // through the receiver even though the controller remains outside it. A fitted
+    // rack grasp is fitted clear of it, and closes fully.
+    float finger_closure=gun.hand_closure*(sniper_hand && gun.slide_grabbed && !rack_fitted ? .5f:1.f);
     // A magazine in the hand takes the gun's own grasp of it, where it has one, and the bracing hand the fore-end's; the
     // suppressor keeps the shared shape.
     const vr::HandGrasp* finger_grasp=gun.magazine_in_hand ? &gun.profile.magazine_grasp:fitted_support ? &gun.profile.support_fit.fingers:
