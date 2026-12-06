@@ -296,10 +296,12 @@ WeaponProfile Profile(const std::string& name) {
         // and below; its clips press the bolt with the palm. It is held in the MP5's photo key grip, placed as the MP5's is.
         {{"HVY","",""},{.0267f,-.4222f,.1039f,.9001f},{-.0918f,.0211f,-.0690f},{{.6981f,1.9199f,2.5307f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
          {{-.8626f,-.4297f,.2671f},{-.8626f,-.4297f,.2671f},{-.9207f,-.2663f,.2851f}},-.104f},
-        // The P90's left handle is 2 cm tall and 1.8 cm long, 1 cm out from the body. It is held in the MP5's photo key
-        // grip, placed as the MP5's is; the handle, taller than the MP5's knob, sits 1.3 cm off the knob's place.
-        {{"P90","",""},{.1447f,-.4609f,.1196f,.8674f},{-.0818f,-.0417f,-.1061f},{{.6981f,1.9199f,2.5307f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
-         {{-.8626f,-.4297f,.2671f},{-.8626f,-.4297f,.2671f},{-.9207f,-.2663f,.2851f}},-.1411f},
+        // The P90's left handle is 2 cm tall and 1.8 cm long, 1 cm out from the body. It is held as the G36's tab is, the
+        // thumb flexed onto the handle's top, the index under its front edge; the wrist straight on the forearm solved for
+        // the gun 10 cm below the aim, the knuckles 43 degrees in towards the gun and 28 up, the palm facing the gun, 21
+        // degrees down: rolled flatter, the thumb's tip goes into the body.
+        {{"P90","",""},{.2927f,-.3027f,-.1023f,.9013f},{-.0902f,-.0174f,-.1201f},{{.9599f,2.3562f,2.9671f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.6524f,-.7152f,.2508f},{-.8030f,-.5099f,.3086f},{-.9334f,-.0115f,.3588f}},-.1551f},
         // The Uzi's knob is a fin 3 mm thick and 7 mm tall, 7.6 mm out from the receiver's left below the top cover. It is
         // held in the MP5's photo key grip, placed as the MP5's is. Its little finger has no tip bone; the rig runs one
         // along the middle bone, as its curls do.
