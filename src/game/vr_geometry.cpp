@@ -78,4 +78,23 @@ void VrDrawReticle() {
     disc(distance*.005f,0xFF101010);disc(distance*.003f,0xFFFFFFFF);
     Draw(mesh,marker,false);
 }
+void VrDrawFrontSight() {
+    auto weapon=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
+    if(!weapon.id || !weapon.aim.valid || weapon.profile.front_bead_radius<=0 || !vr::ReadScene().gameplay ||
+       !tracking.active || !tracking.focused || !tracking.head.valid) return;
+    vr::Pose bead=vr::Attach(vr::DrawnAim(weapon),{{},weapon.profile.muzzle+weapon.profile.front_bead,true});
+    // A disc facing the eyes, brought 0.6 mm towards them so the post, 0.9 mm thick, doesn't cover it from behind.
+    // Depth tested, so the rest of the gun still hides it.
+    vr::Vec3 to_head=tracking.head.position-bead.position;float distance=to_head.Length();
+    if(distance<.01f) return;
+    bead.position=bead.position+to_head*(.0006f/distance);bead.rotation=tracking.head.rotation;
+    float radius=weapon.profile.front_bead_radius;
+    Mesh mesh;mesh.reserve(36);
+    for(int i=0;i<12;i++) {
+        float a=i*6.2831853f/12,b=(i+1)*6.2831853f/12;
+        Triangle(mesh,{0,0,0},{std::cos(a)*radius,std::sin(a)*radius,0},{std::cos(b)*radius,std::sin(b)*radius,0},
+            0xFF39FF14); // fluorescent green
+    }
+    Draw(mesh,bead,true);
+}
 } // namespace game

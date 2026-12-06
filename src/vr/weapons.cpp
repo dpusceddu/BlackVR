@@ -166,6 +166,11 @@ WeaponProfile Profile(const std::string& name) {
         // silver copy (BG1_MP5) have vertices on these rings, among every first-person model on the disc.
         p.aperture_rings={Vec3{-.000221f,.117910f,.066615f},Vec3{-.000221f,.117388f,.064670f}};
         p.aperture_radius=.00118f;p.aperture_scale=1.45f;p.aperture_height=.117649f;
+        // The front post's tip, 0.9 mm wide, is 46.4 mm above the bore and 10.2 cm behind the muzzle, halfway through
+        // the post's thickness: dark against a dark wall. A bead 2.4 mm across is drawn centred on it, so the aim
+        // point is unchanged; from 40 cm it is 0.34 degrees wide, the size of the aim dot's white disc, which reads
+        // at the game's render resolution.
+        p.front_bead={-.000165f,.04643f,.10164f};p.front_bead_radius=.0012f;
     }
     if(code=="HVY") {
         // The box is held by its left face, square to the controller: the palm faces it, the fingers run along that

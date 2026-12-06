@@ -93,6 +93,9 @@ struct WeaponProfile {
     // centre in `aperture_rings`, in the gun frame from the mesh's origin, is scaled by `aperture_scale` about it and
     // moved to the height `aperture_height`. 0: the aperture is left as modelled.
     float aperture_scale=0,aperture_radius=0,aperture_height=0;std::array<Vec3,2> aperture_rings{};
+    // A bright bead drawn in VR on the front sight's tip, `front_bead` from the muzzle in the gun frame, unlit, so the
+    // sight shows against a dark background. Its radius in metres, 0 none.
+    Vec3 front_bead;float front_bead_radius=0;
     // A magazine modelled without one end (BG1_HVY's box, open at the front): it stays out of the mirror across the
     // bore and is mirrored across its own middle, a plane through this point and square to this axis, both in the
     // gun frame from its origin when seated.
