@@ -278,9 +278,11 @@ WeaponProfile Profile(const std::string& name) {
         // The MP5's knob stands 1.3 cm out from the left of its cocking tube; its clip only slaps it. It is held in the
         // key grip of the maintainer's reference photo (a hand built for it, not fitted): the index curled 40, 70 and 35
         // degrees, the others in a fist, the thumb straight along under the index, the knob between the thumb's pad and
-        // the index's side by its last joint. The hand is placed and turned so that the knob sits there, the fist clear.
-        {{"MP1","MP5",""},{-.0676f,-.4838f,-.0780f,.8691f},{-.1001f,.0682f,-.2041f},{{.6981f,1.9199f,2.5307f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
-         {{-.8626f,-.4297f,.2671f},{-.8626f,-.4297f,.2671f},{-.9207f,-.2663f,.2851f}},-.2391f},
+        // the index's side by its last joint. The knuckles point forward along the gun (15 degrees in towards it, level)
+        // and the palm faces down onto the gun's top left, rolled 60 degrees from upright, so the forearm comes from
+        // behind; the hand is placed so that the knob sits as near its place in the grip as the fist allows, 9 mm off.
+        {{"MP1","MP5",""},{.0668f,-.1157f,-.4955f,.8583f},{-.0976f,.1136f,-.1640f},{{.6981f,1.9199f,2.5307f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.8626f,-.4297f,.2671f},{-.8626f,-.4297f,.2671f},{-.9207f,-.2663f,.2851f}},-.199f},
         // The G36's handle is a tab 6 mm square, 1.5 cm out from the receiver's left side under the carry handle. It is
         // held in the MP5's photo key grip, placed as the MP5's is.
         {{"ASR","AS5",""},{-.1030f,-.5257f,-.0647f,.8419f},{-.1020f,.0489f,-.1042f},{{.6981f,1.9199f,2.5307f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
