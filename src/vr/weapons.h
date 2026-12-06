@@ -20,6 +20,8 @@ void ResetWeaponRecoil(const std::string& name);
 SharedRecoil GetSharedRecoil();
 void SetSharedRecoil(SharedRecoil recoil);
 std::string BaseWeaponName(const std::string& name);
+// VR SETTINGS: RECOIL, game::Options::vr_recoil: 0 none to 4 extra high, 3 the tuned values above.
+void SetRecoilLevel(uint32_t level);
 enum class Loader { Magazine, Tube, Single, Unsupported };
 enum class ReloadPhase { Ready, Removed, FreshMagazine, Seating, NeedsRack };
 enum class AmmoPresentation { Hidden, Inserted, Held };

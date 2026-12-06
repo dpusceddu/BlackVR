@@ -16,6 +16,9 @@ std::mutex recoil_lock;
 std::map<std::string,WeaponRecoil> weapon_recoil;
 SharedRecoil shared_recoil;
 std::atomic<bool> aim_smoothing{true};
+// Each RECOIL level's share of the tuned lift and pushback; the spring speed stays the gun's own.
+constexpr float kRecoilScales[]={0.f,.35f,.65f,1.f,1.5f};
+std::atomic<float> recoil_scale{1.f};
 WeaponFrame published;
 RigReport rig_report;
 // Put the P90 wrist outside the left face so its fist meets the exposed front
@@ -89,6 +92,7 @@ void ResetWeaponRecoil(const std::string& name) {
 }
 SharedRecoil GetSharedRecoil() {std::lock_guard guard(recoil_lock);return shared_recoil;}
 void SetSharedRecoil(SharedRecoil recoil) {std::lock_guard guard(recoil_lock);shared_recoil=recoil;}
+void SetRecoilLevel(uint32_t level) {recoil_scale.store(kRecoilScales[std::min<size_t>(level,std::size(kRecoilScales)-1)],std::memory_order_relaxed);}
 bool ManualReloadEnabled() {
     static bool enabled=[] {auto* v=std::getenv("BLACK_VR_MANUAL_RELOAD");return !v || std::string(v)!="0";}();
     return enabled;
@@ -1024,7 +1028,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         }
         {
             const auto& profile=frame.profile;
-            float strength=std::min(kick,shared.cap)*(frame.two_handed ? shared.two_hand:1.f),turn=profile.kick_turn*strength;
+            float strength=std::min(kick,shared.cap)*(frame.two_handed ? shared.two_hand:1.f)*recoil_scale.load(std::memory_order_relaxed),turn=profile.kick_turn*strength;
             Quat up{std::sin(turn*.5f),0,0,std::cos(turn*.5f)};
             Vec3 pivot=profile.registered ? profile.rear_palm:Vec3{};
             frame.kick={up,pivot-Rotate(up,pivot)+Vec3{0,0,profile.kick_back*strength},true};
