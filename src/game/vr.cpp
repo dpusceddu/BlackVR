@@ -1490,7 +1490,7 @@ static void VrDrawGrenades(X86Context& ctx,uint32_t player) {
 // 0x7DB30CD0 and 0x7DB30BA2 with 0xB796AC6F): sub_001C29A0 with the weapon and whether it is fitted,
 // then the weapon's flag (+0x108). Its own button (the pad's Y, sub_001BB2F0) plays those animations
 // only for the types the player has a suppressor for: a byte per type in the inventory's table
-// (weapon+0xFC is the inventory, its +0x14 the table), set for the Glock and SM3 that come with one
+// (weapon+0xFC is the inventory, its +0x14 the table), set for the Glock and SM3 (MAC 10) that come with one
 // and for a gun once its suppressor is picked up, like the AK's on level 2. The player draws it from
 // its attachment model (+0x26C) while +0x3A5 is set.
 static uint32_t SuppressorOwned(uint32_t inventory,uint32_t type) {
@@ -1544,12 +1544,13 @@ static uint32_t HeldWeapon() {
     uint32_t weapon=R32(player+0x29C);
     return weapon && R32(weapon+0xF0)==player ? weapon : 0;
 }
-// The guns' names in the type table, readable where the README names them.
+// The guns' names in the type table, as the game's own text names them (its pickups, unlocks and intel: "MAC 10
+// Suppressor", "black intel: the walther 2000 has two levels of zoom").
 static std::string GunName(uint32_t type) {
-    static const std::pair<const char*,const char*> names[]={{"BG1_PST","PISTOL"},{"BG1_GK1","GLOCK"},{"BG1_SHG","SPAS-12"},
-        {"BG1_RM1","SHOTGUN"},{"BG1_SMG","UZI"},{"BG1_MP1","MP5"},{"BG1_SM3","SM3"},{"BG1_P90","P90"},{"BG1_AK1","AK47"},
-        {"BG1_ASR","ASSAULT RIFLE"},{"BG1_M16","M16"},{"BG1_BNS","M16A2"},{"BG1_SNR","SNIPER RIFLE"},
-        {"BG1_HVY","HEAVY MACHINE GUN"},{"BG1_MGN","REVOLVER"},{"BG1_RPG","RPG"},{"BG1_GRL","GRENADE LAUNCHER"}};
+    static const std::pair<const char*,const char*> names[]={{"BG1_PST","DC3 ELITE"},{"BG1_GK1","GLOCK"},
+        {"BG1_SHG","SPAS-12"},{"BG1_RM1","REMINGTON 870"},{"BG1_SMG","UZI"},{"BG1_MP1","MP5"},{"BG1_SM3","MAC 10"},
+        {"BG1_P90","P90"},{"BG1_AK1","AK47"},{"BG1_ASR","G36C"},{"BG1_M16","M16"},{"BG1_BNS","M16A2"},
+        {"BG1_SNR","WALTHER 2000"},{"BG1_HVY","M249"},{"BG1_MGN","MAGNUM"},{"BG1_RPG","RPG"},{"BG1_GRL","M203"}};
     std::string code=WeaponTypeName(type);
     for(auto& [key,name]:names) if(code==key) return name;
     return code;

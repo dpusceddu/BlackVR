@@ -199,7 +199,7 @@ WeaponProfile Profile(const std::string& name) {
         // animation must not replace it with a transient hand position.
         RegisterPalms(p,{.0279f,-.0398f,.0212f},{});
     }
-    // BG1_SM3's native support hand is under the receiver 11 cm ahead of the grip, just short of a
+    // The MAC 10's (BG1_SM3's) native support hand is under the receiver 11 cm ahead of the grip, just short of a
     // rifle's fore-end.
     if(code=="SM3") p.native_reach=.10f;
     // BG1_SM3's front post tip is 9.6 mm higher than the top of its rear notch, which is 9.3 cm behind it, so its sight
