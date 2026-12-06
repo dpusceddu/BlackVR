@@ -22,6 +22,22 @@ void SetSharedRecoil(SharedRecoil recoil);
 enum class Loader { Magazine, Tube, Single, Unsupported };
 enum class ReloadPhase { Ready, Removed, FreshMagazine, Seating, NeedsRack };
 enum class AmmoPresentation { Hidden, Inserted, Held };
+// A rear aperture drawn wider in VR, by moving the gun root's vertices in the loaded first-person mesh. Positions are
+// in the gun frame from the mesh's origin.
+struct Aperture {
+    std::array<Vec3,2> rings{};int ring_count=0; // the modelled centres of its rings: a tube's two ends, or one ring
+    Vec3 normal{0,0,1};  // the rings' planes' normal, the hole's axis
+    float radius=0;      // the rings' modelled radius; their vertices are those within 6% of it from a centre
+    int vertices=0;      // how many vertices the rings have in the gun's mesh: all of them, so a mesh with some is another gun's
+    float scale=0;       // how many times as wide the rings are drawn, 0 as modelled
+    float height=0;      // the height the rings' centres are drawn at
+    // The vertices within `depth` of a ring's plane and `reach` of its centre are stretched with it, less the farther
+    // out, so a rim close round the hole moves out rather than being cut through. 0: only the rings.
+    float reach=0,depth=.0005f;
+    // The vertices within `notch_area` (half sizes) of `notch_at` are lowered by `notch_drop`: a wall beyond the hole
+    // that would fill the lower part of a wider one.
+    Vec3 notch_at,notch_area;float notch_drop=0;
+};
 struct WeaponProfile {
     Loader loader=Loader::Unsupported;
     Vec3 muzzle{0,.04f,-.30f}, magazine{0,-.09f,-.10f}, mechanism{.04f,.04f,-.08f};
@@ -89,12 +105,7 @@ struct WeaponProfile {
     // `sight_lift` metres, and those from the height `sight_base` up to there by `sight_base_lift`. 0: the sights are
     // left as modelled.
     float sight_lift=0,sight_base_lift=0,sight_top=0,sight_base=0;Vec3 sight_at,sight_area;
-    // A rear aperture drawn wider in VR: each ring of the gun root's mesh vertices `aperture_radius` (within 6%) from one
-    // of the first `aperture_ring_count` centres in `aperture_rings`, in the gun frame from the mesh's origin, is scaled
-    // by `aperture_scale` about it and moved to the height `aperture_height`. `aperture_vertices`: how many vertices the
-    // rings have in the gun's mesh, all of them, so a mesh with only some is another gun's. 0: left as modelled.
-    float aperture_scale=0,aperture_radius=0,aperture_height=0;std::array<Vec3,2> aperture_rings{};
-    int aperture_ring_count=0,aperture_vertices=0;
+    Aperture aperture;
     // A bright bead drawn in VR on the front sight's tip, `front_bead` from the muzzle in the gun frame, unlit, so the
     // sight shows against a dark background. Its radius in metres, 0 none.
     Vec3 front_bead;float front_bead_radius=0;

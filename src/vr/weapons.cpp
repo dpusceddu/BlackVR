@@ -164,9 +164,9 @@ WeaponProfile Profile(const std::string& name) {
         // halfway between them, on the sight line, so the aim is unchanged; 0.3 mm of the drum is left above the front
         // ring. From 5 cm behind, the front sight's hood ring then sits inside the aperture. Only this model and its
         // silver copy (BG1_MP5) have vertices on these rings, among every first-person model on the disc.
-        p.aperture_rings={Vec3{-.000221f,.117910f,.066615f},Vec3{-.000221f,.117388f,.064670f}};
-        p.aperture_radius=.00118f;p.aperture_scale=1.45f;p.aperture_height=.117649f;
-        p.aperture_ring_count=2;p.aperture_vertices=40;
+        auto& a=p.aperture;
+        a.rings={Vec3{-.000221f,.117910f,.066615f},Vec3{-.000221f,.117388f,.064670f}};a.ring_count=2;
+        a.normal={0,.259f,.966f};a.radius=.00118f;a.vertices=40;a.scale=1.45f;a.height=.117649f;
         // The front post's tip, 0.9 mm wide, is 46.4 mm above the bore and 10.2 cm behind the muzzle, halfway through
         // the post's thickness: dark against a dark wall. A bead 2.4 mm across is drawn centred on it, so the aim
         // point is unchanged; from 40 cm it is 0.34 degrees wide, the size of the aim dot's white disc, which reads
@@ -179,10 +179,22 @@ WeaponProfile Profile(const std::string& name) {
     // unchanged; 1.8 mm of leaf is left around it. The two models' leaves are a fraction of a millimetre apart, so each
     // counts its own ring's vertices (the M16A2 has two parts) and leaves the other's alone.
     if(code=="M16" || code=="BNS") {
-        bool a2=code=="BNS";
-        p.aperture_rings[0]=a2 ? Vec3{.0001531f,.1490843f,.04321f}:Vec3{.0002877f,.1490653f,.043261f};
-        p.aperture_ring_count=1;p.aperture_vertices=a2 ? 14:7;
-        p.aperture_radius=.0010034f;p.aperture_scale=2.25f;p.aperture_height=p.aperture_rings[0].y;
+        bool a2=code=="BNS";auto& a=p.aperture;
+        a.rings[0]=a2 ? Vec3{.0001531f,.1490843f,.04321f}:Vec3{.0002877f,.1490653f,.043261f};a.ring_count=1;
+        a.normal={0,0,1};a.radius=.0010034f;a.vertices=a2 ? 14:7;a.scale=2.25f;a.height=a.rings[0].y;
+    }
+    // The G36C's rear aperture is a tube 1.45 mm across through the back wall of a hollow drum, its back ring 0.3 mm
+    // higher than its front one, with the drum's top rim 1.4 mm above its centre; the drum's front wall rises to 0.5 mm
+    // under the sight line. Through it the front sight's ring, 11 mm across inside and with no post, could not be seen
+    // from 5 cm behind or more. The rings are drawn 2.2 times as wide, 3.2 mm, both at the front one's height, which
+    // drops the aim 0.16 mm at the drum (5 mm at 10 m); the back wall is stretched with them up to 3 mm out, which
+    // raises the rim over the hole 0.6 mm; and the front wall's top is lowered 1.5 mm across the hole's width. From
+    // 5 cm behind, the whole front ring then sits inside the aperture.
+    if(code=="ASR") {
+        auto& a=p.aperture;
+        a.rings={Vec3{0,.1225097f,.0579456f},Vec3{0,.1228301f,.0591424f}};a.ring_count=2;
+        a.normal={0,.259f,.966f};a.radius=.000727f;a.vertices=40;a.scale=2.2f;a.height=.12251f;a.reach=.003f;
+        a.notch_at={0,.12193f,.05038f};a.notch_area={.002f,.00035f,.0009f};a.notch_drop=.0015f;
     }
     if(code=="HVY") {
         // The box is held by its left face, square to the controller: the palm faces it, the fingers run along that

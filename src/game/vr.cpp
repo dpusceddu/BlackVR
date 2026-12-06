@@ -21,6 +21,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -998,8 +999,8 @@ static std::vector<uint16_t> WithoutAmmo(uint32_t mesh,uint32_t index,uint32_t& 
     return kept;
 }
 
-// Calls `visit` with the position, in the gun frame from the mesh's origin, of every vertex of the gun root (the bone
-// named "..._Root") in a loaded first-person mesh, and keeps any change it makes there. Every draw reads these vertices,
+// Calls `visit` with the position, in the gun frame from the mesh's origin, and the guest address of every vertex of the
+// gun root (the bone named "..._Root") in a loaded first-person mesh, and keeps any change it makes to the position. Every draw reads these vertices,
 // so a change shows at once, and a mesh the level loads again comes as modelled. A vertex's position is stored in the
 // model's frame, the gun frame turned half a turn about +Y; its first bone register (byte 16) is three times the bone's
 // index.
@@ -1018,7 +1019,7 @@ template<class Visit> static void EachRootVertex(uint32_t mesh,Visit&& visit) {
             uint32_t vertex=vertices+v*stride,bone=G<uint16_t>(vertex+16)/3;
             if(bone>=count || !root[bone]) continue;
             vr::Vec3 was{-G<float>(vertex),G<float>(vertex+4),-G<float>(vertex+8)},p=was;
-            visit(p);
+            visit(p,vertex);
             if(p.x==was.x && p.y==was.y && p.z==was.z) continue;
             G<float>(vertex)=-p.x;G<float>(vertex+4)=p.y;G<float>(vertex+8)=-p.z;
         }
@@ -1035,7 +1036,7 @@ static void LiftSight(uint32_t mesh,const vr::WeaponProfile& profile,bool lifted
     auto within=[&](const vr::Vec3& p) {return std::fabs(p.x-at.x)<=area.x && std::fabs(p.z-at.z)<=area.z;};
     const float top=profile.sight_top,lift=profile.sight_lift,tolerance=.00002f;
     bool modelled=false,raised=false;
-    EachRootVertex(mesh,[&](vr::Vec3& p) {
+    EachRootVertex(mesh,[&](vr::Vec3& p,uint32_t) {
         if(!within(p)) return;
         modelled|=std::fabs(p.y-top)<tolerance;raised|=std::fabs(p.y-top-lift)<tolerance;
     });
@@ -1044,7 +1045,7 @@ static void LiftSight(uint32_t mesh,const vr::WeaponProfile& profile,bool lifted
     float notch=top-.002f,base=profile.sight_base,sign=lifted ? 1.f:-1.f;
     if(!lifted) {notch+=lift;base+=profile.sight_base_lift;}
     int moved=0;
-    EachRootVertex(mesh,[&](vr::Vec3& p) {
+    EachRootVertex(mesh,[&](vr::Vec3& p,uint32_t) {
         if(!within(p)) return;
         if(p.y>=notch) p.y+=sign*lift;
         else if(p.y>=base) p.y+=sign*profile.sight_base_lift;
@@ -1055,40 +1056,68 @@ static void LiftSight(uint32_t mesh,const vr::WeaponProfile& profile,bool lifted
         lift*1000,profile.sight_base_lift*1000);
 }
 
-// Draws a gun's rear aperture widened (vr::WeaponProfile::aperture_scale) while `widened`, and as modelled otherwise.
-// Which it is is read from its rings: all their vertices at the modelled radius from the modelled centres and none at
-// the widened radius from the widened ones is an aperture as modelled, the converse a widened one, and anything else
-// another gun's mesh, left alone.
+// Where widening an aperture moves a vertex at `p`; false if it stays. Within `depth` of a ring's plane, a vertex up to
+// 6% past the ring's radius from its centre is moved `scale` times as far out in the plane, and to the drawn height;
+// beyond, both ease linearly to nothing at `reach`. Then a vertex in the notch is lowered.
+static bool WidenedAperturePoint(const vr::Aperture& a,vr::Vec3& p) {
+    vr::Vec3 n=a.normal*(1/a.normal.Length());
+    const float inner=a.radius*1.06f,reach=std::max(a.reach,inner);
+    for(int ring=0;ring<a.ring_count;ring++) {
+        vr::Vec3 c=a.rings[size_t(ring)],w=p-c;
+        float off=w.x*n.x+w.y*n.y+w.z*n.z;vr::Vec3 in_plane=w-n*off;float from=in_plane.Length();
+        if(std::fabs(off)>=a.depth || from>=reach) continue;
+        float out=from<=inner ? a.scale*from : a.scale*inner+(from-inner)*(reach-a.scale*inner)/(reach-inner);
+        float rise=(a.height-c.y)*(from<=inner ? 1.f:(reach-from)/(reach-inner));
+        p=c+n*off+(from>1e-9f ? in_plane*(out/from):vr::Vec3{})+vr::Vec3{0,rise,0};
+        return true;
+    }
+    vr::Vec3 d=p-a.notch_at;
+    if(a.notch_drop!=0 && std::fabs(d.x)<=a.notch_area.x && std::fabs(d.y)<=a.notch_area.y &&
+       std::fabs(d.z)<=a.notch_area.z) {
+        p.y-=a.notch_drop;return true;
+    }
+    return false;
+}
+// The vertices widening an aperture moved, by mesh, with their modelled positions, to put them back.
+struct ApertureVertex {uint32_t at;vr::Vec3 modelled;};
+static std::map<uint32_t,std::vector<ApertureVertex>> widened_apertures;
+// Draws a gun's rear aperture widened (vr::WeaponProfile::aperture) while `widened`, and as modelled otherwise. Which it
+// is is read from its rings: all their vertices at the modelled radius from the modelled centres and none at the
+// widened radius from the widened ones is an aperture as modelled, the converse a widened one, and anything else
+// another gun's mesh, left alone. A mesh the level loads again comes as modelled and is widened again.
 static void WidenAperture(uint32_t mesh,const vr::WeaponProfile& profile,bool widened) {
-    if(!mesh || profile.aperture_scale==0) return;
-    const float scale=profile.aperture_scale;
-    auto centre=[&](size_t ring,bool wide) {
-        vr::Vec3 c=profile.aperture_rings[ring];
-        if(wide) c.y=profile.aperture_height;
-        return c;
-    };
-    // The ring, as modelled or widened, that a vertex lies on, -1 none.
-    auto ring_of=[&](const vr::Vec3& p,bool wide) {
-        float radius=profile.aperture_radius*(wide ? scale:1.f);
-        for(size_t ring=0;ring<size_t(profile.aperture_ring_count);ring++) {
-            float from=(p-centre(ring,wide)).Length();
-            if(from>radius*.94f && from<radius*1.06f) return int(ring);
+    const auto& a=profile.aperture;
+    if(!mesh || a.scale==0) return;
+    // On a ring: within `depth` of its plane, and within 6% of its radius from its centre in the plane.
+    vr::Vec3 n=a.normal*(1/a.normal.Length());
+    auto on_ring=[&](const vr::Vec3& p,bool wide) {
+        float radius=a.radius*(wide ? a.scale:1.f);
+        for(int ring=0;ring<a.ring_count;ring++) {
+            vr::Vec3 c=a.rings[size_t(ring)];
+            if(wide) c.y=a.height;
+            vr::Vec3 w=p-c;float off=w.x*n.x+w.y*n.y+w.z*n.z,from=(w-n*off).Length();
+            if(std::fabs(off)<a.depth && from>radius*.94f && from<radius*1.06f) return true;
         }
-        return -1;
+        return false;
     };
     int modelled=0,wide=0;
-    EachRootVertex(mesh,[&](vr::Vec3& p) {modelled+=ring_of(p,false)>=0;wide+=ring_of(p,true)>=0;});
-    const int all=profile.aperture_vertices;
-    if(!(modelled==all && wide==0) && !(wide==all && modelled==0)) return;
-    if((wide==all)==widened) return;
-    int moved=0;
-    EachRootVertex(mesh,[&](vr::Vec3& p) {
-        int ring=ring_of(p,!widened);
-        if(ring<0) return;
-        p=widened ? centre(ring,true)+(p-centre(ring,false))*scale : centre(ring,false)+(p-centre(ring,true))*(1/scale);
-        moved++;
-    });
-    LOGR("VR sight: %d aperture vertices %s %.2f times",moved,widened ? "widened":"narrowed",scale);
+    EachRootVertex(mesh,[&](vr::Vec3& p,uint32_t) {modelled+=on_ring(p,false);wide+=on_ring(p,true);});
+    if(widened && modelled==a.vertices && wide==0) {
+        auto& moved=widened_apertures[mesh];moved.clear();
+        EachRootVertex(mesh,[&](vr::Vec3& p,uint32_t at) {
+            vr::Vec3 was=p;
+            if(WidenedAperturePoint(a,p)) moved.push_back({at,was});
+        });
+        LOGR("VR sight: %zu aperture vertices widened %.2f times",moved.size(),a.scale);
+    } else if(!widened && wide==a.vertices && modelled==0) {
+        auto found=widened_apertures.find(mesh);
+        if(found==widened_apertures.end()) return;
+        for(auto& v:found->second) {
+            G<float>(v.at)=-v.modelled.x;G<float>(v.at+4)=v.modelled.y;G<float>(v.at+8)=-v.modelled.z;
+        }
+        LOGR("VR sight: %zu aperture vertices put back",found->second.size());
+        widened_apertures.erase(found);
+    }
 }
 
 // Each level folder keeps identical copies of the first-person guns it uses. A gun missing from the
