@@ -17,6 +17,7 @@
 <p align="center">
   <a href="#features">Features</a> ·
   <a href="#installation">Installation</a> ·
+  <a href="#ai-disclosure">AI Disclosure</a> ·
   <a href="#credits">Credits</a> ·
   <a href="#license">License</a>
 </p>
@@ -41,6 +42,10 @@ Download the build for your platform from [Releases](https://github.com/dpuscedd
 - **Meta Quest (Standalone):** Sideload `black-vr-release.apk`, copy your `.iso` onto the headset (keep it in place — Black VR reads it directly without copying), and open **Black VR** from **Unknown Sources**.
 - **Linux (PCVR):** Make `BlackVR-x86_64.AppImage` executable (`chmod +x`) and run it. Setup can add it to your app menu and WiVRn's in-headset launcher; saves persist in `~/.local/share/black-vr/`.
 - **Windows (PCVR):** Unpack `BLACK-VR-Windows.zip`, make sure your headset's OpenXR runtime is active, and run `BLACK.exe`.
+
+## AI Disclosure
+
+Frontier AI models were used extensively to implement this port. Even so, significant human time went into hands-on headset testing, steering good engineering practices, and packaging clean releases. In particular, dialing in weapon alignment, hand poses, aiming, and reload feel took extensive in-headset iteration. The first release followed over a month of frequent work and hundreds of commits.
 
 ## Credits
 
