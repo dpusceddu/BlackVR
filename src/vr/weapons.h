@@ -83,6 +83,10 @@ struct WeaponProfile {
     Vec3 eyepiece,objective;float eyepiece_radius=0;
     // The first-person mesh's part (one draw) that has faces only on the gun's left side, -1 none
     int open_part=-1;
+    // A rear sight drawn taller in VR, so that the sights line up along a line parallel to the bore, which VR shoots
+    // along: the gun root's mesh vertices within `sight_box` (half sizes) of `sight_top`, in the gun frame from the
+    // mesh's origin, are lifted by `sight_lift` metres. 0: the sights are left as modelled.
+    float sight_lift=0;Vec3 sight_top,sight_box;
     // A magazine modelled without one end (BG1_HVY's box, open at the front): it stays out of the mirror across the
     // bore and is mirrored across its own middle, a plane through this point and square to this axis, both in the
     // gun frame from its origin when seated.

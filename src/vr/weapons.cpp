@@ -202,6 +202,11 @@ WeaponProfile Profile(const std::string& name) {
     // BG1_SM3's native support hand is under the receiver 11 cm ahead of the grip, just short of a
     // rifle's fore-end.
     if(code=="SM3") p.native_reach=.10f;
+    // BG1_SM3's front post tip is 9.6 mm higher than the top of its rear notch, which is 9.3 cm behind it, so its sight
+    // line climbs 5.9 degrees above the bore: on target, shots landed about 1 m low at 10 m. The notch's two prongs are
+    // drawn 9.6 mm taller, their tops level with the post's tip. No other gun the game places has a vertex in their
+    // box (checked in every first-person model on the disc), so a mesh left over from the last gun is never touched.
+    if(code=="SM3") {p.sight_top={0,.103681f,.0117f};p.sight_box={.007f,.00002f,.0085f};p.sight_lift=.009593f;}
     // A rocket enters the front of the tube tail first, with any roll.
     if(code=="RPG") {p.socketed=p.rig_seat=true;p.feed_axis={0,0,1};p.feed_travel=.12f;}
     // The rest are sampled from the native reload animations in the preview, relative to the gun.
