@@ -325,6 +325,14 @@ WeaponProfile Profile(const std::string& name) {
         for(int f=0;f<4;f++) for(int j=0;j<3;j++) fit.fingers.curl[f][j]=rack.curl[f][j];
         for(int j=0;j<3;j++) fit.fingers.thumb[j]=rack.thumb[j];
     }
+    if(code=="AK1" || code=="AK5") {
+        // The AK's knob: a 1.5 cm stub on the bolt carrier's left side in the model (bind pose, as the idle rig draws it).
+        // The photo grasp, fitted to it as the G36's was (thumb on its top, index under it, wrist straight
+        // along the solved forearm, nothing in the gun), holds it 8.2 cm from the controller's grip point. On the AK's
+        // mirrored knob, on the right, no left-hand fit was clean (a 25 degree wrist bend, the index 2 cm off), so the
+        // fist, as the controller carries it, is what takes hold, from either side.
+        p.rack_knob_known=true;p.rack_knob={-.0236f,.0650f,-.1316f};p.knob_in_fist={.0439f,.0495f,-.0482f};
+    }
     if(code=="AK1") {
         // Measured from BG1_AK1's native rig in the preview; the live rig report refines them.
         p.magazine={0,-.0507f,.2690f};p.mechanism={0,.0521f,.2859f};
@@ -925,15 +933,24 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         return carried;
     };
     // How far the fist is from the fitted rack palm, where a rifle's drawn hand holds its charging handle, while
-    // within the gun's rack capture of it. The slide's rail point lies inside the receiver, 4 to 10 cm from the
-    // handle, so a hand on the handle measured against it alone lost to the support palm or the magazine.
+    // within the gun's rack capture of it; on the AK, how far its fist is from the knob. The slide's rail point lies
+    // inside the receiver, 4 to 10 cm from the handle, so a hand on the handle measured against it alone lost to the
+    // support palm or the magazine.
     auto rack_reach=[&] {
         const auto& profile=frame.profile;
-        if(!profile.rack_fit.valid || !profile.root_known || profile.pistol || !left.grip.valid) return 1e9f;
+        if(!profile.root_known || profile.pistol || !left.grip.valid) return 1e9f;
         if(!profile.socketed || !profile.action || profile.pump || profile.breech) return 1e9f;
-        Vec3 hand=Rotate(Conjugate(frame.aim.rotation),left.grip.position-frame.aim.position);
-        float distance=(hand-(profile.root_at+profile.rack_fit.palm)).Length();
-        return distance<profile.rack_capture ? distance:1e9f;
+        if(profile.rack_fit.valid) {
+            Vec3 hand=Rotate(Conjugate(frame.aim.rotation),left.grip.position-frame.aim.position);
+            float distance=(hand-(profile.root_at+profile.rack_fit.palm)).Length();
+            return distance<profile.rack_capture ? distance:1e9f;
+        }
+        if(!profile.rack_knob_known) return 1e9f;
+        Vec3 knob=profile.root_at+profile.rack_knob;
+        if(profile.mirrored_part>=0) knob.x=2*profile.muzzle.x-knob.x; // drawn across the bore, as the action is
+        Vec3 fist=Rotate(Conjugate(frame.aim.rotation),left.grip.position+Rotate(left.grip.rotation,profile.knob_in_fist)-frame.aim.position);
+        float distance=(fist-knob).Length();
+        return distance<profile.rack_knob_capture ? distance:1e9f;
     };
     // How far the fist is from a feed cover's back, where a fresh grip takes hold of it: nearer it than the
     // magazine, and nearer than the bolt by a margin, as the bolt's grasp point lies inside the receiver under it.
