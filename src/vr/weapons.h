@@ -89,10 +89,12 @@ struct WeaponProfile {
     // `sight_lift` metres, and those from the height `sight_base` up to there by `sight_base_lift`. 0: the sights are
     // left as modelled.
     float sight_lift=0,sight_base_lift=0,sight_top=0,sight_base=0;Vec3 sight_at,sight_area;
-    // A rear aperture drawn wider in VR: each ring of the gun root's mesh vertices `aperture_radius` (within 6%) from a
-    // centre in `aperture_rings`, in the gun frame from the mesh's origin, is scaled by `aperture_scale` about it and
-    // moved to the height `aperture_height`. 0: the aperture is left as modelled.
+    // A rear aperture drawn wider in VR: each ring of the gun root's mesh vertices `aperture_radius` (within 6%) from one
+    // of the first `aperture_ring_count` centres in `aperture_rings`, in the gun frame from the mesh's origin, is scaled
+    // by `aperture_scale` about it and moved to the height `aperture_height`. `aperture_vertices`: how many vertices the
+    // rings have in the gun's mesh, all of them, so a mesh with only some is another gun's. 0: left as modelled.
     float aperture_scale=0,aperture_radius=0,aperture_height=0;std::array<Vec3,2> aperture_rings{};
+    int aperture_ring_count=0,aperture_vertices=0;
     // A bright bead drawn in VR on the front sight's tip, `front_bead` from the muzzle in the gun frame, unlit, so the
     // sight shows against a dark background. Its radius in metres, 0 none.
     Vec3 front_bead;float front_bead_radius=0;

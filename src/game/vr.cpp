@@ -1056,8 +1056,8 @@ static void LiftSight(uint32_t mesh,const vr::WeaponProfile& profile,bool lifted
 }
 
 // Draws a gun's rear aperture widened (vr::WeaponProfile::aperture_scale) while `widened`, and as modelled otherwise.
-// Which it is is read from its rings: vertices at the modelled radius from the modelled centres and none at the
-// widened radius from the widened ones is an aperture as modelled, the converse a widened one, and anything else
+// Which it is is read from its rings: all their vertices at the modelled radius from the modelled centres and none at
+// the widened radius from the widened ones is an aperture as modelled, the converse a widened one, and anything else
 // another gun's mesh, left alone.
 static void WidenAperture(uint32_t mesh,const vr::WeaponProfile& profile,bool widened) {
     if(!mesh || profile.aperture_scale==0) return;
@@ -1070,7 +1070,7 @@ static void WidenAperture(uint32_t mesh,const vr::WeaponProfile& profile,bool wi
     // The ring, as modelled or widened, that a vertex lies on, -1 none.
     auto ring_of=[&](const vr::Vec3& p,bool wide) {
         float radius=profile.aperture_radius*(wide ? scale:1.f);
-        for(size_t ring=0;ring<profile.aperture_rings.size();ring++) {
+        for(size_t ring=0;ring<size_t(profile.aperture_ring_count);ring++) {
             float from=(p-centre(ring,wide)).Length();
             if(from>radius*.94f && from<radius*1.06f) return int(ring);
         }
@@ -1078,7 +1078,9 @@ static void WidenAperture(uint32_t mesh,const vr::WeaponProfile& profile,bool wi
     };
     int modelled=0,wide=0;
     EachRootVertex(mesh,[&](vr::Vec3& p) {modelled+=ring_of(p,false)>=0;wide+=ring_of(p,true)>=0;});
-    if((modelled>0)==(wide>0) || (wide>0)==widened) return;
+    const int all=profile.aperture_vertices;
+    if(!(modelled==all && wide==0) && !(wide==all && modelled==0)) return;
+    if((wide==all)==widened) return;
     int moved=0;
     EachRootVertex(mesh,[&](vr::Vec3& p) {
         int ring=ring_of(p,!widened);

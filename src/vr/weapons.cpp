@@ -166,11 +166,23 @@ WeaponProfile Profile(const std::string& name) {
         // silver copy (BG1_MP5) have vertices on these rings, among every first-person model on the disc.
         p.aperture_rings={Vec3{-.000221f,.117910f,.066615f},Vec3{-.000221f,.117388f,.064670f}};
         p.aperture_radius=.00118f;p.aperture_scale=1.45f;p.aperture_height=.117649f;
+        p.aperture_ring_count=2;p.aperture_vertices=40;
         // The front post's tip, 0.9 mm wide, is 46.4 mm above the bore and 10.2 cm behind the muzzle, halfway through
         // the post's thickness: dark against a dark wall. A bead 2.4 mm across is drawn centred on it, so the aim
         // point is unchanged; from 40 cm it is 0.34 degrees wide, the size of the aim dot's white disc, which reads
         // at the game's render resolution.
         p.front_bead={-.000165f,.04643f,.10164f};p.front_bead_radius=.0012f;
+    }
+    // The M16's and M16A2's rear aperture is a hole 2.0 mm across in the flip leaf's front face, countersunk from an
+    // opening 7.8 mm across in its back face. From 8 cm behind it, it shows the front post but not the ears around it.
+    // It is drawn 2.25 times as wide, 4.5 mm, about the real rifle's large aperture, about its own centre, so the aim is
+    // unchanged; 1.8 mm of leaf is left around it. The two models' leaves are a fraction of a millimetre apart, so each
+    // counts its own ring's vertices (the M16A2 has two parts) and leaves the other's alone.
+    if(code=="M16" || code=="BNS") {
+        bool a2=code=="BNS";
+        p.aperture_rings[0]=a2 ? Vec3{.0001531f,.1490843f,.04321f}:Vec3{.0002877f,.1490653f,.043261f};
+        p.aperture_ring_count=1;p.aperture_vertices=a2 ? 14:7;
+        p.aperture_radius=.0010034f;p.aperture_scale=2.25f;p.aperture_height=p.aperture_rings[0].y;
     }
     if(code=="HVY") {
         // The box is held by its left face, square to the controller: the palm faces it, the fingers run along that
