@@ -287,7 +287,12 @@ void VrRig(bool begin) {
     bool supporting=gun.two_handed || gun.launcher_support;
     // An empty hand follows the controller with relaxed fingers, rather than
     // carrying the native animation's fore-end grasp away from the weapon.
-    bool free_hand=!supporting && gun.left_shape==vr::HandShape::Relaxed;
+    // A slide racked without a fitted grasp (the AK's) stays in the free hand as it was at the grab: following the
+    // controller, closed in its fist. Left to the native support hand's alignment it turned, at the grab, to the
+    // fore-end grasp's turn against the right hand.
+    bool bare_rack_hand=gun.slide_grabbed && !rack_fitted && !gun.profile.breech && !tracked_hand && !p90_hand && !sniper_hand &&
+        !uzi_bolt_hand;
+    bool free_hand=!supporting && (gun.left_shape==vr::HandShape::Relaxed || bare_rack_hand);
     bool posed_left=tracked_hand || magazine_hand || loader_hand || suppressor_hand || barrel_hand || p90_hand || sniper_hand || uzi_bolt_hand || cover_hand || launcher_hand || grenade_hand || free_hand || rack_fitted || (supporting && !gun.profile.native_support && !spas_hand);
     static vr::Pose last_left;
     if(tracking.hands[0].grip.valid) last_left=tracking.hands[0].grip;
@@ -488,7 +493,8 @@ void VrRig(bool begin) {
         bool fitted_magazine=gun.magazine_in_hand && gun.profile.magazine_grasp.valid;
         fingers_ready=finger_mesh==mesh && (full_finger_rig || uzi_support || uzi_bolt_hand || free_hand || fitted_magazine || fitted_support || rack_fitted);
         // A free hand closes into a fist with its grip, once it has opened from what it last held.
-        if(gun.left_shape!=vr::HandShape::Relaxed) finger_shape=gun.left_shape;
+        if(bare_rack_hand) finger_shape=vr::HandShape::Fist;
+        else if(gun.left_shape!=vr::HandShape::Relaxed) finger_shape=gun.left_shape;
         else if(finger_shape==vr::HandShape::Fist || gun.hand_closure<.1f) finger_shape=vr::HandShape::Fist;
     }
     // A fingertip hook on the sniper handle stays loose; a full fist would curl
