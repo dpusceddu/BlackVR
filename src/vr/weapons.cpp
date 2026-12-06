@@ -293,9 +293,12 @@ WeaponProfile Profile(const std::string& name) {
         {{"ASR","AS5",""},{.3742f,-.2212f,-.2185f,.8737f},{-.0914f,.0428f,-.1177f},{{.9599f,2.3562f,2.9671f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
          {{-.6524f,-.7152f,.2508f},{-.8030f,-.5099f,.3086f},{-.9334f,-.0115f,.3588f}},-.1527f},
         // The heavy machine gun's knob stands 1.7 cm out from the receiver's left, its belt and ammunition box just ahead
-        // and below; its clips press the bolt with the palm. It is held in the MP5's photo key grip, placed as the MP5's is.
-        {{"HVY","",""},{.0267f,-.4222f,.1039f,.9001f},{-.0918f,.0211f,-.0690f},{{.6981f,1.9199f,2.5307f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
-         {{-.8626f,-.4297f,.2671f},{-.8626f,-.4297f,.2671f},{-.9207f,-.2663f,.2851f}},-.104f},
+        // and below; its clips press the bolt with the palm. The receiver over the knob leaves the thumb no room on top:
+        // it is pinched front to back, the index's side on its front edge and the flexed thumb's pad behind and under
+        // it. The forearm is solved for the gun 10 cm below the aim; the knuckles 57 degrees in towards the gun and 39
+        // up, the palm 51 degrees down, the wrist bent 10 degrees from it, as straight as clears the receiver.
+        {{"HVY","",""},{.5285f,-.0998f,-.4952f,.6823f},{-.1062f,.0723f,-.0859f},{{.9599f,2.3562f,2.9671f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.6524f,-.7152f,.2508f},{-.8030f,-.5099f,.3086f},{-.9334f,-.0115f,.3588f}},-.1209f},
         // The P90's left handle is 2 cm tall and 1.8 cm long, 1 cm out from the body. It is held as the G36's tab is, the
         // thumb flexed onto the handle's top, the index under its front edge; the wrist straight on the forearm solved for
         // the gun 10 cm below the aim, the knuckles 43 degrees in towards the gun and 28 up, the palm facing the gun, 21
