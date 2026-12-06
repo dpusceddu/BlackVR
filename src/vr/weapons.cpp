@@ -276,14 +276,15 @@ WeaponProfile Profile(const std::string& name) {
         {{"M16","M45","BNS"},{-.2212f,.1167f,-.6663f,.7025f},{.0245f,.1181f,.1603f},{{-.0607f,.9320f,1.1370f},{-.2012f,.9934f,.7436f},{-.0237f,.3692f,.3205f},{-.0038f,-.0676f,-.4853f}},
          {{-.2942f,-.8284f,.4767f},{-.5481f,-.6721f,.4979f},{-.7915f,-.5260f,.3113f}},.1253f},
         // The MP5's knob stands 1.3 cm out from the left of its cocking tube; its clip only slaps it. It is held in the
-        // key grip of the maintainer's reference photo (a hand built for it, not fitted): the index curled 40, 70 and 35
-        // degrees, the others in a fist, the thumb straight along under the index, the knob between the thumb's pad and
-        // the index's side by its last joint. The wrist is straight: the hand lies along the forearm the arm is solved
-        // to (the shoulder placed from the head, the gun 10 cm below the aim, the elbow towards its untracked pole), its
-        // knuckles 34 degrees in towards the gun and 39 degrees up, rolled 60 degrees from upright so the palm faces
-        // down onto the gun's top left. The knob sits as near its place in the grip as the fist allows, 1.2 cm off.
-        {{"MP1","MP5",""},{.4196f,.0031f,-.5244f,.7409f},{-.1045f,.0924f,-.1723f},{{.6981f,1.9199f,2.5307f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
-         {{-.8626f,-.4297f,.2671f},{-.8626f,-.4297f,.2671f},{-.9207f,-.2663f,.2851f}},-.2073f},
+        // key grip of the maintainer's reference photo (a hand built for it, not fitted): the index curled 55, 80 and 35
+        // degrees, the others in a fist, the thumb straight along under the index, 1.8 cm of gap between the thumb's pad
+        // and the index's side by its last joint. The thumb is on the knob's top back edge and the index under its
+        // front edge, opposite, the knob 1.4 cm across between them. The wrist is straight: the hand lies along the
+        // forearm the arm is solved to (the shoulder placed from the head, the gun 10 cm below the aim, the elbow
+        // towards its untracked pole), its knuckles 30 degrees in towards the gun and 28 up, rolled 27 degrees from
+        // upright: rolled further, the index slides off onto the knob's end.
+        {{"MP1","MP5",""},{.3100f,-.1445f,-.2809f,.8967f},{-.0877f,.0673f,-.2042f},{{.9599f,2.3562f,2.9671f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.7849f,-.5412f,.3017f},{-.7849f,-.5412f,.3017f},{-.8607f,-.3869f,.3308f}},-.2392f},
         // The G36's handle is a tab 6 mm square, 1.5 cm out from the receiver's left side under the carry handle. It is
         // held in the MP5's photo key grip, placed as the MP5's is.
         {{"ASR","AS5",""},{-.1030f,-.5257f,-.0647f,.8419f},{-.1020f,.0489f,-.1042f},{{.6981f,1.9199f,2.5307f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
