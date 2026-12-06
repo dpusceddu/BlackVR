@@ -998,50 +998,95 @@ static std::vector<uint16_t> WithoutAmmo(uint32_t mesh,uint32_t index,uint32_t& 
     return kept;
 }
 
-// Draws a gun's rear sight lifted (vr::WeaponProfile::sight_lift) while `lifted`, and as modelled otherwise, by moving
-// its vertices in the loaded first-person mesh, which every draw reads. A vertex's position is in the model's frame,
-// the gun frame turned half a turn about +Y; its first bone register (byte 16) is three times the bone's index. Whether
+// Calls `visit` with the position, in the gun frame from the mesh's origin, of every vertex of the gun root (the bone
+// named "..._Root") in a loaded first-person mesh, and keeps any change it makes there. Every draw reads these vertices,
+// so a change shows at once, and a mesh the level loads again comes as modelled. A vertex's position is stored in the
+// model's frame, the gun frame turned half a turn about +Y; its first bone register (byte 16) is three times the bone's
+// index.
+template<class Visit> static void EachRootVertex(uint32_t mesh,Visit&& visit) {
+    uint32_t count=R32(mesh+0x5C),names=R32(mesh+0x60);
+    std::vector<bool> root(count);
+    for(uint32_t bone=0;bone<count;bone++) root[bone]=ReadCString(R32(names+bone*4),24).ends_with("_Root");
+    for(uint32_t index=0;index<R32(mesh+0x24);index++) {
+        uint32_t part=R32(mesh+0x1C)+index*28;
+        uint32_t vertices=mem::VirtualFromPhysical(R32(part+4)),stride=R32(part+20),draw=R32(part+12);
+        uint32_t list=draw ? R32(draw+0x28):0,indices=draw ? G<uint16_t>(draw+0x24):0;
+        if(!vertices || stride<20 || !list) continue;
+        uint32_t used=0;
+        for(uint32_t i=0;i<indices;i++) used=std::max<uint32_t>(used,G<uint16_t>(list+i*2)+1u);
+        for(uint32_t v=0;v<used;v++) {
+            uint32_t vertex=vertices+v*stride,bone=G<uint16_t>(vertex+16)/3;
+            if(bone>=count || !root[bone]) continue;
+            vr::Vec3 was{-G<float>(vertex),G<float>(vertex+4),-G<float>(vertex+8)},p=was;
+            visit(p);
+            if(p.x==was.x && p.y==was.y && p.z==was.z) continue;
+            G<float>(vertex)=-p.x;G<float>(vertex+4)=p.y;G<float>(vertex+8)=-p.z;
+        }
+    }
+}
+
+// Draws a gun's rear sight lifted (vr::WeaponProfile::sight_lift) while `lifted`, and as modelled otherwise. Whether
 // the mesh is lifted is read from the notch's tops: a vertex at `sight_top` and none above it is a sight as modelled,
 // one lifted by `sight_lift` and none at `sight_top` a lifted one, and anything else is another gun's mesh, left
 // alone. So the mesh is never lifted twice, and one the level loads again comes as modelled and is lifted again.
 static void LiftSight(uint32_t mesh,const vr::WeaponProfile& profile,bool lifted) {
     if(!mesh || profile.sight_lift==0) return;
-    uint32_t count=R32(mesh+0x5C),names=R32(mesh+0x60);
     const auto& at=profile.sight_at;const auto& area=profile.sight_area;
-    // Calls `visit` with the height of every vertex of the gun root within the sight's footprint.
-    auto each=[&](auto&& visit) {
-        for(uint32_t index=0;index<R32(mesh+0x24);index++) {
-            uint32_t part=R32(mesh+0x1C)+index*28;
-            uint32_t vertices=mem::VirtualFromPhysical(R32(part+4)),stride=R32(part+20),draw=R32(part+12);
-            uint32_t list=draw ? R32(draw+0x28):0,indices=draw ? G<uint16_t>(draw+0x24):0;
-            if(!vertices || stride<20 || !list) continue;
-            uint32_t used=0;
-            for(uint32_t i=0;i<indices;i++) used=std::max<uint32_t>(used,G<uint16_t>(list+i*2)+1u);
-            for(uint32_t v=0;v<used;v++) {
-                uint32_t vertex=vertices+v*stride,bone=G<uint16_t>(vertex+16)/3;
-                float x=-G<float>(vertex),z=-G<float>(vertex+8);
-                if(std::fabs(x-at.x)>area.x || std::fabs(z-at.z)>area.z) continue;
-                if(bone>=count || !ReadCString(R32(names+bone*4),24).ends_with("_Root")) continue;
-                visit(G<float>(vertex+4));
-            }
-        }
-    };
+    auto within=[&](const vr::Vec3& p) {return std::fabs(p.x-at.x)<=area.x && std::fabs(p.z-at.z)<=area.z;};
     const float top=profile.sight_top,lift=profile.sight_lift,tolerance=.00002f;
     bool modelled=false,raised=false;
-    each([&](float& y) {modelled|=std::fabs(y-top)<tolerance;raised|=std::fabs(y-top-lift)<tolerance;});
+    EachRootVertex(mesh,[&](vr::Vec3& p) {
+        if(!within(p)) return;
+        modelled|=std::fabs(p.y-top)<tolerance;raised|=std::fabs(p.y-top-lift)<tolerance;
+    });
     if(modelled==raised || raised==lifted) return;
     // The notch's tops are the vertices within 2 mm of its top; the base plate's top and the blade lie below them.
     float notch=top-.002f,base=profile.sight_base,sign=lifted ? 1.f:-1.f;
     if(!lifted) {notch+=lift;base+=profile.sight_base_lift;}
     int moved=0;
-    each([&](float& y) {
-        if(y>=notch) y+=sign*lift;
-        else if(y>=base) y+=sign*profile.sight_base_lift;
+    EachRootVertex(mesh,[&](vr::Vec3& p) {
+        if(!within(p)) return;
+        if(p.y>=notch) p.y+=sign*lift;
+        else if(p.y>=base) p.y+=sign*profile.sight_base_lift;
         else return;
         moved++;
     });
     LOGR("VR sight: %d vertices %s %.1f mm at the notch, %.1f mm at the base",moved,lifted ? "lifted":"lowered",
         lift*1000,profile.sight_base_lift*1000);
+}
+
+// Draws a gun's rear aperture widened (vr::WeaponProfile::aperture_scale) while `widened`, and as modelled otherwise.
+// Which it is is read from its rings: vertices at the modelled radius from the modelled centres and none at the
+// widened radius from the widened ones is an aperture as modelled, the converse a widened one, and anything else
+// another gun's mesh, left alone.
+static void WidenAperture(uint32_t mesh,const vr::WeaponProfile& profile,bool widened) {
+    if(!mesh || profile.aperture_scale==0) return;
+    const float scale=profile.aperture_scale;
+    auto centre=[&](size_t ring,bool wide) {
+        vr::Vec3 c=profile.aperture_rings[ring];
+        if(wide) c.y=profile.aperture_height;
+        return c;
+    };
+    // The ring, as modelled or widened, that a vertex lies on, -1 none.
+    auto ring_of=[&](const vr::Vec3& p,bool wide) {
+        float radius=profile.aperture_radius*(wide ? scale:1.f);
+        for(size_t ring=0;ring<profile.aperture_rings.size();ring++) {
+            float from=(p-centre(ring,wide)).Length();
+            if(from>radius*.94f && from<radius*1.06f) return int(ring);
+        }
+        return -1;
+    };
+    int modelled=0,wide=0;
+    EachRootVertex(mesh,[&](vr::Vec3& p) {modelled+=ring_of(p,false)>=0;wide+=ring_of(p,true)>=0;});
+    if((modelled>0)==(wide>0) || (wide>0)==widened) return;
+    int moved=0;
+    EachRootVertex(mesh,[&](vr::Vec3& p) {
+        int ring=ring_of(p,!widened);
+        if(ring<0) return;
+        p=widened ? centre(ring,true)+(p-centre(ring,false))*scale : centre(ring,false)+(p-centre(ring,true))*(1/scale);
+        moved++;
+    });
+    LOGR("VR sight: %d aperture vertices %s %.2f times",moved,widened ? "widened":"narrowed",scale);
 }
 
 // Each level folder keeps identical copies of the first-person guns it uses. A gun missing from the
@@ -1778,9 +1823,12 @@ void VrTick(X86Context& ctx) {
         }
         vr::SetOpenSide(side);
     }
-    // A rear sight lifted to the bore's line in VR is drawn as modelled again in flat play.
-    if(weapon && interaction.id==weapon && R32(player+0x320))
-        LiftSight(R32(R32(player+0x320)),interaction.profile,tracking.active);
+    // A rear sight lifted to the bore's line or an aperture widened in VR is drawn as modelled again in flat play.
+    if(weapon && interaction.id==weapon && R32(player+0x320)) {
+        uint32_t mesh=R32(R32(player+0x320));
+        LiftSight(mesh,interaction.profile,tracking.active);
+        WidenAperture(mesh,interaction.profile,tracking.active);
+    }
     // A pump worked by hand fires again as soon as its stroke returns, not once the shot's wait (which
     // covers BG1_RM1's own animated stroke) runs out.
     if(immersive && weapon && interaction.manual && interaction.manual_pump && interaction.profile.pump &&

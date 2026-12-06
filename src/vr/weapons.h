@@ -89,6 +89,10 @@ struct WeaponProfile {
     // `sight_lift` metres, and those from the height `sight_base` up to there by `sight_base_lift`. 0: the sights are
     // left as modelled.
     float sight_lift=0,sight_base_lift=0,sight_top=0,sight_base=0;Vec3 sight_at,sight_area;
+    // A rear aperture drawn wider in VR: each ring of the gun root's mesh vertices `aperture_radius` (within 6%) from a
+    // centre in `aperture_rings`, in the gun frame from the mesh's origin, is scaled by `aperture_scale` about it and
+    // moved to the height `aperture_height`. 0: the aperture is left as modelled.
+    float aperture_scale=0,aperture_radius=0,aperture_height=0;std::array<Vec3,2> aperture_rings{};
     // A magazine modelled without one end (BG1_HVY's box, open at the front): it stays out of the mirror across the
     // bore and is mirrored across its own middle, a plane through this point and square to this axis, both in the
     // gun frame from its origin when seated.

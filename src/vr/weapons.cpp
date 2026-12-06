@@ -158,6 +158,14 @@ WeaponProfile Profile(const std::string& name) {
         // pivot. Put that in the fist (.035,.010,-.080), rather than gripping
         // the pivot with the pistol offset, behind the visible magazine.
         p.item_from_hand.position={.035f,.065f,-.045f};
+        // The rear aperture is a tube 2.4 mm across through the drum's wall, its back ring 0.5 mm higher than its front
+        // one, so the opening along the sight line is 2.4 by 1.9 mm: from 8 cm behind it, it spans 1.7 degrees and
+        // shows little more than the post. Both rings are drawn 1.45 times as wide, 3.4 mm, and centred at the height
+        // halfway between them, on the sight line, so the aim is unchanged; 0.3 mm of the drum is left above the front
+        // ring. From 5 cm behind, the front sight's hood ring then sits inside the aperture. Only this model and its
+        // silver copy (BG1_MP5) have vertices on these rings, among every first-person model on the disc.
+        p.aperture_rings={Vec3{-.000221f,.117910f,.066615f},Vec3{-.000221f,.117388f,.064670f}};
+        p.aperture_radius=.00118f;p.aperture_scale=1.45f;p.aperture_height=.117649f;
     }
     if(code=="HVY") {
         // The box is held by its left face, square to the controller: the palm faces it, the fingers run along that
