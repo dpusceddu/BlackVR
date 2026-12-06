@@ -80,7 +80,7 @@ const char* const kVrMovementNames[] = {"HEAD", "HEAD, LATCHED", "LEFT HAND"};
 // game::Options::vr_turn (0 = smooth, >0 = snap degrees)
 constexpr uint32_t kVrTurnValues[] = {15, 30, 45, 60, 90, 0};
 // game::Options::vr_recoil
-const char* const kVrRecoilNames[] = {"NONE", "LOW", "MEDIUM", "HIGH", "EXTRA HIGH"};
+const char* const kVrRecoilNames[] = {"NONE", "LOW", "MEDIUM", "HIGH", "EXTRA HIGH", "ABSURD"};
 constexpr uint32_t kDumpFormats[] = {0, 1};
 const char* const kDumpFormatNames[] = {"PNG", "DDS"};
 constexpr uint32_t kAudioOutputs[] = {audio::kOutputAuto, audio::kOutputMono, audio::kOutputStereo,

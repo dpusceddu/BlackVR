@@ -17,7 +17,7 @@ std::map<std::string,WeaponRecoil> weapon_recoil;
 SharedRecoil shared_recoil;
 std::atomic<bool> aim_smoothing{true};
 // Each RECOIL level's share of the tuned lift and pushback; the spring speed stays the gun's own.
-constexpr float kRecoilScales[]={0.f,.35f,.65f,1.f,1.5f};
+constexpr float kRecoilScales[]={0.f,.35f,.65f,1.f,1.5f,3.f};
 std::atomic<float> recoil_scale{1.f};
 WeaponFrame published;
 RigReport rig_report;
