@@ -204,9 +204,15 @@ WeaponProfile Profile(const std::string& name) {
     if(code=="SM3") p.native_reach=.10f;
     // BG1_SM3's front post tip is 9.6 mm higher than the top of its rear notch, which is 9.3 cm behind it, so its sight
     // line climbs 5.9 degrees above the bore: on target, shots landed about 1 m low at 10 m. The notch's two prongs are
-    // drawn 9.6 mm taller, their tops level with the post's tip. No other gun the game places has a vertex in their
-    // box (checked in every first-person model on the disc), so a mesh left over from the last gun is never touched.
-    if(code=="SM3") {p.sight_top={0,.103681f,.0117f};p.sight_box={.007f,.00002f,.0085f};p.sight_lift=.009593f;}
+    // drawn 9.6 mm taller, their tops level with the post's tip. Their foot is shared: the base plate's top and the
+    // blade the notch is cut in are drawn 4.8 mm higher, so the plate (4.7 mm thick) and the blade (4.6 mm tall) about
+    // double and keep their proportion, and the prongs above the notch's floor grow by the other 4.8 mm, from 4.6 to
+    // 9.4 mm. No other gun the game places has a vertex at the prongs' tops within this footprint (checked in every
+    // first-person model on the disc), so a mesh left over from the last gun is never touched.
+    if(code=="SM3") {
+        p.sight_at={0,0,-.0055f};p.sight_area={.012f,0,.0315f};
+        p.sight_top=.103681f;p.sight_lift=.009593f;p.sight_base=.095f;p.sight_base_lift=.0048f;
+    }
     // A rocket enters the front of the tube tail first, with any roll.
     if(code=="RPG") {p.socketed=p.rig_seat=true;p.feed_axis={0,0,1};p.feed_travel=.12f;}
     // The rest are sampled from the native reload animations in the preview, relative to the gun.

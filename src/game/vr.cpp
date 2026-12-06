@@ -1000,31 +1000,48 @@ static std::vector<uint16_t> WithoutAmmo(uint32_t mesh,uint32_t index,uint32_t& 
 
 // Draws a gun's rear sight lifted (vr::WeaponProfile::sight_lift) while `lifted`, and as modelled otherwise, by moving
 // its vertices in the loaded first-person mesh, which every draw reads. A vertex's position is in the model's frame,
-// the gun frame turned half a turn about +Y; its first bone register (byte 16) is three times the bone's index. Each
-// vertex is moved only from the height it isn't to be at, so the mesh is never lifted twice, and one the level loads
-// again comes as modelled and is lifted again.
+// the gun frame turned half a turn about +Y; its first bone register (byte 16) is three times the bone's index. Whether
+// the mesh is lifted is read from the notch's tops: a vertex at `sight_top` and none above it is a sight as modelled,
+// one lifted by `sight_lift` and none at `sight_top` a lifted one, and anything else is another gun's mesh, left
+// alone. So the mesh is never lifted twice, and one the level loads again comes as modelled and is lifted again.
 static void LiftSight(uint32_t mesh,const vr::WeaponProfile& profile,bool lifted) {
     if(!mesh || profile.sight_lift==0) return;
     uint32_t count=R32(mesh+0x5C),names=R32(mesh+0x60);
-    const auto& top=profile.sight_top;const auto& box=profile.sight_box;
-    float from=lifted ? top.y:top.y+profile.sight_lift,by=lifted ? profile.sight_lift:-profile.sight_lift;
-    int moved=0;
-    for(uint32_t index=0;index<R32(mesh+0x24);index++) {
-        uint32_t part=R32(mesh+0x1C)+index*28;
-        uint32_t vertices=mem::VirtualFromPhysical(R32(part+4)),stride=R32(part+20),draw=R32(part+12);
-        uint32_t list=draw ? R32(draw+0x28):0,indices=draw ? G<uint16_t>(draw+0x24):0;
-        if(!vertices || stride<20 || !list) continue;
-        uint32_t used=0;
-        for(uint32_t i=0;i<indices;i++) used=std::max<uint32_t>(used,G<uint16_t>(list+i*2)+1u);
-        for(uint32_t v=0;v<used;v++) {
-            uint32_t at=vertices+v*stride,bone=G<uint16_t>(at+16)/3;
-            float x=-G<float>(at),z=-G<float>(at+8);float& y=G<float>(at+4);
-            if(std::fabs(x-top.x)>box.x || std::fabs(z-top.z)>box.z || std::fabs(y-from)>box.y) continue;
-            if(bone>=count || !ReadCString(R32(names+bone*4),24).ends_with("_Root")) continue;
-            y+=by;moved++;
+    const auto& at=profile.sight_at;const auto& area=profile.sight_area;
+    // Calls `visit` with the height of every vertex of the gun root within the sight's footprint.
+    auto each=[&](auto&& visit) {
+        for(uint32_t index=0;index<R32(mesh+0x24);index++) {
+            uint32_t part=R32(mesh+0x1C)+index*28;
+            uint32_t vertices=mem::VirtualFromPhysical(R32(part+4)),stride=R32(part+20),draw=R32(part+12);
+            uint32_t list=draw ? R32(draw+0x28):0,indices=draw ? G<uint16_t>(draw+0x24):0;
+            if(!vertices || stride<20 || !list) continue;
+            uint32_t used=0;
+            for(uint32_t i=0;i<indices;i++) used=std::max<uint32_t>(used,G<uint16_t>(list+i*2)+1u);
+            for(uint32_t v=0;v<used;v++) {
+                uint32_t vertex=vertices+v*stride,bone=G<uint16_t>(vertex+16)/3;
+                float x=-G<float>(vertex),z=-G<float>(vertex+8);
+                if(std::fabs(x-at.x)>area.x || std::fabs(z-at.z)>area.z) continue;
+                if(bone>=count || !ReadCString(R32(names+bone*4),24).ends_with("_Root")) continue;
+                visit(G<float>(vertex+4));
+            }
         }
-    }
-    if(moved) LOGR("VR sight: %d vertices %s %.1f mm",moved,lifted ? "lifted":"lowered",profile.sight_lift*1000);
+    };
+    const float top=profile.sight_top,lift=profile.sight_lift,tolerance=.00002f;
+    bool modelled=false,raised=false;
+    each([&](float& y) {modelled|=std::fabs(y-top)<tolerance;raised|=std::fabs(y-top-lift)<tolerance;});
+    if(modelled==raised || raised==lifted) return;
+    // The notch's tops are the vertices within 2 mm of its top; the base plate's top and the blade lie below them.
+    float notch=top-.002f,base=profile.sight_base,sign=lifted ? 1.f:-1.f;
+    if(!lifted) {notch+=lift;base+=profile.sight_base_lift;}
+    int moved=0;
+    each([&](float& y) {
+        if(y>=notch) y+=sign*lift;
+        else if(y>=base) y+=sign*profile.sight_base_lift;
+        else return;
+        moved++;
+    });
+    LOGR("VR sight: %d vertices %s %.1f mm at the notch, %.1f mm at the base",moved,lifted ? "lifted":"lowered",
+        lift*1000,profile.sight_base_lift*1000);
 }
 
 // Each level folder keeps identical copies of the first-person guns it uses. A gun missing from the
