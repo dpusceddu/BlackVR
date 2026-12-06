@@ -286,9 +286,12 @@ WeaponProfile Profile(const std::string& name) {
         {{"MP1","MP5",""},{.3100f,-.1445f,-.2809f,.8967f},{-.0877f,.0673f,-.2042f},{{.9599f,2.3562f,2.9671f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
          {{-.7849f,-.5412f,.3017f},{-.7849f,-.5412f,.3017f},{-.8607f,-.3869f,.3308f}},-.2392f},
         // The G36's handle is a tab 6 mm square, 1.5 cm out from the receiver's left side under the carry handle. It is
-        // held in the MP5's photo key grip, placed as the MP5's is.
-        {{"ASR","AS5",""},{-.1030f,-.5257f,-.0647f,.8419f},{-.1020f,.0489f,-.1042f},{{.6981f,1.9199f,2.5307f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
-         {{-.8626f,-.4297f,.2671f},{-.8626f,-.4297f,.2671f},{-.9207f,-.2663f,.2851f}},-.1392f},
+        // held as the MP5's knob is, the receiver's wall over the tab bending the thumb: the photo's hand with the index
+        // curled 55, 80 and 35 degrees and the thumb flexed 15 and 30 so its pad, near the tip, is on the tab's top while
+        // the index is under its front edge. The wrist is straight on the forearm solved for the gun 10 cm below the
+        // aim, the knuckles 42 degrees in towards the gun and 34 up, the palm facing 33 degrees down onto its side.
+        {{"ASR","AS5",""},{.3742f,-.2212f,-.2185f,.8737f},{-.0914f,.0428f,-.1177f},{{.9599f,2.3562f,2.9671f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.6524f,-.7152f,.2508f},{-.8030f,-.5099f,.3086f},{-.9334f,-.0115f,.3588f}},-.1527f},
         // The heavy machine gun's knob stands 1.7 cm out from the receiver's left, its belt and ammunition box just ahead
         // and below; its clips press the bolt with the palm. It is held in the MP5's photo key grip, placed as the MP5's is.
         {{"HVY","",""},{.0267f,-.4222f,.1039f,.9001f},{-.0918f,.0211f,-.0690f},{{.6981f,1.9199f,2.5307f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
