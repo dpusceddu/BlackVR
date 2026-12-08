@@ -714,8 +714,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(frame.phase!=ReloadPhase::Removed) drop.age=-1;
         frame.magazine_dropping=drop.age>=0;
         if(frame.magazine_dropping) frame.magazine=drop.pose;
-        if(frame.phase!=ReloadPhase::Ready) hammer_down=false; // opened, a reloaded revolver is ready
-        frame.hammer_down=hammer_down;
+        frame.hammer_down=hammer_down; // opening the cylinder leaves it down: only A cocks it
         frame.cover_open=cover;frame.cover_held=cover_held;
         bool cover_up=frame.profile.cover.enabled && cover>0; // no round reaches the chamber with the cover up
         frame.can_fire=frame.phase==ReloadPhase::Ready && !(racking && frame.mechanism_pull>.1f) && !hammer_down && !cover_up; // out of battery

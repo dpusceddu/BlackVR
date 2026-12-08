@@ -1854,7 +1854,10 @@ void VrTick(X86Context& ctx) {
             if(ammo.loaded>int(clip)) {
                 uint32_t firing=R32(magazine+0xC);
                 W32(magazine+0x14,firing ? R32(firing+0x98) : 1);
-                W32(weapon+0xD8,0);G<uint8_t>(weapon+0x10B)=0;
+                // A revolver closed with its hammer down keeps its shot clip, held at the hammer's fall
+                // (RevolverShot), so A plays the clip's cocking and its sound, as after any shot.
+                bool hammer_held=interaction.hammer_down && R32(weapon+0xD8)==1;
+                if(!hammer_held) {W32(weapon+0xD8,0);G<uint8_t>(weapon+0x10B)=0;}
             }
             LOGR("VR reload %s: %u/%u -> %d/%d (%s)",name.c_str(),clip,reserve,ammo.loaded,ammo.reserve,vr::PhaseName(interaction.phase));
         }
