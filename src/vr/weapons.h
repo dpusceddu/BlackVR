@@ -192,8 +192,9 @@ struct WeaponFrame {
     Pose aim, magazine, left_hand;
     Pose held; // the ammunition pose interaction reads, from the tracked controller
     bool manual=false,can_fire=true,two_handed=false,magazine_in_hand=false;
-    // No round for the trigger: an empty magazine, none in the gun, or a fresh one not yet chambered. Not while a
-    // fired case waits for its pump or bolt, or the action is held back.
+    // No round for the trigger: an empty magazine, none in the gun, or a fresh one not yet chambered; or, for a pull
+    // begun after the shot, a fired case waiting for its pump or bolt, or a revolver's hammer down. Not while the
+    // action is held back.
     bool dry=false;
     bool hammer_down=false; // a revolver after a shot, until A cocks its hammer
     float mechanism_pull=0;

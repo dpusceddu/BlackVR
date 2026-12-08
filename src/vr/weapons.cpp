@@ -1,5 +1,6 @@
 #include "vr/weapons.h"
 #include "vr/sniper.h"
+#include "vr/reload_hint.h"
 #include "core/log.h"
 #include <algorithm>
 #include <atomic>
@@ -603,6 +604,11 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     }
     frame.sounds=0;frame.shell_out=false;suppressor.fit=suppressor.remove=false;frame.grenade={};
     bool fired=id==frame.id && name==equipped_name && ammo.loaded<frame.ammo.loaded;
+    // Whether the right trigger has been let go since the last shot: down to 0.2 below a pull, so a finger resting
+    // near kTriggerPulled doesn't make two pulls of one.
+    static bool trigger_rested=true;
+    if(fired) trigger_rested=false;
+    else if(tracking.hands[1].trigger<kTriggerPulled-.2f) trigger_rested=true;
     // The game's launcher count falls when it fires: it was given one only while loaded and shut.
     bool launched=id==frame.id && name==equipped_name && frame.profile.underbarrel && ammo.launcher>=0 && ammo.launcher<frame.ammo.launcher;
     // Native pickups can replace the weapon in the same object. Address alone is not identity.
@@ -713,7 +719,14 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         frame.cover_open=cover;frame.cover_held=cover_held;
         bool cover_up=frame.profile.cover.enabled && cover>0; // no round reaches the chamber with the cover up
         frame.can_fire=frame.phase==ReloadPhase::Ready && !(racking && frame.mechanism_pull>.1f) && !hammer_down && !cover_up; // out of battery
-        frame.dry=frame.manual && !spent && !racking && !hammer_down && (frame.phase!=ReloadPhase::Ready || ammo.loaded==0 || cover_up);
+        // A shot that leaves its action to be worked by hand (a case for the bolt or pump, a revolver's hammer down)
+        // leaves the trigger dry too, but only for a pull begun after the shot, so a trigger held through it is silent.
+        // A pump is held by its fore-end whenever the gun is held in two hands, and is easily moved part of its
+        // stroke by accident, so working it never silences the trigger.
+        bool uncocked=spent || hammer_down;
+        bool working=racking && !frame.profile.pump;
+        frame.dry=frame.manual && !working && (uncocked ? trigger_rested:
+            frame.phase!=ReloadPhase::Ready || ammo.loaded==0 || cover_up);
         // A pump is worked by the supporting hand, which keeps holding through the stroke, as it does while a
         // revolver's hammer is down.
         frame.two_handed=frame.two_handed && (frame.can_fire || hammer_down ||
