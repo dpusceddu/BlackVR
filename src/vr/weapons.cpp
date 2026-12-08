@@ -336,6 +336,11 @@ WeaponProfile Profile(const std::string& name) {
     // on the knob missed the 5 cm capture and a loaded gun's grip went to the fore-end. Laid within 3 cm of the support
     // palm, the fingers within 35 degrees of the bore, the pad comes nearer a knob than the palm to the support in 0.3
     // percent of holds on the MP5 and none on the others.
+    // A palm turned within 60 degrees of facing up is cupping the fore-end, not reaching for the handle: the fitted
+    // handle grasps face 108 to 131 degrees from up. A hold anywhere in the 12 cm support capture, fingers within 45
+    // degrees of the bore, any roll, racked 3.3 percent of the time on the MP5 and 2.6 on the P90 by the pad alone, and
+    // none of those with the palm so far up. Turned up to 60 degrees from a fitted grasp, at most 0.6 percent of handle
+    // grabs are refused, 1.5 on the P90 and 2.6 on the heavy MG, whose grasps lie palm sideways.
     static const Vec3 index_pad{.0212f,.0324f,-.1426f};
     static const struct {const char* code[3];Vec3 knob;} knobs[]={
         {{"MP1","MP5",""},{-.0237f,.0958f,-.2055f}},{{"ASR","AS5",""},{-.0178f,.0754f,-.1021f}},
@@ -343,7 +348,7 @@ WeaponProfile Profile(const std::string& name) {
         {{"SMG","SM5",""},{-.0218f,.0515f,-.0290f}},{{"SNR","",""},{-.0206f,.0452f,-.0650f}},
         {{"SM3","MC5",""},{-.0287f,.0736f,.0005f}},{{"M16","M45","BNS"},{0,.0951f,.0880f}}};
     for(const auto& k:knobs) if(p.rack_fit.valid && (code==k.code[0] || code==k.code[1] || code==k.code[2])) {
-        p.rack_knob_known=true;p.rack_knob=k.knob;p.knob_in_fist=index_pad;
+        p.rack_knob_known=true;p.rack_knob=k.knob;p.knob_in_fist=index_pad;p.rack_palm_up=.5f;
     }
     if(code=="AK1" || code=="AK5") {
         // The AK's knob: a 1.5 cm stub on the bolt carrier's left side in the model (bind pose, as the idle rig draws it).
@@ -973,6 +978,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(!profile.rack_knob_known) return 1e9f;
         Vec3 knob=profile.root_at+profile.rack_knob;
         if(profile.mirrored_part>=0) knob.x=2*profile.muzzle.x-knob.x; // drawn across the bore, as the action is
+        // the palm faces the controller's +x
+        if(Rotate(Conjugate(frame.aim.rotation),Rotate(left.grip.rotation,Vec3{1,0,0})).y>profile.rack_palm_up) return 1e9f;
         Vec3 fist=Rotate(Conjugate(frame.aim.rotation),left.grip.position+Rotate(left.grip.rotation,profile.knob_in_fist)-frame.aim.position);
         float distance=(fist-knob).Length();
         return distance<profile.rack_knob_capture ? distance:1e9f;

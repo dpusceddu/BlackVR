@@ -77,8 +77,9 @@ struct WeaponProfile {
     // A rifle's charging handle (rack_knob, in the model's frame, drawn across the bore with a mirrored part) and the
     // point of the hand that takes hold of it, from the controller's grip point in the controller's frame: the open
     // hand's index pad, or the AK's fist. A fresh grip with that point within rack_knob_capture of the handle takes hold
-    // of the slide, before the support palm, the magazine or a feed cover unless it is nearer them.
-    bool rack_knob_known=false;Vec3 rack_knob,knob_in_fist;float rack_knob_capture=.05f;
+    // of the slide, before the support palm, the magazine or a feed cover unless it is nearer them. A palm facing up
+    // further than rack_palm_up (the cosine of its angle from straight up; 2: any) holds the fore-end instead.
+    bool rack_knob_known=false;Vec3 rack_knob,knob_in_fist;float rack_knob_capture=.05f,rack_palm_up=2;
     // How far ahead of the rear palm a native support palm must lie to count as on the gun.
     float native_reach=.12f;
     // The hand may also take hold anywhere along the bore up to this far ahead of the support palm, and is
