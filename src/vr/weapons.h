@@ -22,6 +22,13 @@ void SetSharedRecoil(SharedRecoil recoil);
 enum class Loader { Magazine, Tube, Single, Unsupported };
 enum class ReloadPhase { Ready, Removed, FreshMagazine, Seating, NeedsRack };
 enum class AmmoPresentation { Hidden, Inserted, Held };
+// A gun's front post, in the gun frame from the muzzle: the centres of its foot and tip, halfway through its thickness
+// along the bore, and its width at each. `insert`: how far down from the tip an insert in its back face runs, drawn in
+// VR, unlit, so the post shows against a dark background; 0 none.
+struct FrontPost {
+    Vec3 foot,tip;float foot_width=0,tip_width=0,thickness=0;
+    float insert=0;
+};
 // A rear aperture drawn wider in VR, by moving the gun root's vertices in the loaded first-person mesh. Positions are
 // in the gun frame from the mesh's origin.
 struct Aperture {
@@ -106,9 +113,7 @@ struct WeaponProfile {
     // left as modelled.
     float sight_lift=0,sight_base_lift=0,sight_top=0,sight_base=0;Vec3 sight_at,sight_area;
     Aperture aperture;
-    // A bright bead drawn in VR on the front sight's tip, `front_bead` from the muzzle in the gun frame, unlit, so the
-    // sight shows against a dark background. Its radius in metres, 0 none.
-    Vec3 front_bead;float front_bead_radius=0;
+    FrontPost front_post;
     // A magazine modelled without one end (BG1_HVY's box, open at the front): it stays out of the mirror across the
     // bore and is mirrored across its own middle, a plane through this point and square to this axis, both in the
     // gun frame from its origin when seated.

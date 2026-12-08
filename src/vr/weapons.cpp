@@ -167,11 +167,12 @@ WeaponProfile Profile(const std::string& name) {
         auto& a=p.aperture;
         a.rings={Vec3{-.000221f,.117910f,.066615f},Vec3{-.000221f,.117388f,.064670f}};a.ring_count=2;
         a.normal={0,.259f,.966f};a.radius=.00118f;a.vertices=40;a.scale=1.45f;a.height=.117649f;
-        // The front post's tip, 0.9 mm wide, is 46.4 mm above the bore and 10.2 cm behind the muzzle, halfway through
-        // the post's thickness: dark against a dark wall. A bead 2.4 mm across is drawn centred on it, so the aim
-        // point is unchanged; from 40 cm it is 0.34 degrees wide, the size of the aim dot's white disc, which reads
-        // at the game's render resolution.
-        p.front_bead={-.000165f,.04643f,.10164f};p.front_bead_radius=.0012f;
+        // The front post, 4.4 mm tall, 2.1 mm wide at its foot and 0.9 mm at its tip and 0.9 mm thick, is dark against a
+        // dark wall. Its tip is 46.4 mm above the bore and 10.2 cm behind the muzzle. The top 2 mm of its back face
+        // carry an insert, like a tritium night sight's.
+        auto& post=p.front_post;
+        post.tip={-.000165f,.04643f,.10164f};post.foot={-.000165f,.04202f,.10164f};
+        post.tip_width=.00089f;post.foot_width=.00207f;post.thickness=.00088f;post.insert=.002f;
     }
     // The M16's and M16A2's rear aperture is a hole 2.0 mm across in the flip leaf's front face, countersunk from an
     // opening 7.8 mm across in its back face. From 8 cm behind it, it shows the front post but not the ears around it.

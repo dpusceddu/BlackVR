@@ -80,21 +80,22 @@ void VrDrawReticle() {
 }
 void VrDrawFrontSight() {
     auto weapon=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
-    if(!weapon.id || !weapon.aim.valid || weapon.profile.front_bead_radius<=0 || !vr::ReadScene().gameplay ||
-       !tracking.active || !tracking.focused || !tracking.head.valid) return;
-    vr::Pose bead=vr::Attach(vr::DrawnAim(weapon),{{},weapon.profile.muzzle+weapon.profile.front_bead,true});
-    // A disc facing the eyes, brought 0.6 mm towards them so the post, 0.9 mm thick, doesn't cover it from behind.
-    // Depth tested, so the rest of the gun still hides it.
-    vr::Vec3 to_head=tracking.head.position-bead.position;float distance=to_head.Length();
-    if(distance<.01f) return;
-    bead.position=bead.position+to_head*(.0006f/distance);bead.rotation=tracking.head.rotation;
-    float radius=weapon.profile.front_bead_radius;
-    Mesh mesh;mesh.reserve(36);
-    for(int i=0;i<12;i++) {
-        float a=i*6.2831853f/12,b=(i+1)*6.2831853f/12;
-        Triangle(mesh,{0,0,0},{std::cos(a)*radius,std::sin(a)*radius,0},{std::cos(b)*radius,std::sin(b)*radius,0},
-            0xFF39FF14); // fluorescent green
-    }
-    Draw(mesh,bead,true);
+    const auto& post=weapon.profile.front_post;
+    if(!weapon.id || !weapon.aim.valid || post.insert<=0 || !vr::ReadScene().gameplay || !tracking.active ||
+       !tracking.focused) return;
+    // The insert runs down the post's back face from the tip, 0.1 mm in from its sides and 0.05 mm behind the face, a
+    // pale green at about two thirds of full brightness: a tritium insert's daylight colour, not a fibre's glare.
+    float height=post.tip.y-post.foot.y;
+    if(height<=0) return;
+    auto half=[&](float down) {return (post.tip_width+(post.foot_width-post.tip_width)*down/height)*.5f-.0001f;};
+    float top=half(0),bottom=half(post.insert);
+    vr::Vec3 centre=post.tip+vr::Vec3{0,-post.insert*.5f,post.thickness*.5f+.00005f};
+    auto at=vr::Attach(vr::DrawnAim(weapon),{{},weapon.profile.muzzle+centre,true});
+    float h=post.insert*.5f;const uint32_t colour=0xFF8CBE8C;
+    Mesh mesh;mesh.reserve(12);
+    vr::Vec3 corners[4]={{-bottom,-h,0},{bottom,-h,0},{top,h,0},{-top,h,0}};
+    Quad(mesh,corners[0],corners[1],corners[2],corners[3],colour);
+    Quad(mesh,corners[3],corners[2],corners[1],corners[0],colour); // either winding faces the eye
+    Draw(mesh,at,true);
 }
 } // namespace game
