@@ -68,6 +68,11 @@ struct WeaponProfile {
     // The seated magazine can be taken out by hand, where its release is a paddle or catch and the
     // magazine is rocked, stripped or lifted out; a magazine that drops free on a button is ejected.
     bool magazine_by_hand=false;
+    // A curved magazine's exposed body (the MP5's): its middle line from the well down, as two straight runs through
+    // three points relative to its seated pivot in the gun frame. A fist within `magazine_contact` of the line also
+    // takes the seated magazine out by hand. 0: only the carried pivot's distance counts. `magazine_fist` is the point
+    // the grasp closes on, in the controller grip frame: the middle of the magazine where the fingers hold it.
+    Vec3 magazine_line[3];float magazine_contact=0;Vec3 magazine_fist{.035f,.010f,-.080f};
     // Palm registration: the rear palm sits on the right controller's grip, and the left hand
     // braces at one fixed support palm. Rig-seated weapons register once the native rig reports
     // both. The left hand takes hold within `support_capture` of the support palm and keeps hold
@@ -82,7 +87,21 @@ struct WeaponProfile {
     // An authored support palm, relative to the rear palm, with a fixed hand rotation in the gun.
     // The Uzi has no native fore-end grasp; rendering poses its 14 visible finger joints while braced.
     Pose support_grasp;
+    // A support grasp fitted to the gun model's fore-end (fpguns/*.db), locked to the gun as support_grasp is: the
+    // hand's rotation against the gun, its palm in the model's frame, placed where the rig draws the model's root,
+    // and the fingers' grasp.
+    struct FittedSupport {bool valid=false;Quat rotation;Vec3 palm;HandGrasp fingers;} support_fit;
+    // A grasp racking the slide, fitted as support_fit is, its palm in the model's frame, carried back with the slide.
+    // The slide is taken hold of anywhere up to its front (rack_front, along the bore in the model's frame).
+    FittedSupport rack_fit;float rack_front=0;
+    // Where the rig draws the model's origin (its *_Root bone) in the gun frame, which places the fitted grasps.
+    bool root_known=false;Vec3 root_at;
     float support_capture=.12f;
+    // A rifle's charging handle (rack_knob, in the model's frame, drawn across the bore with a mirrored part) and where a
+    // fitted grasp's fingers hold it from the controller's grip point, in the controller's frame. A fresh grip whose
+    // fingers come within rack_knob_capture of it takes hold of the slide, before the support palm, the magazine or a
+    // feed cover unless it is nearer them.
+    bool rack_knob_known=false;Vec3 rack_knob,knob_in_fist;float rack_knob_capture=.05f;
     // How far ahead of the rear palm a native support palm must lie to count as on the gun.
     float native_reach=.12f;
     // The hand may also take hold anywhere along the bore up to this far ahead of the support palm, and is
@@ -121,6 +140,10 @@ struct WeaponProfile {
     // The left hand's shape around a magazine out of the gun, and whether its separate rounds (a belt) are drawn
     // only while it is in the gun.
     HandShape magazine_shape=HandShape::Magazine;bool belt_in_gun=false;
+    HandGrasp magazine_grasp; // the left hand's own closed shape around this gun's magazine, where fitted
+    // Metres a magazine's separate rounds are drawn lower along it while it is out of the gun: a model that puts them up
+    // in the receiver, above the magazine's lips, would otherwise carry them floating above it.
+    float rounds_drop=0;
     // The part (one draw) VR draws only as its mirror image across the bore, -1 none: the AK, modelled with its bolt
     // and handle on the left, has them on the right.
     int mirrored_part=-1;
@@ -133,6 +156,17 @@ struct WeaponProfile {
     bool underbarrel=false;Launcher launcher;
 };
 WeaponProfile Profile(const std::string& name);
+// How far a fist is from a curved magazine's middle line, the magazine seated at `seat`.
+inline float CurvedMagazineDistance(const WeaponProfile& p,const Pose& seat,const Pose& hand) {
+    Vec3 fist=Rotate(Conjugate(seat.rotation),Attach(hand,{{},p.magazine_fist,true}).position-seat.position);
+    float best=1e9f;
+    for(int i=0;i<2;i++) {
+        Vec3 a=p.magazine_line[i],run=p.magazine_line[i+1]-a;
+        float t=std::clamp(Dot(fist-a,run)/std::max(Dot(run,run),1e-8f),0.f,1.f);
+        best=std::min(best,(fist-(a+run*t)).Length());
+    }
+    return best;
+}
 // The grenade requests the game's weapon update takes: its alternate fire, which is an underbarrel launcher, and a
 // hand grenade. On a gun with a launcher the game sends the grenade button (left X) to the launcher, and in VR the
 // left trigger fires it too, as left grip + X is the suppressor's button while both hands hold the gun. Like the
@@ -147,16 +181,19 @@ struct GrenadeButtons {
         return {game_alternate || (profile.underbarrel && pull),game_grenade};
     }
 };
-// Take registered palms. An authored support grasp follows the rear palm; otherwise a native support
-// palm counts only where it lies on the gun, more than `native_reach` ahead of the rear palm. The fallback
-// braces beside a pistol's grip, where the left hand wraps the right, or under the barrel 14 cm ahead.
-void RegisterPalms(WeaponProfile& profile,Vec3 rear_palm,Vec3 support_palm);
+// Take registered palms. An authored support grasp follows the rear palm, and a fitted one the model's root
+// (`root`, where the rig draws it); otherwise a native support palm counts only where it lies on the gun, more than
+// `native_reach` ahead of the rear palm. The fallback braces beside a pistol's grip, where the left hand wraps the
+// right, or under the barrel 14 cm ahead.
+void RegisterPalms(WeaponProfile& profile,Vec3 rear_palm,Vec3 support_palm,const Vec3* root=nullptr);
+// The drawn support hand's rotation: locked to the gun by an authored or fitted grasp, else the controller's.
+Quat SupportRotation(const WeaponProfile& profile,Quat aim,Quat controller);
 // Rendering reports where the native rig draws the inserted ammunition, the action and both
 // palms, in the tracked gun frame, for the weapon generation it drew.
 struct RigReport {
     uint64_t generation=0;
-    bool seat=false,action=false,palms=false;
-    Vec3 seat_at,action_at,rear_palm,support_palm;
+    bool seat=false,action=false,palms=false,root=false;
+    Vec3 seat_at,action_at,rear_palm,support_palm,root_at; // root_at: the model's origin (its *_Root bone)
     bool settled=true; // false until the native idle pose has 10 matching samples
 };
 // Draw/reload animations can pause on a temporary pose. Matching samples count
@@ -180,8 +217,9 @@ struct WeaponFrame {
     Pose aim, magazine, left_hand;
     Pose held; // the ammunition pose interaction reads, from the tracked controller
     bool manual=false,can_fire=true,two_handed=false,magazine_in_hand=false;
-    // No round for the trigger: an empty magazine, none in the gun, or a fresh one not yet chambered. Not while a
-    // fired case waits for its pump or bolt, or the action is held back.
+    // No round for the trigger: an empty magazine, none in the gun, or a fresh one not yet chambered; or, for a pull
+    // begun after the shot, a fired case waiting for its pump or bolt, or a revolver's hammer down. Not while the
+    // action is held back.
     bool dry=false;
     bool hammer_down=false; // a revolver after a shot, until A cocks its hammer
     float mechanism_pull=0;

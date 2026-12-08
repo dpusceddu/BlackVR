@@ -238,6 +238,7 @@ X86_FUNC(sub_00176F60) {
     state.vr_space = 1;
     bool list = ctx.esi == R32(kDisplay) + kDisplayDrawLists + kGunDrawList * kDrawListSize;
     if (list) game::VrRig(true);
+    if (list) game::VrMirrorState(true);
     bool scale = list && g_gun != 1;
     // In VR the eye comes nearer the gun than the near plane whenever it aims down the sights,
     // and clipping there would cut the gun open.
@@ -246,6 +247,7 @@ X86_FUNC(sub_00176F60) {
     if (keep_near) d3d::NearDepth(kNearPlane);
     __imp__sub_00176F60(ctx, base);
     if (list) game::VrRig(false);
+    if (list) game::VrMirrorState(false);
     if (scale) d3d::ViewScale(1);
     if (keep_near) d3d::NearDepth(0);
     state.vr_space = previous_space;
@@ -643,6 +645,18 @@ void DrawListRoom(X86Context&, uint8_t*) {
 
 // reload animations start the screen blur
 bool ReloadBlur(X86Context&, uint8_t*) { return !vr::ReadTracking().active && game::Opt().reload_blur; }
+
+// Every in-game hint is set by one function, its number in eax and its text HINT_INGAME_<number>. The game pauses
+// under a blur until A for the hints in its table (health packs 12 and 13, hit ring 23, heartbeat 24, and 87, which
+// has no text): in VR those are not set, so they never show. The rest, objectives and checkpoints among them, are
+// lines on the HUD and stay.
+constexpr uint32_t kPausingHints = 0x28AA80, kPausingHintCount = 5;
+bool InGameHint(X86Context& ctx, uint8_t*) {
+    if (!vr::ReadTracking().active) return true;
+    for (uint32_t i = 0; i < kPausingHintCount; i++)
+        if (R32(kPausingHints + i * 4) == ctx.eax) return false;
+    return true;
+}
 
 // the blur holds for the animation's frames times the last frame's time: frames of the game's frame rate instead
 constexpr uint32_t kAnimationFrames = 0x1C;

@@ -1,5 +1,6 @@
 #include "vr/weapons.h"
 #include "vr/sniper.h"
+#include "vr/reload_hint.h"
 #include "core/log.h"
 #include <algorithm>
 #include <atomic>
@@ -151,13 +152,14 @@ WeaponProfile Profile(const std::string& name) {
         p.feed_axis={0,-.5f,-.8660254f};p.feed_travel=.08f;p.feed.capture_radius=.06f;
         p.p90_grasp.enabled=true;p.item_from_hand=p.p90_grasp.magazine_from_hand;
         p.mechanism={0,.0749f,-.0516f};
-        p.feed.open.valid=p.feed.seated.valid=true;
     }
     if(code=="MP1") {
-        // Grasp the exposed curved body 5.5 cm below and 3.5 cm ahead of its rig
-        // pivot. Put that in the fist (.035,.010,-.080), rather than gripping
-        // the pivot with the pistol offset, behind the visible magazine.
-        p.item_from_hand.position={.035f,.065f,-.045f};
+        // Its fitted grasp is in the table below. Taking it out: the carried pivot within 7 cm is one point on a magazine that curves 10 cm down and 9 cm
+        // forward from the well, and turning the hand moves that point. A fist on the body anywhere from the well to
+        // the bottom also takes it, through the held point above and the lower curve (8 cm below, 7 cm ahead) that
+        // the preview grabbed, out to the bottom. 4.5 cm from the middle line is about 2.5 cm off the body's faces.
+        p.magazine_line[0]={0,-.02f,-.01f};p.magazine_line[1]={0,-.055f,-.035f};p.magazine_line[2]={0,-.11f,-.09f};
+        p.magazine_contact=.045f;p.magazine_fist={.0316f,.0175f,-.0675f}; // its grasp's middle, 3.4 cm behind its front
         // The rear aperture is a tube 2.4 mm across through the drum's wall, its back ring 0.5 mm higher than its front
         // one, so the opening along the sight line is 2.4 by 1.9 mm: from 8 cm behind it, it spans 1.7 degrees and
         // shows little more than the post. Both rings are drawn 1.45 times as wide, 3.4 mm, and centred at the height
@@ -216,15 +218,181 @@ WeaponProfile Profile(const std::string& name) {
         // The box is caught well short of its seat and wide of it, tilted up to 60 degrees and turned up to 90, as
         // it is brought up from under the gun where the left hand cannot see it; the path lines it up.
         p.feed.capture_before=.07f;p.feed.capture_radius=.07f;p.feed.overshoot=.06f;p.feed.capture_cos=.5f;p.feed.key_cos=0;
-        // The rig's seat fills in only the path's positions. Left unmarked, a caught box's pose was invalid, and the
-        // native rig drew it seated while the hand stayed short of the well.
-        p.feed.open.valid=p.feed.seated.valid=true;
         // The feed cover (Heavy_Case) turns about its own origin, carrying Heavy_Clip; the native reload lifts it 104
         // to 114 degrees. Its back runs the receiver's length, to above the pistol grip, seen from above in the preview.
         auto& cover=p.cover;
         cover.enabled=true;cover.bone="Heavy_Case";cover.edge_bone="Heavy_Clip";
         cover.hinge={0,.0583f,.2246f};cover.edge={-.0176f,.0511f,.407f};cover.rear={0,.055f,.54f};
         cover.swing=105/57.29578f;
+    }
+    // The AK's model puts its rounds up in the receiver: the top round's top is 2.6 cm above the magazine's top, where
+    // the M16's, MP5's, Glock's and SM3's stand 0.3 to 0.5 cm proud. Out of the gun they are drawn 2.2 cm lower, in its lips.
+    if(code=="AK1" || code=="AK5") p.rounds_drop=.022f;
+    if(code=="AK1" || code=="AK5") {
+        // The AK's magazine, fitted to its model and the left hand's (bind-pose vertices and joints, fpguns/bg1_ak1.db).
+        // It leans 20 degrees forward in the hand, so its top no longer tips back at the player. The palm rests on its
+        // left face; the fingers wrap its front and lie on its right face, tips back towards its spine. The thumb opens
+        // 45 degrees from the palm, crosses behind its spine and lies on its right face below the receiver. Every
+        // segment and the palm rest on its surface, none inside it.
+        p.item_from_hand={{-.17365f,0,0,.98481f},{.0306f,.018f,-.050f},true};
+        auto& g=p.magazine_grasp;g.valid=true;
+        const float curl[4][3]={{1.484f,1.888f,3.109f},{1.560f,1.931f,3.104f},{1.343f,2.039f,3.083f},{.514f,1.977f,1.977f}};
+        for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=curl[f][j];
+        g.thumb[0]={0,-.952f,.305f};g.thumb[1]={-.474f,-.199f,.858f};g.thumb[2]={-.786f,.618f,.021f};
+    }
+    // The other box magazines' grasps, fitted the AK's way to each magazine's faces (fpguns/bg1_*.db, the outline
+    // traced from vertices whose face normals point forward or back) and the left hand's joints: the magazine leaning
+    // 20 degrees forward, the palm on its left face, the fingers round its front onto its right face, the thumb's web
+    // 1.5 cm behind its spine and the thumb round it onto the right face, the hand as high as it can be while staying
+    // 1 cm below the well when the magazine is seated. Each row's guns (a gun and its variants) share the magazine.
+    static const struct {const char* code[3];float lean;Vec3 at;float curl[4][3];Vec3 thumb[3];} grips[]={
+        {{"MP1","MP5",""},20,{.0316f,.0279f,-.0355f},{{1.496f,1.645f,2.940f},{1.549f,1.806f,2.991f},{1.504f,1.805f,3.017f},{.959f,1.943f,2.173f}},
+         {{-.269f,-.936f,.227f},{-.391f,.050f,.919f},{-.862f,.399f,.314f}}},
+        // The G36's sides are stepped: the step's own faces, inside its outline, do not count as its front or back.
+        {{"ASR","AS5",""},20,{.0356f,.0381f,-.0643f},{{.432f,1.529f,1.694f},{.764f,1.364f,2.247f},{.478f,1.809f,1.843f},{.178f,1.377f,1.667f}},
+         {{0,-.707f,.707f},{-.753f,-.170f,.636f},{-.766f,.643f,.008f}}},
+        // Only 7.6 cm of the M16's magazine shows under its well, so its hand rides up to 0.5 cm under the well, where
+        // three fingers hold the magazine and the little finger hooks under its base.
+        {{"M16","M45","BNS"},20,{.0364f,.0514f,-.0662f},{{.253f,1.405f,1.625f},{.466f,1.745f,1.746f},{.600f,1.807f,1.830f},{1.520f,1.576f,2.641f}},
+         {{0,-.729f,.684f},{-.640f,.184f,.746f},{-.591f,-.805f,.050f}}},
+        {{"SMG","SM5",""},20,{.0286f,.0467f,-.0647f},{{1.238f,2.029f,3.105f},{1.559f,2.159f,3.146f},{1.570f,2.366f,3.048f},{1.570f,2.852f,2.990f}},
+         {{-.200f,-.891f,.407f},{-.623f,.188f,.760f},{-.964f,.262f,-.042f}}},
+        {{"SM3","MC5",""},20,{.0290f,.0509f,-.0620f},{{1.220f,1.999f,3.092f},{1.537f,2.135f,3.133f},{1.570f,2.314f,3.050f},{1.570f,2.315f,2.585f}},
+         {{-.128f,-.695f,.707f},{-.950f,.040f,.310f},{-.999f,-.055f,-.004f}}},
+        // The pistols' magazines already lean forward in their own frame (the M9's 15 degrees), so they lean 20 in the
+        // hand with less tilt. Their wells take nearly all of them: the index and middle fingers wrap their lowest
+        // 3 to 4 cm, the ring and little fingers curl under their base, and the thumb crosses behind their spine.
+        {{"PST","PS5",""},5,{.0264f,.0574f,-.0613f},{{1.206f,2.164f,3.312f},{1.404f,2.443f,3.163f},{1.353f,3.039f,3.338f},{1.224f,2.857f,3.347f}},
+         {{-.148f,-.718f,.681f},{-.990f,-.068f,.126f},{-.990f,.139f,.003f}}},
+        // The Glock's leans 22 degrees in its own frame, so it is turned back 2.
+        {{"GK1","GK5",""},-2,{.0340f,.0629f,-.0626f},{{.809f,2.040f,2.042f},{1.522f,1.522f,2.721f},{1.570f,1.992f,2.956f},{1.570f,2.710f,2.712f}},
+         {{-.206f,-.676f,.707f},{-.757f,-.012f,.654f},{-.997f,.006f,-.073f}}},
+    };
+    for(const auto& grip:grips) if(code==grip.code[0] || code==grip.code[1] || code==grip.code[2]) {
+        float half=grip.lean/2/57.29578f;p.item_from_hand={{-std::sin(half),0,0,std::cos(half)},grip.at,true};
+        if(p.pistol_grasp.enabled) p.pistol_grasp.magazine_from_hand=p.item_from_hand; // the M9 holds it in its own grasp
+        auto& g=p.magazine_grasp;g.valid=true;
+        for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=grip.curl[f][j];
+        for(int j=0;j<3;j++) g.thumb[j]=grip.thumb[j];
+    }
+    // Support grasps fitted to the guns' first-person models (fpguns/*.db). Each row holds the hand's rotation against
+    // the gun (the controller's frame), the palm (the wrist/middle-knuckle midpoint) in the model's frame, from its
+    // root, the fingers' curls and the closed thumb's directions.
+    static const struct {const char* code[3];Quat rotation;Vec3 palm;float curl[4][3];Vec3 thumb[3];} supports[]={
+        // The Glock held in both hands: the left palm on the grip's left panel, the fingers wrapped round its front over
+        // the right hand's (a layer 2.2 cm thick round the front strap, below the trigger guard), onto its right side, the
+        // thumb forward along the frame's left side, below the slide, to above the trigger. The gun is its parts' vertices
+        // in 5 mm bands of height, each band's convex section. The hand's axis runs along the gun, 11 degrees down.
+        {{"GK1","GK5",""},{-.0985f,.0139f,.0044f,.9950f},{-.0354f,-.0408f,.0831f},{{.3395f,1.1890f,1.7193f},{.6715f,1.3210f,2.0717f},{.4632f,1.3417f,2.1390f},{1.2286f,1.4678f,2.4060f}},
+         {{-.9128f,-.4082f,-.0113f},{-.9465f,-.3210f,.0338f},{-.9689f,-.1928f,.1550f}}},
+        // The M9 and the PS5 (one model) the same way, its grip's sparse faces filled along the grip's lean: each band below the
+        // trigger guard takes the grip's vertices within 2 cm of its height, slid along the front strap's slope. Its short
+        // grip leaves the little finger under it.
+        {{"PS5","PST",""},{-.0450f,.0006f,.0118f,.9989f},{-.0325f,-.0494f,.0739f},{{.4703f,1.0165f,2.1198f},{.6545f,1.2059f,2.4506f},{1.3079f,1.7620f,3.0473f},{1.3016f,2.1473f,3.0561f}},
+         {{-.9103f,-.4139f,-.0014f},{-.9464f,-.3224f,.0184f},{-.9954f,-.0891f,.0337f}}},
+        // The revolver the same way, its grip leaning 21 degrees. The thumb lies along the frame under the cylinder and
+        // ends behind the trigger, 1.7 cm short of over it.
+        {{"MGN","",""},{-.1322f,.0011f,.0260f,.9909f},{-.0392f,-.0508f,.0952f},{{.4553f,1.2429f,1.8546f},{.4905f,1.1870f,1.9737f},{.8900f,1.5047f,2.3735f},{1.1597f,1.8558f,2.3734f}},
+         {{-.9386f,-.3345f,.0844f},{-.9404f,-.3261f,.0965f},{-.9514f,-.2974f,.0801f}}},
+    };
+    for(const auto& support:supports) if(code==support.code[0] || code==support.code[1] || code==support.code[2]) {
+        auto& fit=p.support_fit;fit.valid=true;fit.rotation=support.rotation;fit.palm=support.palm;fit.fingers.valid=true;
+        for(int f=0;f<4;f++) for(int j=0;j<3;j++) fit.fingers.curl[f][j]=support.curl[f][j];
+        for(int j=0;j<3;j++) fit.fingers.thumb[j]=support.thumb[j];
+    }
+    // Rack grasps fitted to the same models' slides (the Pistol_Slide bone's vertices), rows as above, the palm at rest:
+    // palm down on the slide's top left, rear of the ejection port, the fingers hooked down its right side. The thumb
+    // stays above the slide: no fit brought it down the left side.
+    // The last field is the slide's front, from its vertices.
+    static const struct {const char* code[3];Quat rotation;Vec3 palm;float curl[4][3];Vec3 thumb[3];float front;} racks[]={
+        // The Glock's slide side is 2.5 cm tall; the fingertips reach past it onto the frame's top.
+        {{"GK1","GK5",""},{.5945f,-.3781f,-.3817f,.5982f},{-.0238f,.0752f,.0571f},{{1.3022f,2.2579f,2.3646f},{1.2577f,2.3754f,2.4036f},{1.5514f,1.8867f,2.7880f},{1.5513f,1.7911f,2.3495f}},
+         {{-.6634f,.5567f,-.5000f},{-.8710f,-.4794f,.1077f},{-.0000f,-.3413f,.9399f}},-.101f},
+        // The M9's and PS5's slide is wider (3.3 cm) and taller; the hand settles pitched 36 degrees, the fingers along its side.
+        {{"PS5","PST",""},{.6207f,-.3018f,-.3443f,.6365f},{-.0314f,.0755f,.0599f},{{1.4743f,2.0419f,2.1859f},{1.4580f,2.1370f,2.1916f},{1.5313f,1.9643f,2.1926f},{1.3640f,1.8047f,2.0753f}},
+         {{-.7307f,.4649f,-.5000f},{-.6754f,-.7136f,-.1859f},{-.0000f,-.5838f,.8119f}},-.129f},
+        // The rifles' charging handles are held as the guns' own cocking clips hold them (fpguns/*.db, their animation
+        // banks sampled as the game samples them): the left hand at the clip's deepest pull while it still holds the
+        // handle, taken back to the handle's rest. Their fronts keep the hand where the clip has it on the short handle.
+        // The SM3's hand closes round its handle on the left of the receiver (its clip pulls it 6 cm).
+        {{"SM3","MC5",""},{.2370f,-.2978f,-.2939f,.8768f},{-.1049f,.0593f,-.0009f},{{.3755f,1.6519f,1.8024f},{1.1909f,2.3551f,3.5193f},{1.2667f,2.4309f,3.5951f},{1.4006f,2.4290f,3.3082f}},
+         {{-.8267f,-.3750f,.4195f},{-.9207f,-.2432f,.3053f},{-.8907f,.2314f,.3913f}},-.0359f},
+        // The M16's T-handle is hooked from the left, the index over the front of its left wing, the fingers and thumb as
+        // its cocking clip holds it. Its clip's own turn bent the wrist 110 degrees from the forearm solved to the handle,
+        // in front of the face; refitted with the wrist straight on that forearm (0 degrees, 16 at full pull), nothing
+        // more than 2.2 mm into the gun, the index 0.6 mm into the bar's front.
+        {{"M16","M45","BNS"},{.6239f,.1396f,-.5644f,.5223f},{-.1063f,.0517f,.0900f},{{-.0607f,.9320f,1.1370f},{-.2012f,.9934f,.7436f},{-.0237f,.3692f,.3205f},{-.0038f,-.0676f,-.4853f}},
+         {{-.2942f,-.8284f,.4767f},{-.5481f,-.6721f,.4979f},{-.7915f,-.5260f,.3113f}},.055f},
+        // The MP5's knob stands 1.3 cm out from the left of its cocking tube; its clip only slaps it. It is held in the
+        // key grip of the maintainer's reference photo (a hand built for it, not fitted): the index curled 55, 80 and 35
+        // degrees, the others in a fist, the thumb straight along under the index, 1.8 cm of gap between the thumb's pad
+        // and the index's side by its last joint. The thumb is on the knob's top back edge and the index under its
+        // front edge, opposite, the knob 1.4 cm across between them. The wrist is straight: the hand lies along the
+        // forearm the arm is solved to (the shoulder placed from the head, the gun 10 cm below the aim, the elbow
+        // towards its untracked pole), its knuckles 30 degrees in towards the gun and 28 up, rolled 27 degrees from
+        // upright: rolled further, the index slides off onto the knob's end.
+        {{"MP1","MP5",""},{.3100f,-.1445f,-.2809f,.8967f},{-.0877f,.0673f,-.2042f},{{.9599f,2.3562f,2.9671f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.7849f,-.5412f,.3017f},{-.7849f,-.5412f,.3017f},{-.8607f,-.3869f,.3308f}},-.2392f},
+        // The G36's handle is a tab 6 mm square, 1.5 cm out from the receiver's left side under the carry handle. It is
+        // held as the MP5's knob is, the receiver's wall over the tab bending the thumb: the photo's hand with the index
+        // curled 55, 80 and 35 degrees and the thumb flexed 15 and 30 so its pad, near the tip, is on the tab's top while
+        // the index is under its front edge. The wrist is straight on the forearm solved for the gun 10 cm below the
+        // aim, the knuckles 42 degrees in towards the gun and 34 up, the palm facing 33 degrees down onto its side.
+        {{"ASR","AS5",""},{.3742f,-.2212f,-.2185f,.8737f},{-.0914f,.0428f,-.1177f},{{.9599f,2.3562f,2.9671f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.6524f,-.7152f,.2508f},{-.8030f,-.5099f,.3086f},{-.9334f,-.0115f,.3588f}},-.1527f},
+        // The heavy machine gun's knob stands 1.7 cm out from the receiver's left, its belt and ammunition box just ahead
+        // and below; its clips press the bolt with the palm. It is pinched top to bottom across its 8.6 mm height in a
+        // hand with 9 mm between the thumb and the index: the flexed thumb on its top, the index under its outer edge.
+        // The forearm is solved for the gun 10 cm below the aim; the knuckles 36 degrees in towards the gun and 26 up,
+        // the palm facing the gun, 18 degrees down, the wrist bent 17 degrees from it so the thumb clears the receiver.
+        {{"HVY","",""},{.2602f,-.2593f,-.0953f,.9252f},{-.0991f,.0299f,-.0755f},{{.9599f,2.3562f,2.9671f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.7123f,-.6463f,.2738f},{-.8442f,-.4267f,.3245f},{-.9302f,.0826f,.3576f}},-.1105f},
+        // The P90's left handle is 2 cm tall and 1.8 cm long, 1 cm out from the body. It is held as the G36's tab is, the
+        // thumb flexed onto the handle's top, the index under its front edge; the wrist straight on the forearm solved for
+        // the gun 10 cm below the aim, the knuckles 43 degrees in towards the gun and 28 up, the palm facing the gun, 21
+        // degrees down: rolled flatter, the thumb's tip goes into the body.
+        {{"P90","",""},{.2927f,-.3027f,-.1023f,.9013f},{-.0902f,-.0174f,-.1201f},{{.9599f,2.3562f,2.9671f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.6524f,-.7152f,.2508f},{-.8030f,-.5099f,.3086f},{-.9334f,-.0115f,.3588f}},-.1551f},
+        // The Uzi's knob is a fin 3 mm thick and 7 mm tall, 7.6 mm out from the receiver's left below the top cover. It is
+        // held as the G36's tab is, in a hand with 8 mm between the thumb and the index for the thin fin: the flexed
+        // thumb on its top, the index under its front. The forearm is solved for the gun 10 cm below the aim; the
+        // knuckles 52 degrees in towards the gun and 38 up, the palm 29 degrees down, the wrist bent 8 degrees from it.
+        // Its little finger has no tip bone; the rig runs one along the middle bone, as its curls do.
+        {{"SMG","SM5",""},{.4138f,-.2966f,-.1447f,.8484f},{-.0878f,.0149f,-.0565f},{{.9599f,2.3562f,2.9671f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,2.9500f}},
+         {{-.7188f,-.6379f,.2763f},{-.8484f,-.4169f,.3261f},{-.9293f,.0935f,.3572f}},-.0915f},
+        // The sniper rifle's handle is a knob 1 cm across, 8 mm out from the receiver's left above the magazine. The rig
+        // draws its bolt 5.5 cm behind the mesh's bind pose (the slide bone at 3.7 cm from the origin, not 9.2), so the
+        // knob is fitted where it is drawn. It is held as the G36's tab is, the thumb flexed onto its top, the index
+        // under it; the wrist straight on the forearm solved for the gun 10 cm below the aim (the eye behind the
+        // scope), the knuckles 45 degrees in towards the gun and 31 up, the palm facing the gun, 25 degrees down.
+        {{"SNR","",""},{.3349f,-.2953f,-.1228f,.8863f},{-.0854f,.0005f,-.0860f},{{.9599f,2.3562f,2.9671f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f},{1.4500f,2.9500f,3.7500f}},
+         {{-.6524f,-.7152f,.2508f},{-.8030f,-.5099f,.3086f},{-.9334f,-.0115f,.3588f}},-.121f},
+    };
+    for(const auto& rack:racks) if(code==rack.code[0] || code==rack.code[1] || code==rack.code[2]) {
+        auto& fit=p.rack_fit;fit.valid=true;fit.rotation=rack.rotation;fit.palm=rack.palm;fit.fingers.valid=true;p.rack_front=rack.front;
+        for(int f=0;f<4;f++) for(int j=0;j<3;j++) fit.fingers.curl[f][j]=rack.curl[f][j];
+        for(int j=0;j<3;j++) fit.fingers.thumb[j]=rack.thumb[j];
+    }
+    // Each fitted rifle's charging handle in the model's frame, where its fitted grasp's fingers close on it (as the rig
+    // draws it at rest): the centre of the knob's box in the mesh, the M16's T-bar, the sniper's knob 5.5 cm behind its
+    // bind pose. A fresh grip takes hold of the slide by where its fingers would hold the handle, not by its palm, 7 to
+    // 9 cm behind them: turned 45 degrees from the fitted grasp with the fingers on the knob, the palm lay up to 5.4 cm
+    // off, and at 60 degrees outside the 6.5 cm it was measured within, 40 percent of the time.
+    static const struct {const char* code[3];Vec3 knob;} knobs[]={
+        {{"MP1","MP5",""},{-.0237f,.0958f,-.2055f}},{{"ASR","AS5",""},{-.0178f,.0754f,-.1021f}},
+        {{"P90","",""},{-.0202f,.0279f,-.1009f}},{{"HVY","",""},{-.0263f,.0767f,-.0818f}},
+        {{"SMG","SM5",""},{-.0218f,.0515f,-.0290f}},{{"SNR","",""},{-.0206f,.0452f,-.0650f}},
+        {{"SM3","MC5",""},{-.0287f,.0736f,.0005f}},{{"M16","M45","BNS"},{0,.0951f,.0880f}}};
+    for(const auto& k:knobs) if(p.rack_fit.valid && (code==k.code[0] || code==k.code[1] || code==k.code[2])) {
+        p.rack_knob_known=true;p.rack_knob=k.knob;p.knob_in_fist=Rotate(Conjugate(p.rack_fit.rotation),k.knob-p.rack_fit.palm);
+    }
+    if(code=="AK1" || code=="AK5") {
+        // The AK's knob: a 1.5 cm stub on the bolt carrier's left side in the model (bind pose, as the idle rig draws it).
+        // The photo grasp, fitted to it as the G36's was (thumb on its top, index under it, wrist straight
+        // along the solved forearm, nothing in the gun), holds it 8.2 cm from the controller's grip point. On the AK's
+        // mirrored knob, on the right, no left-hand fit was clean (a 25 degree wrist bend, the index 2 cm off), so the
+        // fist, as the controller carries it, is what takes hold, from either side.
+        p.rack_knob_known=true;p.rack_knob={-.0236f,.0650f,-.1316f};p.knob_in_fist={.0439f,.0495f,-.0482f};
     }
     if(code=="AK1") {
         // Measured from BG1_AK1's native rig in the preview; the live rig report refines them.
@@ -296,7 +464,34 @@ WeaponProfile Profile(const std::string& name) {
         // in a ledge. Turned 80 degrees the two join smoothly at headset poses replayed in the preview; 60 still shows it.
         p.support_forearm_roll=80/57.29578f;
     }
-    if(p.rig_seat) {SeatSocket(p.feed,p.magazine+p.breech_shift,p.feed_axis,p.feed_travel);p.rail={p.mechanism,{0,0,1}};}
+    if(code.rfind("GK",0)==0) {
+        // The Glock's path leans forward with the grip, at the real Glock's 22 degrees: at the M9's measured 15 the
+        // magazine rode up ahead of the grip, through its front towards the trigger, in the headset.
+        p.feed_axis={0,.9272f,-.3746f};
+        // The path starts where the magazine's top meets the grip's base, 8.8 cm from the seat as on the M9: at the
+        // rig seats' 5 cm the magazine had to be pushed into the grip by hand before it was caught.
+        p.feed_travel=.088f;
+    }
+    // The other rig-seated magazine wells, measured from the guns' first-person models on the disc (fpguns/*.db), in
+    // the gun frame: the lean, in degrees, of the magazine's side silhouette over the part of it inside the gun
+    // (positive: the top ahead of the bottom), and the travel, how far its top sits above the lowest edge of the gun
+    // around it. Curved magazines lean back at the top: their bottoms curve forward. The same method gives the M9 15
+    // degrees and 9.3 cm (8.8 measured in the preview) and the Glock 23 degrees. The variants (AK5, AS5, MP5, SM5, M45,
+    // MC5, PS5) carry their base gun's magazine; the PS5 is the M9's model and takes its measured well.
+    static const struct {const char* code;float lean,travel;} wells[]={
+        {"AK1",-4,.013f},{"AK5",-4,.013f},{"MP1",-10,.034f},{"MP5",-10,.034f},{"ASR",-2,.017f},{"AS5",-2,.017f},
+        {"M16",0,.065f},{"M45",0,.065f},{"BNS",0,.065f},{"SMG",0,.087f},{"SM5",0,.087f},{"SM3",0,.079f},{"MC5",0,.079f},
+        {"PS5",14.8f,.088f}};
+    for(const auto& well:wells) if(code==well.code) {
+        float lean=well.lean/57.29578f;p.feed_axis={0,std::cos(lean),-std::sin(lean)};p.feed_travel=well.travel;
+    }
+    // The rig's seat fills in only the path's positions, so its poses are marked valid: a caught magazine, rocket or
+    // grenade is drawn riding in with the hand, as the M9's magazine is. Left unmarked, a caught one's pose was invalid
+    // and the native rig drew it seated while the hand was still short of the well, so pushing it home showed nothing.
+    if(p.rig_seat) {
+        SeatSocket(p.feed,p.magazine+p.breech_shift,p.feed_axis,p.feed_travel);p.rail={p.mechanism,{0,0,1}};
+        p.feed.open.valid=p.feed.seated.valid=true;
+    }
     else if(p.socketed) {p.magazine=SocketEntry(p.feed);p.mechanism=p.rail.rest;}
     // A sliding breech closes the way it opened.
     if(p.breech && p.action) {float length=p.breech_shift.Length();p.rail={p.mechanism+p.breech_shift,p.breech_shift*(-1/length),length};}
@@ -306,20 +501,27 @@ WeaponProfile Profile(const std::string& name) {
         p.mechanism=grasp.action_pivot;p.rail.rest=p.mechanism+grasp.handle_offset;
         p.rail.grab_radius=.06f;p.rail.retention_radius=.12f;p.item_from_hand=grasp.magazine_from_hand;
         p.magazine=grasp.magazine_pivot;SeatSocket(p.feed,p.magazine,p.feed_axis,p.feed_travel);
-        p.feed.open.valid=p.feed.seated.valid=true;
     }
     return p;
 }
-void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm) {
+void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm,const Vec3* root) {
     p.registered=p.support_ready=true;p.rear_palm=rear_palm;
+    // the model's origin places fitted grasps, the Uzi's rack too, though its support grasp is authored
+    if(root) {p.root_known=true;p.root_at=*root;}
     if(p.support_grasp.valid) {
         p.native_support=false;p.support_palm=rear_palm+p.support_grasp.position;p.steer=true;return;
+    }
+    if(p.support_fit.valid && root) {
+        p.native_support=false;p.support_palm=*root+p.support_fit.palm;p.steer=!p.pistol && -(p.support_palm-rear_palm).z>.12f;return;
     }
     Vec3 line=support_palm-rear_palm;
     p.native_support=std::sqrt(line.x*line.x+line.y*line.y)<.15f && -line.z>p.native_reach;
     p.support_palm=p.native_support ? support_palm:p.pistol ? rear_palm+Vec3{-.04f,-.025f,-.02f}:
         Vec3{0,rear_palm.y+.04f,rear_palm.z-.14f};
     p.steer=!p.pistol && -(p.support_palm-rear_palm).z>.12f;
+}
+Quat SupportRotation(const WeaponProfile& p,Quat aim,Quat controller) {
+    return p.support_grasp.valid ? Multiply(aim,p.support_grasp.rotation):p.support_fit.valid ? Multiply(aim,p.support_fit.rotation):controller;
 }
 ScopeView Scope(const WeaponFrame& weapon,const Pose& head,float zoom) {
     ScopeView view;
@@ -446,6 +648,11 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     }
     frame.sounds=0;frame.shell_out=false;suppressor.fit=suppressor.remove=false;frame.grenade={};
     bool fired=id==frame.id && name==equipped_name && ammo.loaded<frame.ammo.loaded;
+    // Whether the right trigger has been let go since the last shot: down to 0.2 below a pull, so a finger resting
+    // near kTriggerPulled doesn't make two pulls of one.
+    static bool trigger_rested=true;
+    if(fired) trigger_rested=false;
+    else if(tracking.hands[1].trigger<kTriggerPulled-.2f) trigger_rested=true;
     // The game's launcher count falls when it fires: it was given one only while loaded and shut.
     bool launched=id==frame.id && name==equipped_name && frame.profile.underbarrel && ammo.launcher>=0 && ammo.launcher<frame.ammo.launcher;
     // Native pickups can replace the weapon in the same object. Address alone is not identity.
@@ -499,10 +706,24 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         }
         if(seen.generation==frame.generation) {
             if(seen.palms && (seen.settled || !profile.support_ready)) {
-                RegisterPalms(profile,seen.rear_palm,seen.support_palm);
+                RegisterPalms(profile,seen.rear_palm,seen.support_palm,seen.root ? &seen.root_at:nullptr);
                 profile.support_ready=seen.settled;
             }
         }
+    }
+    // The M9's grasps are authored and it registers no palms, but its fitted grasps are placed on the model's origin,
+    // which the rig reports for it too. It is not moved under a hand on the gun.
+    if(frame.profile.pistol_grasp.enabled && !frame.two_handed && !racking) {
+        RigReport seen;{std::lock_guard guard(weapon_lock);seen=rig_report;}
+        if(seen.generation==frame.generation && seen.root) {
+            auto& profile=frame.profile;profile.root_known=true;profile.root_at=seen.root_at;
+            if(profile.support_fit.valid) profile.support_palm=seen.root_at+profile.support_fit.palm;
+        }
+    }
+    // A fitted slide is taken hold of anywhere along it, up to its front.
+    if(frame.profile.rack_fit.valid && frame.profile.root_known) {
+        auto& rail=frame.profile.rail;
+        rail.grab_ahead=std::max(0.f,Dot(rail.rest,rail.axis)-Dot(frame.profile.root_at,rail.axis)-frame.profile.rack_front);
     }
     auto finish=[&] {
         frame.magazine_in_hand=frame.phase==ReloadPhase::FreshMagazine || frame.phase==ReloadPhase::Seating;
@@ -537,12 +758,18 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(frame.phase!=ReloadPhase::Removed) drop.age=-1;
         frame.magazine_dropping=drop.age>=0;
         if(frame.magazine_dropping) frame.magazine=drop.pose;
-        if(frame.phase!=ReloadPhase::Ready) hammer_down=false; // opened, a reloaded revolver is ready
-        frame.hammer_down=hammer_down;
+        frame.hammer_down=hammer_down; // opening the cylinder leaves it down: only A cocks it
         frame.cover_open=cover;frame.cover_held=cover_held;
         bool cover_up=frame.profile.cover.enabled && cover>0; // no round reaches the chamber with the cover up
         frame.can_fire=frame.phase==ReloadPhase::Ready && !(racking && frame.mechanism_pull>.1f) && !hammer_down && !cover_up; // out of battery
-        frame.dry=frame.manual && !spent && !racking && !hammer_down && (frame.phase!=ReloadPhase::Ready || ammo.loaded==0 || cover_up);
+        // A shot that leaves its action to be worked by hand (a case for the bolt or pump, a revolver's hammer down)
+        // leaves the trigger dry too, but only for a pull begun after the shot, so a trigger held through it is silent.
+        // A pump is held by its fore-end whenever the gun is held in two hands, and is easily moved part of its
+        // stroke by accident, so working it never silences the trigger.
+        bool uncocked=spent || hammer_down;
+        bool working=racking && !frame.profile.pump;
+        frame.dry=frame.manual && !working && (uncocked ? trigger_rested:
+            frame.phase!=ReloadPhase::Ready || ammo.loaded==0 || cover_up);
         // A pump is worked by the supporting hand, which keeps holding through the stroke, as it does while a
         // revolver's hammer is down.
         frame.two_handed=frame.two_handed && (frame.can_fire || hammer_down ||
@@ -567,7 +794,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(tracking.head.valid) frame.grenade.chest=GrenadeOnChest(tracking.head,body_yaw);
         if(launcher_out.barrel) {
             frame.support_shift={0,0,launcher_out.barrel_shift};
-            if(!frame.profile.native_support) frame.left_hand={frame.profile.support_grasp.valid ? Multiply(frame.aim.rotation,frame.profile.support_grasp.rotation):tracking.hands[0].grip.rotation,
+            if(!frame.profile.native_support) frame.left_hand={SupportRotation(frame.profile,frame.aim.rotation,tracking.hands[0].grip.rotation),
                 Attach(frame.aim,{{},frame.profile.support_palm+frame.support_shift,true}).position,true};
         }
         if(frame.profile.underbarrel && frame.manual && ammo.launcher>=0) ammo.launcher=frame.launcher_ready ? 1:0;
@@ -780,7 +1007,27 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             const SniperGrasp grasp;float distance=SniperMagazineDistance(grasp,SocketPose(profile.feed,frame.aim,1),left.grip);
             return distance<grasp.body_radius ? distance:1e9f;
         }
-        return (held.position-SocketPose(profile.feed,frame.aim,1).position).Length();
+        auto seat=SocketPose(profile.feed,frame.aim,1);
+        float carried=(held.position-seat.position).Length();
+        if(profile.magazine_contact>0) {
+            float body=CurvedMagazineDistance(profile,seat,left.grip);
+            if(body<profile.magazine_contact) return std::min(carried,body);
+        }
+        return carried;
+    };
+    // How far a rifle's charging handle is from where the hand's fingers would hold it, carried by the controller,
+    // while within rack_knob_capture. The slide's rail point lies inside the receiver, 4 to 10 cm from the handle, so a
+    // hand on the handle measured against it alone lost to the support palm or the magazine.
+    auto rack_reach=[&] {
+        const auto& profile=frame.profile;
+        if(!profile.root_known || profile.pistol || !left.grip.valid) return 1e9f;
+        if(!profile.socketed || !profile.action || profile.pump || profile.breech) return 1e9f;
+        if(!profile.rack_knob_known) return 1e9f;
+        Vec3 knob=profile.root_at+profile.rack_knob;
+        if(profile.mirrored_part>=0) knob.x=2*profile.muzzle.x-knob.x; // drawn across the bore, as the action is
+        Vec3 fist=Rotate(Conjugate(frame.aim.rotation),left.grip.position+Rotate(left.grip.rotation,profile.knob_in_fist)-frame.aim.position);
+        float distance=(fist-knob).Length();
+        return distance<profile.rack_knob_capture ? distance:1e9f;
     };
     // How far the fist is from a feed cover's back, where a fresh grip takes hold of it: nearer it than the
     // magazine, and nearer than the bolt by a margin, as the bolt's grasp point lies inside the receiver under it.
@@ -789,7 +1036,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(!c.enabled || !frame.manual || !left.grip.valid) return 1e9f;
         float distance=CoverDistance(c,cover,CoverHandPoint(c,frame.aim,left.grip));
         float bolt=profile.action ? ReadRail(profile.rail,frame.aim,rail_hand).distance:1e9f;
-        return distance<c.reach && distance+c.bolt_margin<bolt && distance<magazine_reach() ? distance:1e9f;
+        return distance<c.reach && distance+c.bolt_margin<bolt && distance<magazine_reach() && distance<rack_reach() ?
+            distance:1e9f;
     };
     // A hand taking hold nearer a slide or bolt, the magazine or a feed cover than the support palm works that instead.
     auto nearer_action=[&](float to_support) {
@@ -798,7 +1046,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         bool bolt_nearer=p90.enabled ? P90BoltPriority(frame.aim,left.grip,profile.support_palm,profile.rail,to_support):
             ReadRail(profile.rail,frame.aim,rail_hand).distance<to_support;
         return (profile.socketed && profile.action && !profile.pump && !profile.breech &&
-                bolt_nearer) ||
+                (bolt_nearer || rack_reach()<to_support)) ||
             (magazine<.07f && magazine<to_support) || covered<to_support;
     };
     // The suppressor: a fresh grip anywhere along the fitted tube, clear of the support palm and nearer the
@@ -955,7 +1203,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         steady();
         if(frame.two_handed) {
             if(spas.enabled) frame.left_hand=SpasPumpHand(spas,frame.aim);
-            else if(!profile.native_support) frame.left_hand={profile.support_grasp.valid ? Multiply(frame.aim.rotation,profile.support_grasp.rotation):left.grip.rotation,
+            else if(!profile.native_support) frame.left_hand={SupportRotation(profile,frame.aim.rotation,left.grip.rotation),
                 Attach(frame.aim,{{},profile.support_palm+frame.support_shift,true}).position,true};
         }
     } else {
@@ -969,7 +1217,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             if(!supported) RequestHaptic(0,.2f,.025f);
             // Drawn at a fixed angle to the gun, its fist turned 45 degrees down under the shooting hand's
             // fingers, whatever the controller's angle: turned with the controller, its fingers went into the frame.
-            frame.left_hand={Multiply(frame.aim.rotation,{-.38268343f,0,0,.92387953f}),Attach(frame.aim,{{},support,true}).position,true};
+            // Once the rig places the model, in the grasp fitted to it.
+            bool fitted=frame.profile.support_fit.valid && frame.profile.root_known;
+            frame.left_hand={Multiply(frame.aim.rotation,fitted ? frame.profile.support_fit.rotation:Quat{-.38268343f,0,0,.92387953f}),
+                Attach(frame.aim,{{},support,true}).position,true};
         }
     }
     if(frame.profile.underbarrel && frame.manual) {
@@ -1060,7 +1311,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // A fresh grip on the seated magazine, nearer it than the slide or bolt, takes it out along its well
     // with its rounds: the gun is empty until a magazine is pushed home.
     if((frame.phase==ReloadPhase::Ready || sniper_pending) && grab && !frame.two_handed && magazine_reach()<.07f &&
-       (!(profile.socketed && profile.action) || magazine_reach()<ReadRail(profile.rail,frame.aim,rail_hand).distance)) {
+       (!(profile.socketed && profile.action) || magazine_reach()<ReadRail(profile.rail,frame.aim,rail_hand).distance) &&
+       magazine_reach()<rack_reach()) {
         held_rounds=ammo.loaded;empty_reload=ammo.loaded==0 || (profile.bolt_action && spent);ammo.loaded=0;
         frame.phase=ReloadPhase::FreshMagazine;mechanics.socket={true,1,1};leaving=true;
         if(p90.enabled) {
@@ -1201,17 +1453,28 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
                     Vec3 bore{profile.support_palm.x,profile.support_palm.y,std::clamp(hand.z,front,profile.support_palm.z)};
                     barrel=(hand-bore).Length()<profile.support_capture;
                 }
-                if(barrel) rail={true,false,ReadRail(profile.rail,frame.aim,rail_hand).along,0};
+                // A hand at the fitted grasp on the charging handle takes hold of it wherever the rail point is.
+                if(barrel || rack_reach()<1e9f) rail={true,false,ReadRail(profile.rail,frame.aim,rail_hand).along,0};
                 else GrabRail(profile.rail,rail,frame.aim,rail_hand);
                 if(rail.held && profile.breech) {rack_hand=hand;RequestHaptic(0,.2f,.025f);}
             }
             if(rail.held && (!grip || !TrackRail(profile.rail,rail,frame.aim,rail_hand))) rail={};
             racking=rail.held;frame.mechanism_pull=rail.pull;
+            // A slide with a fitted rack grasp is drawn in the hand, the palm carried back with it. The hand is drawn
+            // where it took hold along the slide: no further back than the fitted grasp, at the slide's rear, nor so far
+            // forward that its fingers, 3.5 cm ahead of the palm, pass the slide's front.
+            if(racking && profile.rack_fit.valid && profile.root_known) {
+                Vec3 palm=profile.root_at+profile.rack_fit.palm;
+                float front=Dot(profile.root_at,profile.rail.axis)+profile.rack_front+.035f-Dot(palm,profile.rail.axis);
+                float shift=std::clamp(Dot(profile.rail.rest,profile.rail.axis)+rail.grab-Dot(palm,profile.rail.axis),std::min(front,0.f),0.f);
+                frame.left_hand={Multiply(frame.aim.rotation,profile.rack_fit.rotation),
+                    Attach(frame.aim,{{},palm+profile.rail.axis*(shift+profile.rail.travel*rail.pull),true}).position,true};
+            }
             // The hand closing a breech is drawn holding the barrel, carried along with it.
             if(racking && profile.breech)
                 frame.left_hand={left.grip.rotation,Attach(frame.aim,{{},rack_hand+profile.rail.axis*(profile.rail.travel*rail.pull),true}).position,true};
         }
-        if(racking && articulated) {
+        if(racking && articulated && !(profile.rack_fit.valid && profile.root_known)) {
             // Palm down over the slide, with fingers and thumb on opposite sides.
             Pose slide_pose=Attach(frame.aim,{{0,0,-.70710678f,.70710678f},
                 profile.rail.rest+profile.rail.axis*(profile.rail.travel*rail.pull),true});

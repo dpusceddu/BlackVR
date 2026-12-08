@@ -187,6 +187,9 @@ struct State {
     float zscale = 16777215.0f;  // depth buffer units per 1.0
     uint32_t vr_space = 0; // 0 untouched, 1 world, 2 head-relative HUD, 3 tracked solid geometry, 4 HUD on the body
     std::array<float,8> vr_game_head{}; // game camera, or a tracked object's anchor in space 3, a face's camera in 4
+    // the planes, in tracking space, a gun's open part (point, normal) and its magazine (point, normal) are mirrored
+    // across, as the gun being drawn was posed; a zero normal: none
+    std::array<float,12> vr_mirror{};
 
     // Title-thread dirty tracking for render_thread::SendState (excluded from copied state ranges)
     enum DirtyBit : uint32_t {
