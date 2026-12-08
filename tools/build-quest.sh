@@ -135,6 +135,8 @@ javac -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$ANDROID_JAR" 
 AAPT_VER=()
 [ -n "${BLACK_VERSION_CODE:-}" ] && AAPT_VER+=(--version-code "$BLACK_VERSION_CODE")
 [ -n "${BLACK_VERSION_NAME:-}" ] && AAPT_VER+=(--version-name "$BLACK_VERSION_NAME")
+# without it aapt2 keeps the manifest's own version and only fills in a missing one
+[ ${#AAPT_VER[@]} -gt 0 ] && AAPT_VER+=(--replace-version)
 AAPT_RES=()
 if [ -d android/res ]; then
     "$BUILD_TOOLS/aapt2" compile --dir android/res -o $STAGE/res.zip
