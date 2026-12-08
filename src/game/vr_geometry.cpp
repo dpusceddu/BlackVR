@@ -99,12 +99,19 @@ void VrDrawFrontSight() {
         Draw(mesh,at,true);
     }
     if(post.insert<=0) return;
-    // The insert runs down the post's back face from the tip, 0.1 mm in from its sides and 0.05 mm behind the face, a
-    // pale green at about two thirds of full brightness: a tritium insert's daylight colour, not a fibre's glare.
+    // The insert runs down the post's back face from the tip, 0.1 mm in from its sides, a pale green at about two
+    // thirds of full brightness: a tritium insert's daylight colour, not a fibre's glare.
+    if(!tracking.head.valid) return;
     auto half=[&](float down) {return (post.tip_width+(post.foot_width-post.tip_width)*down/height)*.5f-.0001f;};
     float top=half(0),bottom=half(post.insert);
-    vr::Vec3 centre=post.tip+vr::Vec3{0,-post.insert*.5f,post.thickness*.5f+.00005f};
+    vr::Vec3 centre=post.tip+vr::Vec3{0,-post.insert*.5f,post.thickness*.5f};
     auto at=vr::Attach(gun,{{},weapon.profile.muzzle+centre,true});
+    // It stands off the face towards the eye by 0.05 mm plus 2 mm per square metre of the eye's distance. Props are
+    // projected with the far plane at 500 m and the gun with the game's, much farther (its depth scale reads 1.0000),
+    // so a prop's depth reads farther than the gun's by 0.1 to 0.24 mm at 0.4 m and up to 1 mm at 0.7 m, about
+    // 2 mm times the distance squared at most; 0.05 mm alone left the post covering the insert seen head on.
+    float distance=(tracking.head.position-at.position).Length();
+    at.position=at.position+vr::Rotate(at.rotation,{0,0,.00005f+.002f*distance*distance});
     float h=post.insert*.5f;const uint32_t colour=0xFF8CBE8C;
     Mesh mesh;mesh.reserve(12);
     vr::Vec3 corners[4]={{-bottom,-h,0},{bottom,-h,0},{top,h,0},{-top,h,0}};
