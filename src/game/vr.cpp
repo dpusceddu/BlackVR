@@ -724,7 +724,7 @@ void VrRig(bool begin) {
             arm_delta[hand][part]=vr::Product(inverse,next[part]);
         }
     }
-    auto ammo_pose=tracking.hands[0].grip;
+    auto ammo_pose=vr::WristFromGrip(tracking.hands[0].grip); // where the hand holding it is drawn (UpdateWeapon)
     ammo_pose.position=ammo_pose.position+vr::Rotate(ammo_pose.rotation,{0,-.015f,-.075f});
     if(tracked_hand || gun.profile.socketed) ammo_pose=gun.magazine;
     vr::Matrix ammo_model,reference_model,inverse_reference;

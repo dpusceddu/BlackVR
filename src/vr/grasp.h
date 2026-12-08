@@ -24,6 +24,10 @@ inline Pose Detach(const Pose& object,const Pose& attachment) {
     auto rotation=Multiply(object.rotation,Conjugate(attachment.rotation));
     return {rotation,object.position-Rotate(rotation,attachment.position),object.valid && attachment.valid};
 }
+// The open left hand's palm (the midpoint of its wrist and middle knuckle, where the drawn hands are placed) from its
+// wrist, in the controller's frame (BG1_AK1's hand). A controller's grip point is where the hand holding it has its
+// palm, so a hand that follows the controller is drawn with its wrist this far behind it.
+inline Pose WristFromGrip(const Pose& grip) {return Detach(grip,{{},{-.0008f,.0056f,-.0427f},true});}
 // Place a gun so its rear (shooting) palm sits on the grip origin, keeping the aim direction.
 inline Pose GunFromGrip(Vec3 rear_palm,const Pose& grip,Pose aim) {
     aim.position=grip.position-Rotate(aim.rotation,rear_palm);
