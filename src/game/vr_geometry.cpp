@@ -100,12 +100,12 @@ void VrDrawFrontSight() {
     }
     if(post.insert<=0) return;
     // The insert runs down the post's back face from the tip, 0.1 mm in from its sides and 0.05 mm behind the face, a
-    // pale green at about two thirds of full brightness: a tritium insert's daylight colour, not a fibre's glare.
+    // pale green at about half of full brightness: a tritium insert's daylight colour, not a fibre's glare.
     auto half=[&](float down) {return (post.tip_width+(post.foot_width-post.tip_width)*down/height)*.5f-.0001f;};
     float top=half(0),bottom=half(post.insert);
     vr::Vec3 centre=post.tip+vr::Vec3{0,-post.insert*.5f,post.thickness*.5f+.00005f};
     auto at=vr::Attach(gun,{{},weapon.profile.muzzle+centre,true});
-    float h=post.insert*.5f;const uint32_t colour=0xFF8CBE8C;
+    float h=post.insert*.5f;const uint32_t colour=0xFF5E7F5E;
     Mesh mesh;mesh.reserve(12);
     vr::Vec3 corners[4]={{-bottom,-h,0},{bottom,-h,0},{top,h,0},{-top,h,0}};
     Quad(mesh,corners[0],corners[1],corners[2],corners[3],colour);
