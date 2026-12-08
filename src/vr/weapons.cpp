@@ -330,16 +330,20 @@ WeaponProfile Profile(const std::string& name) {
     }
     // Each fitted rifle's charging handle in the model's frame, where its fitted grasp's fingers close on it (as the rig
     // draws it at rest): the centre of the knob's box in the mesh, the M16's T-bar, the sniper's knob 5.5 cm behind its
-    // bind pose. A fresh grip takes hold of the slide by where its fingers would hold the handle, not by its palm, 7 to
-    // 9 cm behind them: turned 45 degrees from the fitted grasp with the fingers on the knob, the palm lay up to 5.4 cm
-    // off, and at 60 degrees outside the 6.5 cm it was measured within, 40 percent of the time.
+    // bind pose. A fresh grip takes hold of the slide by where the open hand drawn before it puts its index's pad: its
+    // last phalanx's middle, 14.6 cm out from the controller's grip point, where the free hand's wrist sits. The fitted
+    // grasp's own hold on the knob lies at the open hand's thumb web, 6.9 cm from that pad on the MP5, so an index laid
+    // on the knob missed the 5 cm capture and a loaded gun's grip went to the fore-end. Laid within 3 cm of the support
+    // palm, the fingers within 35 degrees of the bore, the pad comes nearer a knob than the palm to the support in 0.3
+    // percent of holds on the MP5 and none on the others.
+    static const Vec3 index_pad{.0212f,.0324f,-.1426f};
     static const struct {const char* code[3];Vec3 knob;} knobs[]={
         {{"MP1","MP5",""},{-.0237f,.0958f,-.2055f}},{{"ASR","AS5",""},{-.0178f,.0754f,-.1021f}},
         {{"P90","",""},{-.0202f,.0279f,-.1009f}},{{"HVY","",""},{-.0263f,.0767f,-.0818f}},
         {{"SMG","SM5",""},{-.0218f,.0515f,-.0290f}},{{"SNR","",""},{-.0206f,.0452f,-.0650f}},
         {{"SM3","MC5",""},{-.0287f,.0736f,.0005f}},{{"M16","M45","BNS"},{0,.0951f,.0880f}}};
     for(const auto& k:knobs) if(p.rack_fit.valid && (code==k.code[0] || code==k.code[1] || code==k.code[2])) {
-        p.rack_knob_known=true;p.rack_knob=k.knob;p.knob_in_fist=Rotate(Conjugate(p.rack_fit.rotation),k.knob-p.rack_fit.palm);
+        p.rack_knob_known=true;p.rack_knob=k.knob;p.knob_in_fist=index_pad;
     }
     if(code=="AK1" || code=="AK5") {
         // The AK's knob: a 1.5 cm stub on the bolt carrier's left side in the model (bind pose, as the idle rig draws it).
