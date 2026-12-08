@@ -984,6 +984,33 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         float distance=(fist-knob).Length();
         return distance<profile.rack_knob_capture ? distance:1e9f;
     };
+    // One line for each fresh grab that takes the handle or the fore-end, with what decided it, all in the gun's frame:
+    // the index pad's distance from the handle and the palm's angle from facing up (the handle's tests), the controller's
+    // from the support palm (the fore-end's), the rail point's and the magazine's, and where the hand pointed and faced.
+    auto grab_report=[&](const char* taken) {
+        const auto& profile=frame.profile;
+        Vec3 palm_normal=Rotate(Conjugate(frame.aim.rotation),Rotate(left.grip.rotation,Vec3{1,0,0}));
+        Vec3 fingers=Rotate(Conjugate(frame.aim.rotation),Rotate(left.grip.rotation,Vec3{0,0,-1}));
+        float pad=-1;
+        if(profile.rack_knob_known && profile.root_known) {
+            Vec3 knob=profile.root_at+profile.rack_knob;
+            if(profile.mirrored_part>=0) knob.x=2*profile.muzzle.x-knob.x;
+            pad=(Rotate(Conjugate(frame.aim.rotation),left.grip.position+Rotate(left.grip.rotation,profile.knob_in_fist)-frame.aim.position)-knob).Length();
+        }
+        Vec3 local=Rotate(Conjugate(frame.aim.rotation),left.grip.position-right.grip.position),palm=profile.support_palm-profile.rear_palm;
+        float along=std::clamp(local.z-palm.z,-profile.support_ahead,0.f);
+        Vec3 from_support=local-(palm+Vec3{0,0,along});
+        float magazine=magazine_reach();
+        LOGR("VR grab %s: %s %s; pad to handle %.1f cm (capture %.1f), palm %.0f deg from up (limit %.0f); "
+             "to support %.1f cm (capture %.1f) at (%.1f, %.1f, %.1f); rail point %.1f cm (grab %.1f); magazine %.1f cm; "
+             "fingers (%.2f, %.2f, %.2f), palm (%.2f, %.2f, %.2f)",
+             taken,equipped_name.c_str(),PhaseName(frame.phase),pad*100,profile.rack_knob_capture*100,
+             std::acos(std::clamp(palm_normal.y,-1.f,1.f))*57.2958f,
+             profile.rack_palm_up<=1 ? std::acos(profile.rack_palm_up)*57.2958f:180.f,
+             from_support.Length()*100,profile.support_capture*100,from_support.x*100,from_support.y*100,from_support.z*100,
+             ReadRail(profile.rail,frame.aim,rail_hand).distance*100,profile.rail.grab_radius*100,
+             magazine<1e8f ? magazine*100:-1.f,fingers.x,fingers.y,fingers.z,palm_normal.x,palm_normal.y,palm_normal.z);
+    };
     // How far the fist is from a feed cover's back, where a fresh grip takes hold of it: nearer it than the
     // magazine, and nearer than the bolt by a margin, as the bolt's grasp point lies inside the receiver under it.
     auto cover_reach=[&] {
@@ -1124,6 +1151,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             support_along=std::clamp(local.z-palm.z,-profile.support_ahead,0.f);
             float to_support=(local-(palm+Vec3{0,0,support_along})).Length();
             hold=(grab || rehold || support_pending) && to_support<profile.support_capture && !nearer_action(to_support);
+            if(hold && grab) grab_report("fore-end");
             support_x=local.x;support_y=local.y;support_span=span.Length();
         }
         if(profile.support_ready) support_pending=false;
@@ -1409,8 +1437,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
                     barrel=(hand-bore).Length()<profile.support_capture;
                 }
                 // A hand at the fitted grasp on the charging handle takes hold of it wherever the rail point is.
-                if(barrel || rack_reach()<1e9f) rail={true,false,ReadRail(profile.rail,frame.aim,rail_hand).along,0};
+                bool by_knob=!barrel && rack_reach()<1e9f;
+                if(barrel || by_knob) rail={true,false,ReadRail(profile.rail,frame.aim,rail_hand).along,0};
                 else GrabRail(profile.rail,rail,frame.aim,rail_hand);
+                if(rail.held && !barrel) grab_report(by_knob ? "handle by its knob":"handle by its rail point");
                 if(rail.held && profile.breech) {rack_hand=hand;RequestHaptic(0,.2f,.025f);}
             }
             if(rail.held && (!grip || !TrackRail(profile.rail,rail,frame.aim,rail_hand))) rail={};
