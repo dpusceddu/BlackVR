@@ -333,7 +333,22 @@ void VrRig(bool begin) {
             if(bone_names[i]=="Finger2_Top"+suffix) knuckle[hand]=int(i);
         }
     }
-    auto bone=[&](int i) {return ReadMatrix(palettes[0]+indices[size_t(i)]*64);};
+    // A gun cycled by hand (the sniper's bolt, a pump worked by hand) still plays the game's shot clip, in which the
+    // arms work its action. The rig moves the wrists and elbows but keeps each finger's place on its wrist and each
+    // arm bone's roll from the clip, so after every shot the fingers and sleeves moved by themselves. Through the
+    // shot (weapon state 1) the bones are read as the idle last posed them against the muzzle locator, then eased
+    // back to the game's over kIdleEase seconds once it ends. idle_weight is how much of the idle's pose is read.
+    constexpr double kIdleEase=.2;
+    static std::array<std::vector<vr::Matrix>,2> idle_rig;static uint64_t idle_weapon=0;static double shot_ended=-1;
+    float idle_weight=0;vr::Matrix idle_muzzle;
+    auto palette_bone=[&](int p,int i) {
+        auto matrix=ReadMatrix(palettes[p]+indices[size_t(i)]*64);
+        if(idle_weight<=0 || size_t(i)>=idle_rig[size_t(p)].size() || indices[size_t(i)]>=count) return matrix;
+        auto idle=vr::Product(idle_rig[size_t(p)][size_t(i)],idle_muzzle);
+        for(int k=0;k<16;k++) matrix.m[k]+=(idle.m[k]-matrix.m[k])*idle_weight;
+        return matrix;
+    };
+    auto bone=[&](int i) {return palette_bone(0,i);};
     auto drawn_bone=[&](int i) {return i>=0 && indices[size_t(i)]<count;};
     // The primary ammunition bone carries the magazine, shell or rocket; a magazine's top
     // rounds (e.g. BG1_AK1's "Bullets") are separate bones that travel with it. A single-round
@@ -370,6 +385,20 @@ void VrRig(bool begin) {
     // hand-measured offsets. A report is published once it holds still for a few frames.
     vr::Matrix muzzle_inverse;
     bool muzzle=R32(anim+0x44) && vr::Inverse(ReadMatrix(R32(anim+0x44)),muzzle_inverse);
+    bool hand_cycled=muzzle && gun.manual && (gun.profile.bolt_action || (gun.manual_pump && gun.profile.pump));
+    if(!hand_cycled || gun.generation!=idle_weapon) {idle_rig[0].clear();idle_rig[1].clear();idle_weapon=gun.generation;shot_ended=-1;}
+    if(hand_cycled) {
+        uint32_t state=G<uint32_t>(gun.id+0xD8);double now=tracking.display_seconds;
+        if(state==1) {idle_weight=1;shot_ended=now;}
+        else if(shot_ended>=0 && now-shot_ended<kIdleEase) idle_weight=float(1-(now-shot_ended)/kIdleEase);
+        else if(state==0) for(int p=0;p<2;p++) {
+            idle_rig[size_t(p)].resize(count);
+            for(uint32_t i=0;i<count;i++) if(indices[i]<count)
+                idle_rig[size_t(p)][i]=vr::Product(ReadMatrix(palettes[p]+indices[i]*64),muzzle_inverse);
+        }
+        if(idle_rig[0].empty()) idle_weight=0; // shot before the idle was seen
+        idle_muzzle=ReadMatrix(R32(anim+0x44));
+    }
     auto local=[&](int i) {
         auto relative=vr::Product(bone(i),muzzle_inverse);
         // Player X/Z point the other way from tracking; see VrPose.
@@ -830,7 +859,7 @@ void VrRig(bool begin) {
         for(int p=0;p<2;p++) {
             if(p && palettes[1]==palettes[0]) continue;
             uint32_t address=palettes[p]+indices[i]*64;
-            auto matrix=ReadMatrix(address);
+            auto matrix=palette_bone(p,int(i));
             if(!p && magazine) native_ammo.push_back({int(i),vr::Position(matrix)});
             if(hand>=0 && arm_valid[hand]) matrix=vr::Product(matrix,arm_delta[hand][part]);
             int finger=vr::HandFingerSlot(name);
@@ -886,6 +915,7 @@ void VrRig(bool begin) {
     }
     if(!muzzle) return;
     // Bones now read as drawn.
+    idle_weight=0;
     DrawnRig drawn{gun.generation};drawn.two_handed=gun.two_handed;
     {std::lock_guard guard(drawn_lock);if(drawn_rig.generation==gun.generation) {
         drawn.seat=drawn_rig.seat;drawn.seat_at=drawn_rig.seat_at;drawn.seat_y=drawn_rig.seat_y;drawn.seat_z=drawn_rig.seat_z;
