@@ -23,11 +23,11 @@ enum class Loader { Magazine, Tube, Single, Unsupported };
 enum class ReloadPhase { Ready, Removed, FreshMagazine, Seating, NeedsRack };
 enum class AmmoPresentation { Hidden, Inserted, Held };
 // A gun's front post, in the gun frame from the muzzle: the centres of its foot and tip, halfway through its thickness
-// along the bore, and its width at each. `insert`: how far down from the tip an insert in its back face runs, drawn in
-// VR, unlit, so the post shows against a dark background; 0 none.
+// along the bore, and its width at each. `drawn`: the model has no post, so VR draws one. `insert`: how far down from
+// the tip an insert in its back face runs, drawn in VR, unlit, so the post shows against a dark background; 0 none.
 struct FrontPost {
     Vec3 foot,tip;float foot_width=0,tip_width=0,thickness=0;
-    float insert=0;
+    bool drawn=false;float insert=0;
 };
 // A rear aperture drawn wider in VR, by moving the gun root's vertices in the loaded first-person mesh. Positions are
 // in the gun frame from the mesh's origin.

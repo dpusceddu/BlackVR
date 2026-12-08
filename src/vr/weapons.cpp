@@ -196,6 +196,12 @@ WeaponProfile Profile(const std::string& name) {
         a.rings={Vec3{0,.1225097f,.0579456f},Vec3{0,.1228301f,.0591424f}};a.ring_count=2;
         a.normal={0,.259f,.966f};a.radius=.000727f;a.vertices=40;a.scale=2.2f;a.height=.12251f;a.reach=.003f;
         a.notch_at={0,.12193f,.05038f};a.notch_area={.002f,.00035f,.0009f};a.notch_drop=.0015f;
+        // Its front sight is a ring 10.9 mm across inside and 26 mm long, with no post in it. One like the MP5's is
+        // drawn halfway along the ring: its tip at the ring's centre, on the line the ring was aimed along, 0.9 mm
+        // wide, widening as the MP5's does to 2.4 mm at its foot 5.7 mm lower, sunk 0.3 mm into the ring's bottom.
+        auto& post=p.front_post;
+        post.tip={0,.044123f,.20815f};post.foot={0,.03841f,.20815f};
+        post.tip_width=.00089f;post.foot_width=.00242f;post.thickness=.00088f;post.drawn=true;
     }
     if(code=="HVY") {
         // The box is held by its left face, square to the controller: the palm faces it, the fingers run along that

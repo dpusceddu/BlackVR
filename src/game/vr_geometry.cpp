@@ -81,16 +81,30 @@ void VrDrawReticle() {
 void VrDrawFrontSight() {
     auto weapon=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
     const auto& post=weapon.profile.front_post;
-    if(!weapon.id || !weapon.aim.valid || post.insert<=0 || !vr::ReadScene().gameplay || !tracking.active ||
-       !tracking.focused) return;
-    // The insert runs down the post's back face from the tip, 0.1 mm in from its sides and 0.05 mm behind the face, a
-    // pale green at about two thirds of full brightness: a tritium insert's daylight colour, not a fibre's glare.
+    if(!weapon.id || !weapon.aim.valid || (post.insert<=0 && !post.drawn) || !vr::ReadScene().gameplay ||
+       !tracking.active || !tracking.focused) return;
     float height=post.tip.y-post.foot.y;
     if(height<=0) return;
+    auto gun=vr::DrawnAim(weapon);
+    if(post.drawn) {
+        // A dark tapered block, its faces shaded as the reload props are; the rest of the gun hides it where it should.
+        auto at=vr::Attach(gun,{{},weapon.profile.muzzle+(post.foot+post.tip)*.5f,true});
+        float h=height*.5f,d=post.thickness*.5f,foot=post.foot_width*.5f,tip=post.tip_width*.5f;
+        vr::Vec3 p[8];
+        for(int i=0;i<8;i++) {float w=i&2 ? tip:foot;p[i]={(i&1 ? 1:-1)*w,(i&2 ? 1:-1)*h,(i&4 ? 1:-1)*d};}
+        const int faces[6][4]={{0,2,3,1},{4,5,7,6},{0,4,6,2},{1,3,7,5},{2,6,7,3},{0,1,5,4}};
+        const float light[]={.72f,.92f,.64f,.85f,1.f,.55f};
+        Mesh mesh;mesh.reserve(36);
+        for(int i=0;i<6;i++) Quad(mesh,p[faces[i][0]],p[faces[i][1]],p[faces[i][2]],p[faces[i][3]],Shade(0xFF2E2E2E,light[i]));
+        Draw(mesh,at,true);
+    }
+    if(post.insert<=0) return;
+    // The insert runs down the post's back face from the tip, 0.1 mm in from its sides and 0.05 mm behind the face, a
+    // pale green at about two thirds of full brightness: a tritium insert's daylight colour, not a fibre's glare.
     auto half=[&](float down) {return (post.tip_width+(post.foot_width-post.tip_width)*down/height)*.5f-.0001f;};
     float top=half(0),bottom=half(post.insert);
     vr::Vec3 centre=post.tip+vr::Vec3{0,-post.insert*.5f,post.thickness*.5f+.00005f};
-    auto at=vr::Attach(vr::DrawnAim(weapon),{{},weapon.profile.muzzle+centre,true});
+    auto at=vr::Attach(gun,{{},weapon.profile.muzzle+centre,true});
     float h=post.insert*.5f;const uint32_t colour=0xFF8CBE8C;
     Mesh mesh;mesh.reserve(12);
     vr::Vec3 corners[4]={{-bottom,-h,0},{bottom,-h,0},{top,h,0},{-top,h,0}};
