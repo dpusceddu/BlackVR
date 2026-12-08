@@ -110,7 +110,8 @@ ScopeView ReadScope();
 // gun, `kept` holds the part's triangles without those on the ammunition, as a list, for the draw of the part's
 // `count` indices: the mirrored copy draws only those, so a magazine in the hand or falling isn't mirrored too.
 // A part drawn only mirrored (`replace`) skips its own draw, except, while `kept` is given, `ammo`: the ammunition's
-// triangles, drawn where they are.
+// triangles, drawn where they are. The renderer mirrors across the planes in the gun draw's state (State::vr_mirror),
+// taken from the weapon frame the gun was submitted with, not across these, which may be a tick newer.
 struct OpenSide {
     uint32_t vertices=0,count=0;
     std::shared_ptr<const std::vector<uint16_t>> kept,ammo;

@@ -1069,7 +1069,8 @@ class VulkanBackend final : public Backend {
         uint32_t layer = 0;
     };
     bool CompositeScope(const Surface& front, EyeImage (&eyes)[2]);
-    // a gun part modelled on one side only, drawn a second time mirrored across its bore to close the other
+    // a gun part modelled on one side only, drawn a second time mirrored across its bore to close the other; the
+    // planes come with the draw's state (State::vr_mirror), posed as the gun was
     vr::OpenSide open_side_;
     int mirrored_ = 0; // 1 across the open side's plane, 2 across a magazine's own
     // this frame's game-camera corrections by eye, projection and game head: most draws share one of a few, and each
@@ -1079,6 +1080,7 @@ class VulkanBackend final : public Backend {
         int mirrored = 0;
         std::array<float,16> projection{};
         std::array<float,8> head{};
+        std::array<float,12> plane{};
         vr::Matrix correction;
     };
     std::vector<EyeCorrection> eye_corrections_;
@@ -4153,20 +4155,20 @@ void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const
         else if (head.valid) {
             uint32_t index = uint32_t(&eye - vr_eyes_.data());
             for (const auto& e : eye_corrections_) {
-                if (e.eye == index && e.mirrored == mirrored_ && e.projection == projection && e.head == s.vr_game_head)
+                if (e.eye == index && e.mirrored == mirrored_ && e.projection == projection && e.head == s.vr_game_head &&
+                    (!mirrored_ || e.plane == s.vr_mirror))
                     return e.correction;
             }
             correction=vr::EyeClip(projection,head,eye);
             vr::Matrix inverse;
             if (mirrored_ && vr::Inverse(vr::Matrix{projection},inverse)) {
-                bool own = mirrored_ == 2;
+                const float* plane = s.vr_mirror.data() + (mirrored_ == 2 ? 6 : 0);
                 correction=vr::Product(vr::Product(vr::Product(inverse,vr::GameViewReflection(head,
-                    own ? open_side_.magazine_point:open_side_.point,own ? open_side_.magazine_normal:open_side_.normal)),
-                    vr::Matrix{projection}),correction);
+                    {plane[0],plane[1],plane[2]},{plane[3],plane[4],plane[5]})),vr::Matrix{projection}),correction);
             }
             constexpr size_t kMaxCorrections = 32;
             if (eye_corrections_.size() < kMaxCorrections)
-                eye_corrections_.push_back({index, mirrored_, projection, s.vr_game_head, correction});
+                eye_corrections_.push_back({index, mirrored_, projection, s.vr_game_head, s.vr_mirror, correction});
         }
         return correction;
     };
@@ -4572,6 +4574,11 @@ void VulkanBackend::StartVrFrame() {
     }
 }
 
+// whether the draw's state carries a mirror plane at `at` in State::vr_mirror: 0 the bore's, 6 a magazine's
+static bool MirrorPlane(const State& s, size_t at) {
+    return s.vr_mirror[at + 3] != 0 || s.vr_mirror[at + 4] != 0 || s.vr_mirror[at + 5] != 0;
+}
+
 void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) {
     StartVrFrame();
     // Both views consume the same protected inputs and uploaded geometry; the desktop mirrors the left eye.
@@ -4597,7 +4604,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
         if (kept) DrawOne(s,5,0,uint32_t(open_side_.kept->size()),reinterpret_cast<const uint8_t*>(open_side_.kept->data()));
         else DrawOne(s,prim,start,count,indices);
         // A magazine kept out of that mirror is mirrored across its own middle.
-        if (kept && open_side_.magazine && !open_side_.magazine->empty()) {
+        if (kept && open_side_.magazine && !open_side_.magazine->empty() && MirrorPlane(s, 6)) {
             vr_draw_assembled_ = vr_geometry_uploaded_ = false;
             mirrored_ = 2;
             DrawOne(s,5,0,uint32_t(open_side_.magazine->size()),reinterpret_cast<const uint8_t*>(open_side_.magazine->data()));
@@ -4608,7 +4615,7 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
 
 bool VulkanBackend::OpenSide(const State& s) const {
     constexpr uint32_t kVertexData = 4;  // D3DVertexBuffer's Data
-    return stereo_frame_ && open_side_.valid && NearDepth(s) && s.streams[0].vb &&
+    return stereo_frame_ && open_side_.valid && MirrorPlane(s, 0) && NearDepth(s) && s.streams[0].vb &&
            mem::VirtualFromPhysical(kernel::R32(s.streams[0].vb + kVertexData)) == open_side_.vertices;
 }
 

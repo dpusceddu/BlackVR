@@ -12,6 +12,8 @@ void VrDrawAmmo();
 void VrDrawReticle();
 void VrTick(X86Context&);
 void VrRig(bool begin);
+// Puts the submitted gun's mirror planes in the draw state while its list is drawn (begin), and takes them out.
+void VrMirrorState(bool begin);
 void VrCameraState();
 // Native aim zoom this frame; a sniper's picture retains its selected scope step.
 void VrSetZoom(uint32_t weapon,float zoom);

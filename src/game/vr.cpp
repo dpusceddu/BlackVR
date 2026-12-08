@@ -1030,6 +1030,52 @@ static std::vector<uint16_t> WithoutAmmo(uint32_t mesh,uint32_t index,uint32_t& 
     return kept;
 }
 
+// Draws a gun's rear sight lifted (vr::WeaponProfile::sight_lift) while `lifted`, and as modelled otherwise, by moving
+// its vertices in the loaded first-person mesh, which every draw reads. A vertex's position is in the model's frame,
+// the gun frame turned half a turn about +Y; its first bone register (byte 16) is three times the bone's index. Whether
+// the mesh is lifted is read from the notch's tops: a vertex at `sight_top` and none above it is a sight as modelled,
+// one lifted by `sight_lift` and none at `sight_top` a lifted one, and anything else is another gun's mesh, left
+// alone. So the mesh is never lifted twice, and one the level loads again comes as modelled and is lifted again.
+static void LiftSight(uint32_t mesh,const vr::WeaponProfile& profile,bool lifted) {
+    if(!mesh || profile.sight_lift==0) return;
+    uint32_t count=R32(mesh+0x5C),names=R32(mesh+0x60);
+    const auto& at=profile.sight_at;const auto& area=profile.sight_area;
+    // Calls `visit` with the height of every vertex of the gun root within the sight's footprint.
+    auto each=[&](auto&& visit) {
+        for(uint32_t index=0;index<R32(mesh+0x24);index++) {
+            uint32_t part=R32(mesh+0x1C)+index*28;
+            uint32_t vertices=mem::VirtualFromPhysical(R32(part+4)),stride=R32(part+20),draw=R32(part+12);
+            uint32_t list=draw ? R32(draw+0x28):0,indices=draw ? G<uint16_t>(draw+0x24):0;
+            if(!vertices || stride<20 || !list) continue;
+            uint32_t used=0;
+            for(uint32_t i=0;i<indices;i++) used=std::max<uint32_t>(used,G<uint16_t>(list+i*2)+1u);
+            for(uint32_t v=0;v<used;v++) {
+                uint32_t vertex=vertices+v*stride,bone=G<uint16_t>(vertex+16)/3;
+                float x=-G<float>(vertex),z=-G<float>(vertex+8);
+                if(std::fabs(x-at.x)>area.x || std::fabs(z-at.z)>area.z) continue;
+                if(bone>=count || !ReadCString(R32(names+bone*4),24).ends_with("_Root")) continue;
+                visit(G<float>(vertex+4));
+            }
+        }
+    };
+    const float top=profile.sight_top,lift=profile.sight_lift,tolerance=.00002f;
+    bool modelled=false,raised=false;
+    each([&](float& y) {modelled|=std::fabs(y-top)<tolerance;raised|=std::fabs(y-top-lift)<tolerance;});
+    if(modelled==raised || raised==lifted) return;
+    // The notch's tops are the vertices within 2 mm of its top; the base plate's top and the blade lie below them.
+    float notch=top-.002f,base=profile.sight_base,sign=lifted ? 1.f:-1.f;
+    if(!lifted) {notch+=lift;base+=profile.sight_base_lift;}
+    int moved=0;
+    each([&](float& y) {
+        if(y>=notch) y+=sign*lift;
+        else if(y>=base) y+=sign*profile.sight_base_lift;
+        else return;
+        moved++;
+    });
+    LOGR("VR sight: %d vertices %s %.1f mm at the notch, %.1f mm at the base",moved,lifted ? "lifted":"lowered",
+        lift*1000,profile.sight_base_lift*1000);
+}
+
 // Each level folder keeps identical copies of the first-person guns it uses. A gun missing from the
 // current level's folder comes from any level that carries it, so any weapon can be given anywhere.
 static std::vector<std::string> GunFromAnyLevel(const kernel::Disc& disc,const std::vector<std::string>& parts) {
@@ -1476,7 +1522,7 @@ static void VrDrawGrenades(X86Context& ctx,uint32_t player) {
 // 0x7DB30CD0 and 0x7DB30BA2 with 0xB796AC6F): sub_001C29A0 with the weapon and whether it is fitted,
 // then the weapon's flag (+0x108). Its own button (the pad's Y, sub_001BB2F0) plays those animations
 // only for the types the player has a suppressor for: a byte per type in the inventory's table
-// (weapon+0xFC is the inventory, its +0x14 the table), set for the Glock and SM3 that come with one
+// (weapon+0xFC is the inventory, its +0x14 the table), set for the Glock and SM3 (MAC 10) that come with one
 // and for a gun once its suppressor is picked up, like the AK's on level 2. The player draws it from
 // its attachment model (+0x26C) while +0x3A5 is set.
 static uint32_t SuppressorOwned(uint32_t inventory,uint32_t type) {
@@ -1530,12 +1576,13 @@ static uint32_t HeldWeapon() {
     uint32_t weapon=R32(player+0x29C);
     return weapon && R32(weapon+0xF0)==player ? weapon : 0;
 }
-// The guns' names in the type table, readable where the README names them.
+// The guns' names in the type table, as the game's own text names them (its pickups, unlocks and intel: "MAC 10
+// Suppressor", "black intel: the walther 2000 has two levels of zoom").
 static std::string GunName(uint32_t type) {
-    static const std::pair<const char*,const char*> names[]={{"BG1_PST","PISTOL"},{"BG1_GK1","GLOCK"},{"BG1_SHG","SPAS-12"},
-        {"BG1_RM1","SHOTGUN"},{"BG1_SMG","UZI"},{"BG1_MP1","MP5"},{"BG1_SM3","SM3"},{"BG1_P90","P90"},{"BG1_AK1","AK47"},
-        {"BG1_ASR","ASSAULT RIFLE"},{"BG1_M16","M16"},{"BG1_BNS","M16A2"},{"BG1_SNR","SNIPER RIFLE"},
-        {"BG1_HVY","HEAVY MACHINE GUN"},{"BG1_MGN","REVOLVER"},{"BG1_RPG","RPG"},{"BG1_GRL","GRENADE LAUNCHER"}};
+    static const std::pair<const char*,const char*> names[]={{"BG1_PST","DC3 ELITE"},{"BG1_GK1","GLOCK"},
+        {"BG1_SHG","SPAS-12"},{"BG1_RM1","REMINGTON 870"},{"BG1_SMG","UZI"},{"BG1_MP1","MP5"},{"BG1_SM3","MAC 10"},
+        {"BG1_P90","P90"},{"BG1_AK1","AK47"},{"BG1_ASR","G36C"},{"BG1_M16","M16"},{"BG1_BNS","M16A2"},
+        {"BG1_SNR","WALTHER 2000"},{"BG1_HVY","M249"},{"BG1_MGN","MAGNUM"},{"BG1_RPG","RPG"},{"BG1_GRL","M203"}};
     std::string code=WeaponTypeName(type);
     for(auto& [key,name]:names) if(code==key) return name;
     return code;
@@ -1763,6 +1810,9 @@ void VrTick(X86Context& ctx) {
         }
         vr::SetOpenSide(side);
     }
+    // A rear sight lifted to the bore's line in VR is drawn as modelled again in flat play.
+    if(weapon && interaction.id==weapon && R32(player+0x320))
+        LiftSight(R32(R32(player+0x320)),interaction.profile,tracking.active);
     // A pump worked by hand fires again as soon as its stroke returns, not once the shot's wait (which
     // covers BG1_RM1's own animated stroke) runs out.
     if(immersive && weapon && interaction.manual && interaction.manual_pump && interaction.profile.pump &&
@@ -2053,12 +2103,29 @@ X86_FUNC(sub_001D25D0) {
     VrDrawBody(ctx,player);
     VrDrawGrenades(ctx,player);
 }
+// The planes the gun's open part and its magazine are mirrored across, from the weapon frame the gun was last
+// submitted with. The renderer runs up to a frame behind the game, and VrTick publishes the next tick's OpenSide
+// meanwhile, so a plane read from there could be a tick ahead of the gun it mirrored: the halves parted by however
+// far the gun had turned in a tick. Carried in the gun draw list's state instead, it reaches the renderer with it.
+static std::array<float,12> submitted_mirror{};
+static void SubmitMirror(const vr::WeaponFrame& gun) {
+    auto side=vr::OpenSidePlane(gun);
+    submitted_mirror={};
+    if(!side.valid) return;
+    auto put=[](size_t at,vr::Vec3 v) {submitted_mirror[at]=v.x;submitted_mirror[at+1]=v.y;submitted_mirror[at+2]=v.z;};
+    put(0,side.point);put(3,side.normal);
+    if(side.magazine_valid) {put(6,side.magazine_point);put(9,side.magazine_normal);}
+}
+void VrMirrorState(bool begin) {
+    std::lock_guard<std::recursive_mutex> guard(d3d::Lock());
+    d3d::State().vr_mirror=begin ? submitted_mirror:std::array<float,12>{};
+}
 static void SubmitFirstPerson(X86Context& ctx,uint8_t* base) {
     uint32_t player=ctx.ecx,anim=R32(player+0x328);
     vr::Matrix muzzle,local_inverse,player_inverse;
     if(!anim || !VrMuzzle(player,muzzle,true) || !R32(anim+0x44) ||
        !vr::Inverse(ReadMatrix(R32(anim+0x44)),local_inverse) || !vr::Inverse(ReadMatrix(player+0xD0),player_inverse)) {
-        __imp__sub_001D25D0(ctx,base);return;
+        submitted_mirror={};__imp__sub_001D25D0(ctx,base);return;
     }
     std::array<float,16> saved;
     std::memcpy(saved.data(),HostPtr(player+0x420),64);
@@ -2072,6 +2139,7 @@ static void SubmitFirstPerson(X86Context& ctx,uint8_t* base) {
     static const uint32_t stand_in=mem::AllocSystem(0x80);
     uint32_t locator=R32(anim+0x44),weapon=R32(player+0x29C);
     auto gun=vr::ReadWeapon();vr::Matrix held;
+    SubmitMirror(gun);
     bool away=weapon && (gun.suppressor==vr::SuppressorPlace::Hand || gun.suppressor==vr::SuppressorPlace::Chest) &&
         VrPose(player,gun.suppressor_pose,held);
     std::memcpy(HostPtr(stand_in+0x40),(away ? held:muzzle).m.data(),64);

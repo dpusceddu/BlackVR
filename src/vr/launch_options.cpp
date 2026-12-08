@@ -1,6 +1,6 @@
-// run-vr.sh's options on BLACK.exe's own command line, for Windows players who start the executable or a shortcut to
-// it: each sets the environment switch the VR code reads, unless the environment already has it. Linux takes them
-// through run-vr.sh.
+// The Linux launcher's options on BLACK.exe's own command line, for Windows players who start the executable or a
+// shortcut to it: each sets the environment switch the VR code reads, unless the environment already has it. Linux
+// takes them through tools/launch-vr.sh, the AppImage's AppRun.
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
