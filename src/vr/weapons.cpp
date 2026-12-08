@@ -984,9 +984,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         float distance=(fist-knob).Length();
         return distance<profile.rack_knob_capture ? distance:1e9f;
     };
-    // One line for each fresh grab that takes the handle or the fore-end, with what decided it, all in the gun's frame:
-    // the index pad's distance from the handle and the palm's angle from facing up (the handle's tests), the controller's
-    // from the support palm (the fore-end's), the rail point's and the magazine's, and where the hand pointed and faced.
+    // One line for each fresh grab that takes the handle, the fore-end or the magazine, with what decided it, all in the
+    // gun's frame: the index pad's distance from the handle and the palm's angle from facing up (the handle's tests), the
+    // controller's from the support palm (the fore-end's), the rail point's and the magazine's, and where the hand
+    // pointed and faced.
     auto grab_report=[&](const char* taken) {
         const auto& profile=frame.profile;
         Vec3 palm_normal=Rotate(Conjugate(frame.aim.rotation),Rotate(left.grip.rotation,Vec3{1,0,0}));
@@ -1296,6 +1297,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     if((frame.phase==ReloadPhase::Ready || sniper_pending) && grab && !frame.two_handed && magazine_reach()<.07f &&
        (!(profile.socketed && profile.action) || magazine_reach()<ReadRail(profile.rail,frame.aim,rail_hand).distance) &&
        magazine_reach()<rack_reach()) {
+        grab_report("magazine");
         held_rounds=ammo.loaded;empty_reload=ammo.loaded==0 || (profile.bolt_action && spent);ammo.loaded=0;
         frame.phase=ReloadPhase::FreshMagazine;mechanics.socket={true,1,1};leaving=true;
         if(p90.enabled) {
