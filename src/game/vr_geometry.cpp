@@ -105,11 +105,19 @@ void VrDrawFrontSight() {
     float top=half(0),bottom=half(post.insert);
     vr::Vec3 centre=post.tip+vr::Vec3{0,-post.insert*.5f,post.thickness*.5f+.00005f};
     auto at=vr::Attach(gun,{{},weapon.profile.muzzle+centre,true});
-    float h=post.insert*.5f;const uint32_t colour=0xFF5E7F5E;
-    Mesh mesh;mesh.reserve(12);
-    vr::Vec3 corners[4]={{-bottom,-h,0},{bottom,-h,0},{top,h,0},{-top,h,0}};
-    Quad(mesh,corners[0],corners[1],corners[2],corners[3],colour);
-    Quad(mesh,corners[3],corners[2],corners[1],corners[0],colour); // either winding faces the eye
+    // Its sides lie within half a pixel of the post's edges at 0.4 m, where 2x multisampling flips pixels between
+    // insert and post as the head moves; the colour fades from its middle to a dark grey at the sides, so those
+    // pixels change little.
+    float h=post.insert*.5f;const uint32_t colour=0xFF5E7F5E,side=0xFF262626;
+    Mesh mesh;mesh.reserve(24);
+    auto strip=[&](vr::Vec3 a,uint32_t ca,vr::Vec3 b,uint32_t cb,vr::Vec3 c,uint32_t cc,vr::Vec3 d,uint32_t cd) {
+        for(bool back:{false,true}) { // either winding faces the eye
+            if(back) {std::swap(a,d);std::swap(ca,cd);std::swap(b,c);std::swap(cb,cc);}
+            Vertex(mesh,a,ca);Vertex(mesh,b,cb);Vertex(mesh,c,cc);Vertex(mesh,a,ca);Vertex(mesh,c,cc);Vertex(mesh,d,cd);
+        }
+    };
+    strip({-bottom,-h,0},side,{0,-h,0},colour,{0,h,0},colour,{-top,h,0},side);
+    strip({0,-h,0},colour,{bottom,-h,0},side,{top,h,0},side,{0,h,0},colour);
     Draw(mesh,at,true);
 }
 } // namespace game
