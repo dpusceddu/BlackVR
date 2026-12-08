@@ -80,9 +80,10 @@ struct WeaponProfile {
     // rack_knob_capture of the handle takes hold of the slide, before the support palm, the magazine or a feed cover
     // unless it is nearer them.
     bool rack_knob_known=false;Vec3 rack_knob,knob_in_fist;float rack_knob_capture=.05f;
-    // A rifle's fore-end as measured in its model (the part's extent below the bore, in the model's frame): a fresh
-    // grip with the controller under it takes hold of it, before the handle, the magazine or a feed cover.
+    // A rifle's fore-end and seated magazine as measured in its model (each body's extent, in the model's frame). A fresh
+    // grip takes whichever of them or the handle is nearest the open hand's fingers (UpdateWeapon's fingers_part).
     bool fore_end_known=false;Vec3 fore_end_min,fore_end_max;
+    bool magazine_body_known=false;Vec3 magazine_body_min,magazine_body_max;
     // How far ahead of the rear palm a native support palm must lie to count as on the gun.
     float native_reach=.12f;
     // The hand may also take hold anywhere along the bore up to this far ahead of the support palm, and is
