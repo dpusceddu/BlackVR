@@ -336,11 +336,6 @@ WeaponProfile Profile(const std::string& name) {
     // on the knob missed the 5 cm capture and a loaded gun's grip went to the fore-end. Laid within 3 cm of the support
     // palm, the fingers within 35 degrees of the bore, the pad comes nearer a knob than the palm to the support in 0.3
     // percent of holds on the MP5 and none on the others.
-    // A palm turned within 60 degrees of facing up is cupping the fore-end, not reaching for the handle: the fitted
-    // handle grasps face 108 to 131 degrees from up. A hold anywhere in the 12 cm support capture, fingers within 45
-    // degrees of the bore, any roll, racked 3.3 percent of the time on the MP5 and 2.6 on the P90 by the pad alone, and
-    // none of those with the palm so far up. Turned up to 60 degrees from a fitted grasp, at most 0.6 percent of handle
-    // grabs are refused, 1.5 on the P90 and 2.6 on the heavy MG, whose grasps lie palm sideways.
     static const Vec3 index_pad{.0212f,.0324f,-.1426f};
     static const struct {const char* code[3];Vec3 knob;} knobs[]={
         {{"MP1","MP5",""},{-.0237f,.0958f,-.2055f}},{{"ASR","AS5",""},{-.0178f,.0754f,-.1021f}},
@@ -348,7 +343,20 @@ WeaponProfile Profile(const std::string& name) {
         {{"SMG","SM5",""},{-.0218f,.0515f,-.0290f}},{{"SNR","",""},{-.0206f,.0452f,-.0650f}},
         {{"SM3","MC5",""},{-.0287f,.0736f,.0005f}},{{"M16","M45","BNS"},{0,.0951f,.0880f}}};
     for(const auto& k:knobs) if(p.rack_fit.valid && (code==k.code[0] || code==k.code[1] || code==k.code[2])) {
-        p.rack_knob_known=true;p.rack_knob=k.knob;p.knob_in_fist=index_pad;p.rack_palm_up=.5f;
+        p.rack_knob_known=true;p.rack_knob=k.knob;p.knob_in_fist=index_pad;
+    }
+    // Each of those rifles' fore-end, from its model's surface (no magazine, rounds or hands) below the bore (the barrel's
+    // centre at the muzzle end): its sides, bottom and length, from its front to the magazine well or trigger guard.
+    // The G36's and the M16's handguards, the P90's front loop, the heavy MG's handguard, the Uzi's and the MAC 10's
+    // receiver ahead of the grip, the sniper's forearm, and the launcher under the M16's barrel.
+    static const struct {const char* code[3];Vec3 min,max;} fore_ends[]={
+        {{"MP1","",""},{-.023f,.034f,-.26f},{.023f,.069f,-.11f}},{{"MP5","",""},{-.022f,.036f,-.27f},{.022f,.069f,-.13f}},
+        {{"ASR","AS5",""},{-.033f,.011f,-.36f},{.025f,.076f,-.13f}},{{"P90","",""},{-.025f,-.088f,-.17f},{.026f,.028f,-.03f}},
+        {{"HVY","",""},{-.030f,.028f,-.45f},{.024f,.090f,-.20f}},{{"SMG","SM5",""},{-.023f,.005f,-.15f},{.023f,.037f,-.05f}},
+        {{"SNR","",""},{-.017f,-.002f,-.42f},{.013f,.056f,-.15f}},{{"SM3","MC5",""},{-.028f,-.017f,-.095f},{.024f,.042f,-.02f}},
+        {{"M16","M45",""},{-.032f,.039f,-.34f},{.032f,.072f,-.13f}},{{"BNS","",""},{-.032f,-.037f,-.40f},{.032f,.032f,-.14f}}};
+    for(const auto& f:fore_ends) if(p.rack_knob_known && (code==f.code[0] || code==f.code[1] || code==f.code[2])) {
+        p.fore_end_known=true;p.fore_end_min=f.min;p.fore_end_max=f.max;
     }
     if(code=="AK1" || code=="AK5") {
         // The AK's knob: a 1.5 cm stub on the bolt carrier's left side in the model (bind pose, as the idle rig draws it).
@@ -978,11 +986,30 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(!profile.rack_knob_known) return 1e9f;
         Vec3 knob=profile.root_at+profile.rack_knob;
         if(profile.mirrored_part>=0) knob.x=2*profile.muzzle.x-knob.x; // drawn across the bore, as the action is
-        // the palm faces the controller's +x
-        if(Rotate(Conjugate(frame.aim.rotation),Rotate(left.grip.rotation,Vec3{1,0,0})).y>profile.rack_palm_up) return 1e9f;
         Vec3 fist=Rotate(Conjugate(frame.aim.rotation),left.grip.position+Rotate(left.grip.rotation,profile.knob_in_fist)-frame.aim.position);
         float distance=(fist-knob).Length();
         return distance<profile.rack_knob_capture ? distance:1e9f;
+    };
+    // Whether the controller lies under a rifle's measured fore-end, where a hand holding it is: within its length and 3 cm
+    // past either end (half the open hand's span across its knuckles); within the angle, about the fore-end's middle, that
+    // its bottom spans from straight down (through its lower edges); and no further from that middle than half its height
+    // and the open hand's reach to its finger bases, 11.4 cm. The handles sit beside or above the fore-ends, where their
+    // fitted grasps put the controller: none of those is under one. On the MP5, every grab of the logged two-handed
+    // holds was under it, 29 of which the index pad had taken to the handle. Turned up to 60 degrees from its fitted
+    // grasp, with the pad on the handle, the hand is under the fore-end in 23 percent of racks on the MP5, reached from
+    // below it as those holds were, 0 to 10 on the others.
+    struct ForeEndPlace {bool under=false;float degrees=0,limit=0,from_middle=0,along=0;};
+    auto fore_end_place=[&] {
+        const auto& profile=frame.profile;ForeEndPlace place;
+        if(!profile.fore_end_known || !profile.root_known || !left.grip.valid) return place;
+        Vec3 low=profile.root_at+profile.fore_end_min,high=profile.root_at+profile.fore_end_max,middle=(low+high)*.5f;
+        if(profile.mirrored_part>=0) middle.x=2*profile.muzzle.x-middle.x; // drawn across the bore, as the action is
+        Vec3 hand=Rotate(Conjugate(frame.aim.rotation),left.grip.position-frame.aim.position);
+        float half_width=(high.x-low.x)*.5f,half_height=(high.y-low.y)*.5f,dx=hand.x-middle.x,dy=hand.y-middle.y;
+        place.degrees=std::atan2(std::fabs(dx),-dy)*57.2958f;place.limit=std::atan2(half_width,half_height)*57.2958f;
+        place.from_middle=std::sqrt(dx*dx+dy*dy);place.along=hand.z;
+        place.under=hand.z>=low.z-.03f && hand.z<=high.z+.03f && place.degrees<=place.limit && place.from_middle<=half_height+.114f;
+        return place;
     };
     // One line for each fresh grab that takes the handle, the fore-end or the magazine, with what decided it, all in the
     // gun's frame: the index pad's distance from the handle and the palm's angle from facing up (the handle's tests), the
@@ -1001,13 +1028,14 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         Vec3 local=Rotate(Conjugate(frame.aim.rotation),left.grip.position-right.grip.position),palm=profile.support_palm-profile.rear_palm;
         float along=std::clamp(local.z-palm.z,-profile.support_ahead,0.f);
         Vec3 from_support=local-(palm+Vec3{0,0,along});
-        float magazine=magazine_reach();
-        LOGR("VR grab %s: %s %s; pad to handle %.1f cm (capture %.1f), palm %.0f deg from up (limit %.0f); "
+        float magazine=magazine_reach();auto place=fore_end_place();
+        LOGR("VR grab %s: %s %s; pad to handle %.1f cm (capture %.1f), palm %.0f deg from up; fore-end: %s, %.0f deg from "
+             "below it (limit %.0f), %.1f cm from its middle; "
              "to support %.1f cm (capture %.1f) at (%.1f, %.1f, %.1f); rail point %.1f cm (grab %.1f); magazine %.1f cm; "
              "fingers (%.2f, %.2f, %.2f), palm (%.2f, %.2f, %.2f)",
              taken,equipped_name.c_str(),PhaseName(frame.phase),pad*100,profile.rack_knob_capture*100,
              std::acos(std::clamp(palm_normal.y,-1.f,1.f))*57.2958f,
-             profile.rack_palm_up<=1 ? std::acos(profile.rack_palm_up)*57.2958f:180.f,
+             !profile.fore_end_known ? "unmeasured":place.under ? "under":"not under",place.degrees,place.limit,place.from_middle*100,
              from_support.Length()*100,profile.support_capture*100,from_support.x*100,from_support.y*100,from_support.z*100,
              ReadRail(profile.rail,frame.aim,rail_hand).distance*100,profile.rail.grab_radius*100,
              magazine<1e8f ? magazine*100:-1.f,fingers.x,fingers.y,fingers.z,palm_normal.x,palm_normal.y,palm_normal.z);
@@ -1151,7 +1179,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             auto palm=profile.support_palm-profile.rear_palm;
             support_along=std::clamp(local.z-palm.z,-profile.support_ahead,0.f);
             float to_support=(local-(palm+Vec3{0,0,support_along})).Length();
-            hold=(grab || rehold || support_pending) && to_support<profile.support_capture && !nearer_action(to_support);
+            hold=(grab || rehold || support_pending) && (fore_end_place().under ||
+                (to_support<profile.support_capture && !nearer_action(to_support)));
             if(hold && grab) grab_report("fore-end");
             support_x=local.x;support_y=local.y;support_span=span.Length();
         }
