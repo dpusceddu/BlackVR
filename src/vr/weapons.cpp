@@ -330,20 +330,20 @@ WeaponProfile Profile(const std::string& name) {
     }
     // Each fitted rifle's charging handle in the model's frame, where its fitted grasp's fingers close on it (as the rig
     // draws it at rest): the centre of the knob's box in the mesh, the M16's T-bar, the sniper's knob 5.5 cm behind its
-    // bind pose. A fresh grip takes hold of the slide by where the open hand drawn before it puts its index's pad: its
-    // last phalanx's middle, 14.6 cm out from the controller's grip point, where the free hand's wrist sits. The fitted
-    // grasp's own hold on the knob lies at the open hand's thumb web, 6.9 cm from that pad on the MP5, so an index laid
-    // on the knob missed the 5 cm capture and a loaded gun's grip went to the fore-end. Laid within 3 cm of the support
-    // palm, the fingers within 35 degrees of the bore, the pad comes nearer a knob than the palm to the support in 0.3
-    // percent of holds on the MP5 and none on the others.
-    static const Vec3 index_pad{.0212f,.0324f,-.1426f};
+    // bind pose. A fresh grip takes hold of the slide by where the open hand drawn before it closes its fingers: the
+    // centre of their four last knuckles, 13 cm out from the controller's grip point, where the free hand's wrist sits.
+    // Racking the MP5 in the headset, the knob lay within 0.7 to 3.4 cm of that centre in 28 of 29 grabs, and the index
+    // pad, 2.4 cm further out and 3 cm higher, missed the 5 cm capture in 7 of them, which went to the fore-end. Held by
+    // the fore-end in the headset, that centre lay 3.9 to 10.9 cm from the knob, under 5 cm in 2 of 49 holds, both
+    // with the hand under the fore-end, which takes it first.
+    static const Vec3 fingers_centre{.0160f,.0022f,-.1300f};
     static const struct {const char* code[3];Vec3 knob;} knobs[]={
         {{"MP1","MP5",""},{-.0237f,.0958f,-.2055f}},{{"ASR","AS5",""},{-.0178f,.0754f,-.1021f}},
         {{"P90","",""},{-.0202f,.0279f,-.1009f}},{{"HVY","",""},{-.0263f,.0767f,-.0818f}},
         {{"SMG","SM5",""},{-.0218f,.0515f,-.0290f}},{{"SNR","",""},{-.0206f,.0452f,-.0650f}},
         {{"SM3","MC5",""},{-.0287f,.0736f,.0005f}},{{"M16","M45","BNS"},{0,.0951f,.0880f}}};
     for(const auto& k:knobs) if(p.rack_fit.valid && (code==k.code[0] || code==k.code[1] || code==k.code[2])) {
-        p.rack_knob_known=true;p.rack_knob=k.knob;p.knob_in_fist=index_pad;
+        p.rack_knob_known=true;p.rack_knob=k.knob;p.knob_in_fist=fingers_centre;
     }
     // Each of those rifles' fore-end, from its model's surface (no magazine, rounds or hands) below the bore (the barrel's
     // centre at the muzzle end): its sides, bottom and length, from its front to the magazine well or trigger guard.
@@ -1012,28 +1012,28 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         return place;
     };
     // One line for each fresh grab that takes the handle, the fore-end or the magazine, with what decided it, all in the
-    // gun's frame: the index pad's distance from the handle and the palm's angle from facing up (the handle's tests), the
+    // gun's frame: the fingers' distance from the handle and the palm's angle from facing up (the handle's tests), the
     // controller's from the support palm (the fore-end's), the rail point's and the magazine's, and where the hand
     // pointed and faced.
     auto grab_report=[&](const char* taken) {
         const auto& profile=frame.profile;
         Vec3 palm_normal=Rotate(Conjugate(frame.aim.rotation),Rotate(left.grip.rotation,Vec3{1,0,0}));
         Vec3 fingers=Rotate(Conjugate(frame.aim.rotation),Rotate(left.grip.rotation,Vec3{0,0,-1}));
-        float pad=-1;
+        float fingers_to_knob=-1;
         if(profile.rack_knob_known && profile.root_known) {
             Vec3 knob=profile.root_at+profile.rack_knob;
             if(profile.mirrored_part>=0) knob.x=2*profile.muzzle.x-knob.x;
-            pad=(Rotate(Conjugate(frame.aim.rotation),left.grip.position+Rotate(left.grip.rotation,profile.knob_in_fist)-frame.aim.position)-knob).Length();
+            fingers_to_knob=(Rotate(Conjugate(frame.aim.rotation),left.grip.position+Rotate(left.grip.rotation,profile.knob_in_fist)-frame.aim.position)-knob).Length();
         }
         Vec3 local=Rotate(Conjugate(frame.aim.rotation),left.grip.position-right.grip.position),palm=profile.support_palm-profile.rear_palm;
         float along=std::clamp(local.z-palm.z,-profile.support_ahead,0.f);
         Vec3 from_support=local-(palm+Vec3{0,0,along});
         float magazine=magazine_reach();auto place=fore_end_place();
-        LOGR("VR grab %s: %s %s; pad to handle %.1f cm (capture %.1f), palm %.0f deg from up; fore-end: %s, %.0f deg from "
+        LOGR("VR grab %s: %s %s; fingers to handle %.1f cm (capture %.1f), palm %.0f deg from up; fore-end: %s, %.0f deg from "
              "below it (limit %.0f), %.1f cm from its middle; "
              "to support %.1f cm (capture %.1f) at (%.1f, %.1f, %.1f); rail point %.1f cm (grab %.1f); magazine %.1f cm; "
              "fingers (%.2f, %.2f, %.2f), palm (%.2f, %.2f, %.2f)",
-             taken,equipped_name.c_str(),PhaseName(frame.phase),pad*100,profile.rack_knob_capture*100,
+             taken,equipped_name.c_str(),PhaseName(frame.phase),fingers_to_knob*100,profile.rack_knob_capture*100,
              std::acos(std::clamp(palm_normal.y,-1.f,1.f))*57.2958f,
              !profile.fore_end_known ? "unmeasured":place.under ? "under":"not under",place.degrees,place.limit,place.from_middle*100,
              from_support.Length()*100,profile.support_capture*100,from_support.x*100,from_support.y*100,from_support.z*100,
