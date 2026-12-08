@@ -4148,7 +4148,7 @@ void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const
         vr::Matrix correction = vr::Matrix::Identity();
         if (!stereo_frame_ || !eye_space) return correction;
         if (s.vr_space == 2) correction = vr::HudClip(vr::ReadTracking().head,eye);
-        else if (s.vr_space == 3) correction = vr::ObjectClip(head,eye);
+        else if (s.vr_space == 3) correction = vr::ObjectClip(head,eye,view_projection_);
         else if (s.vr_space == 4) correction = vr::FaceHudClip(head,eye,vr::kFaceDistance);
         else if (head.valid) {
             uint32_t index = uint32_t(&eye - vr_eyes_.data());

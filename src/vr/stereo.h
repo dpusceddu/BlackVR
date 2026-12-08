@@ -85,9 +85,11 @@ inline Matrix FaceHudClip(const Pose& camera,const Eye& eye,float distance) {
     Matrix plane;plane.m[0]=.256f;plane.m[5]=.144f;plane.m[14]=distance;plane.m[15]=1;
     return Product(Product(plane,projection),EyeClip(projection.m,camera,eye));
 }
-// Local left-handed geometry anchored by an OpenXR pose, projected directly into one eye.
-inline Matrix ObjectClip(const Pose& anchor,const Eye& eye) {
+// Local left-handed geometry anchored by an OpenXR pose, projected directly into one eye. Its depth is the game
+// view's, `game`'s third column, so it meets what the game draws exactly; 0.08 to 500 m without one.
+inline Matrix ObjectClip(const Pose& anchor,const Eye& eye,const std::array<float,16>& game) {
     Matrix projection;projection.m={1,0,0,0,0,1,0,0,0,0,1.00016f,1,0,0,-.08001f,0};
+    if(game[11]==1 && game[15]==0 && game[10]>0) {projection.m[10]=game[10];projection.m[14]=game[14];}
     return Product(projection,EyeClip(projection.m,anchor,eye));
 }
 } // namespace vr
