@@ -659,7 +659,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // Interaction primitives own their state; it never outlives the weapon generation.
     // The suppressor in the left hand, held where the hand took hold of it, on the muzzle's path while
     // captured there; one just taken off is not fitted again until it has left the muzzle.
-    static bool suppressor_held=false,suppressor_leaving=false;static float suppressor_along=kSuppressorLength*.5f;
+    static bool suppressor_held=false,suppressor_leaving=false,suppressor_thumb_forward=true;static float suppressor_along=kSuppressorLength*.5f;
     struct Mechanics {SocketState socket;RailState rail;SocketState suppressor;};
     // A hand grenade in the left hand, kept through weapon changes, and the fist's path while it is held.
     static bool grenade_held=false;static ThrowTracker throw_path;
@@ -1187,14 +1187,17 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             if(suppressor.fitted && clear && to_tube<.06f && to_tube<to_support && !nearer_action(to_tube)) {
                 suppressor.remove=true;suppressor_held=suppressor_leaving=true;mechanics.suppressor={true,1,1};
                 suppressor_along=std::clamp(frame.profile.muzzle.z-local.z,.02f,kSuppressorLength-.02f);
+                // Across the fist, its front end out by whichever side of the hand faces the muzzle's way.
+                suppressor_thumb_forward=Dot(Rotate(left.grip.rotation,{0,1,0}),Rotate(frame.aim.rotation,{0,0,-1}))>=0;
                 grab=false;RequestHaptic(0,.25f,.035f);
             } else if(!suppressor.fitted && tracking.head.valid && to_chest<kChestReach) {
                 suppressor_held=true;suppressor_leaving=false;mechanics.suppressor={};
                 suppressor_along=SuppressorAlong(chest,fist);
+                suppressor_thumb_forward=Dot(Rotate(left.grip.rotation,{0,1,0}),Rotate(chest.rotation,{0,0,-1}))>=0;
                 grab=false;RequestHaptic(0,.25f,.035f);
             }
         }
-        Pose item=SuppressorInHand(left.grip,suppressor_along);
+        Pose item=SuppressorInHand(left.grip,suppressor_along,suppressor.radius,suppressor_thumb_forward);
         if(suppressor_held) {
             auto& state=mechanics.suppressor;
             if(TrackSocket(socket,state,frame.aim,item,dt)) RequestHaptic(0,.15f,.02f);
@@ -1202,10 +1205,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             // Drawn, the hand and the suppressor share the arm's reach, as held ammunition does.
             if(state.captured) {
                 frame.suppressor_pose=SocketHeld(socket,state,frame.aim,item);
-                frame.left_hand=Detach(frame.suppressor_pose,SuppressorFromHand(suppressor_along));
+                frame.left_hand=Detach(frame.suppressor_pose,SuppressorFromHand(suppressor_along,suppressor.radius,suppressor_thumb_forward));
             } else {
                 frame.left_hand=TrackedHandReach(tracking.head,left.grip);
-                frame.suppressor_pose=SuppressorInHand(frame.left_hand,suppressor_along);
+                frame.suppressor_pose=SuppressorInHand(frame.left_hand,suppressor_along,suppressor.radius,suppressor_thumb_forward);
             }
             bool home=state.captured && state.depth>=socket.commit && !suppressor_leaving;
             if(home || (release && state.captured)) {

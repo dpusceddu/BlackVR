@@ -244,6 +244,7 @@ static std::mutex drawn_lock;static DrawnRig drawn_rig;
 // The level's grenade mesh as measured (see the hand grenades below), and where the posed left fist last held one:
 // the mesh origin's offset in the tracked hand's space, from GripGrenade.
 static const vr::GrenadeShape& LevelGrenadeShape();
+static const vr::GrenadeShape& SuppressorShape(uint32_t player);
 static vr::Vec3 grenade_origin;static bool grenade_origin_known=false;
 void VrRig(bool begin) {
     static thread_local vr::RigPatch patch;
@@ -532,7 +533,7 @@ void VrRig(bool begin) {
     // rack grasp is fitted clear of it, and closes fully.
     float finger_closure=gun.hand_closure*(sniper_hand && gun.slide_grabbed && !rack_fitted ? .5f:1.f);
     // A magazine in the hand takes the gun's own grasp of it, where it has one, and the bracing hand the fore-end's; the
-    // suppressor keeps the shared shape.
+    // P90's magazine and the suppressor are closed on below.
     const vr::HandGrasp* finger_grasp=gun.magazine_in_hand ? &gun.profile.magazine_grasp:fitted_support ? &gun.profile.support_fit.fingers:
         rack_fitted ? &gun.profile.rack_fit.fingers:nullptr;
     auto finger_pose=fingers_ready ? vr::PoseHandFingers(finger_reference,finger_shape,finger_closure,finger_grasp):finger_reference;
@@ -559,6 +560,29 @@ void VrRig(bool begin) {
         vr::Vec3 palm=vr::Position(finger_reference[3])*vr::kGrenadeAlongPalm,at=local(palm);
         vr::Vec3 middle{(low.x+high.x)*.5f,(low.y+high.y)*.5f,std::clamp(at.z,low.z,high.z)};
         vr::Vec3 hand=held.position+vr::Rotate(held.rotation,middle);
+        finger_pose=vr::WrapFingers(finger_reference,clearance,vr::Vec3{hand.z,-hand.y,hand.x},finger_closure,6);
+    }
+    // The suppressor in the hand: the fingers close round its measured tube where it lies in the drawn hand, across the
+    // fist (vr::SuppressorFromHand).
+    if(fingers_ready && gun.suppressor==vr::SuppressorPlace::Hand && gun.suppressor_pose.valid && gun.left_hand.valid &&
+       SuppressorShape(player).valid) {
+        const auto& tube=SuppressorShape(player);
+        auto inverse=vr::Conjugate(gun.left_hand.rotation);
+        vr::Pose held{vr::Multiply(inverse,gun.suppressor_pose.rotation),vr::Rotate(inverse,gun.suppressor_pose.position-gun.left_hand.position),true};
+        auto from_held=vr::Conjugate(held.rotation);
+        // A wrist-space point in the shape's space: the pose's X and Z run against the mesh's (VrPose), and the
+        // shape's X, Y and Z are the mesh's X, Z and Y.
+        auto shape_at=[&](vr::Vec3 p) {vr::Vec3 t=vr::Rotate(from_held,vr::Vec3{p.z,-p.y,p.x}-held.position);return vr::Vec3{-t.x,-t.z,t.y};};
+        auto clearance=[&](vr::Vec3 p,float margin) {
+            vr::Vec3 q=shape_at(p);float radial=std::hypot(q.x-tube.centre.x,q.z-tube.centre.z);
+            if(q.y>=tube.low.y && q.y<=tube.high.y) return radial-tube.Radius(q.y)-margin;
+            bool back=q.y<tube.low.y;float end=tube.radius[back ? 0:vr::GrenadeShape::kBands-1];
+            return std::hypot(std::max(radial-end,0.f),back ? tube.low.y-q.y:q.y-tube.high.y)-margin;
+        };
+        // The fingers wrap round the axis where it passes the palm.
+        vr::Vec3 q=shape_at(vr::Position(finger_reference[3])*vr::kGrenadeAlongPalm);
+        float along=std::clamp(q.y,tube.low.y,tube.high.y);
+        vr::Vec3 hand=held.position+vr::Rotate(held.rotation,vr::Vec3{-tube.centre.x,tube.centre.z,-along}); // back to the pose's frame
         finger_pose=vr::WrapFingers(finger_reference,clearance,vr::Vec3{hand.z,-hand.y,hand.x},finger_closure,6);
     }
     // A held grenade: the fingers closed around the measured mesh, which is drawn where they hold it.
@@ -1555,15 +1579,10 @@ static uint32_t SpawnGrenade(X86Context& ctx,uint32_t player,const vr::Matrix& w
     return G<uint8_t>(manager+kGrenadeSlots+free) ? manager+free*0x120:0;
 }
 // `playing`: immersive play, where one can be thrown.
-// The level's grenade mesh, measured once each time it changes. Its parts are laid out as a character model's
-// (VrDrawBody): vertices at part+4, their stride at part+20, the draw's index count and indices at +0x24/+0x28 of
-// the part's draw at part+12; a vertex starts with its position.
-static const vr::GrenadeShape& LevelGrenadeShape() {
-    static uint32_t measured=0;static vr::GrenadeShape shape;
-    uint32_t manager=R32(kGrenadeManager),mesh=manager ? R32(manager+kGrenadeMesh):0;
-    if(mesh==measured) return shape;
-    measured=mesh;shape={};
-    if(!mesh) return shape;
+// A mesh's vertex positions, in its own space. Its parts are laid out as a character model's (VrDrawBody): vertices
+// at part+4, their stride at part+20, the draw's index count and indices at +0x24/+0x28 of the part's draw at
+// part+12; a vertex starts with its position.
+static std::vector<vr::Vec3> MeshPoints(uint32_t mesh) {
     std::vector<vr::Vec3> points;
     uint32_t parts=R32(mesh+0x1C),count=R32(mesh+0x24);
     for(uint32_t i=0;parts && i<count && i<64;i++) {
@@ -1578,6 +1597,16 @@ static const vr::GrenadeShape& LevelGrenadeShape() {
             if(std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z) && p.Length()<2) points.push_back(p);
         }
     }
+    return points;
+}
+// The level's grenade mesh, measured once each time it changes.
+static const vr::GrenadeShape& LevelGrenadeShape() {
+    static uint32_t measured=0;static vr::GrenadeShape shape;
+    uint32_t manager=R32(kGrenadeManager),mesh=manager ? R32(manager+kGrenadeMesh):0;
+    if(mesh==measured) return shape;
+    measured=mesh;shape={};
+    if(!mesh) return shape;
+    auto points=MeshPoints(mesh);
     shape=vr::MeasureGrenade(points);
     if(!shape.valid) {LOGR("VR grenade: mesh at %08X not measured (%zu vertices)",mesh,points.size());return shape;}
     std::string radii;
@@ -1585,6 +1614,30 @@ static const vr::GrenadeShape& LevelGrenadeShape() {
     LOGR("VR grenade: mesh at %08X, %zu vertices, %.1f x %.1f x %.1f cm (centre %.1f,%.1f,%.1f cm); radius by height, mm: %s",
          mesh,points.size(),(shape.high.x-shape.low.x)*100,(shape.high.y-shape.low.y)*100,(shape.high.z-shape.low.z)*100,
          shape.centre.x*100,shape.centre.y*100,shape.centre.z*100,radii.c_str());
+    return shape;
+}
+// The suppressor the player draws, its attachment model (player+0x26C): its mesh is the model's +0x0C entry for the
+// level of detail at +0x19, as sub_001D25D0 takes it. Measured once each time it changes, as a grenade is, but
+// along its length: the shape's Y is the mesh's Z, the tube's axis, and its X and Z the mesh's X and Y. A mesh that is
+// not at least twice as long as it is wide is not taken for a tube.
+static const vr::GrenadeShape& SuppressorShape(uint32_t player) {
+    static uint32_t measured=0;static vr::GrenadeShape shape;
+    uint32_t model=R32(player+0x26C),lod=model && mem::IsCommitted(model+0x19) ? model+0x0C+G<uint8_t>(model+0x19)*4u:0;
+    uint32_t mesh=lod && mem::IsCommitted(lod) ? R32(lod):0;
+    if(mesh==measured) return shape;
+    measured=mesh;shape={};
+    if(!mesh || !mem::IsCommitted(mesh+0x24)) return shape;
+    auto points=MeshPoints(mesh);
+    for(auto& p:points) p={p.x,p.z,p.y};
+    shape=vr::MeasureGrenade(points);
+    vr::Vec3 size=shape.high-shape.low;
+    if(shape.valid && size.y<2*std::max(size.x,size.z)) shape.valid=false;
+    std::string radii;
+    for(float r:shape.radius) radii+=std::to_string(int(std::lround(r*1000)))+" ";
+    LOGR("VR suppressor: mesh at %08X, %zu vertices, %.1f cm along its Z (%.1f to %.1f), %.1f by %.1f cm across, axis at "
+         "(%.1f,%.1f) cm, widest radius %.1f cm%s; radius along it, mm: %s",mesh,points.size(),size.y*100,shape.low.y*100,
+         shape.high.y*100,size.x*100,size.z*100,shape.centre.x*100,shape.centre.z*100,shape.widest*100,
+         shape.valid ? "":" (not taken for a tube)",radii.c_str());
     return shape;
 }
 // Where a hand grenade is drawn and thrown from: where the posed fist holds it, else GrenadeInHand's place.
@@ -1874,6 +1927,7 @@ void VrTick(X86Context& ctx) {
     was_vr_scene=vr_scene;
     auto interaction_tracking=tracking;interaction_tracking.focused=tracking.focused && immersive;
     vr::Suppressor suppressor{weapon && TakesSuppressor(player,weapon),weapon && G<uint8_t>(weapon+0x108)!=0};
+    if(suppressor.available && SuppressorShape(player).valid) suppressor.radius=SuppressorShape(player).widest;
     auto interaction=vr::UpdateWeapon(weapon,name,interaction_tracking,ammo,suppressor);
     // Removing the draw must not let a held trigger fire before VR has latched
     // this weapon's ammo and shooting palm. This is pose readiness, not a timer.

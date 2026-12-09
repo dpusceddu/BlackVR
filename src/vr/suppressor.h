@@ -9,6 +9,7 @@ struct Suppressor {
     bool available=false;        // the held gun takes one and the player has its model
     bool fitted=false;           // the gun's own flag
     bool fit=false,remove=false; // set by UpdateWeapon: commit to the gun this tick
+    float radius=0;              // the game's tube, measured from its mesh; 0 until measured
 };
 enum class SuppressorPlace { None, Muzzle, Hand, Chest };
 constexpr float kSuppressorLength=.15f;
@@ -18,12 +19,27 @@ inline Socket SuppressorSocket(Vec3 muzzle) {
     s.seated={{},muzzle,true};s.open={{},muzzle+Vec3{0,0,-.04f},true};
     return s;
 }
-// Held in the fist `along` metres from its back end (its middle unless taken hold of elsewhere), running
-// along the grip's -Z. The hand's pose is its wrist, and the fist closes 8 cm ahead of it, where the
-// pistol's magazine grasp holds a magazine.
+// Where a hand closes on it: 8 cm ahead of the wrist (the hand's pose), where the pistol's magazine grasp holds a
+// magazine.
 constexpr Vec3 kSuppressorFist{.02f,.01f,-.08f};
-inline Pose SuppressorFromHand(float along=kSuppressorLength*.5f) {return {{},kSuppressorFist+Vec3{0,0,along},true};}
-inline Pose SuppressorInHand(const Pose& hand,float along=kSuppressorLength*.5f) {return Attach(hand,SuppressorFromHand(along));}
+// Held across the fist, as a magazine is, `along` metres from its back end (its middle unless taken hold of
+// elsewhere) at the fist's middle: its axis runs from the little finger to the thumb (the hand's +Y), its front end
+// out by the thumb, or the other way round, as the hand took it. Run along the fingers, as it was, no hand could
+// close round it. The fist's middle is where GripGrenade puts a grenade's, from the left hand model's joints
+// (fpguns/bg1_ak1.db): 85% of the way from the wrist to the middle knuckle, level with the four knuckles, with the
+// tube's surface on the palm's skin, 1.9 cm out from the bones' line (the grenade's 1.5 put the palm 5 mm into a
+// tube). `radius` is the tube's measured radius.
+constexpr Vec3 kSuppressorAcross{.0177f,.0022f,-.0726f}; // the fist's middle, less the radius
+constexpr float kSuppressorRadius=.015f;                // until the game's mesh is measured
+inline Pose SuppressorFromHand(float along,float radius,bool thumb_forward) {
+    constexpr float h=.70710678f;
+    Quat turn=thumb_forward ? Quat{h,0,0,h}:Quat{-h,0,0,h}; // the tube's front (its -Z) to the hand's +Y or -Y
+    Vec3 middle=kSuppressorAcross+Vec3{radius>0 ? radius:kSuppressorRadius,0,0};
+    return {turn,middle+Rotate(turn,Vec3{0,0,along}),true};
+}
+inline Pose SuppressorInHand(const Pose& hand,float along,float radius,bool thumb_forward) {
+    return Attach(hand,SuppressorFromHand(along,radius,thumb_forward));
+}
 // Where along a tube whose back end is at `tube` a fist holds it, kept 2 cm in from either end.
 inline float SuppressorAlong(const Pose& tube,Vec3 fist) {
     return std::clamp(-Rotate(Conjugate(tube.rotation),fist-tube.position).z,.02f,kSuppressorLength-.02f);
