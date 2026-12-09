@@ -152,6 +152,11 @@ WeaponProfile Profile(const std::string& name) {
         p.feed_axis={0,-.5f,-.8660254f};p.feed_travel=.08f;p.feed.capture_radius=.06f;
         p.p90_grasp.enabled=true;p.item_from_hand=p.p90_grasp.magazine_from_hand;
         p.mechanism={0,.0749f,-.0516f};
+        // Its fingers and thumb in that grasp (P90Grasp::magazine_from_hand).
+        auto& g=p.magazine_grasp;g.valid=true;
+        const float curl[4][3]={{1.2054f,1.7813f,2.0963f},{1.3859f,1.6890f,2.5919f},{1.1771f,1.8952f,2.1898f},{.5327f,2.2935f,1.6335f}};
+        for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=curl[f][j];
+        g.thumb[0]={-.1441f,-.8856f,.4416f};g.thumb[1]={0,-.8512f,.5248f};g.thumb[2]={0,-.9201f,-.3917f};
     }
     if(code=="MP1") {
         // Its fitted grasp is in the table below. Taking it out: the carried pivot within 7 cm is one point on a magazine that curves 10 cm down and 9 cm
@@ -908,6 +913,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         frame.magazine=articulated ? PistolMagazine(pistol,frame.left_hand):
             spas_hand ? SpasShell(spas,frame.left_hand):
             frame.profile.socketed ? Attach(frame.left_hand,attachment):left.grip;
+        // A P90 magazine taken from the gun moves with the hand as it was taken, and the hand is drawn on it in its
+        // grasp.
+        if(p90.enabled && p90_grasp.valid) frame.left_hand=Detach(frame.magazine,p90.magazine_from_hand);
     }
     // Reacquiring a held controller is not a new grip/release gesture.
     bool suppress_edges=!left_tracked || !left.grip.valid;left_tracked=left.grip.valid;
@@ -1449,7 +1457,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(p90.enabled) {
             auto seat=SocketPose(profile.feed,frame.aim,1);
             p90_grasp=P90MagazineGrasp(left.grip,seat);attachment=p90_grasp;
-            held=seat;frame.held=held;frame.magazine=seat;frame.left_hand=left.grip;
+            held=seat;frame.held=held;frame.magazine=seat;frame.left_hand=Detach(seat,p90.magazine_from_hand);
             p90_extraction_peak=0;mechanics.socket={};mechanics.rail={};racking=false;frame.mechanism_pull=0;
         }
         frame.sounds|=SoundUnload;RequestHaptic(0,.25f,.035f);
@@ -1465,7 +1473,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     }
     // Held ammunition and the hand carrying it stay one rigid grasp.
     auto hand_for=[&](const Pose& item) {
-        return articulated ? PistolHand(pistol,item):spas_hand ? SpasHand(spas,item):Detach(item,attachment);
+        return articulated ? PistolHand(pistol,item):spas_hand ? SpasHand(spas,item):
+            Detach(item,p90.enabled ? p90.magazine_from_hand:attachment);
     };
     bool action=profile.socketed && profile.action;
     // A loaded cylinder stays open until it is flicked shut.

@@ -10,10 +10,12 @@ struct P90Grasp {
     Vec3 fist{.035f,.010f,-.080f};
     float contact_radius=.03f;
     float extraction_clearance=.06f,return_travel=.03f;
-    // Run the body along the thumb, across the curled fingers, not down their
-    // length. Palm down, the magazine is flat with its feed end pointing left.
-    // Keep the body's centre (14.5 cm behind its pivot) at the fist point.
-    Pose magazine_from_hand{{-.5f,.5f,.5f,.5f},{.035f,-.135f,-.080f},true};
+    // Held palm down on its top face, the hand's width along it, the fingers over its right side and their tips under
+    // its edge, the thumb's pad on its left side; the hand centred on its middle (14 cm behind its pivot), the
+    // knuckles 5 mm out past its right edge. Placed from those contacts on the model's box (fpguns/bg1_p90.db: 5 cm
+    // wide, 2.8 cm thick, 2 cm ahead of the pivot to 30.5 cm behind), with the fingers closed by WrapFingers and the
+    // thumb's pad set on the left face. The hand is drawn in this grasp however it took the magazine.
+    Pose magazine_from_hand{{-.5f,.5f,.5f,.5f},{.0330f,-.1378f,-.0554f},true};
 };
 inline float P90MagazineDistance(const P90Grasp& grasp,const Pose& seat,const Pose& hand) {
     auto point=Rotate(Conjugate(seat.rotation),Attach(hand,{{},grasp.fist,true}).position-seat.position);
