@@ -262,11 +262,6 @@ WeaponProfile Profile(const std::string& name) {
          {{0,-.729f,.684f},{-.640f,.184f,.746f},{-.591f,-.805f,.050f}}},
         {{"SMG","SM5",""},20,{.0286f,.0467f,-.0647f},{{1.238f,2.029f,3.105f},{1.559f,2.159f,3.146f},{1.570f,2.366f,3.048f},{1.570f,2.852f,2.990f}},
          {{-.200f,-.891f,.407f},{-.623f,.188f,.760f},{-.964f,.262f,-.042f}}},
-        // The sniper rifle's magazine is a short box, 7.1 cm tall, 8.8 cm long and 1.8 cm wide, whose top 2.9 cm sit in
-        // the stock's well, so the hand holds its lower 3.2 cm: the index round its sides, the middle finger along its
-        // bottom edge, the ring and little fingers curled under its base and the thumb under its back corner.
-        {{"SNR","",""},20,{.0303f,.0560f,-.0914f},{{.2709f,.8554f,1.7646f},{.0245f,.8028f,1.5727f},{.1326f,1.2383f,2.0900f},{.2697f,.5693f,1.5876f}},
-         {{-.7285f,.5593f,.3956f},{-.4601f,-.4643f,.7568f},{-.9397f,.3420f,0}}},
         {{"SM3","MC5",""},20,{.0290f,.0509f,-.0620f},{{1.220f,1.999f,3.092f},{1.537f,2.135f,3.133f},{1.570f,2.314f,3.050f},{1.570f,2.315f,2.585f}},
          {{-.128f,-.695f,.707f},{-.950f,.040f,.310f},{-.999f,-.055f,-.004f}}},
         // The pistols' magazines already lean forward in their own frame (the M9's 15 degrees), so they lean 20 in the
@@ -284,6 +279,20 @@ WeaponProfile Profile(const std::string& name) {
         auto& g=p.magazine_grasp;g.valid=true;
         for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=grip.curl[f][j];
         for(int j=0;j<3;j++) g.thumb[j]=grip.thumb[j];
+    }
+    // The sniper rifle's magazine is a short box (fpguns/bg1_snr.db: 7.1 cm tall, 8.8 cm long, 1.8 cm wide), and the
+    // stock's well takes its top 2.9 cm. It is held palm up, its base on the front of the palm and the finger roots,
+    // the hand's width along it, centred; the four fingers up its right face, the knuckles 5 mm out past its edge; the
+    // thumb along the palm, its pad on the front face, below the stock. Placed from those contacts on the model's box,
+    // with the fingers closed by WrapFingers and the thumb's pad set on the front face. Its left face is 6 cm from the
+    // thumb's root: no thumb reached it below the stock. The fingers stand 1 cm higher than the stock's bottom, which
+    // they meet in the last of the seating.
+    if(code=="SNR") {
+        p.item_from_hand={{.5f,.5f,-.5f,.5f},{.0610f,.0062f,-.0694f},true};
+        auto& g=p.magazine_grasp;g.valid=true;
+        const float curl[4][3]={{1.2054f,1.7541f,1.6141f},{1.3859f,1.6622f,1.6222f},{1.1771f,1.8477f,1.6277f},{.5327f,2.2935f,1.6335f}};
+        for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=curl[f][j];
+        g.thumb[0]={-.6424f,-.7494f,.1602f};g.thumb[1]={-.9906f,.0411f,.1307f};g.thumb[2]={-.2372f,0,.9715f};
     }
     // Support grasps fitted to the guns' first-person models (fpguns/*.db). Each row holds the hand's rotation against
     // the gun (the controller's frame), the palm (the wrist/middle-knuckle midpoint) in the model's frame, from its
