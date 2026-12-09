@@ -281,18 +281,20 @@ WeaponProfile Profile(const std::string& name) {
         for(int j=0;j<3;j++) g.thumb[j]=grip.thumb[j];
     }
     // The sniper rifle's magazine is a short box (fpguns/bg1_snr.db: 7.1 cm tall, 8.8 cm long, 1.8 cm wide), and the
-    // stock's well takes its top 2.9 cm. It is held palm up, its base on the front of the palm and the finger roots,
-    // the hand's width along it, centred; the four fingers up its right face, the knuckles 5 mm out past its edge; the
-    // thumb along the palm, its pad on the front face, below the stock. Placed from those contacts on the model's box,
-    // with the fingers closed by WrapFingers and the thumb's pad set on the front face. Its left face is 6 cm from the
-    // thumb's root: no thumb reached it below the stock. The fingers stand 1 cm higher than the stock's bottom, which
-    // they meet in the last of the seating.
+    // stock's well takes its top 2.9 cm. It is held palm up, its base across the palm, the fingers pointing 50 degrees
+    // forward of straight right: the way the left hand reaches it, measured over seven grabs in the headset (39 to 59
+    // degrees). Held straight across, the hand turned by 45 to 75 degrees as the magazine left the well. The point
+    // three quarters of the way from the wrist to the middle knuckle is under the base's centre; the palm covers 86% of
+    // the base. The index and middle fingers close on its front face and the ring and little fingers on its right
+    // face, round the front-right corner; the thumb's pad is on its left face, below the stock. Placed from those
+    // contacts on the model's box, with the fingers closed by WrapFingers and the thumb's pad set on the left face.
+    // The fingers stand above the stock's bottom, which they meet in the last of the seating.
     if(code=="SNR") {
-        p.item_from_hand={{.5f,.5f,-.5f,.5f},{.0610f,.0062f,-.0694f},true};
+        p.item_from_hand={{.2418f,.2418f,-.6645f,.6645f},{.0610f,.0048f,-.0671f},true};
         auto& g=p.magazine_grasp;g.valid=true;
-        const float curl[4][3]={{1.2054f,1.7541f,1.6141f},{1.3859f,1.6622f,1.6222f},{1.1771f,1.8477f,1.6277f},{.5327f,2.2935f,1.6335f}};
+        const float curl[4][3]={{.5639f,1.6356f,1.6356f},{.7133f,1.7645f,1.6445f},{1.38f,1.8426f,1.6826f},{1.3f,2.85f,2.69f}};
         for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=curl[f][j];
-        g.thumb[0]={-.6424f,-.7494f,.1602f};g.thumb[1]={-.9906f,.0411f,.1307f};g.thumb[2]={-.2372f,0,.9715f};
+        g.thumb[0]={-.9139f,-.3986f,-.0764f};g.thumb[1]={-.8885f,-.1121f,.4449f};g.thumb[2]={.0822f,.0664f,.9944f};
     }
     // Support grasps fitted to the guns' first-person models (fpguns/*.db). Each row holds the hand's rotation against
     // the gun (the controller's frame), the palm (the wrist/middle-knuckle midpoint) in the model's frame, from its
