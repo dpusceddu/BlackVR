@@ -154,7 +154,7 @@ WeaponProfile Profile(const std::string& name) {
         p.mechanism={0,.0749f,-.0516f};
         // Its fingers and thumb in that grasp (P90Grasp::magazine_from_hand).
         auto& g=p.magazine_grasp;g.valid=true;
-        const float curl[4][3]={{1.2054f,1.7813f,2.0963f},{1.3859f,1.6890f,2.5919f},{1.1771f,1.8952f,2.1898f},{.5327f,2.2935f,1.6335f}};
+        const float curl[4][3]={{1.2054f,1.7813f,2.0963f},{1.3859f,1.6890f,2.5919f},{1.1771f,1.8952f,2.1898f},{.3527f,2.1135f,1.9535f}};
         for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=curl[f][j];
         g.thumb[0]={-.1441f,-.8856f,.4416f};g.thumb[1]={0,-.8512f,.5248f};g.thumb[2]={0,-.9201f,-.3917f};
     }
