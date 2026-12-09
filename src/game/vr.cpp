@@ -538,6 +538,29 @@ void VrRig(bool begin) {
     auto finger_pose=fingers_ready ? vr::PoseHandFingers(finger_reference,finger_shape,finger_closure,finger_grasp):finger_reference;
     if(uzi_support && fingers_ready)
         finger_pose=vr::PoseUziSupportFingers(finger_reference,gun.profile.support_grasp.rotation,gun.profile.support_palm,gun.hand_closure);
+    // The P90's magazine is held where the hand took it, out of the gun or from the pouch: the fingers close on its box
+    // where it lies in the drawn hand. Its body, from the model (fpguns/bg1_p90.db, the magazine bone's vertices, in the
+    // pose's frame from its front pivot): 4.8 to 5.3 cm wide, 2.8 cm thick, from 2 cm ahead of the pivot to 30.5 cm
+    // behind it; its long faces are flat.
+    if(fingers_ready && gun.magazine_in_hand && gun.profile.p90_grasp.enabled && gun.magazine.valid && gun.left_hand.valid) {
+        const vr::Vec3 low{-.025f,-.014f,-.020f},high{.025f,.014f,.305f};
+        auto inverse=vr::Conjugate(gun.left_hand.rotation);
+        vr::Pose held{vr::Multiply(inverse,gun.magazine.rotation),vr::Rotate(inverse,gun.magazine.position-gun.left_hand.position),true};
+        auto from_held=vr::Conjugate(held.rotation);
+        // Wrist space is the hand's turned: wrist (x,y,z) is the hand's (z,-y,x).
+        auto local=[&](vr::Vec3 p) {return vr::Rotate(from_held,vr::Vec3{p.z,-p.y,p.x}-held.position);};
+        auto clearance=[&](vr::Vec3 p,float margin) {
+            vr::Vec3 l=local(p);
+            vr::Vec3 out{std::max({low.x-l.x,l.x-high.x,0.f}),std::max({low.y-l.y,l.y-high.y,0.f}),std::max({low.z-l.z,l.z-high.z,0.f})};
+            float inside=std::max({low.x-l.x,l.x-high.x,low.y-l.y,l.y-high.y,low.z-l.z,l.z-high.z});
+            return (out.Length()>0 ? out.Length():inside)-margin;
+        };
+        // The fingers wrap round the box's middle line where it passes nearest the palm.
+        vr::Vec3 palm=vr::Position(finger_reference[3])*vr::kGrenadeAlongPalm,at=local(palm);
+        vr::Vec3 middle{(low.x+high.x)*.5f,(low.y+high.y)*.5f,std::clamp(at.z,low.z,high.z)};
+        vr::Vec3 hand=held.position+vr::Rotate(held.rotation,middle);
+        finger_pose=vr::WrapFingers(finger_reference,clearance,vr::Vec3{hand.z,-hand.y,hand.x},finger_closure,6);
+    }
     // A held grenade: the fingers closed around the measured mesh, which is drawn where they hold it.
     if(fingers_ready && finger_shape==vr::HandShape::Grenade) {
         auto grip=vr::GripGrenade(finger_reference,LevelGrenadeShape(),vr::kGrenadeScale,finger_closure);

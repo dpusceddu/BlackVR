@@ -224,22 +224,23 @@ inline std::array<Matrix,15> PoseHandFingers(const std::array<Matrix,15>& refere
 // which looked awkward in the headset. `closure` eases from the open hand as other shapes do. `origin` is where the mesh's
 // own origin goes, in the tracked hand's space, as GrenadeInHand's offset is.
 constexpr float kGrenadeAlongPalm=.85f,kGrenadePalm=.015f,kGrenadeFinger=.009f,kGrenadeThumb=.011f,kThumbShort=.44f; // 25 degrees
-struct GrenadeGrip {bool valid=false;Vec3 centre,origin;std::array<Matrix,15> fingers;};
-inline GrenadeGrip GripGrenade(const std::array<Matrix,15>& reference,const GrenadeShape& shape,float scale,float closure) {
-    GrenadeGrip grip;
-    if(!shape.valid || scale<=0) return grip;
+// Closes the posed fingers and thumb on a body, from the open hand by `closure`. `clearance(p,margin)` is how far a
+// wrist-space point stands outside the body's surface, less `margin`; `centre` is the middle of the body the fingers
+// wrap, in wrist space, its axis taken across the palm, along Y. Each finger curls joint by joint, from open, until
+// the end of the phalanx touches it, kGrenadeFinger out from the bone, or as far as a fist where it misses. The thumb
+// wraps it from the other side, ending opposite the fingers (see below). A phalanx is tested at its end, enough on a
+// round body, or at `samples` points along it, so that a box's edge does not cut into its middle.
+template<class Clearance>
+inline std::array<Matrix,15> WrapFingers(const std::array<Matrix,15>& reference,Clearance clearance,Vec3 centre,float closure,
+                                         int samples=1) {
+    std::array<Matrix,15> fingers;
     closure=std::clamp(closure,0.f,1.f);
-    // Wrist space: -X down the fingers, -Y towards the thumb, +Z into the palm. The mesh is drawn turned as the
-    // tracked hand, so its X, Y and Z run along the wrist's -Z, -Y and -X.
-    Vec3 knuckle=Position(reference[3]);float across=0;
-    for(int digit=0;digit<4;digit++) across+=Position(reference[size_t(digit*3)]).y*.25f;
-    grip.centre={knuckle.x*kGrenadeAlongPalm,across,knuckle.z*kGrenadeAlongPalm+kGrenadePalm+shape.widest*scale};
-    Vec3 c=shape.centre;
-    Vec3 origin=grip.centre+Vec3{c.z,c.y,c.x}*scale;
-    grip.origin={origin.z,-origin.y,origin.x};
-    auto clearance=[&](Vec3 p,float margin) {
-        float height=c.y-(p.y-grip.centre.y)/scale;
-        return std::hypot(p.x-grip.centre.x,p.z-grip.centre.z)-(shape.Radius(height)*scale+margin);
+    Vec3 knuckle=Position(reference[3]);
+    // How far a phalanx from `at` along `direction` stands clear: at its end, or at `samples` points along it.
+    auto segment=[&](Vec3 at,Vec3 direction,float length,float margin) {
+        float worst=1e9f;
+        for(int i=1;i<=samples;i++) worst=std::min(worst,clearance(at+direction*(length*float(i)/float(samples)),margin));
+        return worst;
     };
     auto length=[&](int slot,int joint) {
         // The tip has no bone past it: its phalanx is taken as 80% of the middle one.
@@ -250,7 +251,7 @@ inline GrenadeGrip GripGrenade(const std::array<Matrix,15>& reference,const Gren
     // How far round the grenade a point is, looking down its axis: 0 on the wrist's side, 90 degrees on the far side
     // from the palm, 180 past the knuckles, and on round to 270 against the palm.
     auto around=[&](Vec3 p) {
-        float angle=std::atan2(p.z-grip.centre.z,p.x-grip.centre.x);
+        float angle=std::atan2(p.z-centre.z,p.x-centre.x);
         return angle<-1.5707963f ? angle+6.2831853f:angle;
     };
     // The fingertips' place round it, the nearest the thumb's side of those that wrap it.
@@ -267,9 +268,9 @@ inline GrenadeGrip GripGrenade(const std::array<Matrix,15>& reference,const Gren
                 constexpr int steps=48;
                 for(int i=1;i<=steps;i++) {
                     float angle=low+(high-low)*float(i)/steps;
-                    if(clearance(at+curl(angle)*l,kGrenadeFinger)>0) continue;
+                    if(segment(at,curl(angle),l,kGrenadeFinger)>0) continue;
                     float a=low+(high-low)*float(i-1)/steps,b=angle;
-                    for(int k=0;k<8;k++) {float m=(a+b)*.5f;(clearance(at+curl(m)*l,kGrenadeFinger)>0 ? a:b)=m;}
+                    for(int k=0;k<8;k++) {float m=(a+b)*.5f;(segment(at,curl(m),l,kGrenadeFinger)>0 ? a:b)=m;}
                     touch=a;touching|=1<<joint;break;
                 }
                 previous=touch;at=at+curl(touch)*l;
@@ -295,7 +296,7 @@ inline GrenadeGrip GripGrenade(const std::array<Matrix,15>& reference,const Gren
                 // Clear while outside the grenade and short of the fingertips.
                 auto clear=[&](float angle) {
                     Vec3 end=at+wrap(angle)*l;
-                    return clearance(end,kGrenadeThumb)>0 && around(end)<fingertips-kThumbShort;
+                    return segment(at,wrap(angle),l,kGrenadeThumb)>0 && around(end)<fingertips-kThumbShort;
                 };
                 float low=previous,high=low+(joint ? 1.2f:1.6f),touch=high;
                 constexpr int steps=48;
@@ -318,11 +319,31 @@ inline GrenadeGrip GripGrenade(const std::array<Matrix,15>& reference,const Gren
         for(int joint=0;joint<3;joint++) {
             int slot=first+joint;
             Vec3 old_direction{-reference[size_t(slot)].m[0],-reference[size_t(slot)].m[1],-reference[size_t(slot)].m[2]};
-            grip.fingers[size_t(slot)]=Product(RotationOnly(reference[size_t(slot)]),RotateFromTo(old_direction,directions[size_t(joint)]));
-            Position(grip.fingers[size_t(slot)],position);
+            fingers[size_t(slot)]=Product(RotationOnly(reference[size_t(slot)]),RotateFromTo(old_direction,directions[size_t(joint)]));
+            Position(fingers[size_t(slot)],position);
             if(joint<2) position=position+directions[size_t(joint)]*length(slot,joint);
         }
     }
+    return fingers;
+}
+struct GrenadeGrip {bool valid=false;Vec3 centre,origin;std::array<Matrix,15> fingers;};
+inline GrenadeGrip GripGrenade(const std::array<Matrix,15>& reference,const GrenadeShape& shape,float scale,float closure) {
+    GrenadeGrip grip;
+    if(!shape.valid || scale<=0) return grip;
+    closure=std::clamp(closure,0.f,1.f);
+    // Wrist space: -X down the fingers, -Y towards the thumb, +Z into the palm. The mesh is drawn turned as the
+    // tracked hand, so its X, Y and Z run along the wrist's -Z, -Y and -X.
+    Vec3 knuckle=Position(reference[3]);float across=0;
+    for(int digit=0;digit<4;digit++) across+=Position(reference[size_t(digit*3)]).y*.25f;
+    grip.centre={knuckle.x*kGrenadeAlongPalm,across,knuckle.z*kGrenadeAlongPalm+kGrenadePalm+shape.widest*scale};
+    Vec3 c=shape.centre;
+    Vec3 origin=grip.centre+Vec3{c.z,c.y,c.x}*scale;
+    grip.origin={origin.z,-origin.y,origin.x};
+    auto clearance=[&](Vec3 p,float margin) {
+        float height=c.y-(p.y-grip.centre.y)/scale;
+        return std::hypot(p.x-grip.centre.x,p.z-grip.centre.z)-(shape.Radius(height)*scale+margin);
+    };
+    grip.fingers=WrapFingers(reference,clearance,grip.centre,closure);
     grip.valid=true;
     return grip;
 }
