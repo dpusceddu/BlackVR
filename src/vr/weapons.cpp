@@ -257,6 +257,11 @@ WeaponProfile Profile(const std::string& name) {
          {{0,-.729f,.684f},{-.640f,.184f,.746f},{-.591f,-.805f,.050f}}},
         {{"SMG","SM5",""},20,{.0286f,.0467f,-.0647f},{{1.238f,2.029f,3.105f},{1.559f,2.159f,3.146f},{1.570f,2.366f,3.048f},{1.570f,2.852f,2.990f}},
          {{-.200f,-.891f,.407f},{-.623f,.188f,.760f},{-.964f,.262f,-.042f}}},
+        // The sniper rifle's magazine is a short box, 7.1 cm tall, 8.8 cm long and 1.8 cm wide, whose top 2.9 cm sit in
+        // the stock's well, so the hand holds its lower 3.2 cm: the index round its sides, the middle finger along its
+        // bottom edge, the ring and little fingers curled under its base and the thumb under its back corner.
+        {{"SNR","",""},20,{.0303f,.0560f,-.0914f},{{.2709f,.8554f,1.7646f},{.0245f,.8028f,1.5727f},{.1326f,1.2383f,2.0900f},{.2697f,.5693f,1.5876f}},
+         {{-.7285f,.5593f,.3956f},{-.4601f,-.4643f,.7568f},{-.9397f,.3420f,0}}},
         {{"SM3","MC5",""},20,{.0290f,.0509f,-.0620f},{{1.220f,1.999f,3.092f},{1.537f,2.135f,3.133f},{1.570f,2.314f,3.050f},{1.570f,2.315f,2.585f}},
          {{-.128f,-.695f,.707f},{-.950f,.040f,.310f},{-.999f,-.055f,-.004f}}},
         // The pistols' magazines already lean forward in their own frame (the M9's 15 degrees), so they lean 20 in the
@@ -524,7 +529,7 @@ WeaponProfile Profile(const std::string& name) {
     if(p.bolt_action) {
         const SniperGrasp grasp;
         p.mechanism=grasp.action_pivot;p.rail.rest=p.mechanism+grasp.handle_offset;
-        p.rail.grab_radius=.06f;p.rail.retention_radius=.12f;p.item_from_hand=grasp.magazine_from_hand;
+        p.rail.grab_radius=.06f;p.rail.retention_radius=.12f; // its magazine is carried in its fitted grasp
         p.magazine=grasp.magazine_pivot;SeatSocket(p.feed,p.magazine,p.feed_axis,p.feed_travel);
     }
     return p;

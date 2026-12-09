@@ -22,7 +22,6 @@ struct SniperGrasp {
     // Exposed magazine body relative to its seated pivot; omit the feed neck.
     Vec3 body_min{-.012f,-.042f,-.041f},body_max{.012f,-.015f,.049f};
     float body_radius=.025f,top_margin=.005f;
-    Pose magazine_from_hand{{},{.035f,.038f,-.084f},true};
 };
 inline Vec3 SniperActionPoint(const SniperGrasp& grasp,const Pose& hand) {
     return Attach(hand,{{},grasp.fingertip,true}).position;
