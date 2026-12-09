@@ -488,6 +488,11 @@ WeaponProfile Profile(const std::string& name) {
         // Reaching for the pump straightens the native elbow, and the sleeve's forearm then meets the upper arm's
         // in a ledge. Turned 80 degrees the two join smoothly at headset poses replayed in the preview; 60 still shows it.
         p.support_forearm_roll=80/57.29578f;
+        // The native rig holds it with the palm level with the stock wrist's top and the back of the hand 5 to 6 cm
+        // above it, so the line from the receiver's top to the bead ran 5.4 cm above the controller's grip (other long
+        // guns: 15 to 20 cm), and the back of the hand stood 1 cm above that line, 27 cm before an eye on it, hiding the
+        // bead. Held 3 cm lower on the stock, the line is 8.4 cm above the grip and the hand's top 1.9 cm below it.
+        p.rear_palm_shift={0,-.03f,0};
     }
     if(code.rfind("GK",0)==0) {
         // The Glock's path leans forward with the grip, at the real Glock's 22 degrees: at the M9's measured 15 the
@@ -530,7 +535,7 @@ WeaponProfile Profile(const std::string& name) {
     return p;
 }
 void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm,const Vec3* root) {
-    p.registered=p.support_ready=true;p.rear_palm=rear_palm;
+    p.registered=p.support_ready=true;p.rear_palm=rear_palm+p.rear_palm_shift;
     // the model's origin places fitted grasps, the Uzi's rack too, though its support grasp is authored
     if(root) {p.root_known=true;p.root_at=*root;}
     if(p.support_grasp.valid) {

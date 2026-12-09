@@ -84,6 +84,9 @@ struct WeaponProfile {
     float support_forearm_roll=0;
     bool support_ready=false; // a settled grasp; early draw-pose placement alone cannot anchor a support hand
     Vec3 rear_palm,support_palm;
+    // Added to the rear palm the rig reports, in the gun frame: the shooting hand is drawn there on the gun, and the
+    // gun is placed with that point on the controller's grip.
+    Vec3 rear_palm_shift;
     // An authored support palm, relative to the rear palm, with a fixed hand rotation in the gun.
     // The Uzi has no native fore-end grasp; rendering poses its 14 visible finger joints while braced.
     Pose support_grasp;
