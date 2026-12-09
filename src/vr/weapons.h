@@ -84,9 +84,11 @@ struct WeaponProfile {
     float support_forearm_roll=0;
     bool support_ready=false; // a settled grasp; early draw-pose placement alone cannot anchor a support hand
     Vec3 rear_palm,support_palm;
-    // Added to the rear palm the rig reports, in the gun frame: the shooting hand is drawn there on the gun, and the
-    // gun is placed with that point on the controller's grip.
-    Vec3 rear_palm_shift;
+    // The shooting hand drawn turned on the gun from the native rig's grasp: radians about the gun's x axis (positive
+    // lifts the hand's front and lowers its wrist) about `hand_pivot`, a point of the hand from the rear palm the rig
+    // reports, in the gun frame. The rear palm turns with the hand, so the gun is placed with the turned palm on the
+    // controller's grip.
+    float hand_turn=0;Vec3 hand_pivot;
     // An authored support palm, relative to the rear palm, with a fixed hand rotation in the gun.
     // The Uzi has no native fore-end grasp; rendering poses its 14 visible finger joints while braced.
     Pose support_grasp;
@@ -196,6 +198,10 @@ struct GrenadeButtons {
 void RegisterPalms(WeaponProfile& profile,Vec3 rear_palm,Vec3 support_palm,const Vec3* root=nullptr);
 // The drawn support hand's rotation: locked to the gun by an authored or fitted grasp, else the controller's.
 Quat SupportRotation(const WeaponProfile& profile,Quat aim,Quat controller);
+// The shooting hand's turn on the gun (WeaponProfile::hand_turn), in the gun frame.
+inline Quat HandTurn(const WeaponProfile& profile) {
+    return {std::sin(profile.hand_turn*.5f),0,0,std::cos(profile.hand_turn*.5f)};
+}
 // Rendering reports where the native rig draws the inserted ammunition, the action and both
 // palms, in the tracked gun frame, for the weapon generation it drew.
 struct RigReport {

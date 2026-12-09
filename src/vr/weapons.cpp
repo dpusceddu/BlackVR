@@ -491,8 +491,11 @@ WeaponProfile Profile(const std::string& name) {
         // The native rig holds it with the palm level with the stock wrist's top and the back of the hand 5 to 6 cm
         // above it, so the line from the receiver's top to the bead ran 5.4 cm above the controller's grip (other long
         // guns: 15 to 20 cm), and the back of the hand stood 1 cm above that line, 27 cm before an eye on it, hiding the
-        // bead. Held 3 cm lower on the stock, the line is 8.4 cm above the grip and the hand's top 1.9 cm below it.
-        p.rear_palm_shift={0,-.03f,0};
+        // bead. Slid 3 cm down the stock, the hand cleared the bead but the index left the trigger and the other
+        // fingers stood twice as far from the stock. Turned 20 degrees wrist-down about the index's last joint, on the
+        // trigger, the hand's top is 2.2 cm below the line, the line 8.4 cm above the grip, and the other fingers 27 mm
+        // from the stock's vertices at the median (32 slid, 16 as the rig draws them).
+        p.hand_turn=20/57.29578f;p.hand_pivot={-.0271f,-.0237f,-.0844f};
     }
     if(code.rfind("GK",0)==0) {
         // The Glock's path leans forward with the grip, at the real Glock's 22 degrees: at the M9's measured 15 the
@@ -535,7 +538,7 @@ WeaponProfile Profile(const std::string& name) {
     return p;
 }
 void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm,const Vec3* root) {
-    p.registered=p.support_ready=true;p.rear_palm=rear_palm+p.rear_palm_shift;
+    p.registered=p.support_ready=true;p.rear_palm=rear_palm+p.hand_pivot-Rotate(HandTurn(p),p.hand_pivot);
     // the model's origin places fitted grasps, the Uzi's rack too, though its support grasp is authored
     if(root) {p.root_known=true;p.root_at=*root;}
     if(p.support_grasp.valid) {

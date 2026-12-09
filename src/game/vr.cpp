@@ -608,7 +608,9 @@ void VrRig(bool begin) {
             auto palm=gun.profile.registered ? gun.profile.rear_palm:grasp_palm[1];
             if(model_pose(vr::Attach(gun.aim,{{},palm,true}),target)) {
                 vr::Matrix gun_model,inverse_wrist;
-                if(native_grasp && grasp_known[1] && model_pose(gun.aim,gun_model) && vr::Inverse(old_w,inverse_wrist))
+                // The native grasp taken against the gun turned by the profile's hand turn turns the hand on the gun.
+                auto turned=gun.aim;turned.rotation=vr::Multiply(gun.aim.rotation,vr::HandTurn(gun.profile));
+                if(native_grasp && grasp_known[1] && model_pose(turned,gun_model) && vr::Inverse(old_w,inverse_wrist))
                     desired_w=vr::WristOnPalm(vr::Product(grasp_alignment[1],gun_model),
                         vr::Product(bone(knuckle[1]),inverse_wrist),vr::Position(target));
                 else vr::Position(desired_w,vr::Position(target)+(vr::Position(old_w)-vr::Position(bone(knuckle[1])))*.5f);
