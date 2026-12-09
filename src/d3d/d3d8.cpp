@@ -255,6 +255,7 @@ float ZScale(const gpu::Surface& zs) {
 
 float g_view_scale = 1.0f;
 float g_near_depth = 0.0f;
+float g_gun_near_depth = 0.0f;  // the plane the first-person gun last drew with, for what VR draws on it
 
 // c-38 and c-37 hold the viewport scale and offset, as D3D_GetViewportOffsetAndScale computes them.
 // The scale's unused w carries NearDepth's plane to the host shaders
@@ -306,6 +307,7 @@ void ViewScale(float xy) {
 void NearDepth(float plane) {
     std::lock_guard<std::recursive_mutex> lock(g_lock);
     g_near_depth = plane;
+    if (plane > 0) g_gun_near_depth = plane;
     UpdateViewportConstants();
 }
 
@@ -1207,6 +1209,9 @@ void d3d::DrawVrTriangles(const VrVertex* vertices,uint32_t count,const std::arr
     geometry.rs[gpu::kRsZEnable]=depth;
     for(int transform:{2,3,256}) for(int i=0;i<16;i++) geometry.transforms[size_t(transform)][size_t(i)]=i%5==0 ? 1.f:0.f;
     geometry.vr_space=3;geometry.vr_game_head=pose;
+    // Depth tested, its depth is written as the gun's is (NearDepthHlsl), so the two meet without an offset and
+    // what comes nearer than the near plane isn't cut off.
+    if(depth) geometry.vsc[kViewportScale][3]=g_gun_near_depth;
     g_backend->Draw(geometry,5,0,count,nullptr);
 }
 

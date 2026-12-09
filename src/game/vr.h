@@ -10,6 +10,7 @@ bool VrOntoGun(uint32_t player,uint32_t at,bool matrix);
 bool VrAimMarker(vr::Pose& marker);
 void VrDrawAmmo();
 void VrDrawReticle();
+void VrDrawFrontSight();
 void VrTick(X86Context&);
 void VrRig(bool begin);
 // Puts the submitted gun's mirror planes in the draw state while its list is drawn (begin), and takes them out.

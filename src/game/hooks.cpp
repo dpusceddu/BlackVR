@@ -252,6 +252,7 @@ X86_FUNC(sub_00176F60) {
     if (keep_near) d3d::NearDepth(0);
     state.vr_space = previous_space;
     if (list) game::VrDrawAmmo();
+    if (list) game::VrDrawFrontSight();
 }
 
 static uint32_t Player() { return R32(kWorld) + kWorldPlayer; }

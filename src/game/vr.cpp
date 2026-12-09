@@ -21,6 +21,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -333,7 +334,22 @@ void VrRig(bool begin) {
             if(bone_names[i]=="Finger2_Top"+suffix) knuckle[hand]=int(i);
         }
     }
-    auto bone=[&](int i) {return ReadMatrix(palettes[0]+indices[size_t(i)]*64);};
+    // A gun cycled by hand (the sniper's bolt, a pump worked by hand) still plays the game's shot clip, in which the
+    // arms work its action. The rig moves the wrists and elbows but keeps each finger's place on its wrist and each
+    // arm bone's roll from the clip, so after every shot the fingers and sleeves moved by themselves. Through the
+    // shot (weapon state 1) the bones are read as the idle last posed them against the muzzle locator, then eased
+    // back to the game's over kIdleEase seconds once it ends. idle_weight is how much of the idle's pose is read.
+    constexpr double kIdleEase=.2;
+    static std::array<std::vector<vr::Matrix>,2> idle_rig;static uint64_t idle_weapon=0;static double shot_ended=-1;
+    float idle_weight=0;vr::Matrix idle_muzzle;
+    auto palette_bone=[&](int p,int i) {
+        auto matrix=ReadMatrix(palettes[p]+indices[size_t(i)]*64);
+        if(idle_weight<=0 || size_t(i)>=idle_rig[size_t(p)].size() || indices[size_t(i)]>=count) return matrix;
+        auto idle=vr::Product(idle_rig[size_t(p)][size_t(i)],idle_muzzle);
+        for(int k=0;k<16;k++) matrix.m[k]+=(idle.m[k]-matrix.m[k])*idle_weight;
+        return matrix;
+    };
+    auto bone=[&](int i) {return palette_bone(0,i);};
     auto drawn_bone=[&](int i) {return i>=0 && indices[size_t(i)]<count;};
     // The primary ammunition bone carries the magazine, shell or rocket; a magazine's top
     // rounds (e.g. BG1_AK1's "Bullets") are separate bones that travel with it. A single-round
@@ -370,6 +386,20 @@ void VrRig(bool begin) {
     // hand-measured offsets. A report is published once it holds still for a few frames.
     vr::Matrix muzzle_inverse;
     bool muzzle=R32(anim+0x44) && vr::Inverse(ReadMatrix(R32(anim+0x44)),muzzle_inverse);
+    bool hand_cycled=muzzle && gun.manual && (gun.profile.bolt_action || (gun.manual_pump && gun.profile.pump));
+    if(!hand_cycled || gun.generation!=idle_weapon) {idle_rig[0].clear();idle_rig[1].clear();idle_weapon=gun.generation;shot_ended=-1;}
+    if(hand_cycled) {
+        uint32_t state=G<uint32_t>(gun.id+0xD8);double now=tracking.display_seconds;
+        if(state==1) {idle_weight=1;shot_ended=now;}
+        else if(shot_ended>=0 && now-shot_ended<kIdleEase) idle_weight=float(1-(now-shot_ended)/kIdleEase);
+        else if(state==0) for(int p=0;p<2;p++) {
+            idle_rig[size_t(p)].resize(count);
+            for(uint32_t i=0;i<count;i++) if(indices[i]<count)
+                idle_rig[size_t(p)][i]=vr::Product(ReadMatrix(palettes[p]+indices[i]*64),muzzle_inverse);
+        }
+        if(idle_rig[0].empty()) idle_weight=0; // shot before the idle was seen
+        idle_muzzle=ReadMatrix(R32(anim+0x44));
+    }
     auto local=[&](int i) {
         auto relative=vr::Product(bone(i),muzzle_inverse);
         // Player X/Z point the other way from tracking; see VrPose.
@@ -830,7 +860,7 @@ void VrRig(bool begin) {
         for(int p=0;p<2;p++) {
             if(p && palettes[1]==palettes[0]) continue;
             uint32_t address=palettes[p]+indices[i]*64;
-            auto matrix=ReadMatrix(address);
+            auto matrix=palette_bone(p,int(i));
             if(!p && magazine) native_ammo.push_back({int(i),vr::Position(matrix)});
             if(hand>=0 && arm_valid[hand]) matrix=vr::Product(matrix,arm_delta[hand][part]);
             int finger=vr::HandFingerSlot(name);
@@ -886,6 +916,7 @@ void VrRig(bool begin) {
     }
     if(!muzzle) return;
     // Bones now read as drawn.
+    idle_weight=0;
     DrawnRig drawn{gun.generation};drawn.two_handed=gun.two_handed;
     {std::lock_guard guard(drawn_lock);if(drawn_rig.generation==gun.generation) {
         drawn.seat=drawn_rig.seat;drawn.seat_at=drawn_rig.seat_at;drawn.seat_y=drawn_rig.seat_y;drawn.seat_z=drawn_rig.seat_z;
@@ -1030,50 +1061,125 @@ static std::vector<uint16_t> WithoutAmmo(uint32_t mesh,uint32_t index,uint32_t& 
     return kept;
 }
 
-// Draws a gun's rear sight lifted (vr::WeaponProfile::sight_lift) while `lifted`, and as modelled otherwise, by moving
-// its vertices in the loaded first-person mesh, which every draw reads. A vertex's position is in the model's frame,
-// the gun frame turned half a turn about +Y; its first bone register (byte 16) is three times the bone's index. Whether
+// Calls `visit` with the position, in the gun frame from the mesh's origin, and the guest address of every vertex of the
+// gun root (the bone named "..._Root") in a loaded first-person mesh, and keeps any change it makes to the position. Every draw reads these vertices,
+// so a change shows at once, and a mesh the level loads again comes as modelled. A vertex's position is stored in the
+// model's frame, the gun frame turned half a turn about +Y; its first bone register (byte 16) is three times the bone's
+// index.
+template<class Visit> static void EachRootVertex(uint32_t mesh,Visit&& visit) {
+    uint32_t count=R32(mesh+0x5C),names=R32(mesh+0x60);
+    std::vector<bool> root(count);
+    for(uint32_t bone=0;bone<count;bone++) root[bone]=ReadCString(R32(names+bone*4),24).ends_with("_Root");
+    for(uint32_t index=0;index<R32(mesh+0x24);index++) {
+        uint32_t part=R32(mesh+0x1C)+index*28;
+        uint32_t vertices=mem::VirtualFromPhysical(R32(part+4)),stride=R32(part+20),draw=R32(part+12);
+        uint32_t list=draw ? R32(draw+0x28):0,indices=draw ? G<uint16_t>(draw+0x24):0;
+        if(!vertices || stride<20 || !list) continue;
+        uint32_t used=0;
+        for(uint32_t i=0;i<indices;i++) used=std::max<uint32_t>(used,G<uint16_t>(list+i*2)+1u);
+        for(uint32_t v=0;v<used;v++) {
+            uint32_t vertex=vertices+v*stride,bone=G<uint16_t>(vertex+16)/3;
+            if(bone>=count || !root[bone]) continue;
+            vr::Vec3 was{-G<float>(vertex),G<float>(vertex+4),-G<float>(vertex+8)},p=was;
+            visit(p,vertex);
+            if(p.x==was.x && p.y==was.y && p.z==was.z) continue;
+            G<float>(vertex)=-p.x;G<float>(vertex+4)=p.y;G<float>(vertex+8)=-p.z;
+        }
+    }
+}
+
+// Draws a gun's rear sight lifted (vr::WeaponProfile::sight_lift) while `lifted`, and as modelled otherwise. Whether
 // the mesh is lifted is read from the notch's tops: a vertex at `sight_top` and none above it is a sight as modelled,
 // one lifted by `sight_lift` and none at `sight_top` a lifted one, and anything else is another gun's mesh, left
 // alone. So the mesh is never lifted twice, and one the level loads again comes as modelled and is lifted again.
 static void LiftSight(uint32_t mesh,const vr::WeaponProfile& profile,bool lifted) {
     if(!mesh || profile.sight_lift==0) return;
-    uint32_t count=R32(mesh+0x5C),names=R32(mesh+0x60);
     const auto& at=profile.sight_at;const auto& area=profile.sight_area;
-    // Calls `visit` with the height of every vertex of the gun root within the sight's footprint.
-    auto each=[&](auto&& visit) {
-        for(uint32_t index=0;index<R32(mesh+0x24);index++) {
-            uint32_t part=R32(mesh+0x1C)+index*28;
-            uint32_t vertices=mem::VirtualFromPhysical(R32(part+4)),stride=R32(part+20),draw=R32(part+12);
-            uint32_t list=draw ? R32(draw+0x28):0,indices=draw ? G<uint16_t>(draw+0x24):0;
-            if(!vertices || stride<20 || !list) continue;
-            uint32_t used=0;
-            for(uint32_t i=0;i<indices;i++) used=std::max<uint32_t>(used,G<uint16_t>(list+i*2)+1u);
-            for(uint32_t v=0;v<used;v++) {
-                uint32_t vertex=vertices+v*stride,bone=G<uint16_t>(vertex+16)/3;
-                float x=-G<float>(vertex),z=-G<float>(vertex+8);
-                if(std::fabs(x-at.x)>area.x || std::fabs(z-at.z)>area.z) continue;
-                if(bone>=count || !ReadCString(R32(names+bone*4),24).ends_with("_Root")) continue;
-                visit(G<float>(vertex+4));
-            }
-        }
-    };
+    auto within=[&](const vr::Vec3& p) {return std::fabs(p.x-at.x)<=area.x && std::fabs(p.z-at.z)<=area.z;};
     const float top=profile.sight_top,lift=profile.sight_lift,tolerance=.00002f;
     bool modelled=false,raised=false;
-    each([&](float& y) {modelled|=std::fabs(y-top)<tolerance;raised|=std::fabs(y-top-lift)<tolerance;});
+    EachRootVertex(mesh,[&](vr::Vec3& p,uint32_t) {
+        if(!within(p)) return;
+        modelled|=std::fabs(p.y-top)<tolerance;raised|=std::fabs(p.y-top-lift)<tolerance;
+    });
     if(modelled==raised || raised==lifted) return;
     // The notch's tops are the vertices within 2 mm of its top; the base plate's top and the blade lie below them.
     float notch=top-.002f,base=profile.sight_base,sign=lifted ? 1.f:-1.f;
     if(!lifted) {notch+=lift;base+=profile.sight_base_lift;}
     int moved=0;
-    each([&](float& y) {
-        if(y>=notch) y+=sign*lift;
-        else if(y>=base) y+=sign*profile.sight_base_lift;
+    EachRootVertex(mesh,[&](vr::Vec3& p,uint32_t) {
+        if(!within(p)) return;
+        if(p.y>=notch) p.y+=sign*lift;
+        else if(p.y>=base) p.y+=sign*profile.sight_base_lift;
         else return;
         moved++;
     });
     LOGR("VR sight: %d vertices %s %.1f mm at the notch, %.1f mm at the base",moved,lifted ? "lifted":"lowered",
         lift*1000,profile.sight_base_lift*1000);
+}
+
+// Where widening an aperture moves a vertex at `p`; false if it stays. Within `depth` of a ring's plane, a vertex up to
+// 6% past the ring's radius from its centre is moved `scale` times as far out in the plane, and to the drawn height;
+// beyond, both ease linearly to nothing at `reach`. Then a vertex in the notch is lowered.
+static bool WidenedAperturePoint(const vr::Aperture& a,vr::Vec3& p) {
+    vr::Vec3 n=a.normal*(1/a.normal.Length());
+    const float inner=a.radius*1.06f,reach=std::max(a.reach,inner);
+    for(int ring=0;ring<a.ring_count;ring++) {
+        vr::Vec3 c=a.rings[size_t(ring)],w=p-c;
+        float off=w.x*n.x+w.y*n.y+w.z*n.z;vr::Vec3 in_plane=w-n*off;float from=in_plane.Length();
+        if(std::fabs(off)>=a.depth || from>=reach) continue;
+        float out=from<=inner ? a.scale*from : a.scale*inner+(from-inner)*(reach-a.scale*inner)/(reach-inner);
+        float rise=(a.height-c.y)*(from<=inner ? 1.f:(reach-from)/(reach-inner));
+        p=c+n*off+(from>1e-9f ? in_plane*(out/from):vr::Vec3{})+vr::Vec3{0,rise,0};
+        return true;
+    }
+    vr::Vec3 d=p-a.notch_at;
+    if(a.notch_drop!=0 && std::fabs(d.x)<=a.notch_area.x && std::fabs(d.y)<=a.notch_area.y &&
+       std::fabs(d.z)<=a.notch_area.z) {
+        p.y-=a.notch_drop;return true;
+    }
+    return false;
+}
+// The vertices widening an aperture moved, by mesh, with their modelled positions, to put them back.
+struct ApertureVertex {uint32_t at;vr::Vec3 modelled;};
+static std::map<uint32_t,std::vector<ApertureVertex>> widened_apertures;
+// Draws a gun's rear aperture widened (vr::WeaponProfile::aperture) while `widened`, and as modelled otherwise. Which it
+// is is read from its rings: all their vertices at the modelled radius from the modelled centres and none at the
+// widened radius from the widened ones is an aperture as modelled, the converse a widened one, and anything else
+// another gun's mesh, left alone. A mesh the level loads again comes as modelled and is widened again.
+static void WidenAperture(uint32_t mesh,const vr::WeaponProfile& profile,bool widened) {
+    const auto& a=profile.aperture;
+    if(!mesh || a.scale==0) return;
+    // On a ring: within `depth` of its plane, and within 6% of its radius from its centre in the plane.
+    vr::Vec3 n=a.normal*(1/a.normal.Length());
+    auto on_ring=[&](const vr::Vec3& p,bool wide) {
+        float radius=a.radius*(wide ? a.scale:1.f);
+        for(int ring=0;ring<a.ring_count;ring++) {
+            vr::Vec3 c=a.rings[size_t(ring)];
+            if(wide) c.y=a.height;
+            vr::Vec3 w=p-c;float off=w.x*n.x+w.y*n.y+w.z*n.z,from=(w-n*off).Length();
+            if(std::fabs(off)<a.depth && from>radius*.94f && from<radius*1.06f) return true;
+        }
+        return false;
+    };
+    int modelled=0,wide=0;
+    EachRootVertex(mesh,[&](vr::Vec3& p,uint32_t) {modelled+=on_ring(p,false);wide+=on_ring(p,true);});
+    if(widened && modelled==a.vertices && wide==0) {
+        auto& moved=widened_apertures[mesh];moved.clear();
+        EachRootVertex(mesh,[&](vr::Vec3& p,uint32_t at) {
+            vr::Vec3 was=p;
+            if(WidenedAperturePoint(a,p)) moved.push_back({at,was});
+        });
+        LOGR("VR sight: %zu aperture vertices widened %.2f times",moved.size(),a.scale);
+    } else if(!widened && wide==a.vertices && modelled==0) {
+        auto found=widened_apertures.find(mesh);
+        if(found==widened_apertures.end()) return;
+        for(auto& v:found->second) {
+            G<float>(v.at)=-v.modelled.x;G<float>(v.at+4)=v.modelled.y;G<float>(v.at+8)=-v.modelled.z;
+        }
+        LOGR("VR sight: %zu aperture vertices put back",found->second.size());
+        widened_apertures.erase(found);
+    }
 }
 
 // Each level folder keeps identical copies of the first-person guns it uses. A gun missing from the
@@ -1810,9 +1916,12 @@ void VrTick(X86Context& ctx) {
         }
         vr::SetOpenSide(side);
     }
-    // A rear sight lifted to the bore's line in VR is drawn as modelled again in flat play.
-    if(weapon && interaction.id==weapon && R32(player+0x320))
-        LiftSight(R32(R32(player+0x320)),interaction.profile,tracking.active);
+    // A rear sight lifted to the bore's line or an aperture widened in VR is drawn as modelled again in flat play.
+    if(weapon && interaction.id==weapon && R32(player+0x320)) {
+        uint32_t mesh=R32(R32(player+0x320));
+        LiftSight(mesh,interaction.profile,tracking.active);
+        WidenAperture(mesh,interaction.profile,tracking.active);
+    }
     // A pump worked by hand fires again as soon as its stroke returns, not once the shot's wait (which
     // covers BG1_RM1's own animated stroke) runs out.
     if(immersive && weapon && interaction.manual && interaction.manual_pump && interaction.profile.pump &&
@@ -1824,7 +1933,10 @@ void VrTick(X86Context& ctx) {
             if(ammo.loaded>int(clip)) {
                 uint32_t firing=R32(magazine+0xC);
                 W32(magazine+0x14,firing ? R32(firing+0x98) : 1);
-                W32(weapon+0xD8,0);G<uint8_t>(weapon+0x10B)=0;
+                // A revolver closed with its hammer down keeps its shot clip, held at the hammer's fall
+                // (RevolverShot), so A plays the clip's cocking and its sound, as after any shot.
+                bool hammer_held=interaction.hammer_down && R32(weapon+0xD8)==1;
+                if(!hammer_held) {W32(weapon+0xD8,0);G<uint8_t>(weapon+0x10B)=0;}
             }
             LOGR("VR reload %s: %u/%u -> %d/%d (%s)",name.c_str(),clip,reserve,ammo.loaded,ammo.reserve,vr::PhaseName(interaction.phase));
         }

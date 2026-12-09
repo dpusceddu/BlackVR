@@ -78,4 +78,46 @@ void VrDrawReticle() {
     disc(distance*.005f,0xFF101010);disc(distance*.003f,0xFFFFFFFF);
     Draw(mesh,marker,false);
 }
+void VrDrawFrontSight() {
+    auto weapon=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
+    const auto& post=weapon.profile.front_post;
+    if(!weapon.id || !weapon.aim.valid || (post.insert<=0 && !post.drawn) || !vr::ReadScene().gameplay ||
+       !tracking.active || !tracking.focused) return;
+    float height=post.tip.y-post.foot.y;
+    if(height<=0) return;
+    auto gun=vr::DrawnAim(weapon);
+    if(post.drawn) {
+        // A dark tapered block, its faces shaded as the reload props are; the rest of the gun hides it where it should.
+        auto at=vr::Attach(gun,{{},weapon.profile.muzzle+(post.foot+post.tip)*.5f,true});
+        float h=height*.5f,d=post.thickness*.5f,foot=post.foot_width*.5f,tip=post.tip_width*.5f;
+        vr::Vec3 p[8];
+        for(int i=0;i<8;i++) {float w=i&2 ? tip:foot;p[i]={(i&1 ? 1:-1)*w,(i&2 ? 1:-1)*h,(i&4 ? 1:-1)*d};}
+        const int faces[6][4]={{0,2,3,1},{4,5,7,6},{0,4,6,2},{1,3,7,5},{2,6,7,3},{0,1,5,4}};
+        const float light[]={.72f,.92f,.64f,.85f,1.f,.55f};
+        Mesh mesh;mesh.reserve(36);
+        for(int i=0;i<6;i++) Quad(mesh,p[faces[i][0]],p[faces[i][1]],p[faces[i][2]],p[faces[i][3]],Shade(0xFF2E2E2E,light[i]));
+        Draw(mesh,at,true);
+    }
+    if(post.insert<=0) return;
+    // The insert runs down the post's back face from the tip, 0.1 mm in from its sides and 0.05 mm behind the face, a
+    // pale green at about half of full brightness: a tritium insert's daylight colour, not a fibre's glare.
+    auto half=[&](float down) {return (post.tip_width+(post.foot_width-post.tip_width)*down/height)*.5f-.0001f;};
+    float top=half(0),bottom=half(post.insert);
+    vr::Vec3 centre=post.tip+vr::Vec3{0,-post.insert*.5f,post.thickness*.5f+.00005f};
+    auto at=vr::Attach(gun,{{},weapon.profile.muzzle+centre,true});
+    // Its sides lie within half a pixel of the post's edges at 0.4 m, where 2x multisampling flips pixels between
+    // insert and post as the head moves; the colour fades from its middle to a dark grey at the sides, so those
+    // pixels change little.
+    float h=post.insert*.5f;const uint32_t colour=0xFF5E7F5E,side=0xFF262626;
+    Mesh mesh;mesh.reserve(24);
+    auto strip=[&](vr::Vec3 a,uint32_t ca,vr::Vec3 b,uint32_t cb,vr::Vec3 c,uint32_t cc,vr::Vec3 d,uint32_t cd) {
+        for(bool back:{false,true}) { // either winding faces the eye
+            if(back) {std::swap(a,d);std::swap(ca,cd);std::swap(b,c);std::swap(cb,cc);}
+            Vertex(mesh,a,ca);Vertex(mesh,b,cb);Vertex(mesh,c,cc);Vertex(mesh,a,ca);Vertex(mesh,c,cc);Vertex(mesh,d,cd);
+        }
+    };
+    strip({-bottom,-h,0},side,{0,-h,0},colour,{0,h,0},colour,{-top,h,0},side);
+    strip({0,-h,0},colour,{bottom,-h,0},side,{top,h,0},side,{0,h,0},colour);
+    Draw(mesh,at,true);
+}
 } // namespace game

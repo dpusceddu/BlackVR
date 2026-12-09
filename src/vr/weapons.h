@@ -22,6 +22,29 @@ void SetSharedRecoil(SharedRecoil recoil);
 enum class Loader { Magazine, Tube, Single, Unsupported };
 enum class ReloadPhase { Ready, Removed, FreshMagazine, Seating, NeedsRack };
 enum class AmmoPresentation { Hidden, Inserted, Held };
+// A gun's front post, in the gun frame from the muzzle: the centres of its foot and tip, halfway through its thickness
+// along the bore, and its width at each. `drawn`: the model has no post, so VR draws one. `insert`: how far down from
+// the tip an insert in its back face runs, drawn in VR, unlit, so the post shows against a dark background; 0 none.
+struct FrontPost {
+    Vec3 foot,tip;float foot_width=0,tip_width=0,thickness=0;
+    bool drawn=false;float insert=0;
+};
+// A rear aperture drawn wider in VR, by moving the gun root's vertices in the loaded first-person mesh. Positions are
+// in the gun frame from the mesh's origin.
+struct Aperture {
+    std::array<Vec3,2> rings{};int ring_count=0; // the modelled centres of its rings: a tube's two ends, or one ring
+    Vec3 normal{0,0,1};  // the rings' planes' normal, the hole's axis
+    float radius=0;      // the rings' modelled radius; their vertices are those within 6% of it from a centre
+    int vertices=0;      // how many vertices the rings have in the gun's mesh: all of them, so a mesh with some is another gun's
+    float scale=0;       // how many times as wide the rings are drawn, 0 as modelled
+    float height=0;      // the height the rings' centres are drawn at
+    // The vertices within `depth` of a ring's plane and `reach` of its centre are stretched with it, less the farther
+    // out, so a rim close round the hole moves out rather than being cut through. 0: only the rings.
+    float reach=0,depth=.0005f;
+    // The vertices within `notch_area` (half sizes) of `notch_at` are lowered by `notch_drop`: a wall beyond the hole
+    // that would fill the lower part of a wider one.
+    Vec3 notch_at,notch_area;float notch_drop=0;
+};
 struct WeaponProfile {
     Loader loader=Loader::Unsupported;
     Vec3 muzzle{0,.04f,-.30f}, magazine{0,-.09f,-.10f}, mechanism{.04f,.04f,-.08f};
@@ -113,6 +136,8 @@ struct WeaponProfile {
     // `sight_lift` metres, and those from the height `sight_base` up to there by `sight_base_lift`. 0: the sights are
     // left as modelled.
     float sight_lift=0,sight_base_lift=0,sight_top=0,sight_base=0;Vec3 sight_at,sight_area;
+    Aperture aperture;
+    FrontPost front_post;
     // A magazine modelled without one end (BG1_HVY's box, open at the front): it stays out of the mirror across the
     // bore and is mirrored across its own middle, a plane through this point and square to this axis, both in the
     // gun frame from its origin when seated.
@@ -197,8 +222,9 @@ struct WeaponFrame {
     Pose aim, magazine, left_hand;
     Pose held; // the ammunition pose interaction reads, from the tracked controller
     bool manual=false,can_fire=true,two_handed=false,magazine_in_hand=false;
-    // No round for the trigger: an empty magazine, none in the gun, or a fresh one not yet chambered. Not while a
-    // fired case waits for its pump or bolt, or the action is held back.
+    // No round for the trigger: an empty magazine, none in the gun, or a fresh one not yet chambered; or, for a pull
+    // begun after the shot, a fired case waiting for its pump or bolt, or a revolver's hammer down. Not while the
+    // action is held back.
     bool dry=false;
     bool hammer_down=false; // a revolver after a shot, until A cocks its hammer
     float mechanism_pull=0;

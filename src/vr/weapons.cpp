@@ -1,5 +1,6 @@
 #include "vr/weapons.h"
 #include "vr/sniper.h"
+#include "vr/reload_hint.h"
 #include "core/log.h"
 #include <algorithm>
 #include <atomic>
@@ -159,6 +160,50 @@ WeaponProfile Profile(const std::string& name) {
         // the preview grabbed, out to the bottom. 4.5 cm from the middle line is about 2.5 cm off the body's faces.
         p.magazine_line[0]={0,-.02f,-.01f};p.magazine_line[1]={0,-.055f,-.035f};p.magazine_line[2]={0,-.11f,-.09f};
         p.magazine_contact=.045f;p.magazine_fist={.0316f,.0175f,-.0675f}; // its grasp's middle, 3.4 cm behind its front
+        // The rear aperture is a tube 2.4 mm across through the drum's wall, its back ring 0.5 mm higher than its front
+        // one, so the opening along the sight line is 2.4 by 1.9 mm: from 8 cm behind it, it spans 1.7 degrees and
+        // shows little more than the post. Both rings are drawn 1.45 times as wide, 3.4 mm, and centred at the height
+        // halfway between them, on the sight line, so the aim is unchanged; 0.3 mm of the drum is left above the front
+        // ring. From 5 cm behind, the front sight's hood ring then sits inside the aperture. Only this model and its
+        // silver copy (BG1_MP5) have vertices on these rings, among every first-person model on the disc.
+        auto& a=p.aperture;
+        a.rings={Vec3{-.000221f,.117910f,.066615f},Vec3{-.000221f,.117388f,.064670f}};a.ring_count=2;
+        a.normal={0,.259f,.966f};a.radius=.00118f;a.vertices=40;a.scale=1.45f;a.height=.117649f;
+        // The front post, 4.4 mm tall, 2.1 mm wide at its foot and 0.9 mm at its tip and 0.9 mm thick, is dark against a
+        // dark wall. Its tip is 46.4 mm above the bore and 10.2 cm behind the muzzle. The top 2 mm of its back face
+        // carry an insert, like a tritium night sight's.
+        auto& post=p.front_post;
+        post.tip={-.000165f,.04643f,.10164f};post.foot={-.000165f,.04202f,.10164f};
+        post.tip_width=.00089f;post.foot_width=.00207f;post.thickness=.00088f;post.insert=.002f;
+    }
+    // The M16's and M16A2's rear aperture is a hole 2.0 mm across in the flip leaf's front face, countersunk from an
+    // opening 7.8 mm across in its back face. From 8 cm behind it, it shows the front post but not the ears around it.
+    // It is drawn 2.25 times as wide, 4.5 mm, about the real rifle's large aperture, about its own centre, so the aim is
+    // unchanged; 1.8 mm of leaf is left around it. The two models' leaves are a fraction of a millimetre apart, so each
+    // counts its own ring's vertices (the M16A2 has two parts) and leaves the other's alone.
+    if(code=="M16" || code=="BNS") {
+        bool a2=code=="BNS";auto& a=p.aperture;
+        a.rings[0]=a2 ? Vec3{.0001531f,.1490843f,.04321f}:Vec3{.0002877f,.1490653f,.043261f};a.ring_count=1;
+        a.normal={0,0,1};a.radius=.0010034f;a.vertices=a2 ? 14:7;a.scale=2.25f;a.height=a.rings[0].y;
+    }
+    // The G36C's rear aperture is a tube 1.45 mm across through the back wall of a hollow drum, its back ring 0.3 mm
+    // higher than its front one, with the drum's top rim 1.4 mm above its centre; the drum's front wall rises to 0.5 mm
+    // under the sight line. Through it the front sight's ring, 11 mm across inside and with no post, could not be seen
+    // from 5 cm behind or more. The rings are drawn 2.2 times as wide, 3.2 mm, both at the front one's height, which
+    // drops the aim 0.16 mm at the drum (5 mm at 10 m); the back wall is stretched with them up to 3 mm out, which
+    // raises the rim over the hole 0.6 mm; and the front wall's top is lowered 1.5 mm across the hole's width. From
+    // 5 cm behind, the whole front ring then sits inside the aperture.
+    if(code=="ASR") {
+        auto& a=p.aperture;
+        a.rings={Vec3{0,.1225097f,.0579456f},Vec3{0,.1228301f,.0591424f}};a.ring_count=2;
+        a.normal={0,.259f,.966f};a.radius=.000727f;a.vertices=40;a.scale=2.2f;a.height=.12251f;a.reach=.003f;
+        a.notch_at={0,.12193f,.05038f};a.notch_area={.002f,.00035f,.0009f};a.notch_drop=.0015f;
+        // Its front sight is a ring 10.9 mm across inside and 26 mm long, with no post in it. One like the MP5's is
+        // drawn halfway along the ring: its tip at the ring's centre, on the line the ring was aimed along, 0.9 mm
+        // wide, widening as the MP5's does to 2.4 mm at its foot 5.7 mm lower, sunk 0.3 mm into the ring's bottom.
+        auto& post=p.front_post;
+        post.tip={0,.044123f,.20815f};post.foot={0,.03841f,.20815f};
+        post.tip_width=.00089f;post.foot_width=.00242f;post.thickness=.00088f;post.drawn=true;
     }
     if(code=="HVY") {
         // The box is held by its left face, square to the controller: the palm faces it, the fingers run along that
@@ -628,6 +673,11 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     }
     frame.sounds=0;frame.shell_out=false;suppressor.fit=suppressor.remove=false;frame.grenade={};
     bool fired=id==frame.id && name==equipped_name && ammo.loaded<frame.ammo.loaded;
+    // Whether the right trigger has been let go since the last shot: down to 0.2 below a pull, so a finger resting
+    // near kTriggerPulled doesn't make two pulls of one.
+    static bool trigger_rested=true;
+    if(fired) trigger_rested=false;
+    else if(tracking.hands[1].trigger<kTriggerPulled-.2f) trigger_rested=true;
     // The game's launcher count falls when it fires: it was given one only while loaded and shut.
     bool launched=id==frame.id && name==equipped_name && frame.profile.underbarrel && ammo.launcher>=0 && ammo.launcher<frame.ammo.launcher;
     // Native pickups can replace the weapon in the same object. Address alone is not identity.
@@ -733,12 +783,18 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(frame.phase!=ReloadPhase::Removed) drop.age=-1;
         frame.magazine_dropping=drop.age>=0;
         if(frame.magazine_dropping) frame.magazine=drop.pose;
-        if(frame.phase!=ReloadPhase::Ready) hammer_down=false; // opened, a reloaded revolver is ready
-        frame.hammer_down=hammer_down;
+        frame.hammer_down=hammer_down; // opening the cylinder leaves it down: only A cocks it
         frame.cover_open=cover;frame.cover_held=cover_held;
         bool cover_up=frame.profile.cover.enabled && cover>0; // no round reaches the chamber with the cover up
         frame.can_fire=frame.phase==ReloadPhase::Ready && !(racking && frame.mechanism_pull>.1f) && !hammer_down && !cover_up; // out of battery
-        frame.dry=frame.manual && !spent && !racking && !hammer_down && (frame.phase!=ReloadPhase::Ready || ammo.loaded==0 || cover_up);
+        // A shot that leaves its action to be worked by hand (a case for the bolt or pump, a revolver's hammer down)
+        // leaves the trigger dry too, but only for a pull begun after the shot, so a trigger held through it is silent.
+        // A pump is held by its fore-end whenever the gun is held in two hands, and is easily moved part of its
+        // stroke by accident, so working it never silences the trigger.
+        bool uncocked=spent || hammer_down;
+        bool working=racking && !frame.profile.pump;
+        frame.dry=frame.manual && !working && (uncocked ? trigger_rested:
+            frame.phase!=ReloadPhase::Ready || ammo.loaded==0 || cover_up);
         // A pump is worked by the supporting hand, which keeps holding through the stroke, as it does while a
         // revolver's hammer is down.
         frame.two_handed=frame.two_handed && (frame.can_fire || hammer_down ||
