@@ -56,12 +56,13 @@ inline float BodyYaw(float body,float head,float pitch,float dt) {
     body+=turn*(1-std::exp(-(pitch<-.61f ? 4.f:.5f)*dt));
     return std::remainder(body,2*kPi);
 }
-// Kept upright on the left of the chest, facing the way the body faces, below the neck: 10 cm below and 9 cm
+// Kept upright, front end down, on the left of the chest, facing the way the body faces, below the neck: 10 cm below and 9 cm
 // behind the eyes, where nodding or turning the head moves it least.
 inline Pose SuppressorOnChest(const Pose& head,float body_yaw) {
-    Quat facing{0,std::sin(body_yaw*.5f),0,std::cos(body_yaw*.5f)},upright{.70710678f,0,0,.70710678f}; // -Z turned up
+    // Front end down: its back end, the pose's origin, at the top, its middle where it was with the front end up.
+    Quat facing{0,std::sin(body_yaw*.5f),0,std::cos(body_yaw*.5f)},hanging{-.70710678f,0,0,.70710678f}; // -Z turned down
     Vec3 neck=head.position+Rotate(head.rotation,{0,-.10f,.09f});
-    return {Multiply(facing,upright),neck+Rotate(facing,{-.12f,-.30f,-.19f}),true};
+    return {Multiply(facing,hanging),neck+Rotate(facing,{-.12f,-.30f+kSuppressorLength,-.19f}),true};
 }
 constexpr float kChestReach=.12f;
 // How far a point is from the fitted tube, in gun space.
