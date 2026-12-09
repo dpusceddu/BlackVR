@@ -69,7 +69,7 @@ void ReadCursorFile() {
     g_read = true;
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     for (const wchar_t* name : kFiles) {
-        auto path = ExeDir() / name;
+        auto path = InstallDir() / name;
         std::error_code ec;
         if (!std::filesystem::exists(path, ec)) continue;
         ComPtr<IWICBitmapDecoder> decoder;

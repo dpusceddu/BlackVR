@@ -77,7 +77,7 @@ int64_t NowMs() {
     return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
-fs::path CompilerDir() { return ExeDir() / "compiler"; }
+fs::path CompilerDir() { return InstallDir() / "compiler"; }
 
 // the config in compiler\config whose [xbe] path is this xbe; an included one has no path
 fs::path ConfigFor(const std::string& xbe) {
@@ -111,7 +111,8 @@ std::string ReadAbiStamp() {
     return abi;
 }
 
-fs::path WorkDir(const Image& image) { return CompilerDir() / "work" / image.exe; }
+// in the data folder: the compiler's may be read only
+fs::path WorkDir(const Image& image) { return ExeDir() / "work" / image.exe; }
 fs::path CodeDll(const Image& image) { return ExeDir() / (image.exe + L".dll"); }
 fs::path ReleaseStampFile(const Image& image) { return ExeDir() / (image.exe + L".built.txt"); }
 fs::path StampFile(const Image& image) {
@@ -141,7 +142,7 @@ bool StampFor(const Image& image, const std::vector<uint8_t>& xbe, std::string& 
         return true;
     }
     WIN32_FILE_ATTRIBUTE_DATA exe{};
-    fs::path path = ExeDir() / (image.exe + L".exe");
+    fs::path path = InstallDir() / (image.exe + L".exe");
     if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &exe)) return false;
     uint64_t size = (uint64_t(exe.nFileSizeHigh) << 32) | exe.nFileSizeLow;
     uint64_t time = (uint64_t(exe.ftLastWriteTime.dwHighDateTime) << 32) | exe.ftLastWriteTime.dwLowDateTime;
@@ -156,7 +157,7 @@ bool Current(const Target& target) {
     if (ec) return false;
     std::ifstream f(StampFile(*target.image));
     if (!f && !ReadAbiStamp().empty()) f.open(WorkDir(*target.image) / "built.txt");
-    if (!f) return ReadAbiStamp().empty() && built > fs::last_write_time(ExeDir() / (target.image->exe + L".exe"), ec);
+    if (!f) return ReadAbiStamp().empty() && built > fs::last_write_time(InstallDir() / (target.image->exe + L".exe"), ec);
     std::string line;
     return std::getline(f, line) && line == target.stamp;
 }

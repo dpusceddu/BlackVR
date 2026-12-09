@@ -46,10 +46,16 @@ namespace {
 
 namespace fs = std::filesystem;
 
-// assets beside the exe or in any folder above it (the build output)
+// assets beside the exe or in any folder above it (the build output); on Windows the data folder's first, where a
+// copied ISO goes
 fs::path FindAssets() {
-    auto dir = ExeDir();
     std::error_code ec;
+#ifdef _WIN32
+    if (fs::is_directory(ExeDir() / "assets", ec)) return ExeDir() / "assets";
+    auto dir = InstallDir();
+#else
+    auto dir = ExeDir();
+#endif
     for (int i = 0; i < 6; i++) {
         if (fs::is_directory(dir / "assets", ec)) return dir / "assets";
         if (!dir.has_parent_path() || dir.parent_path() == dir) break;
@@ -559,7 +565,12 @@ bool FindGame(GameFiles& game) {
             std::string reason;
             if (try_iso_path(picked, reason)) {
                 if (copy_iso) {
+#ifdef _WIN32
+                    // not the zip's assets folder beside the exe, which may be read only
+                    fs::path dest = ExeDir() / "assets" / "game.iso";
+#else
                     fs::path dest = assets / "game.iso";
+#endif
                     std::string copy_err;
                     CopyResult cr = CopyIsoWithProgress(picked, dest, has_window ? &setup : nullptr, copy_err);
                     if (cr == CopyResult::Cancelled) {

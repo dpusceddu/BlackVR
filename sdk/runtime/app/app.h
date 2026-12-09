@@ -50,7 +50,13 @@ float RenderScale(uint32_t guest_height);
 // the output is 3:2 or wider: the console reports a widescreen TV and the frame is shown 16:9, else 4:3 as on a 4:3 TV
 bool Widescreen();
 
+// the player's data (settings, saves, logs, the compiled game code): beside the executable, except on the Quest
+// (its shared storage), in the Linux AppImage (XDG data home) and on Windows without portable.txt beside the exe
+// (%LOCALAPPDATA%\BlackVR)
 std::filesystem::path ExeDir();
+#ifdef _WIN32
+std::filesystem::path InstallDir();  // the executable's own folder: the compiler, splash and cursor it ships with
+#endif
 // the game in assets (game_files.cpp): its folder and this executable's xbe, from the extracted files or a disc
 // image (.iso), which it mounts as D:; false after telling the player what is missing
 struct GameFiles {

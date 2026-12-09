@@ -7,6 +7,7 @@
 #endif
 #include <windows.h>
 #include <dbghelp.h>
+#include <shlobj.h>
 #include <timeapi.h>
 
 #include <algorithm>
@@ -37,7 +38,7 @@ constexpr UINT kApplyDisplay = WM_APP + 1, kOpenWindow = WM_APP + 2, kRun = WM_A
 bool g_mode_changed = false;
 bool g_apply_posted = false;  // a display apply is waiting in the queue or running
 
-// crash dump in CrashDumps beside the exe
+// crash dump in CrashDumps in the player's data folder
 LONG WINAPI WriteCrashDump(EXCEPTION_POINTERS* e) {
     // the dump holds no guest memory: the guest registers and return addresses go to the log
     if (kernel::Thread* t = kernel::Current(); e && t && t->ctx) {
@@ -179,10 +180,37 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
 }  // namespace
 
+std::filesystem::path InstallDir() {
+    static const std::filesystem::path dir = [] {
+        wchar_t p[MAX_PATH];
+        GetModuleFileNameW(nullptr, p, MAX_PATH);
+        return std::filesystem::path(p).parent_path();
+    }();
+    return dir;
+}
+
+// the player's data: BLACK_DATA_DIR when set; beside the exe when portable.txt is there (and for development
+// builds, whose output folder has one); else %LOCALAPPDATA%\BlackVR, so an unpacked release can sit anywhere, read
+// only included, and a new one finds the saves, settings and compiled game code of the last
 std::filesystem::path ExeDir() {
-    wchar_t p[MAX_PATH];
-    GetModuleFileNameW(nullptr, p, MAX_PATH);
-    return std::filesystem::path(p).parent_path();
+    static const std::filesystem::path dir = [] {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        fs::path data;
+        if (const wchar_t* env = _wgetenv(L"BLACK_DATA_DIR"); env && *env) {
+            data = env;
+        } else if (fs::exists(InstallDir() / "portable.txt", ec)) {
+            return InstallDir();
+        } else if (PWSTR local = nullptr;
+                   SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &local))) {
+            data = fs::path(local) / L"BlackVR";
+            CoTaskMemFree(local);
+        }
+        if (data.empty()) return InstallDir();
+        fs::create_directories(data, ec);
+        return ec ? InstallDir() : data;
+    }();
+    return dir;
 }
 
 int Instance() {
