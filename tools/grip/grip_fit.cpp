@@ -18,13 +18,15 @@
 //                                the direction from the palm into the item, the fingers' direction, and a point of
 //                                the item the palm is pressed onto: the palm's point `along` of the way from the
 //                                wrist to the middle knuckle is put on the line through `at` along `palm`, and the
-//                                hand pushed along it until its palm touches the item
+//                                hand pushed along it until its palm touches the item or an obstacle
 // and the rest:
 //   obstacle=part.txt            another part (the receiver, say), the hand closed clear of it too; repeatable
 //   centre=x,y,z                 the middle of what the fingers wrap, in the item's frame (default `at`, or the
 //                                item's middle); the thumb wraps round it from the other side
 //   thumb=x,y,z                  instead, the thumb's tip pressed onto this point of the item
 //   back=radians                 how far a finger's joint may bend back from the one before it (default 0)
+//   curl=12 numbers thumbs=9 numbers
+//                                check a grasp the profile already has (HandGrasp's curl and thumb) instead of fitting
 //   out=draw.txt                 the fitted hand for render.py
 // Every position is in metres.
 #include "vr/rig.h"
@@ -161,10 +163,10 @@ int main(int argc,char** argv) {
         Vec3 z=f*-1.f,y=Cross(z,n);hand_rotation=FromColumns(n,y,z);
         float along=opt.count("along") ? atof(opt["along"].c_str()):.5f;
         Vec3 anchor=ToHand({knuckle.x*along,across,kPalmSkin}),at=ParseVec(opt["at"]);
-        // From 10 cm back along `palm`, forward until the palm's skin first meets the item.
+        // From 10 cm back along `palm`, forward until the palm's skin first meets the item or an obstacle.
         auto touching=[&](float s) {
             Vec3 w=at+n*s-Rotate(hand_rotation,anchor);float c=1e9f;
-            for(auto p:palm_skin) c=std::min(c,item_clearance(w+Rotate(hand_rotation,ToHand(p))));
+            for(auto p:palm_skin) c=std::min(c,any_clearance(w+Rotate(hand_rotation,ToHand(p))));
             return c;
         };
         float s=-.1f;while(s<.1f && touching(s)>0) s+=.001f;
@@ -185,7 +187,12 @@ int main(int argc,char** argv) {
     float back=opt.count("back") ? atof(opt["back"].c_str()):0.f;
     float angle[4][3];
     for(int d=0;d<4;d++) {
-        for(int j=0;j<3;j++) {int s=d*3+j;Vec3 dir{-fingers[s].m[0],-fingers[s].m[1],-fingers[s].m[2]};angle[d][j]=std::atan2(dir.z,-dir.x);}
+        // Unwrapped from the joint before, so a fist's tip reads 3.95 radians, not -2.33: the game eases each angle
+        // from open to it.
+        for(int j=0;j<3;j++) {
+            int s=d*3+j;Vec3 dir{-fingers[s].m[0],-fingers[s].m[1],-fingers[s].m[2]};angle[d][j]=std::atan2(dir.z,-dir.x);
+            if(j>0 && angle[d][j]<angle[d][j-1]-3.1415927f) angle[d][j]+=6.2831853f;
+        }
         auto start=[&](int j) {Vec3 at=J[d*3];for(int k=0;k<j;k++) at=at+Vec3{-std::cos(angle[d][k]),0,std::sin(angle[d][k])}*Length(d*3+k);return at;};
         auto worst=[&](int j) {Vec3 at=start(j),dir{-std::cos(angle[d][j]),0,std::sin(angle[d][j])};float w=1;
             for(int k=1;k<=8;k++) w=std::min(w,clearance(at+dir*(Length(d*3+j)*k/8.f),kGrenadeFinger));return w;};
@@ -196,6 +203,10 @@ int main(int argc,char** argv) {
     }
     std::array<Vec3,3> thumb;
     for(int j=0;j<3;j++) thumb[j]={-fingers[12+j].m[0],-fingers[12+j].m[1],-fingers[12+j].m[2]};
+    if(opt.count("curl")) {
+        float* a=&angle[0][0];std::istringstream s(opt["curl"]);for(int i=0;i<12;i++) {s>>a[i];s.ignore();}
+        std::istringstream t(opt["thumbs"]);for(auto& v:thumb) {t>>v.x;t.ignore();t>>v.y;t.ignore();t>>v.z;t.ignore();}
+    }
     // The joints' points, wrist space: each digit's three joints and its tip's end.
     auto chain=[&](int d,const Vec3* dirs) {
         std::array<Vec3,4> p;p[0]=J[d*3];for(int j=0;j<3;j++) p[j+1]=p[j]+dirs[j]*Length(d*3+j);return p;
