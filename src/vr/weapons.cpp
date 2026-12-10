@@ -286,11 +286,13 @@ WeaponProfile Profile(const std::string& name) {
     // thumb along the palm, its pad on the front face, below the stock. Placed from those contacts on the model's box,
     // with the fingers closed by WrapFingers and the thumb's pad set on the front face. Its left face is 6 cm from the
     // thumb's root: no thumb reached it below the stock. The fingers stand 1 cm higher than the stock's bottom, which
-    // they meet in the last of the seating.
+    // they meet in the last of the seating. Closed on the box, the fingertips bent back (the little finger's 38
+    // degrees); closed on the magazine's triangles (tools/grip) with no joint bending back, each tip lies straight on
+    // its face, every phalanx within 1 mm of it.
     if(code=="SNR") {
         p.item_from_hand={{.5f,.5f,-.5f,.5f},{.0610f,.0062f,-.0694f},true};
         auto& g=p.magazine_grasp;g.valid=true;
-        const float curl[4][3]={{1.2054f,1.7541f,1.6141f},{1.3859f,1.6622f,1.6222f},{1.1771f,1.8477f,1.6277f},{.5327f,2.2935f,1.6335f}};
+        const float curl[4][3]={{1.3481f,1.6469f,1.6469f},{1.3600f,1.7161f,1.7161f},{1.2357f,1.7384f,1.7384f},{.6568f,2.0022f,2.0022f}};
         for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=curl[f][j];
         g.thumb[0]={-.6424f,-.7494f,.1602f};g.thumb[1]={-.9906f,.0411f,.1307f};g.thumb[2]={-.2372f,0,.9715f};
     }
