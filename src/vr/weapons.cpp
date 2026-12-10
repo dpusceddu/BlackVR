@@ -477,12 +477,37 @@ WeaponProfile Profile(const std::string& name) {
     }
     // A rocket enters the front of the tube tail first, with any roll.
     if(code=="RPG") {p.socketed=p.rig_seat=true;p.feed_axis={0,0,1};p.feed_travel=.12f;}
+    // The rocket (fpguns/bg1_rpg.db, RPG_Rocket) is a warhead 8.8 cm across ahead of a waist 4.6 cm across, 2.7 cm
+    // behind its origin, and its tail's fins. It is held across the palm round the waist, as a bottle is, the nose
+    // towards the thumb, so it goes in tail first with the little finger's side leading. Fitted on its triangles
+    // (tools/grip): the palm's skin on the waist's side 0.85 of the way to the knuckles, the fingers and thumb closed
+    // with the game's wrap; the index on the warhead's taper, the middle and ring on the waist, the little finger on
+    // the fins' flare, all four along their phalanges, the thumb over the far side; nothing goes into it. Before, it
+    // lay along the fingers through the fist, in a magazine's grip.
+    if(code=="RPG") {
+        p.item_from_hand={{.7071f,0,0,.7071f},{.0486f,.0292f,-.0726f},true};
+        auto& g=p.magazine_grasp;g.valid=true;
+        const float curl[4][3]={{.8801f,.9844f,1.8204f},{1.1116f,1.1116f,1.9106f},{1.1236f,1.1236f,2.0137f},{.9435f,.9435f,1.5432f}};
+        for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=curl[f][j];
+        g.thumb[0]={-.4825f,.0319f,.8753f};g.thumb[1]={-.0038f,.0320f,.9995f};g.thumb[2]={-.9329f,.0320f,.3587f};
+    }
     // The rest are sampled from the native reload animations in the preview, relative to the gun.
     if(code=="GRL") {
         // The barrel slides 14 cm forward to open the breech, and a grenade goes in nose first.
         // The rig refines the closed seat and the barrel's rest.
         p.socketed=p.rig_seat=p.action=p.breech=true;p.breech_shift={0,0,-.14f};
         p.magazine={0,.0248f,-.1727f};p.mechanism={0,.0149f,-.3778f};p.feed_axis={0,0,-1};p.feed_travel=.10f;
+        // Its grenade (Shotgun_Shell) is a can 4.6 cm across and 8 cm long, held across the palm in the finger roots,
+        // the nose towards the thumb, as the rocket is. Fitted on its triangles (tools/grip): the palm's skin on its
+        // side at its middle, 0.85 of the way to the knuckles; all four fingers along it and the thumb over the far
+        // side, none into it. Before, it lay along the fingers through the fist.
+        p.item_from_hand={{.7071f,0,0,.7071f},{.0417f,-.0138f,-.0726f},true};
+        {
+            auto& g=p.magazine_grasp;g.valid=true;
+            const float curl[4][3]={{.9691f,1.1737f,2.1608f},{1.0713f,1.2070f,2.2305f},{.9282f,1.3219f,2.1438f},{.5704f,1.2507f,1.5000f}};
+            for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=curl[f][j];
+            g.thumb[0]={-.5796f,.0319f,.8143f};g.thumb[1]={-.1677f,.0320f,.9853f};g.thumb[2]={-.9791f,.0320f,.2007f};
+        }
         // Its native support hand is on the grip under the receiver; the hand may also hold the barrel
         // up to 28 cm further forward, short of the breech's action.
         p.support_ahead=.28f;
