@@ -533,8 +533,16 @@ WeaponProfile Profile(const std::string& name) {
         p.feed.seated={{.3007f,0,0,.9537f},{.0049f,-.0022f,.0294f},true};
         p.feed.capture_cos=.42f;
         p.rail={{0,-.0103f,-.1987f},{0,0,1},.07f};
-        // Shells are pinched near the rim as the SPAS's are, at the same place against the drawn wrist.
-        p.item_from_hand=SpasGrasp{}.shell_from_hand;
+        // A shell (5.7 cm long, 2.3 cm across) is pinched across the fingertips, its nose towards the thumb, so it goes
+        // up into the gate nose first with the thumb's side leading. Fitted on its triangles (tools/grip): its middle
+        // 3 cm in front of the palm and 9.5 cm out from the wrist, the fingers closed with the game's wrap round its
+        // far side, all four along their last phalanges, the thumb's tip on its wrist side; nothing goes into it.
+        // Held as the SPAS's shells are, along the fingers, every finger lay straight beside it wherever it was put.
+        p.item_from_hand={{.7071f,0,0,.7071f},{.0300f,.0077f,-.0950f},true};
+        auto& g=p.magazine_grasp;g.valid=true;
+        const float curl[4][3]={{.5350f,1.0592f,2.4717f},{.5787f,1.2420f,2.5347f},{.3806f,1.2581f,2.3112f},{.0800f,.4500f,1.6286f}};
+        for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=curl[f][j];
+        g.thumb[0]={-.7704f,-.4600f,.4414f};g.thumb[1]={-.6652f,.6606f,.3480f};g.thumb[2]={-.1934f,.9193f,-.3427f};
         // Reaching for the pump straightens the native elbow, and the sleeve's forearm then meets the upper arm's
         // in a ledge. Turned 80 degrees the two join smoothly at headset poses replayed in the preview; 60 still shows it.
         p.support_forearm_roll=80/57.29578f;
