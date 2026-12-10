@@ -530,10 +530,17 @@ WeaponProfile Profile(const std::string& name) {
         p.socketed=p.breech=p.pistol=true;p.breech_swing=1.5707963f; // braced like a pistol
         p.feed.seated={{0,0,.2300f,.9732f},{-.0305f,.0118f,-.0617f},true};
         p.feed.open=p.feed.seated;p.feed.open.position.z+=.04f;
-        // The speedloader is pinched between the thumb and the index, at the top front of the fist, its rounds out
-        // ahead. The drawn index knuckles are 3.2 cm above the grip and the pinky's 2.6 cm below; the thumb tip is
-        // 7.7 cm ahead, 2.6 cm up and 3 cm toward the palm. At 2 cm below it was held in the pinky.
-        p.item_from_hand.position={.025f,.03f,-.085f};
+        // The speedloader (4 cm across, its rounds 4 cm long) is palmed: the palm on its back, its rounds pointing
+        // out of the palm, so it is pushed into the open cylinder palm first. Fitted on its and its rounds' triangles
+        // (tools/grip): the index, middle and ring closed with the game's wrap over its far rim onto the rounds, the
+        // little finger in a fist below it, the thumb's tip on its near rim; nothing goes into it. Pinched with its
+        // rounds out along the fingers, as it was held before, the fingers lay straight beside the rounds or the
+        // index missed it, wherever it was put.
+        p.item_from_hand={{.5f,.5f,-.5f,-.5f},{.0256f,.0122f,-.0897f},true};
+        auto& g=p.magazine_grasp;g.valid=true;
+        const float curl[4][3]={{.5606f,1.3255f,2.0090f},{.4423f,.8850f,2.3070f},{.4463f,1.6473f,1.7363f},{1.4f,2.95f,3.95f}};
+        for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=curl[f][j];
+        g.thumb[0]={-.3633f,-.6694f,.6481f};g.thumb[1]={-.8559f,.3307f,.3975f};g.thumb[2]={-.2427f,.8923f,-.3807f};
     }
     if(code=="RM1") {
         // A shell rises into the gate under the receiver, tipping towards level as it goes in
