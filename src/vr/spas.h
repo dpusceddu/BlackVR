@@ -6,10 +6,9 @@ namespace vr {
 // from the native skinned mesh, rather than a generic shotgun cylinder.
 struct SpasGrasp {
     bool enabled=false;
-    // Wrist/knuckle midpoint estimates from the native rig. Treat the OpenXR
-    // grip origin as the palm reference on both hands, never as a wrist joint.
+    // The right wrist/knuckle midpoint estimate from the native rig, where the drawn right hand's palm goes; the gun
+    // is placed on the controller by its handle point (WeaponProfile::grip_point), as every gun is.
     Vec3 rear_palm{.023369f,-.035839f,.059990f}; // same gun frame as muzzle and port
-    Pose palm_from_wrist{{},{.000944f,.001105f,-.041256f},true};
     // Pinch near the brass rim, leaving the cartridge body ahead of the fingers.
     Pose shell_from_hand{{},{.027f,.028f,-.121f},true};
     Vec3 tip{0,0,-.020756f};
@@ -22,9 +21,10 @@ struct SpasGrasp {
     float load_depth=.05f,pump_stroke=.08f;
     float support_capture=.06f,support_retention=.10f;
 };
-inline Pose SpasGunFromGrip(const SpasGrasp& grasp,const Pose& grip,Pose aim) {return GunFromGrip(grasp.rear_palm,grip,aim);}
-inline Pose SpasWristFromGrip(const SpasGrasp& grasp,const Pose& grip) {return Detach(grip,grasp.palm_from_wrist);}
-inline Pose SpasGripFromWrist(const SpasGrasp& grasp,const Pose& wrist) {return Attach(wrist,grasp.palm_from_wrist);}
+// The left hand on its controller, as every gun's (WristFromGrip): the handle in its curled fingers, not its palm's
+// middle, which drew it 3.7 cm ahead of the player's own. The pump is reached by the same point on its hand.
+inline Pose SpasWristFromGrip(const SpasGrasp&,const Pose& grip) {return WristFromGrip(grip);}
+inline Pose SpasGripFromWrist(const SpasGrasp&,const Pose& wrist) {return Attach(wrist,{{},kGripFromWrist,true});}
 inline Pose SpasShell(const SpasGrasp& grasp,const Pose& hand) {return Attach(hand,grasp.shell_from_hand);}
 inline Pose SpasHand(const SpasGrasp& grasp,const Pose& shell) {return Detach(shell,grasp.shell_from_hand);}
 inline Pose SpasLoadPose(const SpasGrasp& grasp,const Pose& gun,float depth) {

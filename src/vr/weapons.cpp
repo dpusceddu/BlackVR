@@ -550,6 +550,17 @@ WeaponProfile Profile(const std::string& name) {
     }
     return p;
 }
+// Each gun's grip point once a draw, and again if it moves by 2 mm.
+static void LogGunGrip(const std::string& name,const WeaponProfile& profile,uint64_t generation) {
+    static uint64_t logged_generation=0;static Vec3 logged_grip;
+    if(logged_generation==generation && (profile.grip_point-logged_grip).Length()<=.002f) return;
+    logged_generation=generation;logged_grip=profile.grip_point;
+    Vec3 d=profile.grip_point-profile.rear_palm;
+    if(profile.grip_known)
+        LOGR("VR gun grip: %s placed by its right hand's handle point, %.1f cm ahead of the rear palm, %.1f up, %.1f right: "
+             "moves %.1f cm on the controller",name.c_str(),-d.z*100,d.y*100,d.x*100,d.Length()*100);
+    else LOGR("VR gun grip: %s placed by its rear palm",name.c_str());
+}
 void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm,const Vec3* root,const Vec3* grip) {
     p.registered=p.support_ready=true;p.rear_palm=rear_palm;
     p.grip_known=grip!=nullptr;p.grip_point=grip ? *grip:rear_palm;
@@ -726,6 +737,15 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         kick=(kick+carry)*decay;kick_rate=(kick_rate-recoil.speed*carry)*decay;
         if(fired || launched) kick_rate+=recoil.speed*2.7182818f;
     }
+    // The SPAS's palms are authored, but its gun is placed as every other's, by the handle point on its native right
+    // wrist, once the rig has measured it.
+    if(frame.profile.spas_grasp.enabled) {
+        RigReport seen;{std::lock_guard guard(weapon_lock);seen=rig_report;}
+        if(seen.generation==frame.generation && seen.grip) {
+            frame.profile.grip_point=seen.grip_at;frame.profile.grip_known=true;
+            LogGunGrip(equipped_name,frame.profile,frame.generation);
+        }
+    }
     // Every weapon without a hand-authored grasp registers its palms from the native rig, whatever
     // its loading; rig-seated sockets and rails also take their seat and action from it.
     if(!frame.profile.pistol_grasp.enabled && !frame.profile.spas_grasp.enabled) {
@@ -756,33 +776,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(seen.generation==frame.generation) {
             if(seen.palms && (seen.settled || !profile.support_ready)) {
                 RegisterPalms(profile,seen.rear_palm,seen.support_palm,seen.root ? &seen.root_at:nullptr,
-                    seen.grip.known && !profile.spas_grasp.enabled ? &seen.grip.at:nullptr);
+                    seen.grip ? &seen.grip_at:nullptr);
                 profile.support_ready=seen.settled;
-                // Each gun's grip point once a draw, and again if it moves by 2 mm.
-                static uint64_t logged_generation=0;static Vec3 logged_grip;
-                if(logged_generation!=frame.generation || (profile.grip_point-logged_grip).Length()>.002f) {
-                    logged_generation=frame.generation;logged_grip=profile.grip_point;
-                    Vec3 d=profile.grip_point-profile.rear_palm;
-                    if(profile.grip_known)
-                        LOGR("VR gun grip: %s right fingers curled round its grip centred %.1f cm ahead of the rear palm, %.1f "
-                             "up, %.1f right (%d fingers, %.1f cm radius): the gun moves %.1f cm on the controller",
-                             equipped_name.c_str(),-d.z*100,d.y*100,d.x*100,seen.grip.fingers,seen.grip.radius*100,d.Length()*100);
-                    else LOGR("VR gun grip: %s placed by its rear palm (%d right fingers curled round a grip)",
-                              equipped_name.c_str(),seen.grip.fingers);
-                    static const char* const reasons[]={"used","no joint","straight","radius","far"};
-                    const auto& g=seen.grip;
-                    LOGR("VR gun grip fingers: %s middle %s (%.1f cm radius, %.1f cm from the rear palm), ring %s (%.1f, %.1f), "
-                         "little %s (%.1f, %.1f)",equipped_name.c_str(),
-                         reasons[g.status[0]],g.finger_radius[0]*100,g.from_palm[0]*100,reasons[g.status[1]],g.finger_radius[1]*100,
-                         g.from_palm[1]*100,reasons[g.status[2]],g.finger_radius[2]*100,g.from_palm[2]*100);
-                    if(g.wrist_known) {
-                        Vec3 w=g.wrist_at-profile.rear_palm,apart=g.known ? g.wrist_at-g.at:Vec3{};
-                        LOGR("VR gun grip wrist point: %s %.1f cm ahead of the rear palm, %.1f up, %.1f right; %s %.1f cm "
-                             "(%.1f ahead, %.1f up, %.1f right)",equipped_name.c_str(),-w.z*100,w.y*100,w.x*100,
-                             g.known ? "from the fingers' centre":"no fingers' centre to compare,",apart.Length()*100,
-                             -apart.z*100,apart.y*100,apart.x*100);
-                    }
-                }
+                LogGunGrip(equipped_name,profile,frame.generation);
             }
         }
     }
@@ -926,7 +922,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // The left hand is drawn round the controller's handle, its curled fingers' centre on the grip point
     // (WristFromGrip), and everything it holds or reaches is placed and measured from where that puts its wrist. Drawn
     // with the wrist on the grip point, the open hand stood 8 cm ahead of the player's own; with the palm's middle there,
-    // 3.7 cm. The SPAS's hand has its own palm on the grip point (SpasWristFromGrip).
+    // 3.7 cm. The SPAS's hand is placed alike (SpasWristFromGrip), from its unchanged grip.
     const auto& right=tracking.hands[1];auto left=tracking.hands[0];
     if(!frame.profile.spas_grasp.enabled) left.grip=WristFromGrip(left.grip);
     Vec3 rail_hand=frame.profile.bolt_action ? SniperActionPoint(SniperGrasp{},left.grip):left.grip.position;

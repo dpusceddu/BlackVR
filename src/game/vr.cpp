@@ -431,36 +431,17 @@ void VrRig(bool begin) {
             report.palms=report.rear_palm.Length()<.8f && report.support_palm.Length()<.8f;
         }
         // The right controller's grip point lies on its handle's axis, which a hand holds in its curled fingers, not in
-        // its palm's middle: in BG1_AK1's hand closed round a handle, the circles through each finger's three joints
-        // are centred 8.2 cm out from the wrist, 3.9 cm past the palm's middle, and 2.2 cm into the palm, 2 cm in
-        // radius. The native right hand's middle, ring and little fingers (the index is on the trigger) curled as
-        // tightly round the gun's grip give its centre; open fingers make circles of 7 cm and more.
-        // The model's right little finger has no last joint (no Finger4_Tip_rt), so it gives no circle.
+        // its palm's middle. The gun puts on it the point the left hand puts on its own controller's (kGripFromWrist),
+        // mirrored onto the native right wrist: in the left controller's frame +X runs into the palm, +Y to the thumb and
+        // -Z down the fingers; the right wrist's +X into the palm, +Y to the thumb's side and +Z down the fingers
+        // (BG1_AK1's rest pose: thumb root at +0.8, +2.5 cm, middle knuckle at +8.5 cm in Z). On the 9 of 16 guns whose
+        // models have the right middle and ring fingers' three joints, the centre of the circles those fingers curl
+        // through round the grip was 0.4 to 0.9 cm from it; the others' models lack the joints.
         if(report.palms) {
-            auto& grip=report.grip;
-            vr::Vec3 sum;float radii=0;int fingers=0,f=0;
-            for(const char* finger:{"Finger2","Finger3","Finger4"}) {
-                int joints[3]={-1,-1,-1};const char* parts[]={"_Top_rt","_Mid_rt","_Tip_rt"};
-                for(uint32_t i=0;i<count;i++) for(int k=0;k<3;k++) if(bone_names[i]==std::string(finger)+parts[k]) joints[k]=int(i);
-                int& status=grip.status[f];float& finger_radius=grip.finger_radius[f];float& from_palm=grip.from_palm[f];f++;
-                if(!drawn_bone(joints[0]) || !drawn_bone(joints[1]) || !drawn_bone(joints[2])) {status=1;continue;}
-                vr::Vec3 a=local(joints[0]),ab=local(joints[1])-a,ac=local(joints[2])-a,n=vr::Cross(ab,ac);
-                float n2=vr::Dot(n,n);if(n2<1e-10f) {status=2;continue;}
-                vr::Vec3 centre=a+(vr::Cross(n,ab)*vr::Dot(ac,ac)+vr::Cross(ac,n)*vr::Dot(ab,ab))*(.5f/n2);
-                finger_radius=(centre-a).Length();from_palm=(centre-report.rear_palm).Length();
-                if(finger_radius<.01f || finger_radius>.035f) {status=3;continue;}
-                if(from_palm>.10f) {status=4;continue;}
-                sum=sum+centre;radii+=finger_radius;fingers++;
-            }
-            grip.fingers=fingers;grip.known=fingers>=2;
-            if(fingers) {grip.at=sum*(1.f/float(fingers));grip.radius=radii/float(fingers);}
-            // The left hand's handle point mirrored onto the right wrist. kGripFromWrist is in the left controller's
-            // frame (+X into the palm, +Y to the thumb, -Z down the fingers); the right wrist's +X runs into the palm,
-            // +Y to the thumb's side and +Z down the fingers (BG1_AK1's rest pose: thumb root at +0.8, +2.5 cm, middle
-            // knuckle at +8.5 cm in Z).
             vr::Vec3 y,z;local_axes(wrist[1],y,z);
             const vr::Vec3 point{vr::kGripFromWrist.x,vr::kGripFromWrist.y,-vr::kGripFromWrist.z};
-            grip.wrist_at=local(wrist[1])+vr::Cross(y,z)*point.x+y*point.y+z*point.z;grip.wrist_known=true;
+            report.grip_at=local(wrist[1])+vr::Cross(y,z)*point.x+y*point.y+z*point.z;
+            report.grip=report.grip_at.Length()<.8f;
         }
         // The model's origin, its *_Root bone, places a support grasp fitted to the model.
         for(uint32_t i=0;i<count && !report.root;i++) {
@@ -501,7 +482,7 @@ void VrRig(bool begin) {
             auto palms=published.generation==report.generation ? published:vr::RigReport{report.generation};
             palms.palms=true;palms.rear_palm=report.rear_palm;palms.support_palm=report.support_palm;
             palms.root=report.root;palms.root_at=report.root_at;
-            palms.grip=report.grip;
+            palms.grip=report.grip;palms.grip_at=report.grip_at;
             palms.settled=steady>=required;
             vr::PublishRig(palms);if(equipped && palms.settled) equipped_pose={};
         }
