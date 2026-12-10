@@ -896,10 +896,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(cover_held) {cover_held=false;cover=cover>frame.profile.cover.spring ? 1.f:0.f;} // let go, it springs up or drops shut
         return finish();
     }
-    // The left hand is drawn with its palm on the controller's grip point, as the right is on its gun's grip, and
-    // everything it holds or reaches is placed and measured from where that puts its wrist. Drawn with the wrist on the
-    // grip point, the open hand stood 4.3 cm ahead of the player's own, and jumped back by that much onto a fore-end or a
-    // handle, where the hand is placed by its palm. The SPAS's hand has its own palm on the grip point (SpasWristFromGrip).
+    // The left hand is drawn round the controller's handle, its curled fingers' centre on the grip point
+    // (WristFromGrip), and everything it holds or reaches is placed and measured from where that puts its wrist. Drawn
+    // with the wrist on the grip point, the open hand stood 8 cm ahead of the player's own; with the palm's middle there,
+    // 3.7 cm. The SPAS's hand has its own palm on the grip point (SpasWristFromGrip).
     const auto& right=tracking.hands[1];auto left=tracking.hands[0];
     if(!frame.profile.spas_grasp.enabled) left.grip=WristFromGrip(left.grip);
     Vec3 rail_hand=frame.profile.bolt_action ? SniperActionPoint(SniperGrasp{},left.grip):left.grip.position;

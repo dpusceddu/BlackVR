@@ -24,14 +24,11 @@ inline Pose Detach(const Pose& object,const Pose& attachment) {
     auto rotation=Multiply(object.rotation,Conjugate(attachment.rotation));
     return {rotation,object.position-Rotate(rotation,attachment.position),object.valid && attachment.valid};
 }
-// The open left hand's palm (the midpoint of its wrist and middle knuckle, where the drawn hands are placed) from its
-// wrist, in the controller's frame (BG1_AK1's hand). A controller's grip point is where the hand holding it has its
-// palm, so a hand that follows the controller is drawn with its wrist this far behind it.
 // The left hand on its controller. OpenXR's grip pose runs its -Z along the handle, through the tube the closed fingers
 // make, from the little finger to the thumb, and a hand holds a handle across its palm: drawn with its knuckles along
 // that axis, the hand pointed up from the real one. The aim pose's -Z is the controller's pointing ray, which runs with
 // the knuckles. The grip is turned about its +X, the palm's normal, until its -Z follows the aim's, so the palm faces
-// the way it did and the grip point, the palm's middle, stays where it was. The turn is read from the runtime's two
+// the way it did and the grip point stays where it was. The turn is read from the runtime's two
 // poses each frame (they are rigid on a controller), so it is the controller's own; `turn` returns it in radians and
 // `off_palm` how far the ray stands out of the palm's plane, which the turn leaves.
 inline Pose HandFromController(const Pose& grip,const Pose& aim,float* turn=nullptr,float* off_palm=nullptr) {
@@ -43,7 +40,15 @@ inline Pose HandFromController(const Pose& grip,const Pose& aim,float* turn=null
     if(off_palm) *off_palm=std::asin(std::clamp(ray.x,-1.f,1.f));
     return {Multiply(grip.rotation,Quat{std::sin(angle*.5f),0,0,std::cos(angle*.5f)}),grip.position,true};
 }
-inline Pose WristFromGrip(const Pose& grip) {return Detach(grip,{{},{-.0008f,.0056f,-.0427f},true});}
+// The controller's grip point from the left wrist, in the controller's frame (+X into the palm, +Y to the thumb, -Z
+// along the knuckles), so a hand that follows the controller is drawn with its wrist this far from it. OpenXR puts the
+// grip point on the handle's axis, and a hand holds a handle in its curled fingers, across their roots: in BG1_AK1's
+// hand, its fingers curled round a handle (the magazine grasp's curl), the circles their joints make are centred 8.0 cm
+// out from the wrist, 2.2 cm into the palm and 0.2 cm to the thumb side of the middle finger, 2.0 cm in radius. The
+// palm's middle (the wrist and middle knuckle's midpoint, 4.3 cm out on the bones' line), put there before, drew the
+// hand 3.7 cm ahead of the player's own and 2.2 cm towards the handle.
+inline constexpr Vec3 kGripFromWrist{.022f,.002f,-.080f};
+inline Pose WristFromGrip(const Pose& grip) {return Detach(grip,{{},kGripFromWrist,true});}
 // Where the open hand's fingers close on what it takes: the centre of their four last knuckles, relaxed as the free hand
 // is drawn, from the wrist in the controller's frame (BG1_AK1's hand), 13 cm out.
 inline constexpr Vec3 kOpenFingersFromWrist{.0160f,.0022f,-.1300f};
