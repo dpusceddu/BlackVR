@@ -336,12 +336,16 @@ WeaponProfile Profile(const std::string& name) {
         // The SM3's hand closes round its handle on the left of the receiver (its clip pulls it 6 cm).
         {{"SM3","MC5",""},{.2370f,-.2978f,-.2939f,.8768f},{-.1049f,.0593f,-.0009f},{{.3755f,1.6519f,1.8024f},{1.1909f,2.3551f,3.5193f},{1.2667f,2.4309f,3.5951f},{1.4006f,2.4290f,3.3082f}},
          {{-.8267f,-.3750f,.4195f},{-.9207f,-.2432f,.3053f},{-.8907f,.2314f,.3913f}},-.0359f},
-        // The M16's T-handle is hooked from the left, the index over the front of its left wing, the fingers and thumb as
-        // its cocking clip holds it. Its clip's own turn bent the wrist 110 degrees from the forearm solved to the handle,
-        // in front of the face; refitted with the wrist straight on that forearm (0 degrees, 16 at full pull), nothing
-        // more than 2.2 mm into the gun, the index 0.6 mm into the bar's front.
-        {{"M16","M45","BNS"},{.6239f,.1396f,-.5644f,.5223f},{-.1063f,.0517f,.0900f},{{-.0607f,.9320f,1.1370f},{-.2012f,.9934f,.7436f},{-.0237f,.3692f,.3205f},{-.0038f,-.0676f,-.4853f}},
-         {{-.2942f,-.8284f,.4767f},{-.5481f,-.6721f,.4979f},{-.7915f,-.5260f,.3113f}},.055f},
+        // The M16's T-handle is hooked as a drawer's bar is pulled: the hand upright behind its left wing (a bar 1 cm
+        // long and 6.5 mm thick), the palm facing forward onto the receiver's rear face, the index over the wing's top
+        // and down its front, the other fingers closed beside it, left of the receiver, the thumb back along the
+        // buffer tube's left side. Fitted on the model's triangles (tools/grip): the index rests on the wing along
+        // all three phalanges, nothing goes into the receiver. The cocking clip's hand it replaces stood 10 cm out to
+        // the left with its fingers open, only the index near the wing. The palm, 3.9 cm behind the slide's origin,
+        // rests on the receiver: its front puts the palm's limit there (3.5 cm behind it), so the hand is never drawn
+        // further forward, where the slide's front at 5.5 cm let it slide 3.8 cm into the receiver.
+        {{"M16","M45","BNS"},{-.5f,-.5f,.5f,-.5f},{-.0466f,.0524f,.1278f},{{1.0605f,1.5744f,2.6851f},{1.3800f,2.5853f,2.5853f},{1.4000f,2.9500f,3.9500f},{1.4000f,2.9500f,3.9500f}},
+         {{-.3692f,-.6619f,-.6524f},{-.3227f,.4873f,-.8114f},{-.4719f,.8409f,.2649f}},.0928f},
         // The MP5's knob stands 1.3 cm out from the left of its cocking tube; its clip only slaps it. It is held in the
         // key grip of the maintainer's reference photo (a hand built for it, not fitted): the index curled 55, 80 and 35
         // degrees, the others in a fist, the thumb straight along under the index, 1.8 cm of gap between the thumb's pad
