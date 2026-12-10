@@ -213,9 +213,19 @@ WeaponProfile Profile(const std::string& name) {
     if(code=="HVY") {
         // The box is held by its left face, square to the controller: the palm faces it, the fingers run along that
         // face and hook round its front edge. The native reload's hold, rolled palm up under the box, pressed the palm
-        // into its bottom. Its pivot is 11 cm out from the palm and 3.3 cm below it, and 1 cm back, where in the
-        // preview the fingertips close on the front edge rather than in the air ahead of it.
-        p.item_from_hand={{0,0,0,1},{.11f,-.033f,.01f},true};
+        // into its bottom. Fitted on its triangles (tools/grip; the model has no front face, closed for the fit by its
+        // front vertices' outline): the palm pressed flat on the left face, the knuckles at the front edge, the hand's
+        // width centred on the box's height; the fingers closed with the game's wrap, all four round the front edge,
+        // the thumb's tip on the top face; 80 of the palm's 130 skin points within 5 mm of the box, nothing into it.
+        // The preview-tuned hold before it stood the box 3 cm towards the thumb, the generic box curl's fingertips
+        // short of its front.
+        p.item_from_hand={{0,0,0,1},{.0896f,-.0634f,.0172f},true};
+        {
+            auto& g=p.magazine_grasp;g.valid=true;
+            const float curl[4][3]={{1.1891f,1.4385f,1.7085f},{1.1239f,1.7121f,1.7121f},{.8614f,1.8391f,1.8391f},{.1525f,1.9068f,1.9068f}};
+            for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=curl[f][j];
+            g.thumb[0]={-.1741f,-.9762f,.1293f};g.thumb[1]={-.8420f,-.1381f,.5215f};g.thumb[2]={-.4149f,.8781f,.2385f};
+        }
         // A fist closed beside the 10 cm box pressed its knuckles into it, and its belt rode 10 cm off on the back of
         // the hand. The hand lies along the box's side instead, and the belt, fed in only after a box goes in in the
         // native reload, isn't drawn out of the gun.
