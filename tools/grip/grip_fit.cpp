@@ -75,7 +75,7 @@ static Vec3 Closest(const Tri& t,Vec3 p) {
 }
 // How far p stands outside the part's surface (negative inside): the distance to the nearest triangle, signed by the
 // vertex normals blended at the nearest point, summed over every triangle that near (an edge's or a corner's), so a
-// point just off a sharp convex edge reads outside from either face.
+// point just off a sharp convex edge reads outside from either face; and outside the part's box, always outside.
 static float Clearance(const Part& part,Vec3 p) {
     Vec3 out{std::max({part.low.x-p.x,p.x-part.high.x,0.f}),std::max({part.low.y-p.y,p.y-part.high.y,0.f}),
              std::max({part.low.z-p.z,p.z-part.high.z,0.f})};
@@ -87,6 +87,9 @@ static float Clearance(const Part& part,Vec3 p) {
         if(d<best-1e-6f) {best=d;at=c;normal=n;}
         else if(d<best+1e-6f) normal=normal+n;
     }
+    // Outside the part's box nothing is inside it, whatever the normals say: thin open parts (the AK's bolt carrier)
+    // have faces whose normals point every way.
+    if(out.Length()>0) return best;
     return Dot(p-at,normal)>=0 ? best:-best;
 }
 static Vec3 ParseVec(const std::string& s) {Vec3 v;sscanf(s.c_str(),"%f,%f,%f",&v.x,&v.y,&v.z);return v;}
