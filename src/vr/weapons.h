@@ -77,8 +77,8 @@ struct WeaponProfile {
     // braces at one fixed support palm. Rig-seated weapons register once the native rig reports
     // both. The left hand takes hold within `support_capture` of the support palm and keeps hold
     // while its grip stays closed. `native_support`: the native support hand is on the gun and is
-    // drawn there; otherwise the controller's posed hand is. `steer`: the hands are far enough
-    // apart for the support hand to steer the aim (not on a pistol).
+    // drawn there; otherwise the controller's posed hand is. `steer`: the support hand steers the
+    // aim (not on a pistol).
     bool registered=false,support=true,native_support=false,steer=false;
     // Radians the braced native support arm's forearm, with its twist joint, turns about its length, right-handed.
     float support_forearm_roll=0;

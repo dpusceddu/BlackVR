@@ -545,13 +545,14 @@ void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm,const Vec3*
         p.native_support=false;p.support_palm=rear_palm+p.support_grasp.position;p.steer=true;return;
     }
     if(p.support_fit.valid && root) {
-        p.native_support=false;p.support_palm=*root+p.support_fit.palm;p.steer=!p.pistol && -(p.support_palm-rear_palm).z>.12f;return;
+        p.native_support=false;p.support_palm=*root+p.support_fit.palm;p.steer=!p.pistol;return;
     }
     Vec3 line=support_palm-rear_palm;
     p.native_support=std::sqrt(line.x*line.x+line.y*line.y)<.15f && -line.z>p.native_reach;
     p.support_palm=p.native_support ? support_palm:p.pistol ? rear_palm+Vec3{-.04f,-.025f,-.02f}:
         Vec3{0,rear_palm.y+.04f,rear_palm.z-.14f};
-    p.steer=!p.pistol && -(p.support_palm-rear_palm).z>.12f;
+    // Any held long gun steers; how far apart the hands really are fades it in as they hold it (UpdateWeapon).
+    p.steer=!p.pistol;
 }
 Quat SupportRotation(const WeaponProfile& p,Quat aim,Quat controller) {
     return p.support_grasp.valid ? Multiply(aim,p.support_grasp.rotation):p.support_fit.valid ? Multiply(aim,p.support_fit.rotation):controller;
