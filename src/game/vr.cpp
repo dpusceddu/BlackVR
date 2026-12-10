@@ -261,11 +261,12 @@ void VrRig(bool begin) {
     // Other magazines are held in the pistol's grasp: the left hand is posed from the controller,
     // fingers closed on the magazine, while it holds one.
     bool magazine_hand=gun.manual && !tracked_hand && gun.profile.rig_seat && gun.profile.loader==vr::Loader::Magazine && gun.magazine_in_hand;
-    // So are the revolver's speedloader and the Remington's shell. Left to the native support hand's alignment, which
-    // is taken from the right hand at the grab, the wrist bent back from its forearm by 45 degrees more than the empty
-    // fist at the same pose.
+    // So are the revolver's speedloader, the Remington's shell, and the RPG's rocket and the M203's grenade. Left to
+    // the native support hand's alignment, which is taken from the right hand at the grab, the wrist bent back from its
+    // forearm by 45 degrees more than the empty fist at the same pose; the rocket and the grenade, held at the
+    // controller, crossed that hand at a right angle.
     bool loader_hand=gun.manual && !tracked_hand && gun.magazine_in_hand &&
-        (gun.profile.breech_swing!=0 || gun.profile.loader==vr::Loader::Tube);
+        (gun.profile.breech_swing!=0 || gun.profile.loader==vr::Loader::Tube || gun.profile.loader==vr::Loader::Single);
     // So is the hand bracing a gun whose native support hand is not on it (a pistol, the Uzi).
     // And the hand holding the suppressor.
     bool suppressor_hand=gun.suppressor==vr::SuppressorPlace::Hand;
