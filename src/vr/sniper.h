@@ -35,23 +35,4 @@ inline float SniperMagazineDistance(const SniperGrasp& grasp,const Pose& seat,co
                  std::clamp(point.z,grasp.body_min.z,grasp.body_max.z)};
     return (point-closest).Length();
 }
-// The magazine's box (fpguns/bg1_snr.db), from its pivot: 2.2 cm wide, its base 4.2 cm below the pivot and its top in the
-// stock's well, 4 cm ahead of the pivot to 4.8 cm behind it.
-constexpr Vec3 kSniperMagazineLow{-.011f,-.042f,-.040f},kSniperMagazineHigh{.011f,.029f,.048f};
-// The magazine taken out of the well keeps the hand's turn as it took it: hands reached it with the fingers 17 to 63
-// degrees forward of straight right and the palm 15 to 45 degrees from up, more than one fitted grasp can meet. Its
-// base goes on the palm as the fitted grasp's does: the point three quarters of the way from the wrist to the middle
-// knuckle under the base's centre, then the magazine lifted along itself until no palm skin is inside its base.
-inline Pose SniperMagazineFromHand(const Pose& hand,const Pose& seat) {
-    Quat turn=Multiply(Conjugate(hand.rotation),seat.rotation);
-    constexpr Vec3 anchor{.019f,.0022f,-.0638f},base{0,-.042f,.004f};
-    Vec3 at=anchor-Rotate(turn,base);
-    auto inverse=Conjugate(turn);float lift=0;
-    for(int x=-84;x<=0;x+=7) for(int y=-35;y<=28;y+=7) {
-        Vec3 l=Rotate(inverse,Vec3{.019f,-y*.001f,x*.001f}-at);
-        if(l.x>kSniperMagazineLow.x && l.x<kSniperMagazineHigh.x && l.z>kSniperMagazineLow.z && l.z<kSniperMagazineHigh.z &&
-           l.y<kSniperMagazineHigh.y) lift=std::max(lift,l.y-kSniperMagazineLow.y);
-    }
-    return {turn,at+Rotate(turn,Vec3{0,lift,0}),hand.valid && seat.valid};
-}
 } // namespace vr

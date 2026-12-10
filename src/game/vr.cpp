@@ -3,7 +3,6 @@
 #include "vr/reload_hint.h"
 #include "vr/rig.h"
 #include "vr/sniper.h"
-#include "vr/box_grasp.h"
 #include "vr/equip.h"
 #include "vr/idle.h"
 #include "vr/body.h"
@@ -555,28 +554,6 @@ void VrRig(bool begin) {
     auto finger_pose=fingers_ready ? vr::PoseHandFingers(finger_reference,finger_shape,finger_closure,finger_grasp):finger_reference;
     if(uzi_support && fingers_ready)
         finger_pose=vr::PoseUziSupportFingers(finger_reference,gun.profile.support_grasp.rotation,gun.profile.support_palm,gun.hand_closure);
-    // A sniper magazine taken out of the well is held at the turn the hand took it at (vr::SniperMagazineFromHand), not
-    // in its fitted grasp: the fingers and thumb close on its box there, once for each grasp. From the pouch it is
-    // carried in the fitted grasp.
-    if(fingers_ready && gun.magazine_in_hand && gun.profile.bolt_action && gun.profile.magazine_grasp.valid &&
-       gun.magazine.valid && gun.left_hand.valid) {
-        auto inverse=vr::Conjugate(gun.left_hand.rotation);
-        vr::Pose held{vr::Multiply(inverse,gun.magazine.rotation),vr::Rotate(inverse,gun.magazine.position-gun.left_hand.position),true};
-        auto same=[](const vr::Pose& a,const vr::Pose& b) {
-            const auto &p=a.rotation,&q=b.rotation;
-            return std::fabs(p.x*q.x+p.y*q.y+p.z*q.z+p.w*q.w)>.99996f && (a.position-b.position).Length()<.002f; // 1 degree, 2 mm
-        };
-        static vr::Pose solved_for;static vr::HandGrasp solved;
-        if(!same(held,gun.profile.item_from_hand)) {
-            if(!solved.valid || !same(held,solved_for)) {
-                solved=gun.profile.magazine_grasp;solved_for=held;
-                vr::HeldBox box{held,vr::kSniperMagazineLow,vr::kSniperMagazineHigh,2};
-                vr::CloseFingersOnBox(finger_reference,box,solved);
-                vr::SetThumbOnBox(finger_reference,box,{0,-1,.004f,-.005f},solved); // its left face, below the stock
-            }
-            finger_pose=vr::PoseHandFingers(finger_reference,finger_shape,finger_closure,&solved);
-        }
-    }
     // The suppressor in the hand: the fingers close round its measured tube where it lies in the drawn hand, across the
     // fist (vr::SuppressorFromHand).
     if(fingers_ready && gun.suppressor==vr::SuppressorPlace::Hand && gun.suppressor_pose.valid && gun.left_hand.valid &&
