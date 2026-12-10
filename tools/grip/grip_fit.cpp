@@ -74,19 +74,20 @@ static Vec3 Closest(const Tri& t,Vec3 p) {
     float denom=1/(va+vb+vc),v=vb*denom,w=vc*denom;return {1-v-w,v,w};
 }
 // How far p stands outside the part's surface (negative inside): the distance to the nearest triangle, signed by the
-// vertex normals blended at the nearest point.
+// vertex normals blended at the nearest point, summed over every triangle that near (an edge's or a corner's), so a
+// point just off a sharp convex edge reads outside from either face.
 static float Clearance(const Part& part,Vec3 p) {
     Vec3 out{std::max({part.low.x-p.x,p.x-part.high.x,0.f}),std::max({part.low.y-p.y,p.y-part.high.y,0.f}),
              std::max({part.low.z-p.z,p.z-part.high.z,0.f})};
     if(out.Length()>.05f) return out.Length();
-    float best=1e9f,sign=1;
+    float best=1e9f;Vec3 at,normal;
     for(const auto& t:part.tris) {
         Vec3 w=Closest(t,p),c=t.p[0]*w.x+t.p[1]*w.y+t.p[2]*w.z;float d=(p-c).Length();
-        if(d<best-1e-7f || (d<best+1e-7f && sign<0)) {
-            best=d;Vec3 n=t.n[0]*w.x+t.n[1]*w.y+t.n[2]*w.z;sign=Dot(p-c,n)>=0 ? 1.f:-1.f;
-        }
+        Vec3 n=Normalized(t.n[0]*w.x+t.n[1]*w.y+t.n[2]*w.z);
+        if(d<best-1e-6f) {best=d;at=c;normal=n;}
+        else if(d<best+1e-6f) normal=normal+n;
     }
-    return best*sign;
+    return Dot(p-at,normal)>=0 ? best:-best;
 }
 static Vec3 ParseVec(const std::string& s) {Vec3 v;sscanf(s.c_str(),"%f,%f,%f",&v.x,&v.y,&v.z);return v;}
 static Quat FromColumns(Vec3 x,Vec3 y,Vec3 z) { // the rotation whose columns are x, y and z
