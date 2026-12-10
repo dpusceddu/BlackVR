@@ -84,6 +84,9 @@ struct WeaponProfile {
     float support_forearm_roll=0;
     bool support_ready=false; // a settled grasp; early draw-pose placement alone cannot anchor a support hand
     Vec3 rear_palm,support_palm;
+    // The point the gun puts on the right controller's grip point: the centre of the native right hand's middle, ring
+    // and little fingers curled round its grip (RigReport::grip_at), or the rear palm where they don't wrap it.
+    Vec3 grip_point;bool grip_known=false;
     // An authored support palm, relative to the rear palm, with a fixed hand rotation in the gun.
     // The Uzi has no native fore-end grasp; rendering poses its 14 visible finger joints while braced.
     Pose support_grasp;
@@ -190,7 +193,7 @@ struct GrenadeButtons {
 // (`root`, where the rig draws it); otherwise a native support palm counts only where it lies on the gun, more than
 // `native_reach` ahead of the rear palm. The fallback braces beside a pistol's grip, where the left hand wraps the
 // right, or under the barrel 14 cm ahead.
-void RegisterPalms(WeaponProfile& profile,Vec3 rear_palm,Vec3 support_palm,const Vec3* root=nullptr);
+void RegisterPalms(WeaponProfile& profile,Vec3 rear_palm,Vec3 support_palm,const Vec3* root=nullptr,const Vec3* grip=nullptr);
 // The drawn support hand's rotation: locked to the gun by an authored or fitted grasp, else the controller's.
 Quat SupportRotation(const WeaponProfile& profile,Quat aim,Quat controller);
 // Rendering reports where the native rig draws the inserted ammunition, the action and both
@@ -199,6 +202,9 @@ struct RigReport {
     uint64_t generation=0;
     bool seat=false,action=false,palms=false,root=false;
     Vec3 seat_at,action_at,rear_palm,support_palm,root_at; // root_at: the model's origin (its *_Root bone)
+    // grip_at: the centre of the circles the native right hand's curled middle, ring and little fingers make through
+    // their three joints, from `grip_fingers` of them (radius `grip_radius`, the mean); grip: two or more did
+    bool grip=false;Vec3 grip_at;int grip_fingers=0;float grip_radius=0;
     bool settled=true; // false until the native idle pose has 10 matching samples
 };
 // Draw/reload animations can pause on a temporary pose. Matching samples count

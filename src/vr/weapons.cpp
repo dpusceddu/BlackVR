@@ -550,8 +550,9 @@ WeaponProfile Profile(const std::string& name) {
     }
     return p;
 }
-void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm,const Vec3* root) {
+void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm,const Vec3* root,const Vec3* grip) {
     p.registered=p.support_ready=true;p.rear_palm=rear_palm;
+    p.grip_known=grip!=nullptr;p.grip_point=grip ? *grip:rear_palm;
     // the model's origin places fitted grasps, the Uzi's rack too, though its support grasp is authored
     if(root) {p.root_known=true;p.root_at=*root;}
     if(p.support_grasp.valid) {
@@ -754,8 +755,21 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         }
         if(seen.generation==frame.generation) {
             if(seen.palms && (seen.settled || !profile.support_ready)) {
-                RegisterPalms(profile,seen.rear_palm,seen.support_palm,seen.root ? &seen.root_at:nullptr);
+                RegisterPalms(profile,seen.rear_palm,seen.support_palm,seen.root ? &seen.root_at:nullptr,
+                    seen.grip && !profile.spas_grasp.enabled ? &seen.grip_at:nullptr);
                 profile.support_ready=seen.settled;
+                // Each gun's grip point once a draw, and again if it moves by 2 mm.
+                static uint64_t logged_generation=0;static Vec3 logged_grip;
+                if(logged_generation!=frame.generation || (profile.grip_point-logged_grip).Length()>.002f) {
+                    logged_generation=frame.generation;logged_grip=profile.grip_point;
+                    Vec3 d=profile.grip_point-profile.rear_palm;
+                    if(profile.grip_known)
+                        LOGR("VR gun grip: %s right fingers curled round its grip centred %.1f cm ahead of the rear palm, %.1f "
+                             "up, %.1f right (%d fingers, %.1f cm radius): the gun moves %.1f cm on the controller",
+                             equipped_name.c_str(),-d.z*100,d.y*100,d.x*100,seen.grip_fingers,seen.grip_radius*100,d.Length()*100);
+                    else LOGR("VR gun grip: %s placed by its rear palm (%d right fingers curled round a grip)",
+                              equipped_name.c_str(),seen.grip_fingers);
+                }
             }
         }
     }
@@ -915,7 +929,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     bool articulated=pistol.enabled && frame.manual;
     const auto& spas=frame.profile.spas_grasp;
     bool spas_hand=spas.enabled && frame.manual;
-    if(frame.profile.registered) frame.aim=GunFromGrip(frame.profile.rear_palm,right.grip,right.aim);
+    if(frame.profile.registered) frame.aim=GunFromGrip(frame.profile.grip_point,right.grip,right.aim);
     frame.magazine_guided=false;
     // Interaction reads the controller itself; the arm's reach limit only shapes what is drawn.
     Pose held=articulated ? PistolMagazine(pistol,left.grip):spas_hand ? SpasShell(spas,SpasWristFromGrip(spas,left.grip)):
@@ -1158,7 +1172,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(profile.rack_knob_known && profile.root_known)
             fingers_to_knob=(Rotate(Conjugate(frame.aim.rotation),left.grip.position+Rotate(left.grip.rotation,profile.knob_in_fist)-
                 frame.aim.position)-in_gun(profile.rack_knob)).Length();
-        Vec3 local=Rotate(Conjugate(frame.aim.rotation),left.grip.position-right.grip.position),palm=profile.support_palm-profile.rear_palm;
+        Vec3 local=Rotate(Conjugate(frame.aim.rotation),left.grip.position-right.grip.position),palm=profile.support_palm-profile.grip_point;
         float along=std::clamp(local.z-palm.z,-profile.support_ahead,0.f);
         Vec3 from_support=local-(palm+Vec3{0,0,along});
         float magazine=magazine_reach();auto reach=fingers_part();
@@ -1297,7 +1311,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             steady_rotation=BlendRotation(p,q,smoothing((2.f+8.f*steady_speed)/steadier));
         }
         frame.aim.rotation=steady_rotation;
-        if(frame.profile.registered) frame.aim=GunFromGrip(frame.profile.rear_palm,right.grip,frame.aim);
+        if(frame.profile.registered) frame.aim=GunFromGrip(frame.profile.grip_point,right.grip,frame.aim);
     };
     if(frame.profile.registered) {
         // The hand takes hold near the gun's support palm and keeps hold for as long as its grip
@@ -1306,14 +1320,14 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         // at the offset across the barrel the hand had when it took hold, points at the left
         // controller: shouldering the gun or sliding the hand along it never moves the aim.
         const auto& profile=frame.profile;
-        auto span=left.grip.position-right.grip.position; // the rear palm sits on the right grip
+        auto span=left.grip.position-right.grip.position; // the grip point sits on the right grip
         bool phase=frame.phase==ReloadPhase::Ready || ((profile.pump || profile.bolt_action) && frame.phase==ReloadPhase::NeedsRack);
         bool launcher_open=profile.underbarrel && frame.manual && launcher.opened; // the barrel is taken hold of instead
         bool hold=profile.support && profile.support_ready && left.grip.valid && grip && phase && !launcher_open;
         // Only a fresh grip takes hold: a hand still closed from pushing ammunition home must open first.
         if(hold && !supported) {
             auto local=Rotate(Conjugate(frame.aim.rotation),span);
-            auto palm=profile.support_palm-profile.rear_palm;
+            auto palm=profile.support_palm-profile.grip_point;
             support_along=std::clamp(local.z-palm.z,-profile.support_ahead,0.f);
             float to_support=(local-(palm+Vec3{0,0,support_along})).Length();
             auto reach=fingers_part();
@@ -1348,7 +1362,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
                 float near=std::clamp((forward-.0025f)/(.01f-.0025f),0.f,1.f);near=near*near*(3-2*near);
                 auto steered=frame.aim;
                 steered.rotation=Multiply(BlendRotation({0,0,0,1},SteerTurn(from,span),near),right.aim.rotation);
-                frame.aim=GunFromGrip(profile.rear_palm,right.grip,steered);
+                frame.aim=GunFromGrip(profile.grip_point,right.grip,steered);
             }
         }
         steady();

@@ -52,7 +52,7 @@ inline Pose WristFromGrip(const Pose& grip) {return Detach(grip,{{},kGripFromWri
 // Where the open hand's fingers close on what it takes: the centre of their four last knuckles, relaxed as the free hand
 // is drawn, from the wrist in the controller's frame (BG1_AK1's hand), 13 cm out.
 inline constexpr Vec3 kOpenFingersFromWrist{.0160f,.0022f,-.1300f};
-// Place a gun so its rear (shooting) palm sits on the grip origin, keeping the aim direction.
+// Place a gun so a point on it (WeaponProfile::grip_point) sits on the grip origin, keeping the aim direction.
 inline Pose GunFromGrip(Vec3 rear_palm,const Pose& grip,Pose aim) {
     aim.position=grip.position-Rotate(aim.rotation,rear_palm);
     aim.valid=aim.valid && grip.valid;return aim;
