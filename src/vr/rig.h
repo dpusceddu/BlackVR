@@ -45,6 +45,33 @@ inline Vec3 ElbowPole(Vec3 shoulder,Vec3 hand,Vec3 elbow,Vec3 fallback) {
     const Vec3 line=Normalized(hand-shoulder),off=elbow-shoulder-line*Dot(elbow-shoulder,line);
     return off.Length()>=.03f ? elbow:fallback;
 }
+// The pole the left elbow bends towards, placed as VR arm solvers commonly place it: the elbow swings with the hand's
+// roll. `fallback` gives the direction a hand-free elbow takes (down and out from the shoulder); the back of the hand,
+// opposite `thumb`, turns that by up to 44 degrees (the two directions across the arm summed, the hand's at
+// kElbowFollow), so the elbow drops out as the palm turns down and tucks in as it turns up, and the forearm twists
+// only the rest. At that weight the sum never vanishes, so the elbow never flips. A tracked elbow is then followed by
+// how clearly it stands off the line from the shoulder to the hand: not at all within 1 cm, wholly from 4 cm, turning
+// about that line between the two directions; `follow` is how far. No state is kept from frame to frame.
+constexpr float kElbowFollow=.7f;
+inline Vec3 FollowingElbowPole(Vec3 shoulder,Vec3 hand,Vec3 thumb,Vec3 fallback,const Vec3* tracked,float* follow) {
+    const Vec3 axis=Normalized(hand-shoulder);
+    auto across=[&](Vec3 v) {Vec3 p=v-axis*Dot(v,axis);return p.Length()>1e-5f ? Normalized(p):Vec3{};};
+    const Vec3 base=across(fallback-shoulder);
+    Vec3 direction=across(base+across(thumb*-1.f)*kElbowFollow);
+    if(direction.Length()==0) direction=base;
+    float weight=0;
+    if(tracked) {
+        Vec3 off=*tracked-shoulder;off=off-axis*Dot(off,axis);
+        weight=std::clamp((off.Length()-.01f)/.03f,0.f,1.f);
+        if(weight>0) {
+            Vec3 toward=Normalized(off);
+            float angle=weight*std::atan2(Dot(axis,Cross(direction,toward)),Dot(direction,toward));
+            direction=direction*std::cos(angle)+Cross(axis,direction)*std::sin(angle);
+        }
+    }
+    if(follow) *follow=weight;
+    return shoulder+axis*((hand-shoulder).Length()*.5f)+direction*.3f;
+}
 // Keep a held object's wrist attachment exact. At extreme reach let the shoulder
 // yield, rather than stretching the bones or detaching the hand from its object.
 inline ArmJoints SolveAttachedArm(Vec3 shoulder,Vec3 target,Vec3 pole,float upper,float lower) {
@@ -117,18 +144,6 @@ inline float TwistAbout(const Matrix& rotation,Vec3 axis) {
     Quat q=FromAxes({m[0],m[1],m[2]},{m[4],m[5],m[6]},{m[8],m[9],m[10]});
     if(q.w<0) q={-q.x,-q.y,-q.z,-q.w};
     return 2*std::atan2(q.x*axis.x+q.y*axis.y+q.z*axis.z,q.w);
-}
-// A roll read from -pi to pi, taken on the whole turn nearest the last one, so it never jumps by a turn as it passes
-// half a turn from `centre`. It wraps only once it is 225 degrees from `centre`, and must then pass 225 degrees the
-// other way to wrap back, so a hand held near the limit doesn't flip back and forth.
-// Without a last roll it is taken within half a turn of `centre`.
-inline float ContinuousRoll(float roll,float centre,float last,bool known) {
-    constexpr float turn=6.2831853f,limit=3.9269908f;
-    if(!known) return centre+std::remainder(roll-centre,turn);
-    roll=last+std::remainder(roll-last,turn);
-    if(roll>centre+limit) roll-=turn;
-    if(roll<centre-limit) roll+=turn;
-    return roll;
 }
 inline Matrix TurnAbout(Vec3 axis,float angle) {
     axis=Normalized(axis);float s=std::sin(angle/2);

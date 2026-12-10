@@ -633,13 +633,22 @@ void VrRig(bool begin) {
         body.rotation={0,std::sin(yaw*.5f),0,std::cos(yaw*.5f)};
         auto shoulder_pose=body,pole_pose=body;
         // The shoulder is the tracked root of the upper arm while body tracking runs, and otherwise hangs from the
-        // base of the neck, so looking down leaves it in place. The elbow bends towards the tracked elbow (the
+        // base of the neck, so looking down leaves it in place. The right elbow bends towards the tracked elbow (the
         // forearm's root) while that stands at least 3 cm off the line from the shoulder to the hand; otherwise
-        // towards a pole that keeps its place from the shoulder, down and out.
+        // towards a pole that keeps its place from the shoulder, down and out. The left elbow swings from there with
+        // the drawn hand's roll, and follows a tracked elbow by how clearly it stands off that line
+        // (vr::FollowingElbowPole).
         shoulder_pose.position=tracked_shoulders ? tracking.body.shoulders[size_t(hand)]:vr::HeadShoulder(tracking.head,hand);
         pole_pose.position=shoulder_pose.position+vr::Rotate(body.rotation,{hand ? .24f:-.24f,-.27f,.06f});
         bool elbow_tracked=false;
-        if(tracked_shoulders && tracking.body.elbows_valid) {
+        if(!hand) {
+            const auto& drawn=posed_hand ? gun.left_hand:tracking.hands[0].grip;
+            const bool tracked=tracked_shoulders && tracking.body.elbows_valid;
+            float follow=0;
+            pole_pose.position=vr::FollowingElbowPole(shoulder_pose.position,drawn.position,vr::Rotate(drawn.rotation,{0,1,0}),
+                pole_pose.position,tracked ? &tracking.body.elbows[0]:nullptr,&follow);
+            elbow_tracked=follow>=.5f;
+        } else if(tracked_shoulders && tracking.body.elbows_valid) {
             const auto elbow=tracking.body.elbows[size_t(hand)];
             pole_pose.position=vr::ElbowPole(shoulder_pose.position,tracking.hands[size_t(hand)].grip.position,elbow,pole_pose.position);
             elbow_tracked=(pole_pose.position-elbow).Length()==0;
@@ -727,14 +736,17 @@ void VrRig(bool begin) {
         // forearm are each swung onto their solved directions, and the native hinge onto the solved one (from the
         // pole when the solved arm is straight). Swung each by the shortest turn, the two bones lost the hinge
         // between them, the forearm's roll was read against a frame that wandered with the arm's pose, and the
-        // sleeve wrung at the elbow. A native arm bent less than 6 degrees has no hinge to keep.
+        // sleeve wrung at the elbow. A native arm bent less than 6 degrees has no hinge to keep. The solved hinge leans
+        // on the pole's plane by a fixed amount, the size an arm bent 6 degrees has of its own: a bent arm keeps its own
+        // hinge, a straight one takes the pole's, and between them it turns smoothly. Taken from the pole only below
+        // 6 degrees, the hinge of a relaxed arm hanging nearly straight swung by up to 90 degrees each time it crossed.
         const vr::Vec3 native_upper=vr::Position(old_e)-vr::Position(old_s),native_fore=vr::Position(old_w)-vr::Position(old_e);
         const vr::Vec3 upper=joints.elbow-joints.shoulder,fore=joints.wrist-joints.elbow;
         vr::Vec3 native_hinge=vr::Cross(native_upper,native_fore),hinge=vr::Cross(upper,fore);
         const bool hinged=!hand && free_hand && native_hinge.Length()>.1f*native_upper.Length()*native_fore.Length();
         if(hinged) {
-            if(hinge.Length()<.1f*upper.Length()*fore.Length())
-                hinge=vr::Cross(vr::Position(pole_model)-joints.shoulder,joints.wrist-joints.shoulder);
+            hinge=hinge+vr::Normalized(vr::Cross(vr::Position(pole_model)-joints.shoulder,joints.wrist-joints.shoulder))*
+                (.1f*upper.Length()*fore.Length());
             swing=vr::AlignWithHinge(native_fore,native_hinge,fore,hinge);
             new_s=vr::Product(vr::RotationOnly(old_s),vr::AlignWithHinge(native_upper,native_hinge,upper,hinge));
         }
@@ -742,8 +754,10 @@ void VrRig(bool begin) {
         auto new_t=new_e; // the twist joint (Joint_wrist_twist), at the cuff
         if(!hand) {
             // The left forearm rolls with the hand: what the tracked wrist turns about the forearm beyond the carried
-            // native wrist. It is taken on the turn nearest the last frame's (vr::ContinuousRoll), wrapping only 225
-            // degrees from a centre, so it never jumps by a turn.
+            // native wrist, read afresh each frame as the turn nearest a centre and held within 120 degrees of it. The
+            // elbow swings with the hand (vr::FollowingElbowPole), so the forearm is left only part of the hand's roll.
+            // Carried from frame to frame and allowed 225 degrees, the roll could settle a whole turn off whenever the
+            // hinge it is read against swung, and a relaxed hand then showed its cuff wrung by 240 degrees.
             // - The empty hand's roll is centred where the hand stands thumb up across the hinge (vr::LeftPronation).
             //   The pistol's native hand is 30 degrees from that, so the old centre, 90 degrees for a hand resting palm
             //   up under a gun, wrapped once the real hand turned palm up, and the wring grew until it did. The hand
@@ -756,16 +770,13 @@ void VrRig(bool begin) {
             //   and only to the forearm it folded at the elbow.
             // The shooting wrist keeps its gun-local grasp while the forearm reaches its anchored position.
             vr::Matrix carried_inverse;
-            static float last_roll=0;static bool roll_known=false,roll_hinged=false;static uint64_t roll_weapon=0;static uint32_t roll_mesh=0;
-            if(gun.generation!=roll_weapon || mesh!=roll_mesh || hinged!=roll_hinged) {
-                roll_known=false;roll_weapon=gun.generation;roll_mesh=mesh;roll_hinged=hinged;
-            }
             if(vr::Inverse(vr::Product(vr::RotationOnly(old_w),swing),carried_inverse)) {
                 auto axis=joints.wrist-joints.elbow;
                 constexpr float quarter=1.5707963f;
                 float centre=hinged ? -vr::LeftPronation(native_fore,native_hinge,old_w):quarter;
                 float roll=vr::TwistAbout(vr::Product(carried_inverse,vr::RotationOnly(desired_w)),axis);
-                roll=vr::ContinuousRoll(roll,centre,last_roll,roll_known);last_roll=roll;roll_known=true;
+                constexpr float turn=6.2831853f,limit=2.0943951f; // 120 degrees
+                roll=centre+std::clamp(std::remainder(roll-centre,turn),-limit,limit);
                 new_t=vr::Product(new_e,vr::TurnAbout(axis,roll*(hinged ? 2.f/3:1.f)));
                 new_e=vr::Product(new_e,vr::TurnAbout(axis,roll*(hinged ? 1.f/3:1.f)));
                 if(!hinged) new_s=vr::Product(new_s,vr::TurnAbout(joints.elbow-joints.shoulder,roll*.5f));
