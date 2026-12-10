@@ -507,6 +507,14 @@ WeaponProfile Profile(const std::string& name) {
         // Reaching for the pump straightens the native elbow, and the sleeve's forearm then meets the upper arm's
         // in a ledge. Turned 80 degrees the two join smoothly at headset poses replayed in the preview; 60 still shows it.
         p.support_forearm_roll=80/57.29578f;
+        // The native rig holds it with the palm level with the stock wrist's top and the back of the hand 5 to 6 cm
+        // above it, so the line from the receiver's top to the bead ran 5.4 cm above the controller's grip (other long
+        // guns: 15 to 20 cm), and the back of the hand stood 1 cm above that line, 27 cm before an eye on it, hiding the
+        // bead. Slid 3 cm down the stock, the hand cleared the bead but the index left the trigger and the other
+        // fingers stood twice as far from the stock. Turned 20 degrees wrist-down about the index's last joint, on the
+        // trigger, the hand's top is 2.2 cm below the line, the line 8.4 cm above the grip, and the other fingers 27 mm
+        // from the stock's vertices at the median (32 slid, 16 as the rig draws them).
+        p.hand_turn=20/57.29578f;p.hand_pivot={-.0271f,-.0237f,-.0844f};
     }
     if(code.rfind("GK",0)==0) {
         // The Glock's path leans forward with the grip, at the real Glock's 22 degrees: at the M9's measured 15 the
@@ -562,21 +570,24 @@ static void LogGunGrip(const std::string& name,const WeaponProfile& profile,uint
     else LOGR("VR gun grip: %s placed by its rear palm",name.c_str());
 }
 void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm,const Vec3* root,const Vec3* grip) {
-    p.registered=p.support_ready=true;p.rear_palm=rear_palm;
-    p.grip_known=grip!=nullptr;p.grip_point=grip ? *grip:rear_palm;
+    // A turned hand (the 870's) turns its palm and handle point with it about its pivot.
+    const Vec3 pivot=rear_palm+p.hand_pivot;const Quat turn=HandTurn(p);
+    p.registered=p.support_ready=true;p.rear_palm=pivot+Rotate(turn,rear_palm-pivot);
+    p.grip_known=grip!=nullptr;p.grip_point=grip ? pivot+Rotate(turn,*grip-pivot):p.rear_palm;
     // the model's origin places fitted grasps, the Uzi's rack too, though its support grasp is authored
     if(root) {p.root_known=true;p.root_at=*root;}
     if(p.support_grasp.valid) {
         p.native_support=false;p.support_palm=rear_palm+p.support_grasp.position;p.steer=true;return;
     }
     if(p.support_fit.valid && root) {
-        p.native_support=false;p.support_palm=*root+p.support_fit.palm;p.steer=!p.pistol && -(p.support_palm-rear_palm).z>.12f;return;
+        p.native_support=false;p.support_palm=*root+p.support_fit.palm;p.steer=!p.pistol;return;
     }
     Vec3 line=support_palm-rear_palm;
     p.native_support=std::sqrt(line.x*line.x+line.y*line.y)<.15f && -line.z>p.native_reach;
     p.support_palm=p.native_support ? support_palm:p.pistol ? rear_palm+Vec3{-.04f,-.025f,-.02f}:
         Vec3{0,rear_palm.y+.04f,rear_palm.z-.14f};
-    p.steer=!p.pistol && -(p.support_palm-rear_palm).z>.12f;
+    // Any held long gun steers; how far apart the hands really are fades it in as they hold it (UpdateWeapon).
+    p.steer=!p.pistol;
 }
 Quat SupportRotation(const WeaponProfile& p,Quat aim,Quat controller) {
     return p.support_grasp.valid ? Multiply(aim,p.support_grasp.rotation):p.support_fit.valid ? Multiply(aim,p.support_fit.rotation):controller;
