@@ -643,6 +643,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // A P90 magazine keeps the attachment at which it was taken, and is free of
     // insertion guidance until it has cleared the gun and deliberately moved back.
     static Pose p90_grasp;
+    // A sniper magazine taken out of the well keeps the hand's turn as it took it (SniperMagazineFromHand).
+    static Pose sniper_grasp;
     static float p90_extraction_peak=-1;
     static float support_x=0,support_y=0; // support hand's offset across the barrel from the rear palm
     static float support_along=0;         // and how far along the bore from the support palm it holds
@@ -708,7 +710,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         support_pending=false;support_x=support_y=support_along=support_span=0;
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
         empty_reload=racking=pump_back=spent=hammer_down=leaving=suppressor_held=suppressor_leaving=false;held_rounds=-1;barrel_push=0;rehold=false;
-        p90_grasp={};p90_extraction_peak=-1;cover=0;cover_held=false;
+        p90_grasp=sniper_grasp={};p90_extraction_peak=-1;cover=0;cover_held=false;
         kick=kick_rate=0;steady_known=right_known=false;flick_steps=0;flick_roll=0;flick_age=flick_peak=flick_pause=flick_span=0;flick_still[0]=flick_still[1]=flick_wait=0;flick_noted=false;flick_short[0]=flick_short[1]={};cylinder_rounds=0;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=tracking.hands[0].grip.valid;
         // A launcher drawn again keeps a shell only where the game still counts one.
@@ -905,7 +907,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     if(!p90.enabled || (frame.phase!=ReloadPhase::FreshMagazine && frame.phase!=ReloadPhase::Seating)) {
         p90_grasp={};p90_extraction_peak=-1;
     }
-    Pose attachment=p90_grasp.valid ? p90_grasp:frame.profile.item_from_hand;
+    if(frame.phase!=ReloadPhase::FreshMagazine && frame.phase!=ReloadPhase::Seating) sniper_grasp={};
+    Pose attachment=p90_grasp.valid ? p90_grasp:sniper_grasp.valid ? sniper_grasp:frame.profile.item_from_hand;
     frame.aim=right.aim;
     if(right.grip.valid) frame.aim.position=right.grip.position;
     const auto& pistol=frame.profile.pistol_grasp;
@@ -1470,6 +1473,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             p90_grasp=P90MagazineGrasp(left.grip,seat);attachment=p90_grasp;
             held=seat;frame.held=held;frame.magazine=seat;frame.left_hand=Detach(seat,p90.magazine_from_hand);
             p90_extraction_peak=0;mechanics.socket={};mechanics.rail={};racking=false;frame.mechanism_pull=0;
+        }
+        if(profile.bolt_action) {
+            sniper_grasp=SniperMagazineFromHand(left.grip,SocketPose(profile.feed,frame.aim,1));attachment=sniper_grasp;
+            held=Attach(left.grip,attachment);frame.held=held;
         }
         frame.sounds|=SoundUnload;RequestHaptic(0,.25f,.035f);
     }
