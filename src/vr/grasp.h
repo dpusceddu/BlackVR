@@ -27,6 +27,22 @@ inline Pose Detach(const Pose& object,const Pose& attachment) {
 // The open left hand's palm (the midpoint of its wrist and middle knuckle, where the drawn hands are placed) from its
 // wrist, in the controller's frame (BG1_AK1's hand). A controller's grip point is where the hand holding it has its
 // palm, so a hand that follows the controller is drawn with its wrist this far behind it.
+// The left hand on its controller. OpenXR's grip pose runs its -Z along the handle, through the tube the closed fingers
+// make, from the little finger to the thumb, and a hand holds a handle across its palm: drawn with its knuckles along
+// that axis, the hand pointed up from the real one. The aim pose's -Z is the controller's pointing ray, which runs with
+// the knuckles. The grip is turned about its +X, the palm's normal, until its -Z follows the aim's, so the palm faces
+// the way it did and the grip point, the palm's middle, stays where it was. The turn is read from the runtime's two
+// poses each frame (they are rigid on a controller), so it is the controller's own; `turn` returns it in radians and
+// `off_palm` how far the ray stands out of the palm's plane, which the turn leaves.
+inline Pose HandFromController(const Pose& grip,const Pose& aim,float* turn=nullptr,float* off_palm=nullptr) {
+    if(!grip.valid || !aim.valid) return grip;
+    Vec3 ray=Rotate(Conjugate(grip.rotation),Rotate(aim.rotation,Vec3{0,0,-1}));
+    if(std::hypot(ray.y,ray.z)<.2f) return grip;
+    float angle=std::atan2(ray.y,-ray.z);
+    if(turn) *turn=angle;
+    if(off_palm) *off_palm=std::asin(std::clamp(ray.x,-1.f,1.f));
+    return {Multiply(grip.rotation,Quat{std::sin(angle*.5f),0,0,std::cos(angle*.5f)}),grip.position,true};
+}
 inline Pose WristFromGrip(const Pose& grip) {return Detach(grip,{{},{-.0008f,.0056f,-.0427f},true});}
 // Where the open hand's fingers close on what it takes: the centre of their four last knuckles, relaxed as the free hand
 // is drawn, from the wrist in the controller's frame (BG1_AK1's hand), 13 cm out.
