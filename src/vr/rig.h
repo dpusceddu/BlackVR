@@ -186,10 +186,11 @@ constexpr float kRelaxedCurl[]={.18f,.45f,.70f};
 constexpr float kFistCurl[]={1.40f,2.95f,3.95f};
 // Reference matrices are captured in wrist space, so native animation no longer
 // opens the fingers while carrying a magazine. Preserve each phalanx's length.
-// A valid `grasp` replaces the magazine, support or slide shape's curl and closed thumb.
+// A valid `grasp` replaces the magazine, support, slide or shell shape's curl and closed thumb.
 inline std::array<Matrix,15> PoseHandFingers(const std::array<Matrix,15>& reference,HandShape shape,float closure,
                                              const HandGrasp* grasp=nullptr) {
-    if(grasp && (!grasp->valid || (shape!=HandShape::Magazine && shape!=HandShape::Support && shape!=HandShape::Slide))) grasp=nullptr;
+    if(grasp && (!grasp->valid || (shape!=HandShape::Magazine && shape!=HandShape::Support && shape!=HandShape::Slide &&
+                                   shape!=HandShape::Shell))) grasp=nullptr;
     // The SPAS artist-authored fore-end grasp is also its pump grasp.
     if(shape==HandShape::Pump && closure>.999f) return reference;
     std::array<Matrix,15> result;
@@ -210,7 +211,7 @@ inline std::array<Matrix,15> PoseHandFingers(const std::array<Matrix,15>& refere
             if(digit<4) {
                 float target=grasp ? grasp->curl[digit][joint]:curled[joint];
                 float angle=relaxed[joint]+(target-relaxed[joint])*(shape==HandShape::Pump ? 0.f:closure);
-                if(shape==HandShape::Shell && digit>0) angle+=(joint==0 ? .35f:.15f)*closure;
+                if(shape==HandShape::Shell && digit>0 && !grasp) angle+=(joint==0 ? .35f:.15f)*closure;
                 direction={-std::cos(angle),0,std::sin(angle)};
             } else {
                 const Vec3* open=kThumbOpen;const Vec3* closed=kThumbClosed;

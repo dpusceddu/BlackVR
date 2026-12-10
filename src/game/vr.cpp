@@ -547,9 +547,10 @@ void VrRig(bool begin) {
     // through the receiver even though the controller remains outside it. A fitted
     // rack grasp is fitted clear of it, and closes fully.
     float finger_closure=gun.hand_closure*(sniper_hand && gun.slide_grabbed && !rack_fitted ? .5f:1.f);
-    // A magazine in the hand takes the gun's own grasp of it, where it has one, and the bracing hand the fore-end's; the
-    // suppressor is closed on below.
-    const vr::HandGrasp* finger_grasp=gun.magazine_in_hand ? &gun.profile.magazine_grasp:fitted_support ? &gun.profile.support_fit.fingers:
+    // A magazine in the hand takes the gun's own grasp of it, where it has one, the launcher's shell the launcher's,
+    // and the bracing hand the fore-end's; the suppressor is closed on below.
+    const vr::HandGrasp* finger_grasp=launcher_hand && gun.left_shape==vr::HandShape::Shell ? &gun.profile.launcher.grasp:
+        gun.magazine_in_hand ? &gun.profile.magazine_grasp:fitted_support ? &gun.profile.support_fit.fingers:
         rack_fitted ? &gun.profile.rack_fit.fingers:nullptr;
     auto finger_pose=fingers_ready ? vr::PoseHandFingers(finger_reference,finger_shape,finger_closure,finger_grasp):finger_reference;
     if(uzi_support && fingers_ready)

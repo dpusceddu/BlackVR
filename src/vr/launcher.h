@@ -24,7 +24,15 @@ struct Launcher {
     // open, and this near that line.
     float reach=.15f,capture=.12f;
     float seating_seconds=.2f; // up to 10 cm home from the mouth
-    Pose shell_from_hand{{},{0,-.015f,-.06f},true}; // the shell's back end in the fist, its nose ahead along the grip's -Z
+    // The shell (7.2 cm long, 4.6 cm across) is held as BG1_GRL's grenade is, across the palm in the finger roots,
+    // its nose towards the thumb, so it goes in nose first with the thumb's side leading. Fitted on its triangles
+    // (tools/grip): the palm's skin on its side at its middle, 0.85 of the way from the wrist to the knuckles, the
+    // fingers and thumb closed with the game's wrap; all four fingers along it, the thumb over the far side, 40 of
+    // the palm's 130 skin points within 5 mm of it, nothing into it. Before, it lay along the fingers, its back end
+    // 6 cm out in the fist, the fingers in a generic pinch.
+    Pose shell_from_hand{{.7071f,0,0,.7071f},{.0400f,-.0288f,-.0726f},true};
+    HandGrasp grasp{true,{{1.0541f,1.1314f,2.4262f},{1.1566f,1.1566f,2.5074f},{1.0178f,1.3687f,2.4151f},{.6739f,1.3287f,1.7451f}},
+                    {{-.6340f,.0319f,.7727f},{-.2348f,.0320f,.9715f},{-.9906f,.0320f,.1332f}}};
 };
 inline float LauncherTravel(const Launcher& l) {return l.shift.Length();}
 inline Socket LauncherSocket(const Launcher& l) {
