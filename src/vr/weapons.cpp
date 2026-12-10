@@ -756,7 +756,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(seen.generation==frame.generation) {
             if(seen.palms && (seen.settled || !profile.support_ready)) {
                 RegisterPalms(profile,seen.rear_palm,seen.support_palm,seen.root ? &seen.root_at:nullptr,
-                    seen.grip && !profile.spas_grasp.enabled ? &seen.grip_at:nullptr);
+                    seen.grip.known && !profile.spas_grasp.enabled ? &seen.grip.at:nullptr);
                 profile.support_ready=seen.settled;
                 // Each gun's grip point once a draw, and again if it moves by 2 mm.
                 static uint64_t logged_generation=0;static Vec3 logged_grip;
@@ -766,9 +766,22 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
                     if(profile.grip_known)
                         LOGR("VR gun grip: %s right fingers curled round its grip centred %.1f cm ahead of the rear palm, %.1f "
                              "up, %.1f right (%d fingers, %.1f cm radius): the gun moves %.1f cm on the controller",
-                             equipped_name.c_str(),-d.z*100,d.y*100,d.x*100,seen.grip_fingers,seen.grip_radius*100,d.Length()*100);
+                             equipped_name.c_str(),-d.z*100,d.y*100,d.x*100,seen.grip.fingers,seen.grip.radius*100,d.Length()*100);
                     else LOGR("VR gun grip: %s placed by its rear palm (%d right fingers curled round a grip)",
-                              equipped_name.c_str(),seen.grip_fingers);
+                              equipped_name.c_str(),seen.grip.fingers);
+                    static const char* const reasons[]={"used","no joint","straight","radius","far"};
+                    const auto& g=seen.grip;
+                    LOGR("VR gun grip fingers: %s middle %s (%.1f cm radius, %.1f cm from the rear palm), ring %s (%.1f, %.1f), "
+                         "little %s (%.1f, %.1f)",equipped_name.c_str(),
+                         reasons[g.status[0]],g.finger_radius[0]*100,g.from_palm[0]*100,reasons[g.status[1]],g.finger_radius[1]*100,
+                         g.from_palm[1]*100,reasons[g.status[2]],g.finger_radius[2]*100,g.from_palm[2]*100);
+                    if(g.wrist_known) {
+                        Vec3 w=g.wrist_at-profile.rear_palm,apart=g.known ? g.wrist_at-g.at:Vec3{};
+                        LOGR("VR gun grip wrist point: %s %.1f cm ahead of the rear palm, %.1f up, %.1f right; %s %.1f cm "
+                             "(%.1f ahead, %.1f up, %.1f right)",equipped_name.c_str(),-w.z*100,w.y*100,w.x*100,
+                             g.known ? "from the fingers' centre":"no fingers' centre to compare,",apart.Length()*100,
+                             -apart.z*100,apart.y*100,apart.x*100);
+                    }
                 }
             }
         }

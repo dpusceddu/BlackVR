@@ -202,9 +202,17 @@ struct RigReport {
     uint64_t generation=0;
     bool seat=false,action=false,palms=false,root=false;
     Vec3 seat_at,action_at,rear_palm,support_palm,root_at; // root_at: the model's origin (its *_Root bone)
-    // grip_at: the centre of the circles the native right hand's curled middle, ring and little fingers make through
-    // their three joints, from `grip_fingers` of them (radius `grip_radius`, the mean); grip: two or more did
-    bool grip=false;Vec3 grip_at;int grip_fingers=0;float grip_radius=0;
+    // The native right hand's grip on the gun (vr.cpp), in the gun frame.
+    struct GripProbe {
+        // at: the centre of the circles the curled middle, ring and little fingers make through their three joints,
+        // from `fingers` of them (mean radius `radius`); known: two or more did
+        bool known=false;Vec3 at;int fingers=0;float radius=0;
+        // By finger: 0 used, 1 a joint missing, 2 straight, 3 radius outside 1 to 3.5 cm, 4 centre over 10 cm from
+        // the rear palm; the circle's radius and its centre's distance from the rear palm
+        int status[3]={};float finger_radius[3]={},from_palm[3]={};
+        // wrist_at: where the left hand's handle point (kGripFromWrist), mirrored, falls on the native right wrist
+        bool wrist_known=false;Vec3 wrist_at;
+    } grip;
     bool settled=true; // false until the native idle pose has 10 matching samples
 };
 // Draw/reload animations can pause on a temporary pose. Matching samples count
