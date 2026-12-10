@@ -740,11 +740,13 @@ void VrRig(bool begin) {
                     hand_axis+vr::Normalized(vr::Position(end_model)-vr::Position(origin_model))*.2f,
                     (vr::Position(old_e)-vr::Position(old_s)).Length(),(vr::Position(old_w)-vr::Position(old_e)).Length());
         }
-        // The empty left arm is carried from its rest pose, the others from the game's pose for the gun. Carried from
-        // the game's, the empty arm's elbow hinge and the forearm's twist were measured against each gun's own idle
-        // arm: switching from the MP5 to the sniper turned the forearm by about 90 degrees against the hand, in the
-        // headset. The hand and fingers are posed from the controller either way.
-        const bool from_rest=!hand && free_hand && rest_known && drawn_bone(twist_bone);
+        // The left arm of an empty hand or one holding ammunition is carried from its rest pose, the others from the
+        // game's pose for the gun. Carried from the game's, the empty arm's elbow hinge and the forearm's twist were
+        // measured against each gun's own idle arm: switching from the MP5 to the sniper turned the forearm by about
+        // 90 degrees against the hand, in the headset. A hand taking a magazine fell to the other rule below and its
+        // forearm jumped at the grab. The hand and fingers are posed from the controller either way.
+        const bool rest_hand=!hand && (free_hand || (gun.magazine_in_hand && !supporting));
+        const bool from_rest=rest_hand && rest_known && drawn_bone(twist_bone);
         const vr::Matrix& ref_s=from_rest ? rest_arm[0]:old_s;const vr::Matrix& ref_e=from_rest ? rest_arm[1]:old_e;
         const vr::Matrix& ref_w=from_rest ? rest_arm[2]:old_w;
         auto new_s=vr::Product(vr::RotationOnly(ref_s),vr::RotateFromTo(vr::Position(ref_e)-vr::Position(ref_s),joints.elbow-joints.shoulder));
@@ -760,7 +762,7 @@ void VrRig(bool begin) {
         const vr::Vec3 native_upper=vr::Position(ref_e)-vr::Position(ref_s),native_fore=vr::Position(ref_w)-vr::Position(ref_e);
         const vr::Vec3 upper=joints.elbow-joints.shoulder,fore=joints.wrist-joints.elbow;
         vr::Vec3 native_hinge=vr::Cross(native_upper,native_fore),hinge=vr::Cross(upper,fore);
-        const bool hinged=!hand && free_hand && native_hinge.Length()>.1f*native_upper.Length()*native_fore.Length();
+        const bool hinged=rest_hand && native_hinge.Length()>.1f*native_upper.Length()*native_fore.Length();
         if(hinged) {
             hinge=hinge+vr::Normalized(vr::Cross(vr::Position(pole_model)-joints.shoulder,joints.wrist-joints.shoulder))*
                 (.1f*upper.Length()*fore.Length());
@@ -775,7 +777,8 @@ void VrRig(bool begin) {
             // elbow swings with the hand (vr::FollowingElbowPole), so the forearm is left only part of the hand's roll.
             // Carried from frame to frame and allowed 225 degrees, the roll could settle a whole turn off whenever the
             // hinge it is read against swung, and a relaxed hand then showed its cuff wrung by 240 degrees.
-            // - The empty hand's roll is centred where the hand stands thumb up across the hinge (vr::LeftPronation).
+            // - The roll of an empty hand, or one holding ammunition, is centred where the hand stands thumb up across
+            //   the hinge (vr::LeftPronation): in the rest pose, the sleeve's undeformed twist.
             //   The pistol's native hand is 30 degrees from that, so the old centre, 90 degrees for a hand resting palm
             //   up under a gun, wrapped once the real hand turned palm up, and the wring grew until it did. The hand
             //   takes the whole roll, the cuff two thirds and the forearm one third, so the sleeve twists evenly along
