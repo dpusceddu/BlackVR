@@ -358,6 +358,14 @@ WeaponProfile Profile(const std::string& name) {
         // further forward, where the slide's front at 5.5 cm let it slide 3.8 cm into the receiver.
         {{"M16","M45","BNS"},{-.5f,-.5f,.5f,-.5f},{-.0466f,.0524f,.1278f},{{1.0605f,1.5744f,2.6851f},{1.3800f,2.5853f,2.5853f},{1.4000f,2.9500f,3.9500f},{1.4000f,2.9500f,3.9500f}},
          {{-.3692f,-.6619f,-.6524f},{-.3227f,.4873f,-.8114f},{-.4719f,.8409f,.2649f}},.0928f},
+        // The AK's knob is drawn on the right (its gun part is mirrored), 3 cm below the receiver's top and 1.6 cm out
+        // from its side, under the rear sight's block. The hand reaches over the top: the palm on the receiver's top
+        // cover, the fingers pointing right and closed down its right side with the game's wrap, the middle finger in
+        // front of the knob, the index on it, the ring and little against the receiver behind them, the thumb's tip on
+        // the receiver's left, 8 mm from where it was aimed. Fitted on the mirrored model; nothing goes into it. Its
+        // front is the M16's, the palm's 3.5 cm ahead, so the hand is drawn where it was fitted.
+        {{"AK1","",""},{-.5f,.5f,.5f,-.5f},{-.0327f,.1193f,-.1426f},{{1.2528f,1.2528f,1.3382f},{1.0815f,1.0815f,1.0815f},{.7824f,1.7222f,1.7222f},{.1806f,1.7061f,1.7061f}},
+         {{-.5065f,-.7757f,.3766f},{-.3692f,.2183f,.9034f},{-.1361f,.9854f,.1027f}},-.1776f},
         // The MP5's knob stands 1.3 cm out from the left of its cocking tube; its clip only slaps it. It is held in the
         // key grip of the maintainer's reference photo (a hand built for it, not fitted): the index curled 55, 80 and 35
         // degrees, the others in a fist, the thumb straight along under the index, 1.8 cm of gap between the thumb's pad
@@ -448,11 +456,11 @@ WeaponProfile Profile(const std::string& name) {
     }
     if(code=="AK1" || code=="AK5") {
         // The AK's knob: a 1.5 cm stub on the bolt carrier's left side in the model (bind pose, as the idle rig draws it).
-        // The photo grasp, fitted to it as the G36's was (thumb on its top, index under it, wrist straight
-        // along the solved forearm, nothing in the gun), holds it 8.2 cm from the controller's grip point. On the AK's
-        // mirrored knob, on the right, no left-hand fit was clean (a 25 degree wrist bend, the index 2 cm off), so the
-        // fist, as the controller carries it, is what takes hold, from either side.
-        p.rack_knob_known=true;p.rack_knob={-.0236f,.0650f,-.1316f};p.knob_in_fist={.0439f,.0495f,-.0482f};
+        // The AK1's, drawn mirrored on the right, is hooked over the top in its fitted grasp (racks above) and taken
+        // by the open fingers as the other fitted rifles' are. The AK5 is drawn as modelled, its knob on the left, and
+        // racked with the fist as the controller carries it.
+        p.rack_knob_known=true;p.rack_knob={-.0236f,.0650f,-.1316f};
+        p.knob_in_fist=p.rack_fit.valid ? kOpenFingersFromWrist:Vec3{.0439f,.0495f,-.0482f};
     }
     if(code=="AK1") {
         // Measured from BG1_AK1's native rig in the preview; the live rig report refines them.
