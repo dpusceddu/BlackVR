@@ -986,6 +986,20 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             Vec3 pivot=profile.registered ? profile.rear_palm:Vec3{};
             frame.kick={up,pivot-Rotate(up,pivot)+Vec3{0,0,profile.kick_back*strength},true};
         }
+        // A hand that let go of a round on its path (seated, or pulled back out) eases back to the controller over
+        // a quarter second from where the path held it, against the gun: in a headset recording it jumped back 38 to
+        // 49 degrees and up to 10 cm in one frame as the M203's grenade seated.
+        {
+            static Pose path_hand;static float easing=0;static uint64_t easing_weapon=0;
+            if(easing_weapon!=frame.generation) {easing=0;easing_weapon=frame.generation;}
+            if(frame.profile.round_feed && frame.magazine_guided && frame.left_hand.valid) {
+                path_hand=Relative(frame.aim,frame.left_hand);easing=1;
+            } else if(easing>0) {
+                easing=std::max(0.f,easing-dt/.25f);
+                float weight=easing*easing*(3-2*easing);
+                if(frame.left_hand.valid && frame.aim.valid) frame.left_hand=BlendPose(frame.left_hand,Attach(frame.aim,path_hand),weight);
+            }
+        }
         frame.ammo=ammo;std::lock_guard guard(weapon_lock);published=frame;return frame;
     };
     frame.manual=id && frame.profile.loader!=Loader::Unsupported && ManualReloadEnabled();
