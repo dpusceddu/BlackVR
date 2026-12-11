@@ -9,8 +9,8 @@ struct SpasGrasp {
     // The right wrist/knuckle midpoint estimate from the native rig, where the drawn right hand's palm goes; the gun
     // is placed on the controller by its handle point (WeaponProfile::grip_point), as every gun is.
     Vec3 rear_palm{.023369f,-.035839f,.059990f}; // same gun frame as muzzle and port
-    // Pinch near the brass half at the index and middle fingertips, pitched 15 degrees towards the palm.
-    Pose shell_from_hand{{0,-.1305f,0,.9914f},{.0320f,.0220f,-.1290f},true};
+    // Tripod pinch near the brass half: index and middle pads oppose the thumb, pitched 18 degrees towards the palm.
+    Pose shell_from_hand{{0,-.1564f,0,.9877f},{.0560f,.0210f,-.1170f},true};
     Vec3 tip{0,0,-.020756f};
     // Crimp contact at the loading gate in the original reload animation, moved 8 cm back: the
     // animation pushes shells in at the magazine tube's mouth, at the front of the port, and a
@@ -42,6 +42,7 @@ inline Pose SpasPumpGrip(const SpasGrasp& grasp,const Pose& gun,float pull=0) {
 inline Socket SpasGate(const SpasGrasp& grasp) {
     Socket gate{Attach(grasp.port,{{},grasp.tip*-1,true}),
         Attach(grasp.port,{{},grasp.tip*-1+Vec3{0,0,-grasp.load_depth},true}),grasp.tip,{}};
+    gate.capture_radius=.08f;gate.retention_radius=.11f;
     gate.capture_cos=.42f;gate.retention_cos=.17f;return gate;
 }
 // The pump is grasped at the fore-end palm and strokes straight back.

@@ -135,11 +135,11 @@ WeaponProfile Profile(const std::string& name) {
         const auto& spas=p.spas_grasp;
         p.socketed=p.action=p.pump=true;p.feed=SpasGate(spas);p.rail=SpasPump(spas);p.seating_seconds=.18f;
         RegisterPalms(p,spas.rear_palm,p.rail.rest);
-        // Fingertip pinch near the shell's brass half: index and middle pads against the thumb, ring and little tucked.
+        // Tripod pinch near the shell's brass half: index and middle pads oppose the thumb, ring and little tucked.
         auto& g=p.magazine_grasp;g.valid=true;
-        const float curl[4][3]={{.4200f,.9600f,1.4000f},{.5000f,1.0800f,1.5000f},{1.0500f,2.1500f,2.8500f},{1.1500f,2.3000f,3.0000f}};
+        const float curl[4][3]={{.4500f,1.0200f,1.4800f},{.4600f,1.0000f,1.4600f},{1.0500f,2.1500f,2.8500f},{1.1500f,2.3000f,3.0000f}};
         for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=curl[f][j];
-        g.thumb[0]={-.9007f,-.2702f,.3402f};g.thumb[1]={-.9796f,.0200f,.1999f};g.thumb[2]={-.9935f,.0803f,.0802f};
+        g.thumb[0]={-.7233f,-.1005f,.6831f};g.thumb[1]={-.8016f,.1403f,.5812f};g.thumb[2]={-.9025f,.1805f,.3911f};
     }
     // Other magazine weapons take their seat, bolt and palms from the native rig. The revolver's
     // cylinder is not a magazine well.
