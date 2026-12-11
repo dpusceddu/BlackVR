@@ -348,16 +348,15 @@ WeaponProfile Profile(const std::string& name) {
         // The SM3's hand closes round its handle on the left of the receiver (its clip pulls it 6 cm).
         {{"SM3","MC5",""},{.2370f,-.2978f,-.2939f,.8768f},{-.1049f,.0593f,-.0009f},{{.3755f,1.6519f,1.8024f},{1.1909f,2.3551f,3.5193f},{1.2667f,2.4309f,3.5951f},{1.4006f,2.4290f,3.3082f}},
          {{-.8267f,-.3750f,.4195f},{-.9207f,-.2432f,.3053f},{-.8907f,.2314f,.3913f}},-.0359f},
-        // The M16's T-handle's left wing (a tab 1 cm long, 1.1 cm deep and 6 mm thick; the receiver below it stands out
-        // further, so nothing goes under it) is pinched across its depth: the index's tip on its front face, the
-        // thumb's tip behind it, 5 mm from where it was aimed. The hand comes in from the left, the fingers pointing
-        // right at the wing, the palm facing forward, the middle, ring and little finger loosely curled above the
-        // index. Fitted on the model's triangles (tools/grip) with the wrist scored against the game's drawn arm
-        // (SolveArm and FollowingElbowPole, the gun at the eye): it bends 2 to 6 degrees off the forearm for eyes 3 cm
-        // either way, where the hook it replaces (the hand upright, the index over the wing) bent 62. Nothing goes
-        // more than 2 mm into the gun. The front puts the palm's limit 3.5 cm ahead of it, as fitted.
-        {{"M16","M45","BNS"},{.7044f,-.0613f,-.6836f,.1808f},{-.0878f,.1308f,.1310f},{{1.4000f,1.4000f,.7000f},{1.1000f,1.7000f,1.5000f},{1.2000f,1.8000f,1.6000f},{1.3000f,1.9000f,1.7000f}},
-         {{-.8876f,-.4170f,.1955f},{-.8976f,-.3942f,.1974f},{-.8441f,.4054f,.3510f}},.0960f},
+        // The M16's T-handle (wings 2.3 cm out each side, 6 mm thick; the receiver below them is wider still) is taken
+        // from the left over the receiver's top edge: the index's and middle finger's tips on the left wing's front, the
+        // thumb's tip resting on the bar's top, the ring and little finger loosely curled above the receiver's side.
+        // Placed by hand along the forearm the game draws for a recorded rack (the gun held low and 36 cm out), rolled 35
+        // degrees from thumb up so the fingers clear the receiver, and checked on the model's triangles (tools/grip):
+        // nothing goes into the gun, and the wrist bends 25 to 27 degrees, almost all sideways. The fit it replaces held
+        // the hand thumb down with the fingers across the stock. The front puts the palm's limit 3.5 cm ahead of it.
+        {{"M16","M45","BNS"},{.1665f,-.2780f,-.2605f,.9095f},{-.1089f,.1012f,.1014f},{{.6000f,1.3000f,1.6000f},{.5000f,.9000f,1.0000f},{.8000f,1.5000f,1.8000f},{.9000f,1.6000f,2.0000f}},
+         {{-.7917f,-.4413f,.4224f},{-.8171f,-.0405f,.5751f},{-.8168f,-.0355f,.5759f}},.0664f},
         // The AK's knob is drawn on the right (its gun part is mirrored), 3 cm below the receiver's top and 1.6 cm out
         // from its side, under the rear sight's block. The hand reaches over the top: the palm on the receiver's top
         // cover, the fingers pointing right and closed down its right side with the game's wrap, the middle finger in
