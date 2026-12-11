@@ -27,7 +27,7 @@ inline Vec3 SocketAxis(const Socket& s) {return Normalized(s.seated.position-s.o
 inline Pose SocketPose(const Socket& s,const Pose& gun,float depth,Quat roll={},Quat tilt={}) {
     auto local=BlendPose(s.open,s.seated,std::clamp(depth,0.f,1.f));
     local.position=s.open.position+(s.seated.position-s.open.position)*depth;
-    local.rotation=Multiply(BlendRotation(tilt,{},std::clamp(depth,0.f,1.f)),Multiply(local.rotation,roll));
+    local.rotation=Multiply(BlendRotation(tilt,{},std::clamp(depth*2.5f,0.f,1.f)),Multiply(local.rotation,roll));
     return Attach(gun,local);
 }
 // The shortest turn carrying direction `from` onto `to`.

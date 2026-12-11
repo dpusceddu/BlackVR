@@ -509,7 +509,8 @@ WeaponProfile Profile(const std::string& name) {
         // The barrel slides 14 cm forward to open the breech, and a grenade goes in nose first.
         // The rig refines the closed seat and the barrel's rest.
         p.socketed=p.rig_seat=p.action=p.breech=true;p.breech_shift={0,0,-.14f};
-        p.magazine={0,.0248f,-.1727f};p.mechanism={0,.0149f,-.3778f};p.feed_axis={0,0,-1};p.feed_travel=.10f;
+        p.magazine={0,.0248f,-.1727f};p.mechanism={0,.0149f,-.3778f};p.feed_axis={0,0,-1};p.feed_travel=.13f;
+        p.feed.commit=.65f;
         // Its grenade (Shotgun_Shell) is a can 4.6 cm across and 8 cm long, held across the palm in the finger roots,
         // the nose towards the thumb, as the rocket is. Fitted on its triangles (tools/grip): the palm's skin on its
         // side at its middle, 0.85 of the way to the knuckles; all four fingers along it and the thumb over the far
@@ -886,7 +887,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(frame.profile.breech_swing!=0 && frame.phase==ReloadPhase::NeedsRack) frame.magazine=SocketPose(frame.profile.feed,frame.aim,1);
         if(frame.spent_in) {
             const auto& feed=frame.profile.feed;
-            frame.magazine=SocketPose(feed,frame.aim,1);
+            float travel=SocketTravel(feed);
+            float depth=frame.profile.sliding_barrel && travel>1e-4f ? 1.f-(.08f/travel)*frame.breech_open:1.f;
+            frame.magazine=SocketPose(feed,frame.aim,depth);
             if(Rotate(frame.aim.rotation,{0,0,-1}).y>=.707f) {
                 frame.spent_in=false;cylinder_rounds=0;
                 drop={0,frame.magazine,Rotate(frame.aim.rotation,SocketAxis(feed)*-.6f),Rotate(frame.aim.rotation,{2.5f,0,1.f})};
