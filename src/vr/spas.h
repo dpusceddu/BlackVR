@@ -9,8 +9,8 @@ struct SpasGrasp {
     // The right wrist/knuckle midpoint estimate from the native rig, where the drawn right hand's palm goes; the gun
     // is placed on the controller by its handle point (WeaponProfile::grip_point), as every gun is.
     Vec3 rear_palm{.023369f,-.035839f,.059990f}; // same gun frame as muzzle and port
-    // Pinch near the brass rim, leaving the cartridge body ahead of the fingers.
-    Pose shell_from_hand{{},{.027f,.028f,-.121f},true};
+    // Pinch near the brass half at the index and middle fingertips, pitched 15 degrees towards the palm.
+    Pose shell_from_hand{{0,-.1305f,0,.9914f},{.0320f,.0220f,-.1290f},true};
     Vec3 tip{0,0,-.020756f};
     // Crimp contact at the loading gate in the original reload animation, moved 8 cm back: the
     // animation pushes shells in at the magazine tube's mouth, at the front of the port, and a
