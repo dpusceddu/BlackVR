@@ -216,20 +216,16 @@ WeaponProfile Profile(const std::string& name) {
         post.tip_width=.00089f;post.foot_width=.00242f;post.thickness=.00088f;post.drawn=true;
     }
     if(code=="HVY") {
-        // The box is held by its left face, square to the controller: the palm faces it, the fingers run along that
-        // face and hook round its front edge. The native reload's hold, rolled palm up under the box, pressed the palm
-        // into its bottom. Fitted on its triangles (tools/grip; the model has no front face, closed for the fit by its
-        // front vertices' outline): the palm pressed flat on the left face, the knuckles at the front edge, the hand's
-        // width centred on the box's height; the fingers closed with the game's wrap, all four round the front edge,
-        // the thumb's tip on the top face; 80 of the palm's 130 skin points within 5 mm of the box, nothing into it.
-        // The preview-tuned hold before it stood the box 3 cm towards the thumb, the generic box curl's fingertips
-        // short of its front.
-        p.item_from_hand={{0,0,0,1},{.0896f,-.0634f,.0172f},true};
+        // The box is cradled by its lower-left edge, tilted ~50 degrees into the palm so the palm supports its weight
+        // from underneath and the left: the fingers wrap forward round the front edge and the thumb braces on the tall
+        // left wall (posed in Blender and checked on its mirrored triangles, tools/grip: 30 of 130 palm skin points
+        // within 5 mm, all four fingers and thumb on it, 0 phalanges over 3 mm into it).
+        p.item_from_hand={{.0531f,.0256f,-.4338f,.8991f},{.0382f,-.0623f,-.0048f},true};
         {
             auto& g=p.magazine_grasp;g.valid=true;
-            const float curl[4][3]={{1.1891f,1.4385f,1.7085f},{1.1239f,1.7121f,1.7121f},{.8614f,1.8391f,1.8391f},{.1525f,1.9068f,1.9068f}};
+            const float curl[4][3]={{.7963f,1.4044f,2.4047f},{.7704f,1.6394f,2.3880f},{.9313f,.9313f,2.2791f},{.9400f,.9400f,.9400f}};
             for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=curl[f][j];
-            g.thumb[0]={-.1741f,-.9762f,.1293f};g.thumb[1]={-.8420f,-.1381f,.5215f};g.thumb[2]={-.4149f,.8781f,.2385f};
+            g.thumb[0]={-.1664f,-.9619f,.2170f};g.thumb[1]={-.4535f,-.1176f,.8835f};g.thumb[2]={-.8020f,.5922f,.0773f};
         }
         // A fist closed beside the 10 cm box pressed its knuckles into it, and its belt rode 10 cm off on the back of
         // the hand. The hand lies along the box's side instead, and the belt, fed in only after a box goes in in the
@@ -237,7 +233,7 @@ WeaponProfile Profile(const std::string& name) {
         p.magazine_shape=HandShape::Box;p.belt_in_gun=true;
         // The box is caught well short of its seat and wide of it, tilted up to 60 degrees and turned up to 90, as
         // it is brought up from under the gun where the left hand cannot see it; the path lines it up.
-        p.feed.capture_before=.07f;p.feed.capture_radius=.07f;p.feed.overshoot=.06f;p.feed.capture_cos=.5f;p.feed.key_cos=0;
+        p.feed.capture_before=.07f;p.feed.capture_radius=.11f;p.feed.retention_radius=.14f;p.feed.overshoot=.06f;p.feed.capture_cos=.5f;p.feed.key_cos=0;
         // The feed cover (Heavy_Case) turns about its own origin, carrying Heavy_Clip; the native reload lifts it 104
         // to 114 degrees. Its back runs the receiver's length, to above the pistol grip, seen from above in the preview.
         auto& cover=p.cover;
