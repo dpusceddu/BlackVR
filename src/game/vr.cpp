@@ -6,6 +6,7 @@
 #include "vr/equip.h"
 #include "vr/idle.h"
 #include "vr/body.h"
+#include "vr/recording.h"
 #include "game/vr.h"
 #include "game/debug.h"
 #include "game/layout.h"
@@ -246,6 +247,7 @@ static std::mutex drawn_lock;static DrawnRig drawn_rig;
 static const vr::GrenadeShape& LevelGrenadeShape();
 static const vr::GrenadeShape& SuppressorShape(uint32_t player);
 static vr::Vec3 grenade_origin;static bool grenade_origin_known=false;
+static std::string DecodeWeapon(uint32_t weapon);
 void VrRig(bool begin) {
     static thread_local vr::RigPatch patch;
     if(!begin) {patch.Restore();return;}
@@ -991,6 +993,13 @@ void VrRig(bool begin) {
             }
             patch.Apply(&G<float>(address),matrix);
         }
+    }
+    if(vr::RecordingOn()) {
+        // every drawn bone as drawn, with the head, in the model's space
+        std::vector<std::string> drawn_names;std::vector<vr::Matrix> drawn_bones;
+        for(uint32_t i=0;i<count;i++) if(indices[i]<count) {drawn_names.push_back(bone_names[i]);drawn_bones.push_back(ReadMatrix(palettes[0]+indices[i]*64));}
+        vr::Matrix head;
+        if(model_pose(tracking.head,head)) vr::RecordRig(DecodeWeapon(gun.id),drawn_names,drawn_bones,head);
     }
     if(!muzzle) return;
     // Bones now read as drawn.
@@ -1944,6 +1953,7 @@ void VrTick(X86Context& ctx) {
     vr::Ammunition ammo{int(clip),int(reserve),data ? int(R32(data+0x60)) : 0,launcher ? int(R32(launcher+0x14)) : -1,
                         world ? int(G<uint16_t>(player+kGrenadeCount)) : 0};
     auto tracking=vr::LatchGameTracking();
+    vr::RecordTracking(tracking);
     // The level can begin drawing its first gun before immersive play starts.
     // Finish that one in-progress draw when VR takes over, rather than replaying
     // it each tick or leaving its original animation running behind the rig.
@@ -2057,6 +2067,15 @@ void VrTick(X86Context& ctx) {
         static uint64_t last_weapon=0;static uint32_t last_clip=0;
         if(last_weapon==interaction.generation && clip<last_clip) vr::RequestHaptic(1,interaction.two_handed ?.45f:.7f,.045f);
         last_weapon=interaction.generation;last_clip=uint32_t(ammo.loaded);
+    }
+    if(vr::RecordingOn()) {
+        // the game's state, whenever it changes
+        char line[256];
+        std::snprintf(line,sizeof line,"page=%s playing=%d weapon=%s clip=%u reserve=%u launcher=%d phase=%s in_hand=%d slide=%d two_handed=%d",
+                      page.c_str(),immersive,name.c_str(),clip,reserve,ammo.launcher,weapon ? vr::PhaseName(interaction.phase) : "",
+                      weapon && interaction.magazine_in_hand,weapon && interaction.slide_grabbed,weapon && interaction.two_handed);
+        static std::string last;
+        if(last!=line) {last=line;vr::RecordState(line);}
     }
 }
 

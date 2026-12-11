@@ -22,6 +22,8 @@ else
     cd "$root"
     # A source build is started from the headset: without VR it closes rather than leave a game on the desktop.
     export BLACK_VR_REQUIRED="${BLACK_VR_REQUIRED:-1}"
+    # A file named "record" in .local records each headset session into .local/recordings (src/vr/recording.h).
+    [[ -e $data/record ]] && export BLACK_VR_RECORD="${BLACK_VR_RECORD:-$data/recordings}"
 fi
 
 install_launcher() {
