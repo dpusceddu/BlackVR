@@ -59,6 +59,9 @@ struct WeaponProfile {
     Rail rail;
     Vec3 feed_axis{0,1,0};float feed_travel=.05f;
     Pose item_from_hand{{},{0,-.015f,-.075f},true};
+    // The ammunition is round about its feed axis: captured, it keeps the roll it has in the hand and straightens as it
+    // goes in (SocketKeepHand), so the hand holding it is not snapped onto the path.
+    bool round_feed=false;
     // A breech opens to load: ejecting opens it, and loading closes it, or with an `action` the
     // hand closes it along the rail. When open, the action's parts move by `breech_shift` (a
     // sliding barrel), and the crane bone turns `breech_swing` radians about its own axis (a

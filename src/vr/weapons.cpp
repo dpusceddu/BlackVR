@@ -520,6 +520,10 @@ WeaponProfile Profile(const std::string& name) {
         // side at its middle, 0.85 of the way to the knuckles; all four fingers along it and the thumb over the far
         // side, none into it. Before, it lay along the fingers through the fist.
         p.item_from_hand={{.7071f,0,0,.7071f},{.0417f,-.0138f,-.0726f},true};
+        // Pulled onto the breech's seat as the seat holds it, the grenade turned the hand holding it by 55 to 66 degrees in
+        // five frames in a headset recording, mostly about the grenade's length; it now keeps the hand's roll and
+        // straightens as it goes in (SocketKeepHand).
+        p.round_feed=true;
         {
             auto& g=p.magazine_grasp;g.valid=true;
             const float curl[4][3]={{.9691f,1.1737f,2.1608f},{1.0713f,1.2070f,2.2305f},{.9282f,1.3219f,2.1438f},{.5704f,1.2507f,1.5000f}};
@@ -1613,6 +1617,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(!mechanics.socket.captured || mechanics.socket.depth<.5f) leaving=false;
         if(mechanics.socket.captured) {
             frame.magazine_guided=true;
+            if(profile.round_feed) SocketKeepHand(profile.feed,mechanics.socket,frame.aim,frame.magazine);
             frame.magazine=SocketHeld(profile.feed,mechanics.socket,frame.aim,frame.magazine);
             frame.left_hand=hand_for(frame.magazine);
             // Pushing the ammunition home loads it; the grip may stay closed.
@@ -1644,7 +1649,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         // and advance with active frame time so pause/tracking loss cannot skip it.
         frame.seating=std::min(1.f,frame.seating+dt/profile.seating_seconds);
         float depth=mechanics.socket.depth+(1-mechanics.socket.depth)*frame.seating;
-        frame.magazine=SocketPose(profile.feed,frame.aim,depth);
+        frame.magazine=SocketPose(profile.feed,frame.aim,depth,mechanics.socket.roll,mechanics.socket.tilt);
         frame.left_hand=hand_for(frame.magazine);
         frame.magazine_guided=true;
         if(frame.seating>=1) {
