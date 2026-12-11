@@ -357,13 +357,13 @@ WeaponProfile Profile(const std::string& name) {
         {{"M16","M45","BNS"},{.4777f,-.2350f,-.6081f,.5889f},{-.0682f,.1240f,.0854f},{{1.6000f,3.2600f,3.7900f},{1.1900f,2.0600f,2.5500f},{1.2900f,2.2100f,2.7000f},{1.3900f,2.3600f,2.8500f}},
          {{-.8261f,-.5156f,.2273f},{-.8653f,-.4281f,.2609f},{-.9553f,0,-.2955f}},.0504f},
         // The AK's knob is drawn on the right (its gun part is mirrored), 3 cm below the receiver's top and 1.6 cm out
-        // from its side, under the rear sight's block. The hand reaches over the top: the palm on the receiver's top
-        // cover, the fingers pointing right and closed down its right side with the game's wrap, the middle finger in
-        // front of the knob, the index on it, the ring and little against the receiver behind them, the thumb's tip on
-        // the receiver's left, 8 mm from where it was aimed. Fitted on the mirrored model; nothing goes into it. Its
-        // front is the M16's, the palm's 3.5 cm ahead, so the hand is drawn where it was fitted.
-        {{"AK1","",""},{-.5f,.5f,.5f,-.5f},{-.0327f,.1193f,-.1426f},{{1.2528f,1.2528f,1.3382f},{1.0815f,1.0815f,1.0815f},{.7824f,1.7222f,1.7222f},{.1806f,1.7061f,1.7061f}},
-         {{-.5065f,-.7757f,.3766f},{-.3692f,.2183f,.9034f},{-.1361f,.9854f,.1027f}},-.1776f},
+        // from its side, under the rear sight's block. Reaching over the top along the forearm (24 deg wrist bend, down
+        // from 65 deg): the palm clears the dust cover on the top right, the index hooks round the front and underside of
+        // the knob, the middle, ring and little fingers tuck loosely beside the receiver, and the thumb rests on the
+        // dust cover's top left. Posed on the game's hand mesh in Blender against the mirrored model and checked on its
+        // triangles (tools/grip). Its front is the palm's 3.5 cm ahead, so the hand is drawn where it was posed.
+        {{"AK1","",""},{.2171f,-.3577f,-.8337f,.3603f},{.0250f,.1320f,-.1080f},{{.8500f,1.8000f,2.3000f},{1.0000f,2.1500f,2.8500f},{1.1500f,2.4000f,3.1500f},{1.2500f,2.5000f,3.2500f}},
+         {{-.7542f,-.5833f,.3017f},{-.9022f,-.3509f,.2506f},{-.9636f,-.1504f,.2209f}},-.1430f},
         // The MP5's knob stands 1.3 cm out from the left of its cocking tube; its clip only slaps it. It is held in the
         // key grip of the maintainer's reference photo (a hand built for it, not fitted): the index curled 55, 80 and 35
         // degrees, the others in a fist, the thumb straight along under the index, 1.8 cm of gap between the thumb's pad
