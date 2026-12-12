@@ -558,16 +558,16 @@ WeaponProfile Profile(const std::string& name) {
         p.socketed=p.breech=p.pistol=true;p.breech_swing=1.5707963f; // braced like a pistol
         p.feed.seated={{0,0,.2300f,.9732f},{-.0305f,.0118f,-.0617f},true};
         p.feed.open=p.feed.seated;p.feed.open.position.z+=.04f;
-        // The speedloader (4 cm across, its rounds 4 cm long) is pinched by its rear puck between index, middle and ring
-        // pads and the opposing thumb (its rounds pointing forward, yawed 18 degrees into the palm), leaving the six
-        // rounds clear in front to enter the swung-out cylinder without twisting the wrist sideways. Fitted on its and
-        // its rounds' triangles (tools/grip): index +0.1 cm, middle +0.1 cm, ring +0.1 cm, thumb -0.1 cm (0 phalanges >
-        // 3 mm inside), little tucked clear.
-        p.item_from_hand={{0,-.1564f,0,.9877f},{.0610f,.0140f,-.1110f},true};
+        // The speedloader (4 cm across, its rounds 4 cm long) is held forward (yawed 18 degrees into the palm) and
+        // grasped firmly around its rear half: index, middle and ring wrap the right/outer side, little supports directly
+        // underneath the puck, and the thumb presses straight across onto the left/top side. Checked visually in Blender
+        // against 20261212-184837.bvr and on its triangles in tools/grip (index +0.0 cm, middle -0.2 cm, ring -0.2 cm,
+        // little +0.3 cm underneath, thumb -0.6 cm on the opposite side).
+        p.item_from_hand={{0,-.1564f,0,.9877f},{.0520f,.0060f,-.0980f},true};
         auto& g=p.magazine_grasp;g.valid=true;
-        const float curl[4][3]={{.4500f,1.0200f,1.3400f},{.3800f,.9000f,1.1600f},{.5000f,1.0600f,1.3800f},{1.2500f,2.4500f,3.2500f}};
+        const float curl[4][3]={{.5200f,1.2000f,1.7200f},{.3400f,.8000f,1.1200f},{.3800f,.8400f,1.1600f},{.7200f,1.4400f,1.9800f}};
         for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=curl[f][j];
-        g.thumb[0]={-.9145f,-.4040f,.0204f};g.thumb[1]={-.8682f,.2091f,.4499f};g.thumb[2]={-.8298f,.1775f,.5291f};
+        g.thumb[0]={-.9740f,.1000f,.2030f};g.thumb[1]={-.9620f,.1600f,.2200f};g.thumb[2]={-.9600f,.1400f,.2420f};
     }
     if(code=="RM1") {
         // A shell rises into the gate under the receiver, tipping towards level as it goes in
