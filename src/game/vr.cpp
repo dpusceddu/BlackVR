@@ -1281,6 +1281,8 @@ static const bool gun_fallback=[] {kernel::SetDiscFallback(GunFromAnyLevel);retu
 
 // The VR DEBUG rows' requests (game/debug.h), taken by the game's tick.
 static std::atomic<int> debug_gun{-1};         // a type to give, -1 none
+static std::atomic<int> debug_silver{-1};      // -1 follow world+0x5CB0, 0 regular, 1 silver
+static std::atomic<bool> restreaming_silver{false};
 static std::atomic<int> debug_selected_gun{-1}; // the tuning target, separate from the queued give
 static std::atomic<int> debug_suppressor{-1};  // a type's suppressor to set, type*2 + 0 or 1, -1 none
 static std::atomic<bool> debug_refill{false},debug_no_damage{false};
@@ -1895,11 +1897,32 @@ static void Refill(uint32_t player,uint32_t weapon) {
     if(ammo<10) G<uint16_t>(player+0x278+ammo*2)=uint16_t(std::max<uint32_t>(G<uint16_t>(player+0x278+ammo*2),std::min(capacity*3,999u)));
     LOGR("VR debug: refilled to %u",capacity);
 }
+static bool WantSilver(uint32_t world) {
+    int s=debug_silver;return s>=0 ? s!=0 : (world && G<uint8_t>(world+0x5CB0)!=0);
+}
+static std::string SilverWeaponName(const std::string& base) {
+    static const std::pair<const char*,const char*> kBaseToSilver[]={
+        {"BG1_PST","BG1_PS5"},{"BG1_GK1","BG1_GK5"},{"BG1_SHG","BG1_SH5"},{"BG1_RM1","BG1_RM5"},
+        {"BG1_SMG","BG1_SM5"},{"BG1_MP1","BG1_MP5"},{"BG1_SM3","BG1_MC5"},{"BG1_P90","BG1_P95"},
+        {"BG1_AK1","BG1_AK5"},{"BG1_ASR","BG1_AS5"},{"BG1_M16","BG1_M45"},{"BG1_SNR","BG1_SN5"},
+        {"BG1_HVY","BG1_HV5"},{"BG1_MGN","BG1_MG5"}};
+    for(const auto& [reg,sil]:kBaseToSilver) if(base==reg) return sil;
+    return base;
+}
+X86_EXTERN_FUNC(__imp__sub_001D4F30);
+X86_FUNC(sub_001D4F30) {
+    if(restreaming_silver && R32(ctx.esp)==0x1F084Cu) {Return(ctx,0,2);return;}
+    int forced=debug_silver;uint32_t world=R32(kWorld);
+    if(forced<0 || !world) {__imp__sub_001D4F30(ctx,base);return;}
+    uint8_t was=G<uint8_t>(world+0x5CB0);G<uint8_t>(world+0x5CB0)=uint8_t(forced);
+    __imp__sub_001D4F30(ctx,base);
+    G<uint8_t>(world+0x5CB0)=was;
+}
 // The VR DEBUG rows' requests: health every tick, the rest once play has resumed, a refill after a
 // gun being given has arrived.
 static void ApplyDebug(X86Context& ctx,uint32_t player,uint32_t weapon,bool immersive) {
     if(debug_no_damage) G<float>(player+0x2F0)=FullHealth();
-    if(!immersive || !weapon) return;
+    if(!immersive || !weapon) {restreaming_silver=false;return;}
     int suppressor=debug_suppressor.exchange(-1);
     if(uint32_t owned=suppressor>=0 ? SuppressorOwned(player+0x278,uint32_t(suppressor/2)) : 0) {
         bool has=suppressor%2;G<uint8_t>(owned)=has;
@@ -1907,6 +1930,37 @@ static void ApplyDebug(X86Context& ctx,uint32_t player,uint32_t weapon,bool imme
         LOGR("VR debug: %s suppressor %s",WeaponTypeName(uint32_t(suppressor/2)).c_str(),has ? "given" : "taken away");
     }
     if(debug_gun<0 && !R32(player+0x278+0x38) && debug_refill.exchange(false)) Refill(player,weapon);
+    bool swap_silver=false;
+    if(debug_gun<0 && !R32(player+0x278+0x38) && debug_silver>=0) {
+        uint32_t world=R32(kWorld),type=G<uint8_t>(weapon);
+        std::string base_name=WeaponTypeName(type);
+        std::string wanted=WantSilver(world) ? SilverWeaponName(base_name) : base_name;
+        uint32_t streamer=R32(0x2D12D8),count=0,entries=WeaponTypes(count);
+        if(!wanted.empty() && DecodeWeapon(weapon)!=wanted && world && streamer && entries && type<count) {
+            swap_silver=true;restreaming_silver=true;
+            auto saved=ctx;
+            uint8_t was=G<uint8_t>(world+0x5CB0);G<uint8_t>(world+0x5CB0)=uint8_t(WantSilver(world));
+            ctx.eax=streamer;
+            uint32_t ready=CallGuest(ctx,0x1D4F30,{R32(entries+type*0x20),R32(entries+type*0x20+4)});
+            G<uint8_t>(world+0x5CB0)=was;
+            if((ready&0xFF)!=0) {
+                uint32_t inventory=player+0x278;
+                ctx.eax=streamer;CallGuest(ctx,0x1CBF40,{player,uint32_t(G<uint8_t>(inventory+0x43))});
+                W32(inventory+0x28,weapon);G<uint8_t>(inventory+0x45)=0;G<uint8_t>(inventory+0x46)=0;
+                ctx.esi=inventory;CallGuest(ctx,0x1D3A70,{});
+                if(R32(weapon+0xD8)==9) {
+                    static const uint32_t request=mem::AllocSystem(20);
+                    std::memset(HostPtr(request),0,20);W32(request,6);
+                    ctx.ecx=R32(player+0x328);ctx.eax=request;CallGuest(ctx,0x17F270,{});
+                    if(R32(weapon+0xD8)==9) W32(weapon+0xD8,0);
+                }
+                restreaming_silver=false;
+                LOGR("VR debug: %s -> %s",base_name.c_str(),wanted.c_str());
+            }
+            ctx=saved;
+        }
+    }
+    if(!swap_silver) restreaming_silver=false;
 }
 
 // The held gun when the game is being played, for the debug rows read from the menu.
@@ -1948,6 +2002,11 @@ std::string debug::Gun(int step) {
         debug_gun=gun;
     }
     return gun<0 ? "NONE":GunName(uint32_t(gun));
+}
+std::string debug::Silver(int step) {
+    bool on=WantSilver(R32(kWorld));
+    if(step) {on=!on;debug_silver=on ? 1:0;}
+    return on ? "ON" : "OFF";
 }
 std::string debug::RecoilGun(int step) {
     int gun=SelectedDebugGun();

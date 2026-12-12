@@ -7,6 +7,7 @@
 namespace game::debug {
 
 std::string Gun(int step);         // original NONE/gun selector; queues a give once play resumes
+std::string Silver(int step);      // swaps first-person weapon models to their silver versions
 std::string RecoilGun(int step);   // selects the gun to tune; does not equip it
 enum class RecoilValue { Lift, Pushback, Speed, TwoHand, Cap };
 std::string Recoil(RecoilValue value,int step);
