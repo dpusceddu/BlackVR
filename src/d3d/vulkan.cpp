@@ -966,6 +966,7 @@ struct PsoKey {
     float zslope;
     uint32_t rtfmt;
     uint32_t msaa;     // samples of a multisampled target, 0 without
+    uint32_t a2c;      // alpha-to-coverage enabled for alpha-tested draws under MSAA
     uint32_t ao_mark;  // the stencil holds ambient occlusion's mark, not the game's state
     uint32_t views;    // multiview's view mask: both eyes at once, 0 for one view
 };
@@ -1283,7 +1284,7 @@ private:
     void UploadTextureLevel(Tex& tx, const TextureDesc& d, uint32_t f, uint32_t l, const std::vector<uint8_t>& px,
                             uint32_t pitch);
     void EnsurePixelShader(const PixelKey& pk, DrawShaders& sh);
-    void BuildPipelineKey(const State& s, const Assembled& a, uint64_t vh, uint64_t ph, PsoKey& k);
+    void BuildPipelineKey(const State& s, const Assembled& a, uint64_t vh, uint64_t ph, bool a2c, PsoKey& k);
     void KeyDepthStencil(const State& s, const Assembled& a, PsoKey& k);
     bool MarksOcclusion(const PsoKey& k) const;
     VkPipeline EnsurePipeline(const PsoKey& k, VkShaderModule vs, VkShaderModule ps);
@@ -3319,6 +3320,7 @@ VkPipeline VulkanBackend::EnsurePipeline(const PsoKey& k, VkShaderModule vs, VkS
     VkFormat color = k.has_rt ? VkFormat(k.rtfmt) : VK_FORMAT_UNDEFINED;
     VkFormat depth = k.has_ds ? depth_fmt_ : VK_FORMAT_UNDEFINED;
     PipelineParts p(vs, ps, layout_, color, depth, std::max(k.msaa, 1u), true);
+    p.multisample.alphaToCoverageEnable = k.a2c ? VK_TRUE : VK_FALSE;
     p.rendering.viewMask = k.views;
     FillInputLayout(k, p);
     p.assembly.topology = TopologyClass(k.topo);
@@ -3869,7 +3871,7 @@ void KeyRasterizer(const State& s, const Assembled& a, PsoKey& k) {
     k.unclipped = NearDepth(s);
 }
 
-void VulkanBackend::BuildPipelineKey(const State& s, const Assembled& a, uint64_t vh, uint64_t ph, PsoKey& k) {
+void VulkanBackend::BuildPipelineKey(const State& s, const Assembled& a, uint64_t vh, uint64_t ph, bool a2c, PsoKey& k) {
     std::memset(&k, 0, sizeof(k));
     k.vs = vh;
     k.ps = ph;
@@ -3886,6 +3888,7 @@ void VulkanBackend::BuildPipelineKey(const State& s, const Assembled& a, uint64_
     k.rtfmt = bound_rt_ ? bound_rt_->fmt : 0;
     uint32_t samples = Ms(bound_rt_ ? *bound_rt_ : *bound_ds_);
     k.msaa = samples > 1 ? samples : 0;
+    k.a2c = a2c ? 1u : 0u;
     k.views = Multiview(bound_rt_ ? bound_rt_->res.get() : nullptr, bound_ds_ ? bound_ds_->res.get() : nullptr,
                         EyeLayer());
     KeyBlend(s, k);
@@ -4676,6 +4679,12 @@ void VulkanBackend::DrawOne(const State& s, uint32_t prim, uint32_t start, uint3
     if (!BindStageTexturesAndTargets(s, stages)) return;
     perf_pso = PerfNow();
     PixelKey pk = MakePixelKey(s, stages.info);
+    uint32_t samples = Ms(bound_rt_ ? *bound_rt_ : *bound_ds_);
+    uint32_t afunc = Cmp(SimpleState(s, kMAlphaFunc)) - 1;
+    uint32_t aref = SimpleState(s, kMAlphaRef) & 0xFF;
+    bool a2c = bound_rt_ != nullptr && samples > 1 && pk.alphatest && !pk.quad && !SimpleState(s, kMBlendEnable) &&
+               ((afunc == 4 && aref < 255) || (afunc == 6 && aref > 0));
+    if (a2c) pk.alphatest = 2;
     sh.near_depth = NearDepth(s);
     sh.pkey = Hash(&pk, sizeof(pk)) ^ (sh.near_depth ? kNearDepthSalt : 0);
     EnsurePixelShader(pk, sh);
@@ -4683,7 +4692,7 @@ void VulkanBackend::DrawOne(const State& s, uint32_t prim, uint32_t start, uint3
 
     // pipeline
     PsoKey k;
-    BuildPipelineKey(s, a, sh.vh, sh.ph, k);
+    BuildPipelineKey(s, a, sh.vh, sh.ph, a2c, k);
     VkPipeline pso = EnsurePipeline(k, sh.vs_code, sh.ps_code);
     if (!pso) return;
     BindPipeline(pso);

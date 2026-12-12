@@ -497,6 +497,11 @@ void alphatest(float a) {
     bool ok = f == 0 ? false : f == 1 ? v < r : f == 2 ? v == r : f == 3 ? v <= r : f == 4 ? v > r : f == 5 ? v != r : f == 6 ? v >= r : true;
     if (!ok) discard;
 }
+float alphatocoverage(float a) {
+    float t = (misc.x + (misc.y < 5 ? 0.5 : -0.5)) / 255.0;
+    float w = max(fwidth(a), 1e-4);
+    return saturate((a - t) / w + 0.5);
+}
 )";
 
 // for a shader that reads a target with a layer per eye: the drawing view's layer, set first in main, and the shadow
@@ -1004,7 +1009,8 @@ std::string PixelHlsl(const PixelKey& k) {
         body += "cur.rgb = saturate(cur.rgb + v1.rgb);\n";
         body += "float4 outc = float4(lerp(fogin.rgb, cur.rgb, fogin.a), cur.a);\n";
     }
-    if (k.alphatest) body += "alphatest(outc.a);\n";
+    if (k.alphatest == 2) body += "outc.a = alphatocoverage(outc.a);\n";
+    else if (k.alphatest) body += "alphatest(outc.a);\n";
     body += Hooks().Output() + "return outc;\n}\n";
     s += body;
     return k.quad ? QuadHlsl(std::move(s)) : s;
