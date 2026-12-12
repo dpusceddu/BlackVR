@@ -55,21 +55,37 @@ Quat Turned(Quat q,Vec3 axis,float angle) {
     float n=std::sqrt(q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w);
     return {q.x/n,q.y/n,q.z/n,q.w/n};
 }
+// The 14 silver variants on the disc match their base guns' geometry; map silver codes to their base.
+std::string BaseCode(const std::string& code) {
+    static const std::pair<const char*,const char*> kSilverToBase[]={
+        {"PS5","PST"},{"GK5","GK1"},{"SH5","SHG"},{"RM5","RM1"},{"SM5","SMG"},{"MP5","MP1"},
+        {"MC5","SM3"},{"P95","P90"},{"AK5","AK1"},{"AS5","ASR"},{"M45","M16"},{"SN5","SNR"},
+        {"HV5","HVY"},{"MG5","MGN"}};
+    for(const auto& [silver,base]:kSilverToBase) if(code==silver) return base;
+    return code;
+}
 }
 void SetAimSmoothing(bool on) {aim_smoothing=on;}
 bool AimSmoothing() {return aim_smoothing;}
+std::string BaseWeaponName(const std::string& name) {
+    if(name.rfind("BG1_",0)!=0) return name;
+    return "BG1_"+BaseCode(name.substr(4));
+}
 WeaponRecoil GetWeaponRecoil(const std::string& name) {
+    const std::string key=BaseWeaponName(name);
     std::lock_guard guard(recoil_lock);
-    auto found=weapon_recoil.find(name);
+    auto found=weapon_recoil.find(key);
     if(found!=weapon_recoil.end()) return found->second;
-    auto profile=Profile(name);
-    return weapon_recoil.emplace(name,WeaponRecoil{profile.kick_turn,profile.kick_back,profile.kick_speed}).first->second;
+    auto profile=Profile(key);
+    return weapon_recoil.emplace(key,WeaponRecoil{profile.kick_turn,profile.kick_back,profile.kick_speed}).first->second;
 }
 void SetWeaponRecoil(const std::string& name,WeaponRecoil recoil) {
-    std::lock_guard guard(recoil_lock);weapon_recoil[name]=recoil;
+    const std::string key=BaseWeaponName(name);
+    std::lock_guard guard(recoil_lock);weapon_recoil[key]=recoil;
 }
 void ResetWeaponRecoil(const std::string& name) {
-    std::lock_guard guard(recoil_lock);weapon_recoil.erase(name);
+    const std::string key=BaseWeaponName(name);
+    std::lock_guard guard(recoil_lock);weapon_recoil.erase(key);
 }
 SharedRecoil GetSharedRecoil() {std::lock_guard guard(recoil_lock);return shared_recoil;}
 void SetSharedRecoil(SharedRecoil recoil) {std::lock_guard guard(recoil_lock);shared_recoil=recoil;}
@@ -81,8 +97,9 @@ WeaponProfile Profile(const std::string& name) {
     WeaponProfile p;
     if(name.rfind("BG1_",0)!=0) return p;
     p.loader=Loader::Magazine;
-    auto code=name.substr(4);
-    if(code=="PST" || code=="PS5" || code.rfind("GK",0)==0 || code.rfind("MC",0)==0) {
+    const auto raw=name.substr(4);
+    const auto code=BaseCode(raw);
+    if(code=="PST" || code=="GK1") {
         p.muzzle={0,.04f,-.20f};p.magazine={0,-.07f,.015f};p.mechanism={0,.055f,-.035f};p.pistol=true;
     }
     p.pistol_grasp.enabled=code=="PST";
@@ -112,6 +129,8 @@ WeaponProfile Profile(const std::string& name) {
     // back and 4 forward. Its middle, seen from the side in the preview, is 6.5 cm ahead of the seated origin the rig
     // reports: a plane 20 cm ahead drew the copy 28 cm ahead of the box.
     if(code=="HVY") {p.open_part=0;p.mirror_magazine=true;p.magazine_middle={0,0,-.065f};p.magazine_axis={0,0,1};}
+    // The silver sniper and heavy MG models swap part 0 (arms) and part 1 (gun).
+    if(raw=="SN5" || raw=="HV5") p.open_part=1;
     // Gun strikes. The game's hit gathers what lies within 0.5 m of its point and damages within 1.5 m, so one point
     // per kind of gun does: a long gun's butt 20 cm behind the shooting hand and 6 cm above it, on the stock's line
     // (four long guns' rear ends lie 16 to 26 cm behind the hand in their meshes), leading
@@ -452,6 +471,7 @@ WeaponProfile Profile(const std::string& name) {
     for(const auto& f:fore_ends) if(p.rack_knob_known && (code==f.code[0] || code==f.code[1] || code==f.code[2])) {
         p.fore_end_known=true;p.fore_end_min=f.min;p.fore_end_max=f.max;
     }
+    if(raw=="MP5") {p.fore_end_min={-.022f,.036f,-.27f};p.fore_end_max={.022f,.069f,-.13f};}
     // Their box magazines as seated in the model (the magazine part, the length inside the well included): the MP5's
     // curved one, the G36's, the M16's, the Uzi's and the MAC 10's in their grips, and the heavy MG's box.
     static const struct {const char* code[3];Vec3 min,max;} magazines[]={
@@ -469,11 +489,10 @@ WeaponProfile Profile(const std::string& name) {
     for(const auto& s:slides) if(p.rack_fit.valid && (code==s.code[0] || code==s.code[1] || code==s.code[2])) {
         p.slide_body_known=true;p.slide_body_min=s.min;p.slide_body_max=s.max;
     }
-    if(code=="AK1" || code=="AK5") {
+    if(code=="AK1") {
         // The AK's knob: a 1.5 cm stub on the bolt carrier's left side in the model (bind pose, as the idle rig draws it).
-        // The AK1's, drawn mirrored on the right, is hooked over the top in its fitted grasp (racks above) and taken
-        // by the open fingers as the other fitted rifles' are. The AK5 is drawn as modelled, its knob on the left, and
-        // racked with the fist as the controller carries it.
+        // Both AK1 and AK5 are drawn mirrored on the right and hooked over the top in their fitted grasp (racks above)
+        // and taken by the open fingers as the other fitted rifles' are.
         p.rack_knob_known=true;p.rack_knob={-.0236f,.0650f,-.1316f};
         p.knob_in_fist=p.rack_fit.valid ? kOpenFingersFromWrist:Vec3{.0439f,.0495f,-.0482f};
     }
@@ -860,7 +879,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(profile.rig_seat && known.seat && !mechanics.socket.captured) {
             SeatSocket(profile.feed,known.seat_at+profile.breech_shift,profile.feed_axis,profile.feed_travel);profile.magazine=known.seat_at;
         }
-        if(profile.rig_seat && known.action && !mechanics.rail.held && equipped_name!="BG1_SMG" &&
+        if(profile.rig_seat && known.action && !mechanics.rail.held && BaseWeaponName(equipped_name)!="BG1_SMG" &&
            !((profile.bolt_action || profile.p90_grasp.enabled) && action_registered)) {
             auto action=known.action_at;
             if(profile.mirrored_part>=0) action.x=2*profile.muzzle.x-action.x; // the action drawn across the bore

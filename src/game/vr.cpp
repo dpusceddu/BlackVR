@@ -1076,10 +1076,7 @@ static uint32_t WeaponTypes(uint32_t& count) {
     uint32_t manager=R32(0x2D12D0),table=manager ? R32(manager) : 0;
     count=table ? G<uint8_t>(table+1) : 0;return table ? R32(table+4) : 0;
 }
-static std::string WeaponTypeName(uint32_t type) {
-    uint32_t count,entries=WeaponTypes(count);
-    if(type>=count || !entries) return {};
-    uint64_t key=G<uint64_t>(entries+type*0x20);
+static std::string DecodeKey(uint64_t key) {
     char text[13]{};
     for(int i=11;i>=0;i--) {
         int c=int(key%40);key/=40;
@@ -1088,7 +1085,20 @@ static std::string WeaponTypeName(uint32_t type) {
     std::string result=text;size_t end=result.find_last_not_of(' ');
     return end==std::string::npos ? "" : result.substr(0,end+1);
 }
-static std::string DecodeWeapon(uint32_t weapon) {return WeaponTypeName(G<uint8_t>(weapon));}
+static std::string WeaponTypeName(uint32_t type) {
+    uint32_t count,entries=WeaponTypes(count);
+    if(type>=count || !entries) return {};
+    return DecodeKey(G<uint64_t>(entries+type*0x20));
+}
+static std::string DecodeWeapon(uint32_t weapon) {
+    std::string base=WeaponTypeName(G<uint8_t>(weapon));
+    uint32_t streamer=R32(0x2D12D8),slot=streamer ? R32(streamer+0x7C) : 0;
+    if(slot && R32(slot+4) && DecodeKey(G<uint64_t>(slot+0x20))==base) {
+        std::string loaded=DecodeKey(G<uint64_t>(slot+0x28));
+        if(!loaded.empty()) return loaded;
+    }
+    return base;
+}
 // A mesh part's triangles as a list, leaving out any with a corner on ammunition (a bone named for a magazine, clip or
 // round, other than a feed cover's), and those, of them, on a magazine and no round. A vertex is three floats, two
 // weights, two unused bytes and the registers of its two bones, three a bone in the mesh's order. The part is a
@@ -1406,7 +1416,8 @@ static void PlayReloadSounds(X86Context& ctx,const std::string& name,uint8_t ste
     static std::vector<Pending> pending;
     auto now=std::chrono::steady_clock::now();
     const ReloadSounds* sounds=nullptr;
-    for(const auto& entry:kReloadSounds) if(name.size()>4 && name.compare(4,std::string::npos,entry.code)==0) sounds=&entry;
+    std::string base=vr::BaseWeaponName(name);
+    for(const auto& entry:kReloadSounds) if(base.size()>4 && base.compare(4,std::string::npos,entry.code)==0) sounds=&entry;
     held_sounds=sounds;
     int queued=0;
     for(int step=0;step<6 && sounds;step++)

@@ -19,6 +19,7 @@ void SetWeaponRecoil(const std::string& name,WeaponRecoil recoil);
 void ResetWeaponRecoil(const std::string& name);
 SharedRecoil GetSharedRecoil();
 void SetSharedRecoil(SharedRecoil recoil);
+std::string BaseWeaponName(const std::string& name);
 enum class Loader { Magazine, Tube, Single, Unsupported };
 enum class ReloadPhase { Ready, Removed, FreshMagazine, Seating, NeedsRack };
 enum class AmmoPresentation { Hidden, Inserted, Held };
