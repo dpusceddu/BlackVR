@@ -407,6 +407,10 @@ bool Link(const Target& target, Processes& run) {
         return RecordFailure(L"Linking " + dll + L" failed." + hint);
     }
     std::ofstream(StampFile(image)) << target.stamp << "\n";
+    if (!ReadAbiStamp().empty()) {
+        std::error_code ec;
+        fs::remove_all(work, ec);
+    }
     return true;
 }
 

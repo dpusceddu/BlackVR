@@ -85,11 +85,14 @@ if [ "$MODE" = release ]; then
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-$API -DANDROID_STL=c++_static \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_FLAGS="-march=armv8.2-a -g0" -DCMAKE_CXX_FLAGS="-march=armv8.2-a -g0" \
+            -DCMAKE_C_FLAGS="-march=armv8.2-a -g0 -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections" \
+            -DCMAKE_CXX_FLAGS="-march=armv8.2-a -g0 -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections" \
+            -DCMAKE_EXE_LINKER_FLAGS="-Wl,--gc-sections" \
             -DLLVM_TARGETS_TO_BUILD=AArch64 \
             -DLLVM_ENABLE_PROJECTS="clang;lld" \
             -DLLVM_TOOL_LLVM_DRIVER_BUILD=ON \
             -DLLVM_ENABLE_ZLIB=FORCE_ON -DLLVM_ENABLE_ZSTD=OFF -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_CURL=OFF -DLLVM_ENABLE_HTTPLIB=OFF -DLLVM_ENABLE_FFI=OFF \
             -DLLVM_ENABLE_TERMINFO=OFF -DLLVM_ENABLE_Z3_SOLVER=OFF \
             -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF \
             -DLLVM_INCLUDE_DOCS=OFF -DLLVM_ENABLE_BINDINGS=OFF -DLLVM_ENABLE_OCAMLDOC=OFF \
@@ -151,8 +154,8 @@ cp $STAGE/dex/classes.dex $STAGE/files/
     $OUT/_deps/openxr-build/src/loader/libopenxr_loader.so
 
 if [ "$MODE" = release ]; then
-    "$LLVM/llvm-strip" --strip-unneeded -o $STAGE/files/lib/arm64-v8a/libxbe_recomp.so $OUT/compiler/xbe_recomp
-    "$LLVM/llvm-strip" --strip-unneeded -o $STAGE/files/lib/arm64-v8a/libllvm_tool.so $LLVM_BUILD/bin/llvm
+    "$LLVM/llvm-strip" --strip-all -o $STAGE/files/lib/arm64-v8a/libxbe_recomp.so $OUT/compiler/xbe_recomp
+    "$LLVM/llvm-strip" --strip-all -o $STAGE/files/lib/arm64-v8a/libllvm_tool.so $LLVM_BUILD/bin/llvm
     mkdir -p $STAGE/files/assets/compiler/syslib
     cp -R $OUT/compiler/config $OUT/compiler/include $OUT/compiler/xdk \
         $OUT/compiler/Black.hooked.h $OUT/compiler/LLVM-LICENSE.txt $STAGE/files/assets/compiler/

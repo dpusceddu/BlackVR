@@ -837,6 +837,8 @@ bool BuildWithWindow(std::vector<Target>& targets) {
         g_progress.done = true;
     });
     uint32_t last_logged = ~0u;
+    std::string last_stage;
+    int last_pct = -2;
     while (!g_progress.done) {
 #ifdef __ANDROID__
         if (!setup_2d) {
@@ -845,18 +847,27 @@ bool BuildWithWindow(std::vector<Target>& targets) {
                 if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) g_progress.cancel = true;
         }
         uint32_t done_files = g_progress.files_done.load();
+        std::string stage = StageText();
+        float frac = Fraction();
         if (g_progress.stage == Stage::Compiling && done_files != last_logged) {
             last_logged = done_files;
-            LOGR("Game code: %s", StageText().c_str());
+            LOGR("Game code: %s", stage.c_str());
         }
         if (setup_2d) {
             if (vr::QuestSetupCancelled()) g_progress.cancel = true;
-            else vr::QuestSetupUpdate(title, StageText(), {}, Fraction(),
-                                      "This happens once. Please wait for recompilation to finish.");
+            else {
+                int pct = frac >= 0.0f ? int(std::round(std::clamp(frac, 0.0f, 1.0f) * 200.0f)) : -1;
+                if (stage != last_stage || pct != last_pct) {
+                    last_stage = stage;
+                    last_pct = pct;
+                    vr::QuestSetupUpdate(title, stage, {}, frac,
+                                         "This happens once. Please wait for recompilation to finish.");
+                }
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         } else if (vr_open) {
             if (vr_screen.QuitRequested()) g_progress.cancel = true;
-            else vr_screen.Present(title, StageText(), {}, Fraction(),
+            else vr_screen.Present(title, stage, {}, frac,
                                    "This happens once. Please wait for recompilation to finish.");
         } else {
             SDL_Delay(33);

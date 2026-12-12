@@ -3,6 +3,7 @@ package org.blackvr.game;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -298,6 +299,9 @@ public class SetupActivity extends Activity {
         private float scale = 1f;
         private float offsetX = 0f;
         private float offsetY = 0f;
+        private Bitmap backdropBitmap = null;
+        private LinearGradient titleShader = null;
+        private LinearGradient meterShader = null;
 
         BlackSetupView(Context context) {
             super(context);
@@ -320,12 +324,25 @@ public class SetupActivity extends Activity {
             return fallback;
         }
 
+        private boolean same(String a, String b) {
+            return a == null ? b == null : a.equals(b);
+        }
+
         void setState(String title, String stage, String detail, float fraction,
                       String primaryLabel, String secondaryLabel, String checkboxLabel,
                       boolean checkboxChecked, boolean interactive) {
-            this.title = title != null ? title : "BLACK VR";
-            this.stage = stage != null ? stage : "";
-            this.detail = detail != null ? detail : "";
+            String nextTitle = title != null ? title : "BLACK VR";
+            String nextStage = stage != null ? stage : "";
+            String nextDetail = detail != null ? detail : "";
+            if (same(this.title, nextTitle) && same(this.stage, nextStage) && same(this.detail, nextDetail) &&
+                this.fraction == fraction && same(this.primaryLabel, primaryLabel) &&
+                same(this.secondaryLabel, secondaryLabel) && same(this.checkboxLabel, checkboxLabel) &&
+                this.checkboxChecked == checkboxChecked && this.interactive == interactive) {
+                return;
+            }
+            this.title = nextTitle;
+            this.stage = nextStage;
+            this.detail = nextDetail;
             this.fraction = fraction;
             this.primaryLabel = primaryLabel;
             this.secondaryLabel = secondaryLabel;
@@ -367,37 +384,41 @@ public class SetupActivity extends Activity {
             canvas.translate(offsetX, offsetY);
             canvas.scale(scale, scale);
 
-            // Nocturnal olive-charcoal diagonal gradient backdrop.
-            paint.setShader(new LinearGradient(0f, 0f, LOGICAL_W, LOGICAL_H,
-                    new int[] {Color.rgb(5, 8, 7), Color.rgb(16, 25, 20), Color.rgb(7, 11, 9)},
-                    new float[] {0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
-            paint.setStyle(Paint.Style.FILL);
-            canvas.drawRect(0f, 0f, LOGICAL_W, LOGICAL_H, paint);
-            paint.setShader(null);
-
-            // Left vertical black aperture band with double pale-sage caliper rails and tick marks.
             final float stripL = 248f;
             final float stripR = 472f;
-            paint.setColor(Color.rgb(1, 2, 2));
-            canvas.drawRect(stripL, 0f, stripR, LOGICAL_H, paint);
-            paint.setColor(Color.rgb(16, 20, 18));
-            canvas.drawRect(stripL + 8f, 0f, stripL + 10f, LOGICAL_H, paint);
-            canvas.drawRect(stripR - 10f, 0f, stripR - 8f, LOGICAL_H, paint);
+            if (backdropBitmap == null) {
+                backdropBitmap = Bitmap.createBitmap((int) LOGICAL_W, (int) LOGICAL_H, Bitmap.Config.ARGB_8888);
+                Canvas bg = new Canvas(backdropBitmap);
+                Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                p.setShader(new LinearGradient(0f, 0f, LOGICAL_W, LOGICAL_H,
+                        new int[] {Color.rgb(5, 8, 7), Color.rgb(16, 25, 20), Color.rgb(7, 11, 9)},
+                        new float[] {0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+                p.setStyle(Paint.Style.FILL);
+                bg.drawRect(0f, 0f, LOGICAL_W, LOGICAL_H, p);
+                p.setShader(null);
 
-            paint.setColor(Color.rgb(204, 212, 202));
-            canvas.drawRect(stripL - 2f, 0f, stripL + 1f, LOGICAL_H, paint);
-            canvas.drawRect(stripR - 1f, 0f, stripR + 2f, LOGICAL_H, paint);
-            paint.setColor(Color.rgb(128, 138, 130));
-            canvas.drawRect(stripL + 4f, 0f, stripL + 5f, LOGICAL_H, paint);
-            canvas.drawRect(stripR - 5f, 0f, stripR - 4f, LOGICAL_H, paint);
+                p.setColor(Color.rgb(1, 2, 2));
+                bg.drawRect(stripL, 0f, stripR, LOGICAL_H, p);
+                p.setColor(Color.rgb(16, 20, 18));
+                bg.drawRect(stripL + 8f, 0f, stripL + 10f, LOGICAL_H, p);
+                bg.drawRect(stripR - 10f, 0f, stripR - 8f, LOGICAL_H, p);
 
-            for (int y = 4; y < (int) LOGICAL_H; y += 8) {
-                boolean major = (y % 40) == 4;
-                float len = major ? 12f : 6f;
-                paint.setColor(major ? Color.rgb(170, 180, 170) : Color.rgb(96, 108, 100));
-                canvas.drawRect(stripL - 2f - len, y, stripL - 2f, y + 1f, paint);
-                canvas.drawRect(stripR + 2f, y, stripR + 2f + len, y + 1f, paint);
+                p.setColor(Color.rgb(204, 212, 202));
+                bg.drawRect(stripL - 2f, 0f, stripL + 1f, LOGICAL_H, p);
+                bg.drawRect(stripR - 1f, 0f, stripR + 2f, LOGICAL_H, p);
+                p.setColor(Color.rgb(128, 138, 130));
+                bg.drawRect(stripL + 4f, 0f, stripL + 5f, LOGICAL_H, p);
+                bg.drawRect(stripR - 5f, 0f, stripR - 4f, LOGICAL_H, p);
+
+                for (int y = 4; y < (int) LOGICAL_H; y += 8) {
+                    boolean major = (y % 40) == 4;
+                    float len = major ? 12f : 6f;
+                    p.setColor(major ? Color.rgb(170, 180, 170) : Color.rgb(96, 108, 100));
+                    bg.drawRect(stripL - 2f - len, y, stripL - 2f, y + 1f, p);
+                    bg.drawRect(stripR + 2f, y, stripR + 2f + len, y + 1f, p);
+                }
             }
+            canvas.drawBitmap(backdropBitmap, 0f, 0f, null);
 
             final float colX = 532f;
             final float boxL = 516f;
@@ -411,8 +432,11 @@ public class SetupActivity extends Activity {
             paint.setLetterSpacing(0.12f);
             paint.setColor(Color.argb(170, 0, 0, 0));
             canvas.drawText(header, colX + 2f, 132f, paint);
-            paint.setShader(new LinearGradient(0f, 82f, 0f, 136f,
-                    Color.rgb(234, 211, 162), Color.rgb(122, 99, 58), Shader.TileMode.CLAMP));
+            if (titleShader == null) {
+                titleShader = new LinearGradient(0f, 82f, 0f, 136f,
+                        Color.rgb(234, 211, 162), Color.rgb(122, 99, 58), Shader.TileMode.CLAMP);
+            }
+            paint.setShader(titleShader);
             canvas.drawText(header, colX, 130f, paint);
             paint.setShader(null);
 
@@ -471,8 +495,11 @@ public class SetupActivity extends Activity {
 
                 float fillW = (barW - 4f) * clamped;
                 if (fillW > 0f) {
-                    paint.setShader(new LinearGradient(0f, y + 2f, 0f, y + meterH - 2f,
-                            Color.rgb(234, 211, 162), Color.rgb(158, 130, 76), Shader.TileMode.CLAMP));
+                    if (meterShader == null) {
+                        meterShader = new LinearGradient(0f, y + 2f, 0f, y + meterH - 2f,
+                                Color.rgb(234, 211, 162), Color.rgb(158, 130, 76), Shader.TileMode.CLAMP);
+                    }
+                    paint.setShader(meterShader);
                     canvas.drawRect(colX + 2f, y + 2f, colX + 2f + fillW, y + meterH - 2f, paint);
                     paint.setShader(null);
                     paint.setColor(Color.rgb(244, 247, 243));
