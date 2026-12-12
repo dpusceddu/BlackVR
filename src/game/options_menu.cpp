@@ -48,6 +48,11 @@ constexpr int kVrMode = app::rows::kVrPage + 1;
 constexpr int kVrDebugMode = app::rows::kVrDebugPage + 1;
 constexpr int kVrControlsMode = app::rows::kVrControlsPage + 1;
 constexpr int kPrompts = 2;
+constexpr char kPausePage[] = "PauseMenu";
+constexpr char kPauseOptionsPage[] = "PauseMenuOptionXbox";
+constexpr char kPauseControlsButton[] = "RC_VrControls";
+constexpr float kPausePitch = 25.0f;  // the pause menu's stock row spacing
+constexpr const char* kPauseRowsBeforeQuit[] = {"Continue", "Objectives", "Restart", "Options", kPauseControlsButton};
 
 // the selection bar, Main.ButtonSelector: its parts by depth; once shown it stops on frame 10, its data's frame 9
 constexpr int kBarRest = 9;
@@ -108,7 +113,7 @@ constexpr Host kHosts[] = {
      "controllerButton", "Playerprofile", 25.0f, 0.0f, 185.0f, 0.9f, 1.1f, nullptr,
      {"ControllerSetup_Text", "SoundSetup_Text", "PictureSetup_Text", "Playerprofile_Text"},
      {1.0f, 245.0f, 445.0f, -5.0f}, {}, {}, 0.0f, true},
-    {"PauseMenuOptionXbox", nullptr, "_level4.Main.ToggleCrouch", "ToggleCrouch", 222.0f,
+    {kPauseOptionsPage, nullptr, "_level4.Main.ToggleCrouch", "ToggleCrouch", 222.0f,
      "toggleCrouchButton", "musicVolumeButton", 27.0f, 0.0f, 245.0f, 1.0f, 1.0f, "$FE_SELECT",
      {"ToggleCrouch", "ToggleCrouchOn_Text", "ToggleCrouchOff_Text", "InvertLook", "InvertLookOn_Text",
       "InvertLookOff_Text", "Vibration", "VibrationOn_Text", "VibrationOff_Text", "SFXVolume", "Sound_Volume",
@@ -124,7 +129,7 @@ struct Field {
     uint32_t text;
     uint32_t data;
 };
-enum { kTitle, kEntry, kName = kEntry + kMaxEntries, kValue = kName + kSlots, kFields = kValue + kSlots };
+enum { kTitle, kEntry, kName = kEntry + kMaxEntries, kValue = kName + kSlots, kPauseControls = kValue + kSlots, kFields };
 constexpr uint32_t kFieldSize = 64;
 Field g_fields[kFields];
 
@@ -152,6 +157,7 @@ Page g_page;     // game thread
 int g_next = 0;  // the mode of the page being loaded
 int g_last = 0;  // the mode before it, whose button takes the focus back
 const Row* g_group = nullptr;  // the settings' category shown, null for the list of them
+bool g_controls_from_pause = false;
 
 // the id of a string by its name
 uint32_t Hash(const char* text) {
@@ -283,6 +289,52 @@ bool Entries(X86Context& ctx, uint32_t root, uint32_t holder) {
     return true;
 }
 
+void PauseControls(X86Context& ctx, uint32_t ui, bool leaving) {
+    uint32_t root = flash::Level(flash::kMenuLevel);
+    uint32_t holder = Member(ctx, root, "Main");
+    uint32_t lead = Member(ctx, holder, "Options");
+    uint32_t quit_clip = Member(ctx, holder, "Quit");
+    if (!flash::IsClip(lead) || !flash::IsClip(quit_clip)) return;
+
+    uint32_t button = Member(ctx, holder, kPauseControlsButton);
+    if (!button) {
+        if (leaving) return;
+        uint32_t options = Member(ctx, root, "optionsButton");
+        uint32_t quit = Member(ctx, root, "quitButton");
+        if (!options || !quit) return;
+        button = Copy(ctx, holder, "_level4.Main.Options", kPauseControlsButton, kDepth);
+        if (!button) return;
+        if (!Show(ctx, kPauseControls, button, nullptr, app::Ui(kCaptions[kVrControlsMode - 1]).c_str())) {
+            Hide(button);
+            return;
+        }
+        CallGuest(ctx, flash::kRunActions, {R32(flash::kPlayer)});
+        if (!Button(ctx, button, options) ||
+            !Set(ctx, button, "actionSelectPage", String(ctx, kPauseOptionsPage))) {
+            Hide(button);
+            return;
+        }
+        Link(ctx, options, button);
+        Link(ctx, button, quit);
+    }
+    if (!(R32(button + flash::kClipFlags) & flash::kClipShown)) return;
+    G<float>(button + flash::kClipX) = G<float>(lead + flash::kClipX);
+    std::memcpy(HostPtr(button + flash::kClipColours), HostPtr(lead + flash::kClipColours), flash::kColoursSize);
+    // Keep Quit and the prompts in place. There is room above the stock list for one more row.
+    float quit_y = G<float>(quit_clip + flash::kClipY);
+    for (size_t i = 0; i < std::size(kPauseRowsBeforeQuit); i++) {
+        uint32_t row = Member(ctx, holder, kPauseRowsBeforeQuit[i]);
+        if (flash::IsClip(row))
+            G<float>(row + flash::kClipY) = quit_y - kPausePitch * float(std::size(kPauseRowsBeforeQuit) - i);
+    }
+
+    if (!leaving && InputTaken(ui) && R32(ui + kMenuInput) == kInputConfirm &&
+        Member(ctx, Member(ctx, root, "MyMenu"), "mFocusButton") == button) {
+        g_next = kVrControlsMode;
+        g_controls_from_pause = true;
+    }
+}
+
 // Recomp, keyboard and controller show categories; VR Settings and its debug child show their rows directly.
 bool Grouped(int mode) { return mode != 0 && mode != kVrMode && mode != kVrDebugMode; }
 
@@ -357,9 +409,10 @@ bool Rows(X86Context& ctx, uint32_t root, uint32_t holder, uint32_t menu) {
     for (const char* stock : h.stock)
         if (stock) Hide(Member(ctx, holder, stock));
     Show(ctx, kTitle, holder, "$FE_OPTIONS");
-    // back is the options page, not its own back
+    // A guide opened from pause returns there from its category list.
+    bool back_to_pause = g_controls_from_pause && p.mode == kVrControlsMode && Listing(p);
     Set(ctx, menu, "mfuncFunctionBack", 0);
-    Set(ctx, menu, "mstrPageBack", String(ctx, h.page));
+    Set(ctx, menu, "mstrPageBack", String(ctx, back_to_pause ? kPausePage : h.page));
     Focus(ctx, p.name[0]);
     return true;
 }
@@ -636,13 +689,18 @@ void Tick(X86Context& ctx, uint32_t ui) {
     Page& p = g_page;
     const char* name = static_cast<const char*>(HostPtr(ui + kPageName));
     const Host* host = FindHost(name);
-    bool running = host && R32(flash::kPlayerReady) == 1 && R32(flash::kPlayer) && R32(ui + kPageReady) == kPageRunning;
-    if (!running) {
-        if (*name && !host) {
+    bool ready = R32(flash::kPlayerReady) == 1 && R32(flash::kPlayer) && R32(ui + kPageReady) == kPageRunning;
+    if (!host || !ready) {
+        bool pause = _stricmp(name, kPausePage) == 0;
+        bool opening_controls = pause && g_controls_from_pause && g_next == kVrControlsMode;
+        if (*name && !host && !opening_controls) {
             g_next = g_last = 0;
             g_group = nullptr;
+            g_controls_from_pause = false;
         }
         p = {};
+        if (pause && ready && vr::ReadTracking().active)
+            PauseControls(ctx, ui, R32(ui + kPageLeaving) || R32(ui + kPageAsked) == 1);
         return;
     }
     uint32_t going = R32(ui + kPageLeaving);
