@@ -390,7 +390,7 @@ constexpr Row kVrDebugRows[] = {
 
 // In-game VR controls reference: concise labels (<=18 chars) and values (<=26 chars) fit Black's 640x480 Flash menu.
 constexpr Row kVrControlsRows[] = {
-    {Kind::Heading, -1, "COMBAT & MOVEMENT"},
+    {Kind::Subheading, -1, "COMBAT & MOVEMENT"},
     {Kind::Info, -1, "MOVE", "LEFT STICK"},
     {Kind::Info, -1, "TURN", "RIGHT STICK LEFT / RIGHT"},
     {Kind::Info, -1, "FIRE", "RIGHT TRIGGER"},
@@ -402,14 +402,14 @@ constexpr Row kVrControlsRows[] = {
     {Kind::Info, -1, "INTERACT / BACK", "B"},
     {Kind::Info, -1, "PAUSE / OBJECTIVES", "L MENU / L GRIP + L MENU"},
     {Kind::Info, -1, "RECENTRE", "L GRIP + Y"},
-    {Kind::Heading, -1, "HANDLING & GEAR"},
+    {Kind::Subheading, -1, "HANDLING & GEAR"},
     {Kind::Info, -1, "TWO-HAND HOLD", "L GRIP NEAR FORE-END"},
     {Kind::Info, -1, "TAKE GRENADE", "L GRIP R CHEST"},
     {Kind::Info, -1, "SUPPRESSOR", "L GRIP LEFT CHEST"},
     {Kind::Info, -1, "WRIST HUD", "BACK OF LEFT FOREARM"},
     {Kind::Info, -1, "FIST MELEE", "CLOSE L GRIP & PUNCH"},
     {Kind::Info, -1, "GUN MELEE", "SWING STOCK OR PISTOL"},
-    {Kind::Heading, -1, "MANUAL RELOADING"},
+    {Kind::Subheading, -1, "MANUAL RELOADING"},
     {Kind::Info, -1, "FRESH AMMO", "L GRIP LEFT HIP POUCH"},
     {Kind::Info, -1, "EJECT MAG", "HOLD A / PULL OUT"},
     {Kind::Info, -1, "INSERT MAG", "PUSH IN WELL"},
@@ -836,7 +836,7 @@ std::string KeyText(std::string keys) {
 }
 
 const char* const kPageTitles[] = {"RECOMP SETTINGS", "VR SETTINGS", "MOUSE AND KEYBOARD", "CONTROLLER",
-                                   "VR DEBUG",        "VR CONTROLS"};
+                                   "VR DEBUG",        "VR HELP"};
 
 // the MOUSE AND KEYBOARD page's values, its binds aside
 void CopyKeyboardValues(game::Options& to, const game::Options& from) {

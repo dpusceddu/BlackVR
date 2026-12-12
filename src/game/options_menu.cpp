@@ -38,15 +38,15 @@ namespace {
 
 constexpr uint32_t kHashTable = 0x2AC908;
 const char* const kCaptions[] = {"RECOMP SETTINGS", "VR SETTINGS", "MOUSE AND KEYBOARD",
-                                 "CONTROLLER",      "VR DEBUG",    "VR CONTROLS"};
-constexpr int kMaxEntries = app::rows::kControllerPage + 1;  // VR Debug is nested under VR Settings; VR Controls is VR-only
+                                 "CONTROLLER",      "VR DEBUG",    "VR HELP"};
+constexpr int kMaxEntries = app::rows::kControllerPage + 1;  // VR Debug is nested under VR Settings; VR Help is VR-only
 constexpr int kSlots = 8;
 constexpr int kDepth = 100;
 constexpr int kEscape = 0x1B;
 constexpr int kSettingsMode = 1;  // a page's mode: 0 our buttons, else the caption shown plus one
 constexpr int kVrMode = app::rows::kVrPage + 1;
 constexpr int kVrDebugMode = app::rows::kVrDebugPage + 1;
-constexpr int kVrControlsMode = app::rows::kVrControlsPage + 1;
+constexpr int kVrHelpMode = app::rows::kVrControlsPage + 1;
 constexpr int kPrompts = 2;
 constexpr char kPausePage[] = "PauseMenu";
 constexpr char kPauseOptionsPage[] = "PauseMenuOptionXbox";
@@ -63,6 +63,9 @@ constexpr int kBarScan = 11;
 constexpr float kBarLeft = -5.0f;  // the box's left end and the left tick
 constexpr float kTickGap = 10.0f;  // past the end of the widest value
 constexpr float kNameGap = 12.0f;  // between the widest name and the values
+constexpr float kHelpIndent = 12.0f;  // the controls sit under their section heading
+constexpr float kHelpHeadingScale = 0.85f;
+constexpr float kHelpHeadingDrop = 3.0f;  // a little more space above each section
 
 // TextAnim's flashes on the stock rows as the page opens, by depth: an 8 wide square scaled 30 about x 112.3
 constexpr int kFlashFirst = 9;
@@ -159,6 +162,8 @@ int g_last = 0;  // the mode before it, whose button takes the focus back
 const Row* g_group = nullptr;  // the settings' category shown, null for the list of them
 bool g_controls_from_pause = false;
 
+bool HelpHeading(const Page& p, size_t row) { return p.rows[row]->kind == app::rows::Kind::Subheading; }
+
 // the id of a string by its name
 uint32_t Hash(const char* text) {
     uint32_t h = ~0u;
@@ -221,7 +226,17 @@ void Follow(const Page& p) {
     for (int i = 0; i < p.entry_count; i++) follow(p.entry[i], 0.0f, h.drop + entry_pitch * float(i));
     for (int i = 0; i < kPrompts; i++) follow(p.prompt[i], h.prompt_x[i], h.prompt_y);
     for (int i = 0; i < kSlots; i++) {
-        follow(p.name[i], h.name_x, h.pitch * float(i));
+        float x = h.name_x;
+        float y = h.pitch * float(i);
+        if (p.mode == kVrHelpMode && size_t(i) < p.slots) {
+            bool heading = HelpHeading(p, p.top + i);
+            if (heading) y += kHelpHeadingDrop;
+            else x += kHelpIndent;
+            float scale = h.scale * (heading ? kHelpHeadingScale : 1.0f);
+            G<float>(p.name[i] + flash::kClipScaleX) = scale;
+            G<float>(p.name[i] + flash::kClipScaleY) = scale;
+        }
+        follow(p.name[i], x, y);
         follow(p.value[i], p.value_x, h.pitch * float(i));
     }
 }
@@ -304,7 +319,7 @@ void LayoutPauseControls(X86Context& ctx, bool leaving) {
         if (!options || !quit) return;
         button = Copy(ctx, holder, "_level4.Main.Options", kPauseControlsButton, kDepth);
         if (!button) return;
-        if (!Show(ctx, kPauseControls, button, nullptr, app::Ui(kCaptions[kVrControlsMode - 1]).c_str())) {
+        if (!Show(ctx, kPauseControls, button, nullptr, app::Ui(kCaptions[kVrHelpMode - 1]).c_str())) {
             Hide(button);
             return;
         }
@@ -337,7 +352,7 @@ void PauseControlsInput(X86Context& ctx, uint32_t ui) {
     uint32_t holder = Member(ctx, root, "Main");
     uint32_t button = Member(ctx, holder, kPauseControlsButton);
     if (button && Member(ctx, Member(ctx, root, "MyMenu"), "mFocusButton") == button) {
-        g_next = kVrControlsMode;
+        g_next = kVrHelpMode;
         g_controls_from_pause = true;
     }
 }
@@ -348,8 +363,8 @@ bool MenuReady(uint32_t ui) {
 
 bool PageLeaving(uint32_t ui) { return R32(ui + kPageLeaving) || R32(ui + kPageAsked) == 1; }
 
-// Recomp, keyboard and controller show categories; VR Settings and its debug child show their rows directly.
-bool Grouped(int mode) { return mode != 0 && mode != kVrMode && mode != kVrDebugMode; }
+// Recomp, keyboard and controller are grouped. The VR pages show their rows directly.
+bool Grouped(int mode) { return mode != 0 && mode != kVrMode && mode != kVrDebugMode && mode != kVrHelpMode; }
 
 // a grouped page's categories, each a row
 bool Listing(const Page& p) { return Grouped(p.mode) && !g_group; }
@@ -367,7 +382,7 @@ void Fill(Page& p) {
         if (heading == listing && inside) p.rows.push_back(&list[i]);
     }
     bool defaults = !Grouped(p.mode) || listing;
-    if (p.mode > kSettingsMode && p.mode != kVrDebugMode && p.mode != kVrControlsMode && defaults)
+    if (p.mode > kSettingsMode && p.mode != kVrDebugMode && p.mode != kVrHelpMode && defaults)
         p.rows.push_back(nullptr);
     p.slots = std::min(p.slots, p.rows.size());
     p.top = 0;
@@ -384,6 +399,25 @@ bool SetRowAction(X86Context& ctx, const Page& p, size_t slot, bool opens) {
 }
 
 float ValueColumn(X86Context& ctx, const Page& p);
+
+// Link only the visible controls. Headings are drawn in their own slots between them.
+uint32_t LinkHelpRows(X86Context& ctx, const Page& p) {
+    uint32_t first = 0;
+    uint32_t previous = 0;
+    for (size_t i = 0; i < p.slots; i++) {
+        if (HelpHeading(p, p.top + i)) continue;
+        uint32_t button = p.name[i];
+        if (previous) {
+            Link(ctx, previous, button);
+        } else {
+            first = button;
+            Set(ctx, first, "buttonUp", 0);
+        }
+        previous = button;
+    }
+    if (previous) Set(ctx, previous, "buttonDown", 0);
+    return first;
+}
 
 // the panel's rows in place of the stock buttons
 bool Rows(X86Context& ctx, uint32_t root, uint32_t holder, uint32_t menu) {
@@ -412,21 +446,22 @@ bool Rows(X86Context& ctx, uint32_t root, uint32_t holder, uint32_t menu) {
     p.value_x = ValueColumn(ctx, p);
     Follow(p);
     CallGuest(ctx, flash::kRunActions, {R32(flash::kPlayer)});
+    bool help = p.mode == kVrHelpMode;
     for (size_t i = 0; i < p.slots; i++) {
         // a confirm on a button with no action is a back
         if (!Button(ctx, p.name[i], like)) return false;
         // A category or child-page link loads the host again with the requested rows.
         if (!SetRowAction(ctx, p, i, OpensPage(p, i))) return false;
-        if (i) Link(ctx, p.name[i - 1], p.name[i]);
+        if (i && !help) Link(ctx, p.name[i - 1], p.name[i]);
     }
     for (const char* stock : h.stock)
         if (stock) Hide(Member(ctx, holder, stock));
     Show(ctx, kTitle, holder, "$FE_OPTIONS");
-    // A guide opened from pause returns there from its category list.
-    bool back_to_pause = g_controls_from_pause && p.mode == kVrControlsMode && Listing(p);
+    // A guide opened directly from pause returns there.
+    bool back_to_pause = g_controls_from_pause && help;
     Set(ctx, menu, "mfuncFunctionBack", 0);
     Set(ctx, menu, "mstrPageBack", String(ctx, back_to_pause ? kPausePage : h.page));
-    Focus(ctx, p.name[0]);
+    if (uint32_t first = help ? LinkHelpRows(ctx, p) : p.name[0]) Focus(ctx, first);
     return true;
 }
 
@@ -490,7 +525,8 @@ float ValueColumn(X86Context& ctx, const Page& p) {
     uint32_t font = CallGuest(ctx, kFindFont, {R32(kGame), kFontName});
     float widest = 0.0f;
     for (const Row* row : p.rows) widest = std::max(widest, Measure(font, NameText(row)));
-    float name_end = h.name_x + (kTextLeft + widest * kTextHeight) * h.scale * h.lit;
+    float indent = p.mode == kVrHelpMode ? kHelpIndent : 0.0f;
+    float name_end = h.name_x + indent + (kTextLeft + widest * kTextHeight) * h.scale * h.lit;
     return std::max(h.value_x, name_end + kNameGap);
 }
 
@@ -505,7 +541,8 @@ float Reach(X86Context& ctx, const Page& p, uint32_t focus) {
     shown.capture = 0;
     float widest = 0.0f;
     for (size_t i = 0; i < p.rows.size(); i++) widest = std::max(widest, Measure(font, ValueText(shown, i)));
-    return p.value_x - h.name_x + (kTextLeft + widest * kTextHeight) * scale + kTickGap;
+    float indent = p.mode == kVrHelpMode ? kHelpIndent : 0.0f;
+    return p.value_x - h.name_x - indent + (kTextLeft + widest * kTextHeight) * scale + kTickGap;
 }
 
 // the bar on the focused row reaches right, past the values, its ends and line as stock
@@ -634,6 +671,36 @@ bool UpdateScroll(X86Context& ctx, size_t slot, uint32_t id) {
     return false;
 }
 
+// Let the button links handle moves within the window. Scroll only when the next control is outside it.
+bool UpdateHelpScroll(X86Context& ctx, size_t slot, uint32_t id) {
+    if (id != kInputUp && id != kInputDown) return false;
+    Page& p = g_page;
+    int step = id == kInputUp ? -1 : 1;
+    int count = int(p.rows.size());
+    int next = int(p.top + slot);
+    bool wrapped = false;
+    do {
+        next += step;
+        if (next < 0 || next == count) {
+            wrapped = true;
+            next = step > 0 ? 0 : count - 1;
+        }
+    } while (HelpHeading(p, size_t(next)));
+    size_t row = size_t(next);
+    if (!wrapped && row >= p.top && row < p.top + p.slots) return false;
+    if (wrapped) {
+        p.top = step > 0 ? 0 : p.rows.size() - p.slots;
+    } else if (step > 0) {
+        p.top = row - p.slots + 1;
+    } else {
+        p.top = row > 0 && HelpHeading(p, row - 1) ? row - 1 : row;
+    }
+    Follow(p);
+    LinkHelpRows(ctx, p);
+    if (row - p.top != slot) Focus(ctx, p.name[row - p.top]);
+    return true;
+}
+
 // left, right or confirm on a row: a value steps, a binding listens, the last restores
 void ApplyRowInput(size_t slot, uint32_t id, bool locked) {
     Page& p = g_page;
@@ -663,15 +730,18 @@ void UpdateRow(X86Context& ctx, uint32_t ui, size_t slot, uint32_t id, bool clea
     if (clear) Clear(ctx, row);
     bool value = row && row->kind == app::rows::Kind::Value;
     bool locked = row && !app::rows::Enabled(*row);  // greyed in the panel
-    bool edge = UpdateScroll(ctx, slot, id);
+    bool help = p.mode == kVrHelpMode;
+    bool edge = help ? UpdateHelpScroll(ctx, slot, id) : UpdateScroll(ctx, slot, id);
     if (edge) {
         W32(ui + kMenuInput, 0);
-        // Scrolling reuses the button clips. Move their actions with the rows they now show.
-        for (size_t i = 0; i < p.slots; i++) {
-            bool opens = OpensPage(p, p.top + i);
-            if (opens == OpensPage(p, old_top + i)) continue;
-            Set(ctx, p.name[i], opens ? "actionSelectFunction" : "actionSelectPage", 0);
-            SetRowAction(ctx, p, i, opens);
+        if (!help) {
+            // Scrolling reuses the button clips. Move their actions with the rows they now show.
+            for (size_t i = 0; i < p.slots; i++) {
+                bool opens = OpensPage(p, p.top + i);
+                if (opens == OpensPage(p, old_top + i)) continue;
+                Set(ctx, p.name[i], opens ? "actionSelectFunction" : "actionSelectPage", 0);
+                SetRowAction(ctx, p, i, opens);
+            }
         }
     } else {
         ApplyRowInput(slot, id, locked);
@@ -705,7 +775,7 @@ void Tick(X86Context& ctx, uint32_t ui) {
     bool ready = MenuReady(ui);
     if (!host || !ready) {
         bool pause = _stricmp(name, kPausePage) == 0;
-        bool opening_controls = pause && g_controls_from_pause && g_next == kVrControlsMode;
+        bool opening_controls = pause && g_controls_from_pause && g_next == kVrHelpMode;
         if (*name && !host && !opening_controls) {
             g_next = g_last = 0;
             g_group = nullptr;
