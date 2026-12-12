@@ -2237,23 +2237,46 @@ static uint32_t VrLoadTomModel(X86Context& ctx) {
     tried=true;
     auto started=std::chrono::steady_clock::now();
     const char* path="D:\\levels\\level_04\\stg_0001\\StLevel.bin";
+    const kernel::Disc* disc=kernel::MountedDisc();
+    const kernel::Disc::Entry* entry=disc ? disc->Find("levels\\level_04\\stg_0001\\StLevel.bin") : nullptr;
     std::vector<uint8_t> file;
-    if(!kernel::ReadGameFile(path,file)) {LOGR("VR body: %s not found; the body is drawn only where a level loads Tom",path);return 0;}
+    size_t file_size=0;
+    if(entry && entry->size>0) file_size=entry->size;
+    else {
+        if(!kernel::ReadGameFile(path,file)) {LOGR("VR body: %s not found; the body is drawn only where a level loads Tom",path);return 0;}
+        file_size=file.size();
+    }
+    auto read_span=[&](size_t at,void* dst,size_t len)->bool {
+        if(at>file_size || len>file_size-at) return false;
+        if(entry) return disc->Read(*entry,at,dst,uint32_t(len))==uint32_t(len);
+        std::memcpy(dst,file.data()+at,len);
+        return true;
+    };
     auto u=[&](size_t at)->uint32_t {
-        if(at+4>file.size()) return 0;
-        uint32_t v;std::memcpy(&v,file.data()+at,4);return v;
+        uint32_t v=0;read_span(at,&v,4);return v;
     };
     struct Entry {uint32_t low,high;size_t at;};
     auto entries=[&](size_t directory) {
         std::vector<Entry> list;
-        size_t first=directory+u(directory+0xC);
-        for(uint32_t i=0,n=u(directory+8);i<n && i<4096 && first+i*16+16<=file.size();i++)
-            list.push_back({u(first+i*16),u(first+i*16+4),directory+u(first+i*16+8)});
+        uint32_t n=u(directory+8),first_rel=u(directory+0xC);
+        size_t first=directory+first_rel;
+        uint32_t count=std::min<uint32_t>(n,4096);
+        if(first<file_size && count>0) {
+            uint32_t avail=uint32_t(std::min<size_t>(count,(file_size-first)/16));
+            std::vector<uint32_t> raw(size_t(avail)*4);
+            if(avail>0 && read_span(first,raw.data(),size_t(avail)*16)) {
+                list.reserve(avail);
+                for(uint32_t i=0;i<avail;i++)
+                    list.push_back({raw[i*4],raw[i*4+1],directory+raw[i*4+2]});
+            }
+        }
         return list;
     };
     size_t container=u(0xC);
-    auto textures=entries(container+u(container+0x1C)),models=entries(container+u(container+0x20)),
-         characters=entries(container+u(container+0x24));
+    uint32_t dir_off[7]{};
+    read_span(container+0x1C,dir_off,sizeof(dir_off));
+    auto textures=entries(container+dir_off[0]),models=entries(container+dir_off[1]),
+         characters=entries(container+dir_off[2]);
     auto find=[](const std::vector<Entry>& list,uint32_t low,uint32_t high)->size_t {
         for(auto& e:list) if(e.low==low && e.high==high) return e.at;
         return 0;
@@ -2262,25 +2285,36 @@ static uint32_t VrLoadTomModel(X86Context& ctx) {
     size_t found=character ? find(models,u(character),u(character+4)):0;
     if(!found) {LOGR("VR body: Tom's model is not in %s",path);return 0;}
     // where each object ends: at the next one any directory lists, or the file's end
-    std::vector<size_t> starts{file.size()};
+    std::vector<size_t> starts{file_size};
     for(auto* list:{&textures,&models,&characters}) for(auto& e:*list) starts.push_back(e.at);
-    for(uint32_t field=0x1C;field<=0x34;field+=4) starts.push_back(container+u(container+field));
+    for(uint32_t off:dir_off) starts.push_back(container+off);
     auto span=[&](size_t at) {
-        size_t end=file.size();
+        size_t end=file_size;
         for(size_t s:starts) if(s>at && s<end) end=s;
         return end-at;
     };
     struct Piece {size_t at,size;uint32_t offset;std::string name;};
     std::vector<Piece> pieces{{found,span(found),0,{}}};
     auto string_at=[&](size_t at) {
-        std::string text;
-        while(at<file.size() && file[at] && text.size()<32) text+=char(file[at++]);
-        return text;
+        char buf[33]{};
+        size_t avail=at<file_size ? std::min<size_t>(32,file_size-at):0;
+        if(avail>0) read_span(at,buf,avail);
+        return std::string(buf,size_t(std::find(buf,buf+avail,'\0')-buf));
     };
     std::vector<std::string> wanted;
     for(uint32_t i=0,n=u(found+0x50);i<n && i<16;i++) wanted.push_back(string_at(found+u(found+u(found+0x4C)+i*4)));
-    for(auto& name:wanted)
-        for(auto& e:textures) if(string_at(e.at+0x44)==name) {pieces.push_back({e.at,span(e.at),0,name});break;}
+    std::vector<bool> found_tex(wanted.size(),false);
+    size_t remaining=wanted.size();
+    for(auto& e:textures) {
+        if(!remaining) break;
+        std::string tname=string_at(e.at+0x44);
+        for(size_t i=0;i<wanted.size();i++) {
+            if(!found_tex[i] && wanted[i]==tname) {
+                found_tex[i]=true;remaining--;
+                pieces.push_back({e.at,span(e.at),0,tname});
+            }
+        }
+    }
     uint32_t total=0;
     for(auto& piece:pieces) {
         uint32_t page=uint32_t(piece.at&0xFFF);
@@ -2288,7 +2322,9 @@ static uint32_t VrLoadTomModel(X86Context& ctx) {
     }
     uint32_t base=mem::AllocContiguous(total,0,0xFFFFFFFF,0x1000);
     if(!base) {LOGR("VR body: no room for Tom's model (%u KB)",total>>10);return 0;}
-    for(auto& piece:pieces) std::memcpy(HostPtr(base+piece.offset),file.data()+piece.at,piece.size);
+    for(auto& piece:pieces) if(!read_span(piece.at,HostPtr(base+piece.offset),piece.size)) {
+        LOGR("VR body: short read copying Tom's model");return 0;
+    }
     uint32_t copy=base+pieces[0].offset;
     // the materials' texture numbers, which the model's fix-up replaces with what the level's textures give
     std::vector<std::pair<uint32_t,uint32_t>> numbers;

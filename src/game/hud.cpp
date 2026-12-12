@@ -153,9 +153,17 @@ void InsetStrip(const float* xy, float* uv) {
 // An emitter's uv pairs at [esp+0xC], put back after the call: the game's own tables hold them
 struct SavedUv {
     float* uv;
-    std::vector<float> saved;
-    SavedUv(X86Context& ctx, uint32_t pairs) : uv(&G<float>(R32(ctx.esp + 0xC))), saved(uv, uv + pairs * 2) {}
-    ~SavedUv() { std::copy(saved.begin(), saved.end(), uv); }
+    size_t count;
+    float inline_buf[32];
+    std::vector<float> heap;
+    SavedUv(X86Context& ctx, uint32_t pairs) : uv(&G<float>(R32(ctx.esp + 0xC))), count(size_t(pairs) * 2) {
+        float* dst = count <= 32 ? inline_buf : (heap.resize(count), heap.data());
+        std::copy(uv, uv + count, dst);
+    }
+    ~SavedUv() {
+        const float* src = count <= 32 ? inline_buf : heap.data();
+        std::copy(src, src + count, uv);
+    }
 };
 
 }  // namespace

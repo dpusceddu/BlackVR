@@ -15,6 +15,7 @@ std::mutex weapon_lock;
 std::mutex recoil_lock;
 std::map<std::string,WeaponRecoil> weapon_recoil;
 SharedRecoil shared_recoil;
+std::atomic<uint64_t> recoil_revision{1};
 std::atomic<bool> aim_smoothing{true};
 // Each RECOIL level's share of the tuned lift and pushback; the spring speed stays the gun's own.
 constexpr float kRecoilScales[]={0.f,.35f,.65f,1.f,1.5f,3.f};
@@ -84,14 +85,19 @@ WeaponRecoil GetWeaponRecoil(const std::string& name) {
 }
 void SetWeaponRecoil(const std::string& name,WeaponRecoil recoil) {
     const std::string key=BaseWeaponName(name);
-    std::lock_guard guard(recoil_lock);weapon_recoil[key]=recoil;
+    {std::lock_guard guard(recoil_lock);weapon_recoil[key]=recoil;}
+    recoil_revision.fetch_add(1,std::memory_order_relaxed);
 }
 void ResetWeaponRecoil(const std::string& name) {
     const std::string key=BaseWeaponName(name);
-    std::lock_guard guard(recoil_lock);weapon_recoil.erase(key);
+    {std::lock_guard guard(recoil_lock);weapon_recoil.erase(key);}
+    recoil_revision.fetch_add(1,std::memory_order_relaxed);
 }
 SharedRecoil GetSharedRecoil() {std::lock_guard guard(recoil_lock);return shared_recoil;}
-void SetSharedRecoil(SharedRecoil recoil) {std::lock_guard guard(recoil_lock);shared_recoil=recoil;}
+void SetSharedRecoil(SharedRecoil recoil) {
+    {std::lock_guard guard(recoil_lock);shared_recoil=recoil;}
+    recoil_revision.fetch_add(1,std::memory_order_relaxed);
+}
 void SetRecoilLevel(uint32_t level) {recoil_scale.store(kRecoilScales[std::min<size_t>(level,std::size(kRecoilScales)-1)],std::memory_order_relaxed);}
 bool ManualReloadEnabled() {
     static bool enabled=[] {auto* v=std::getenv("BLACK_VR_MANUAL_RELOAD");return !v || std::string(v)!="0";}();
@@ -839,8 +845,15 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // The game's launcher count falls when it fires: it was given one only while loaded and shut.
     bool launched=id==frame.id && name==equipped_name && frame.profile.underbarrel && ammo.launcher>=0 && ammo.launcher<frame.ammo.launcher;
     // Native pickups can replace the weapon in the same object. Address alone is not identity.
+    static std::map<std::string,RigReport> measured;
+    static RigReport* known_measured=nullptr;
+    static bool is_smg=false;
+    static uint64_t recoil_gen=0,recoil_rev=0;
+    static WeaponRecoil cached_recoil;static SharedRecoil cached_shared;
     if(id!=frame.id || name!=equipped_name) {
         equipped_name=name;frame={};frame.id=id;frame.generation=++generation;frame.profile=Profile(name);mechanics={};drop={};
+        known_measured=&measured[equipped_name];
+        is_smg=BaseWeaponName(equipped_name)=="BG1_SMG";
         action_registered=false;
         support_pending=false;support_x=support_y=support_along=support_span=0;
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
@@ -853,20 +866,26 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(!id) {grenade_held=false;throw_path.Reset();}
     }
     if(launched && launcher.shell==LauncherShell::Live) launcher.shell=LauncherShell::Spent;
-    const auto recoil=GetWeaponRecoil(name);
-    const auto shared=GetSharedRecoil();
+    uint64_t cur_rev=recoil_revision.load(std::memory_order_relaxed);
+    if(recoil_gen!=frame.generation || recoil_rev!=cur_rev) {
+        cached_recoil=GetWeaponRecoil(name);
+        cached_shared=GetSharedRecoil();
+        recoil_gen=frame.generation;recoil_rev=cur_rev;
+    }
+    const auto& recoil=cached_recoil;
+    const auto& shared=cached_shared;
     frame.profile.kick_turn=recoil.turn;frame.profile.kick_back=recoil.back;frame.profile.kick_speed=recoil.speed;
     {
         float decay=std::exp(-recoil.speed*dt),carry=(kick_rate+recoil.speed*kick)*dt;
         kick=(kick+carry)*decay;kick_rate=(kick_rate-recoil.speed*carry)*decay;
         if(fired || launched) kick_rate+=recoil.speed*2.7182818f;
     }
+    RigReport seen;{std::lock_guard guard(weapon_lock);seen=rig_report;}
     // The SPAS's and the M9's grasps are authored, but their guns are placed as every other's, by the handle point on
     // the native right wrist, once the rig has measured it. The M9, never registered, put its frame's origin on the
     // grip point instead: the pistol profile's guess, 20 cm behind its muzzle and 4 cm below it, which its fitted
     // well puts at the top of its grip, 2.5 cm above the magazine's joint and 7.8 cm above the grip's base.
     if(frame.profile.spas_grasp.enabled || frame.profile.pistol_grasp.enabled) {
-        RigReport seen;{std::lock_guard guard(weapon_lock);seen=rig_report;}
         if(seen.generation==frame.generation && seen.grip) {
             frame.profile.grip_point=seen.grip_at;frame.profile.grip_known=true;
             LogGunGrip(equipped_name,frame.profile,frame.generation);
@@ -875,12 +894,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // Every weapon without a hand-authored grasp registers its palms from the native rig, whatever
     // its loading; rig-seated sockets and rails also take their seat and action from it.
     if(!frame.profile.pistol_grasp.enabled && !frame.profile.spas_grasp.enabled) {
-        RigReport seen;{std::lock_guard guard(weapon_lock);seen=rig_report;}
         auto& profile=frame.profile;
         // The rig measures the ammunition and action only on a loaded gun at rest (VrRig), so a gun drawn
         // again empty keeps where its last draw measured them; without, its well stayed at the profile's guess.
-        static std::map<std::string,RigReport> measured;
-        auto& known=measured[equipped_name];
+        auto& known=*known_measured;
         if(seen.generation==frame.generation) {
             if(seen.seat) {known.seat=true;known.seat_at=seen.seat_at;}
             if(seen.action) {known.action=true;known.action_at=seen.action_at;}
@@ -890,7 +907,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(profile.rig_seat && known.seat && !mechanics.socket.captured) {
             SeatSocket(profile.feed,known.seat_at+profile.breech_shift,profile.feed_axis,profile.feed_travel);profile.magazine=known.seat_at;
         }
-        if(profile.rig_seat && known.action && !mechanics.rail.held && BaseWeaponName(equipped_name)!="BG1_SMG" &&
+        if(profile.rig_seat && known.action && !mechanics.rail.held && !is_smg &&
            !((profile.bolt_action || profile.p90_grasp.enabled) && action_registered)) {
             auto action=known.action_at;
             if(profile.mirrored_part>=0) action.x=2*profile.muzzle.x-action.x; // the action drawn across the bore
@@ -911,7 +928,6 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // The M9's grasps are authored and it registers no palms, but its fitted grasps are placed on the model's origin,
     // which the rig reports for it too. It is not moved under a hand on the gun.
     if(frame.profile.pistol_grasp.enabled && !frame.two_handed && !racking) {
-        RigReport seen;{std::lock_guard guard(weapon_lock);seen=rig_report;}
         if(seen.generation==frame.generation && seen.root) {
             auto& profile=frame.profile;profile.root_known=true;profile.root_at=seen.root_at;
             if(profile.support_fit.valid) profile.support_palm=seen.root_at+profile.support_fit.palm;
@@ -1193,8 +1209,11 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     pressed=right.primary;gripped=grip;
     // Socketed pumps are cycled by hand after every shot unless BLACK_VR_MANUAL_PUMP=0;
     // unsocketed tubes only when it is 1.
-    static const char* pump_setting=std::getenv("BLACK_VR_MANUAL_PUMP");
-    bool manual_pump=pump_setting ? std::string(pump_setting)=="1":frame.profile.pump;
+    static const int pump_override=[] {
+        const char* s=std::getenv("BLACK_VR_MANUAL_PUMP");
+        return s ? (std::string(s)=="1" ? 1:0):-1;
+    }();
+    bool manual_pump=pump_override>=0 ? pump_override==1:frame.profile.pump;
     frame.manual_pump=manual_pump;
     bool pump=frame.profile.loader==Loader::Tube && manual_pump && !frame.profile.socketed; // unsocketed tubes
     if(manual_pump && frame.profile.loader==Loader::Tube && frame.manual && fired && ammo.loaded>0 && frame.phase==ReloadPhase::Ready) {
@@ -1325,6 +1344,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // (fingers_part), the palm's angle from facing up, the hand's from the support palm, the rail point's and the
     // magazine's reach, and where the hand pointed and faced.
     auto grab_report=[&](const char* taken) {
+        if(!DebugLog()) return;
         const auto& profile=frame.profile;
         Vec3 palm_normal=Rotate(Conjugate(frame.aim.rotation),Rotate(left.grip.rotation,Vec3{1,0,0}));
         Vec3 fingers=Rotate(Conjugate(frame.aim.rotation),Rotate(left.grip.rotation,Vec3{0,0,-1}));
