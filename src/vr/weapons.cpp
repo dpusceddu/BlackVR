@@ -241,6 +241,7 @@ WeaponProfile Profile(const std::string& name) {
         cover.hinge={0,.0583f,.2246f};cover.edge={-.0176f,.0511f,.407f};cover.rear={0,.055f,.54f};
         cover.swing=105/57.29578f;
         cover.fit_z=-.025f;cover.z_min=-.085f;cover.z_max=.085f;
+        cover.body_known=true;cover.body_min={-.0267f,.089f,-.173f};cover.body_max={.0265f,.125f,.122f};
         {
             auto& fit=p.cover_fit;fit.valid=true;
             fit.rotation={.4735f,-.4527f,-.3456f,.6719f};fit.palm={-.0200f,.1380f,-.0250f};
@@ -449,12 +450,11 @@ WeaponProfile Profile(const std::string& name) {
         p.fore_end_known=true;p.fore_end_min=f.min;p.fore_end_max=f.max;
     }
     // Their box magazines as seated in the model (the magazine part, the length inside the well included): the MP5's
-    // curved one, the G36's, the M16's, and the Uzi's and the MAC 10's in their grips. The P90's, the sniper's and the
-    // heavy MG's are taken by their own fitted shapes.
+    // curved one, the G36's, the M16's, the Uzi's and the MAC 10's in their grips, and the heavy MG's box.
     static const struct {const char* code[3];Vec3 min,max;} magazines[]={
         {{"MP1","MP5",""},{-.012f,-.134f,-.142f},{.012f,.042f,-.053f}},{{"ASR","AS5",""},{-.015f,-.127f,-.120f},{.015f,.010f,-.035f}},
         {{"M16","M45","BNS"},{-.016f,-.095f,-.108f},{.016f,.047f,-.041f}},{{"SMG","SM5",""},{-.009f,-.150f,.014f},{.010f,.010f,.042f}},
-        {{"SM3","MC5",""},{-.009f,-.166f,.009f},{.010f,.009f,.041f}}};
+        {{"SM3","MC5",""},{-.009f,-.166f,.009f},{.010f,.009f,.041f}},{{"HVY","",""},{-.0706f,-.0104f,-.1680f},{.0274f,.0659f,-.0928f}}};
     for(const auto& m:magazines) if(p.fore_end_known && (code==m.code[0] || code==m.code[1] || code==m.code[2])) {
         p.magazine_body_known=true;p.magazine_body_min=m.min;p.magazine_body_max=m.max;
     }
@@ -620,6 +620,7 @@ WeaponProfile Profile(const std::string& name) {
     // A sliding breech closes the way it opened.
     if(p.breech && p.action) {float length=p.breech_shift.Length();p.rail={p.mechanism+p.breech_shift,p.breech_shift*(-1/length),length};}
     if(p.p90_grasp.enabled) {p.rail.rest=p.rail.rest+kP90ChargingWrist;p.rail.grab_radius=.14f;p.rail.retention_radius=.20f;}
+    if(code=="HVY") p.rail.grab_radius=.05f;
     if(p.bolt_action) {
         const SniperGrasp grasp;
         p.mechanism=grasp.action_pivot;p.rail.rest=p.mechanism+grasp.handle_offset;
@@ -1246,6 +1247,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         }
         auto seat=SocketPose(profile.feed,frame.aim,1);
         float carried=(held.position-seat.position).Length();
+        if(profile.magazine_body_known && profile.cover.enabled) return std::min(carried,fingers_part().magazine);
         if(profile.magazine_contact>0) {
             float body=CurvedMagazineDistance(profile,seat,left.grip);
             if(body<profile.magazine_contact) return std::min(carried,body);
@@ -1300,6 +1302,13 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     auto cover_reach=[&] {
         const auto& profile=frame.profile;const auto& c=profile.cover;
         if(!c.enabled || !frame.manual || !left.grip.valid) return 1e9f;
+        if(c.body_known && profile.root_known) {
+            Pose cover_frame=Attach(frame.aim,CoverTurn(c,cover));
+            Vec3 fingers=Rotate(Conjugate(cover_frame.rotation),
+                left.grip.position+Rotate(left.grip.rotation,kOpenFingersFromWrist)-cover_frame.position);
+            float distance=box_distance(fingers,c.body_min,c.body_max);
+            return distance<c.body_reach && distance<magazine_reach() && distance<rack_reach() ? distance:1e9f;
+        }
         float distance=CoverDistance(c,cover,CoverHandPoint(c,frame.aim,left.grip));
         float bolt=profile.action ? ReadRail(profile.rail,frame.aim,rail_hand).distance:1e9f;
         return distance<c.reach && distance+c.bolt_margin<bolt && distance<magazine_reach() && distance<rack_reach() ?
@@ -1439,7 +1448,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             support_along=std::clamp(local.z-palm.z,-profile.support_ahead,0.f);
             float to_support=(local-(palm+Vec3{0,0,support_along})).Length();
             auto reach=fingers_part();
-            hold=(grab || rehold || support_pending) && (reach.part==Part::ForeEnd ||
+            hold=(grab || rehold || support_pending) && ((reach.part==Part::ForeEnd && !(cover_reach()<reach.fore_end)) ||
                 (reach.part==Part::None && to_support<profile.support_capture && !nearer_action(to_support)));
             if(hold && grab) grab_report("fore-end");
             support_x=local.x;support_y=local.y;support_span=span.Length();
@@ -1532,6 +1541,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         bool hand_free=!frame.two_handed && !racking && !suppressor_held && !grenade_held &&
             frame.phase!=ReloadPhase::FreshMagazine && frame.phase!=ReloadPhase::Seating;
         if(!cover_held && grab && hand_free && cover_reach()<1e9f) {
+            grab_report("cover");
             cover_held=true;cover_lifted=cover>c.spring;cover_grab=CoverAngle(c,point)-cover*c.swing;
             if(profile.cover_fit.valid && profile.root_known) {
                 Pose cover_frame=Attach(frame.aim,CoverTurn(c,cover));
