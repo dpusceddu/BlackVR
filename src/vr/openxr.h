@@ -140,6 +140,7 @@ private:
     PFN_xrRequestBodyTrackingFidelityMETA request_body_fidelity_=nullptr;
     // Performance hints, when the runtime offers XR_EXT_performance_settings.
     bool perf_settings_offered_=false;
+    bool bd_controller_offered_=false;
     PFN_xrPerfSettingsSetPerformanceLevelEXT set_perf_level_=nullptr;
     XrPerfSettingsLevelEXT req_cpu_perf_=XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT;
     XrPerfSettingsLevelEXT req_gpu_perf_=XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT;

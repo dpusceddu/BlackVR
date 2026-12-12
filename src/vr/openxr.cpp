@@ -162,6 +162,10 @@ bool OpenXR::Initialize() {
         return std::strcmp(e.extensionName,XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME)==0;
     });
     if(perf_settings_offered_) extensions.push_back(XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME);
+    bd_controller_offered_=std::any_of(offers.begin(),offers.end(),[](const XrExtensionProperties& e) {
+        return std::strcmp(e.extensionName,"XR_BD_controller_interaction")==0;
+    });
+    if(bd_controller_offered_) extensions.push_back("XR_BD_controller_interaction");
     info.enabledExtensionCount=uint32_t(extensions.size()); info.enabledExtensionNames=extensions.data();
     if(!Check(xrCreateInstance(&info,&instance_),"create instance")) return false;
     if(perf_settings_offered_) {
@@ -282,11 +286,11 @@ bool OpenXR::CreateInput() {
     std::vector<XrActionSuggestedBinding> touch,index,wmr;
     add_common(touch,false,true,"/input/a/click","/input/b/click","/user/hand/left/input/menu/click");
     if(!suggest("/interaction_profiles/oculus/touch_controller",touch,true)) return false;
-    add_common(index,false,false,"/input/a/click","/input/b/click","/user/hand/left/input/trackpad/click");
+    add_common(index,false,false,"/input/a/click","/input/b/click","/user/hand/left/input/trackpad/force");
     suggest("/interaction_profiles/valve/index_controller",index,false);
     add_common(wmr,true,false,"/input/trackpad/click",nullptr,"/user/hand/left/input/menu/click");
     suggest("/interaction_profiles/microsoft/motion_controller",wmr,false);
-    suggest("/interaction_profiles/bytedance/pico4_controller",touch,false);
+    if(bd_controller_offered_) suggest("/interaction_profiles/bytedance/pico4_controller",touch,false);
     XrSessionActionSetsAttachInfo attach{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
     attach.countActionSets=1; attach.actionSets=&actions_;
     return Check(xrAttachSessionActionSets(session_,&attach),"attach controls");
