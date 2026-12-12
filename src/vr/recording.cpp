@@ -29,23 +29,43 @@ using Clock=std::chrono::steady_clock;
 constexpr uint32_t kVersion=1;
 constexpr uint64_t kMaxBytes=uint64_t(1)<<30,kMinFree=uint64_t(5)<<30;
 
+std::atomic<bool> debug_log{[] {
+    auto non_empty=[](const char* env) {const char* v=std::getenv(env);return v && *v;};
+    return non_empty("BLACK_VR_RECORD") || non_empty("BLACK_VR_REPLAY");
+}()};
+
 struct Recorder {
     std::mutex lock;FILE* file=nullptr;uint64_t bytes=0;Clock::time_point start,flushed;bool eyes=false,full=false;
+    std::atomic<bool> active{false};
     std::vector<std::string> names;
     Recorder() {
-        const char* dir=std::getenv("BLACK_VR_RECORD");
-        if(!dir || !*dir) return;
+        if(const char* dir=std::getenv("BLACK_VR_RECORD");dir && *dir) Start(dir);
+    }
+    ~Recorder() {Stop();}
+    void Start(const std::string& default_dir) {
+        if(file) return;
+        const char* env=std::getenv("BLACK_VR_RECORD");
+        std::string dir=env && *env ? std::string(env):default_dir;
+        if(dir.empty()) return;
         std::error_code error;std::filesystem::create_directories(dir,error);
         auto space=std::filesystem::space(dir,error);
-        if(error || space.available<kMinFree) {LOGR("VR record: not recording into %s, under 5 GB free",dir);return;}
+        if(error || space.available<kMinFree) {LOGR("VR record: not recording into %s, under 5 GB free",dir.c_str());return;}
         char name[64];std::time_t now=std::time(nullptr);std::strftime(name,sizeof name,"%Y%m%d-%H%M%S.bvr",std::localtime(&now));
         auto path=std::filesystem::path(dir)/name;
         file=std::fopen(path.string().c_str(),"wb");
         if(!file) {LOGR("VR record: cannot write %s",path.string().c_str());return;}
-        start=flushed=Clock::now();
+        start=flushed=Clock::now();eyes=false;full=false;names.clear();
         std::fwrite("BVRREC01",1,8,file);bytes=8;
         uint32_t head[2]={kVersion,uint32_t(sizeof(Tracking))};Chunk("HEAD",head,sizeof head);
+        active.store(true,std::memory_order_release);
         LOGR("VR record: %s",path.string().c_str());
+    }
+    void Stop() {
+        if(!file) return;
+        std::fflush(file);std::fclose(file);file=nullptr;
+        active.store(false,std::memory_order_release);
+        eyes=false;full=false;names.clear();
+        LOGR("VR record: stopped");
     }
     double Seconds() const {return std::chrono::duration<double>(Clock::now()-start).count();}
     void Chunk(const char* tag,const void* data,size_t size) {
@@ -111,15 +131,24 @@ struct Replay {
 Replay& Played() {static Replay replay;return replay;}
 }
 
-bool RecordingOn() {return Record().file!=nullptr;}
+bool DebugLog() {return debug_log.load(std::memory_order_relaxed);}
+void SetDebugLog(bool on,const std::string& default_dir) {
+    debug_log.store(on,std::memory_order_relaxed);
+    auto& r=Record();std::lock_guard guard(r.lock);
+    if(on) r.Start(default_dir); else r.Stop();
+}
+bool RecordingOn() {return Record().active.load(std::memory_order_acquire);}
 void RecordTracking(const Tracking& tracking) {
-    auto& r=Record();if(!r.file) return;
-    std::lock_guard guard(r.lock);
+    if(!RecordingOn()) return;
+    auto& r=Record();std::lock_guard guard(r.lock);
+    if(!r.file) return;
     std::vector<uint8_t> out;Put(out,r.Seconds());Put(out,tracking);r.Chunk("TRAK",out.data(),out.size());
 }
 void RecordEyes(const Eye& left,const Eye& right,const Pose& head) {
-    auto& r=Record();if(!r.file || r.eyes || !head.valid) return;
-    std::lock_guard guard(r.lock);r.eyes=true;
+    if(!RecordingOn()) return;
+    auto& r=Record();std::lock_guard guard(r.lock);
+    if(!r.file || r.eyes || !head.valid) return;
+    r.eyes=true;
     std::vector<uint8_t> out;
     for(const Eye* e:{&left,&right}) {
         const Eye& eye=*e;
@@ -129,8 +158,9 @@ void RecordEyes(const Eye& left,const Eye& right,const Pose& head) {
     r.Chunk("EYES",out.data(),out.size());
 }
 void RecordRig(const std::string& weapon,const std::vector<std::string>& names,const std::vector<Matrix>& bones,const Matrix& head) {
-    auto& r=Record();if(!r.file) return;
-    std::lock_guard guard(r.lock);
+    if(!RecordingOn()) return;
+    auto& r=Record();std::lock_guard guard(r.lock);
+    if(!r.file) return;
     std::vector<uint8_t> out;
     if(names!=r.names) {
         r.names=names;Put(out,uint16_t(names.size()));for(const auto& name:names) PutName(out,name);
@@ -141,8 +171,9 @@ void RecordRig(const std::string& weapon,const std::vector<std::string>& names,c
     Put(out,head.m);r.Chunk("RIG ",out.data(),out.size());
 }
 void RecordState(const std::string& line) {
-    auto& r=Record();if(!r.file) return;
-    std::lock_guard guard(r.lock);
+    if(!RecordingOn()) return;
+    auto& r=Record();std::lock_guard guard(r.lock);
+    if(!r.file) return;
     std::vector<uint8_t> out;Put(out,r.Seconds());out.insert(out.end(),line.begin(),line.end());r.Chunk("STAT",out.data(),out.size());
 }
 

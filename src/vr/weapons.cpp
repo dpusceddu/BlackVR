@@ -1,4 +1,5 @@
 #include "vr/weapons.h"
+#include "vr/recording.h"
 #include "vr/sniper.h"
 #include "vr/reload_hint.h"
 #include "core/log.h"
@@ -644,6 +645,7 @@ static void LogGunGrip(const std::string& name,const WeaponProfile& profile,uint
     static uint64_t logged_generation=0;static Vec3 logged_grip;
     if(logged_generation==generation && (profile.grip_point-logged_grip).Length()<=.002f) return;
     logged_generation=generation;logged_grip=profile.grip_point;
+    if(!DebugLog()) return;
     // From the point placed before: the rear palm, or the unregistered M9's frame origin.
     Vec3 d=profile.grip_point-(profile.registered ? profile.rear_palm:Vec3{});
     if(profile.grip_known)
@@ -971,7 +973,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         bool free_fist=tracking.active && tracking.focused && fist.squeeze>.65f && frame.left_shape==HandShape::Relaxed &&
             !frame.magazine_guided && !frame.launcher_support;
         if(punches.Update(fist.grip,fist.aim,free_fist,dt,punch)) punch_count++;
-        if(MissedStrike miss;punches.Missed(miss))
+        if(MissedStrike miss;punches.Missed(miss) && DebugLog())
             LOGR("VR punch missed: closed fist at %.1f m/s, at best %.0f degrees off its aim",miss.speed,miss.degrees);
         // The held gun strikes while no hand works its action, ammunition, cover or suppressor.
         static GunStrikeDetector gun_strikes;static Strike gun_strike;static uint32_t gun_strike_count=0;
@@ -979,7 +981,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             !suppressor_held && !frame.magazine_in_hand && !frame.magazine_guided && !launcher_out.hand && !launcher_out.barrel;
         if(gun_strikes.Update(frame.aim,frame.profile.rear_palm+frame.profile.strike_from_palm,frame.profile.strike_face,
                 tracking.head,armed,dt,gun_strike)) gun_strike_count++;
-        if(MissedStrike miss;gun_strikes.Missed(miss))
+        if(MissedStrike miss;gun_strikes.Missed(miss) && DebugLog())
             LOGR("VR gun strike missed: %.1f m/s, at best %.0f degrees off its face",miss.speed,miss.degrees);
         frame.gun_strike=gun_strike;frame.gun_strikes=gun_strike_count;
         frame.punch=punch;frame.punches=punch_count;
@@ -1095,7 +1097,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         bool moving=std::fabs(roll)>3.f,fast=std::fabs(roll)>6.f;
         int side=roll>0 ? 0:1; // 0 to the left, 1 to the right
         auto end=[&](const char* why) {
-            if(flick_peak>6.f) LOGR("VR flick %s: %.0f degrees %s, %d fast updates, %.2f s, peak %.1f rad/s; hand moved %.1f cm "
+            if(flick_peak>6.f && DebugLog()) LOGR("VR flick %s: %.0f degrees %s, %d fast updates, %.2f s, peak %.1f rad/s; hand moved %.1f cm "
                 "(%.1f cm from its start), muzzle turned %.0f degrees",why,
                 std::fabs(flick_roll)*57.3f,flick_roll>0 ? "left":"right",flick_steps,flick_span,flick_peak,flick_path*100,
                 (right.grip.position-flick_from).Length()*100,
@@ -1145,7 +1147,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
                 flick_age=flick_span=dt;flick_roll=roll*dt;flick_steps=fast;
                 flick_from=flick_last=right.grip.position;flick_aim=Rotate(last_right,{0,0,-1});flick_path=0; // from before it moved
             }
-            if(ignored && fast && !flick_noted) {LOGR("VR flick ignored %s: %s",side ? "right":"left",ignored);flick_noted=true;}
+            if(ignored && fast && !flick_noted) {if(DebugLog()) LOGR("VR flick ignored %s: %s",side ? "right":"left",ignored);flick_noted=true;}
         }
         if(!moving) flick_noted=false;
         flick_peak=flick_age>0 ? std::max(flick_peak,std::fabs(roll)):0;
@@ -1309,7 +1311,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         auto cm=[](float distance) {return distance<1e8f ? distance*100:-1.f;};
         static const char* const parts[]={"none","handle","fore-end","magazine"};
         float cap=profile.slide_body_known ? profile.slide_body_capture:profile.rack_knob_capture;
-        LOGR("VR grab %s: %s %s; fingers to handle %.1f cm (capture %.1f), to fore-end %.1f cm, to magazine %.1f cm: %s; "
+        if(DebugLog()) LOGR("VR grab %s: %s %s; fingers to handle %.1f cm (capture %.1f), to fore-end %.1f cm, to magazine %.1f cm: %s; "
              "palm %.0f deg from up; to support %.1f cm (capture %.1f) at (%.1f, %.1f, %.1f); rail point %.1f cm (grab %.1f); "
              "magazine %.1f cm; fingers (%.2f, %.2f, %.2f), palm (%.2f, %.2f, %.2f)",
              taken,equipped_name.c_str(),PhaseName(frame.phase),cm(fingers_to_knob),cap*100,

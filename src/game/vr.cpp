@@ -11,6 +11,7 @@
 #include "game/debug.h"
 #include "game/layout.h"
 #include "xdk/d3d8.h"
+#include "app/app.h"
 #include "core/log.h"
 #include "common/options.h"
 #include "kernel/disc.h"
@@ -567,7 +568,7 @@ void VrRig(bool begin) {
         auto grip=vr::GripGrenade(finger_reference,LevelGrenadeShape(),vr::kGrenadeScale,finger_closure);
         if(grip.valid) {
             finger_pose=grip.fingers;
-            if(!grenade_origin_known || (grip.origin-grenade_origin).Length()>1e-4f)
+            if((!grenade_origin_known || (grip.origin-grenade_origin).Length()>1e-4f) && vr::DebugLog())
                 LOGR("VR grenade: held with its middle %.1f cm down the fingers and %.1f cm into the palm from the wrist",
                      -grip.centre.x*100,grip.centre.z*100);
             grenade_origin=grip.origin;grenade_origin_known=true;
@@ -1186,7 +1187,7 @@ static void LiftSight(uint32_t mesh,const vr::WeaponProfile& profile,bool lifted
         else return;
         moved++;
     });
-    LOGR("VR sight: %d vertices %s %.1f mm at the notch, %.1f mm at the base",moved,lifted ? "lifted":"lowered",
+    if(vr::DebugLog()) LOGR("VR sight: %d vertices %s %.1f mm at the notch, %.1f mm at the base",moved,lifted ? "lifted":"lowered",
         lift*1000,profile.sight_base_lift*1000);
 }
 
@@ -1242,14 +1243,14 @@ static void WidenAperture(uint32_t mesh,const vr::WeaponProfile& profile,bool wi
             vr::Vec3 was=p;
             if(WidenedAperturePoint(a,p)) moved.push_back({at,was});
         });
-        LOGR("VR sight: %zu aperture vertices widened %.2f times",moved.size(),a.scale);
+        if(vr::DebugLog()) LOGR("VR sight: %zu aperture vertices widened %.2f times",moved.size(),a.scale);
     } else if(!widened && wide==a.vertices && modelled==0) {
         auto found=widened_apertures.find(mesh);
         if(found==widened_apertures.end()) return;
         for(auto& v:found->second) {
             G<float>(v.at)=-v.modelled.x;G<float>(v.at+4)=v.modelled.y;G<float>(v.at+8)=-v.modelled.z;
         }
-        LOGR("VR sight: %zu aperture vertices put back",found->second.size());
+        if(vr::DebugLog()) LOGR("VR sight: %zu aperture vertices put back",found->second.size());
         widened_apertures.erase(found);
     }
 }
@@ -1464,7 +1465,7 @@ X86_FUNC(sub_0014D600) {
         auto gun=vr::ReadWeapon();
         if(gun.id && gun.manual && gun.profile.underbarrel && (key==NameKey(kLauncherSounds[0]) || key==NameKey(kLauncherSounds[1])) &&
            vr::ReadGameTracking().active && vr::ReadScene().gameplay) {
-            LOGR("VR launcher: its clip's sound %s left out",key==NameKey(kLauncherSounds[0]) ? kLauncherSounds[0]:kLauncherSounds[1]);
+            if(vr::DebugLog()) LOGR("VR launcher: its clip's sound %s left out",key==NameKey(kLauncherSounds[0]) ? kLauncherSounds[0]:kLauncherSounds[1]);
             Return(ctx,0,0);return;
         }
     }
@@ -1536,7 +1537,7 @@ static void Strike(X86Context& ctx,uint32_t player,uint32_t weapon,const vr::Str
     auto saved=ctx;ctx.esi=weapon;CallGuest(ctx,0x1E2D80,{});ctx=saved;
     for(int i=0;i<3;i++) {row[i]=saved_row[i];origin[i]=saved_origin[i];}
     for(int hand=0;hand<2;hand++) if(hands>>hand&1) vr::RequestHaptic(hand,.5f,.04f);
-    LOGR("VR %s at %.2f,%.2f,%.2f along %.2f,%.2f,%.2f (world %.2f,%.2f,%.2f)",what,punch.at.x,punch.at.y,punch.at.z,
+    if(vr::DebugLog()) LOGR("VR %s at %.2f,%.2f,%.2f along %.2f,%.2f,%.2f (world %.2f,%.2f,%.2f)",what,punch.at.x,punch.at.y,punch.at.z,
          punch.along.x,punch.along.y,punch.along.z,point.x,point.y,point.z);
 }
 // Throws one out as SHELL EJECT does: the player, the weapon type's data and 0, for weapons whose
@@ -1596,7 +1597,7 @@ static uint32_t SpawnGrenade(X86Context& ctx,uint32_t player,const vr::Matrix& w
     uint32_t manager=R32(kGrenadeManager);
     int free=-1;
     for(int i=0;manager && i<32 && free<0;i++) if(!G<uint8_t>(manager+kGrenadeSlots+i)) free=i;
-    if(free<0) {LOGR("VR grenade: none thrown, all 32 of the game's grenades are in use");return 0;}
+    if(free<0) {if(vr::DebugLog()) LOGR("VR grenade: none thrown, all 32 of the game's grenades are in use");return 0;}
     // The owner's kind, as sub_001E32A0 passes it: 3 for the player (player state 2).
     uint32_t kind=R32(player+0xC4)==2 ? 3:R32(player+0x39C) ? 0:1;
     uint32_t block=GrenadeBlock(world,velocity);
@@ -1633,10 +1634,10 @@ static const vr::GrenadeShape& LevelGrenadeShape() {
     if(!mesh) return shape;
     auto points=MeshPoints(mesh);
     shape=vr::MeasureGrenade(points);
-    if(!shape.valid) {LOGR("VR grenade: mesh at %08X not measured (%zu vertices)",mesh,points.size());return shape;}
+    if(!shape.valid) {if(vr::DebugLog()) LOGR("VR grenade: mesh at %08X not measured (%zu vertices)",mesh,points.size());return shape;}
     std::string radii;
     for(float r:shape.radius) radii+=std::to_string(int(std::lround(r*1000)))+" ";
-    LOGR("VR grenade: mesh at %08X, %zu vertices, %.1f x %.1f x %.1f cm (centre %.1f,%.1f,%.1f cm); radius by height, mm: %s",
+    if(vr::DebugLog()) LOGR("VR grenade: mesh at %08X, %zu vertices, %.1f x %.1f x %.1f cm (centre %.1f,%.1f,%.1f cm); radius by height, mm: %s",
          mesh,points.size(),(shape.high.x-shape.low.x)*100,(shape.high.y-shape.low.y)*100,(shape.high.z-shape.low.z)*100,
          shape.centre.x*100,shape.centre.y*100,shape.centre.z*100,radii.c_str());
     return shape;
@@ -1736,7 +1737,7 @@ static void CapSuppressor(uint32_t mesh) {
     std::memcpy(HostPtr(slot->ib),tris.data(),tris.size()*2);
     W32(part+4,mem::PhysicalFromVirtual(slot->vb));
     W32(draw+0x20,5);G<uint16_t>(draw+0x24)=uint16_t(tris.size());W32(draw+0x28,slot->ib);
-    LOGR("VR suppressor: capped open front at z=%.1f cm (r=%.1f cm, %u rim, %u -> %zu indices)",
+    if(vr::DebugLog()) LOGR("VR suppressor: capped open front at z=%.1f cm (r=%.1f cm, %u rim, %u -> %zu indices)",
          max_z*100,(r_front/float(N))*100,N,indices_count,tris.size());
 }
 // The suppressor the player draws, its attachment model (player+0x26C): its mesh is the model's +0x0C entry for the
@@ -1780,7 +1781,7 @@ static const vr::GrenadeShape& SuppressorShape(uint32_t player) {
     }
     std::string radii;
     for(float r:shape.radius) radii+=std::to_string(int(std::lround(r*1000)))+" ";
-    LOGR("VR suppressor: mesh at %08X, %zu vertices, %.1f cm along its Z (%.1f to %.1f), %.1f by %.1f cm across, axis at "
+    if(vr::DebugLog()) LOGR("VR suppressor: mesh at %08X, %zu vertices, %.1f cm along its Z (%.1f to %.1f), %.1f by %.1f cm across, axis at "
          "(%.1f,%.1f) cm, widest radius %.1f cm%s; radius along it, mm: %s",mesh,points.size(),size.y*100,shape.low.y*100,
          shape.high.y*100,size.x*100,size.z*100,shape.centre.x*100,shape.centre.z*100,shape.widest*100,
          shape.valid ? "":" (not taken for a tube)",radii.c_str());
@@ -1793,13 +1794,13 @@ static vr::Pose HeldGrenadePose(const vr::HandGrenade& grenade) {
 }
 static void HandGrenades(X86Context& ctx,uint32_t player,const vr::HandGrenade& hand,bool playing) {
     auto& count=G<uint16_t>(player+kGrenadeCount);
-    if(hand.taken) LOGR("VR grenade: taken from the chest (%u in all)",count);
-    if(hand.put_back) LOGR("VR grenade: put back on the chest");
+    if(hand.taken && vr::DebugLog()) LOGR("VR grenade: taken from the chest (%u in all)",count);
+    if(hand.put_back && vr::DebugLog()) LOGR("VR grenade: put back on the chest");
     if(!hand.thrown) return;
     vr::Pose from=HeldGrenadePose(hand);
     vr::Matrix world,ahead;vr::Pose moved=from;moved.position=moved.position+hand.velocity;
     if(!playing || !count || !VrPose(player,from,world) || !VrPose(player,moved,ahead)) {
-        LOGR("VR grenade: let go, but none thrown (%s)",count ? "not in play":"none left");return;
+        if(vr::DebugLog()) LOGR("VR grenade: let go, but none thrown (%s)",count ? "not in play":"none left");return;
     }
     vr::Vec3 velocity=vr::Position(ahead)-vr::Position(world);
     // Thrown at the size it was drawn in the hand. The grenade keeps the matrix it is spawned with: its physics
@@ -1810,7 +1811,7 @@ static void HandGrenades(X86Context& ctx,uint32_t player,const vr::HandGrenade& 
     // The throw's sound, as the THROW event plays it after the spawn (sub_00150230 on the sound bank's owner).
     uint32_t sounds=R32(0x2D0D60),bank=sounds ? R32(sounds+0xD3C8):0,owner=bank ? R32(bank+0xC):0;
     if(owner) {auto saved=ctx;ctx.eax=owner;CallGuest(ctx,0x150230,{});ctx=saved;}
-    LOGR("VR grenade: thrown at %.1f m/s (hand %.1f,%.1f,%.1f; world %.1f,%.1f,%.1f), %u left",hand.velocity.Length(),
+    if(vr::DebugLog()) LOGR("VR grenade: thrown at %.1f m/s (hand %.1f,%.1f,%.1f; world %.1f,%.1f,%.1f), %u left",hand.velocity.Length(),
          hand.velocity.x,hand.velocity.y,hand.velocity.z,velocity.x,velocity.y,velocity.z,count);
 }
 // The grenade mesh's parts queued at `pose`, as sub_001D25D0 queues a suppressor's: lit as the first-person gun is
@@ -2017,6 +2018,11 @@ std::string debug::Smoothing(int step) {
     if(step) vr::SetAimSmoothing(!vr::AimSmoothing());
     return vr::AimSmoothing() ? "ON" : "OFF";
 }
+std::string debug::DebugLog(int step) {
+    bool on=vr::DebugLog();
+    if(step) {on=!on;vr::SetDebugLog(on,(app::ExeDir()/"recordings").string());}
+    return on ? "ON" : "OFF";
+}
 
 void VrTick(X86Context& ctx) {
     // VR SETTINGS: the body tracker runs while the body is shown and BODY TRACKING is LOW or HIGH.
@@ -2083,7 +2089,7 @@ void VrTick(X86Context& ctx) {
             ((interaction.profile.registered && interaction.profile.support_ready) || interaction.profile.pistol_grasp.enabled)) equip_wait_weapon=0;
     if(immersive && weapon && (suppressor.fit || suppressor.remove)) {
         FitSuppressor(ctx,weapon,suppressor.fit);
-        LOGR("VR suppressor %s by hand",suppressor.fit ? "fitted" : "taken off");
+        if(vr::DebugLog()) LOGR("VR suppressor %s by hand",suppressor.fit ? "fitted" : "taken off");
     }
     if(immersive && weapon) PlayReloadSounds(ctx,name,interaction.sounds,interaction.launcher_sounds,R32(player+0x328));
     if(immersive && weapon) RevolverShot(player,weapon,interaction);
@@ -2093,7 +2099,7 @@ void VrTick(X86Context& ctx) {
         static std::string last_clip;uint32_t anim=R32(player+0x328);
         std::string clip=anim ? ReadCString(anim+0x5C,13):"";
         if(clip!=last_clip) {
-            LOGR("VR clip: %s (%s, weapon state %u, %s, %d loaded, trigger %.2f, A %d)",clip.c_str(),name.c_str(),R32(weapon+0xD8),
+            if(vr::DebugLog()) LOGR("VR clip: %s (%s, weapon state %u, %s, %d loaded, trigger %.2f, A %d)",clip.c_str(),name.c_str(),R32(weapon+0xD8),
                 vr::PhaseName(interaction.phase),interaction.ammo.loaded,tracking.hands[1].trigger,int(tracking.hands[1].primary));
             last_clip=clip;
         }
@@ -2128,7 +2134,7 @@ void VrTick(X86Context& ctx) {
                 magazine_triangles,interaction.profile.cover));
             only_ammo=std::make_shared<const std::vector<uint16_t>>(std::move(ammo_triangles));
             only_magazine=std::make_shared<const std::vector<uint16_t>>(std::move(magazine_triangles));
-            LOGR("VR open side: %u of the part's %u indices kept without its ammunition, %u on it, %u on a magazine",
+            if(vr::DebugLog()) LOGR("VR open side: %u of the part's %u indices kept without its ammunition, %u on it, %u on a magazine",
                 unsigned(kept->size()),kept_count,unsigned(only_ammo->size()),unsigned(only_magazine->size()));
         }
         // A magazine with its own mirror never goes through the one across the bore.
@@ -2162,13 +2168,13 @@ void VrTick(X86Context& ctx) {
                 bool hammer_held=interaction.hammer_down && R32(weapon+0xD8)==1;
                 if(!hammer_held) {W32(weapon+0xD8,0);G<uint8_t>(weapon+0x10B)=0;}
             }
-            LOGR("VR reload %s: %u/%u -> %d/%d (%s)",name.c_str(),clip,reserve,ammo.loaded,ammo.reserve,vr::PhaseName(interaction.phase));
+            if(vr::DebugLog()) LOGR("VR reload %s: %u/%u -> %d/%d (%s)",name.c_str(),clip,reserve,ammo.loaded,ammo.reserve,vr::PhaseName(interaction.phase));
         }
         // A launcher loaded by hand is given one shell while it is shut on a live one, and none otherwise, so the game
         // fires it only then; with none it fires nothing (0x1EFDD8).
         if(launcher && interaction.manual && interaction.profile.underbarrel && ammo.launcher>=0 &&
            ammo.launcher!=int(R32(launcher+0x14))) {
-            LOGR("VR launcher %s: %u -> %d",name.c_str(),R32(launcher+0x14),ammo.launcher);W32(launcher+0x14,uint32_t(ammo.launcher));
+            if(vr::DebugLog()) LOGR("VR launcher %s: %u -> %d",name.c_str(),R32(launcher+0x14),ammo.launcher);W32(launcher+0x14,uint32_t(ammo.launcher));
         }
         static uint64_t last_weapon=0;static uint32_t last_clip=0;
         if(last_weapon==interaction.generation && clip<last_clip) vr::RequestHaptic(1,interaction.two_handed ?.45f:.7f,.045f);
@@ -2404,7 +2410,7 @@ static void VrDrawBody(X86Context& ctx,uint32_t player) {
         static bool stepping=false;static int logged=0;
         if((gait.amount>0)!=stepping && logged<16) {
             logged++;
-            LOGR("VR body: legs %s at %.2f m/s, %.2f m steps",gait.amount>0 ? "stepping":"standing",gait.velocity.Length(),gait.stride);
+            if(vr::DebugLog()) LOGR("VR body: legs %s at %.2f m/s, %.2f m steps",gait.amount>0 ? "stepping":"standing",gait.velocity.Length(),gait.stride);
         }
         stepping=gait.amount>0;
     }
@@ -2578,7 +2584,7 @@ void VrWeaponUpdate(X86Context& ctx,uint8_t* base) {
     auto requests=grenade_buttons.Update(interaction.profile,alternate&0xFF,grenade&0xFF,
                                          tracking.focused && tracking.hands[0].trigger>vr::kTriggerPulled);
     W32(stack+12,requests.launcher);W32(stack+16,requests.hand);
-    if(requests.launcher && !(alternate&0xFF)) LOGR("VR launcher: left trigger");
+    if(requests.launcher && !(alternate&0xFF) && vr::DebugLog()) LOGR("VR launcher: left trigger");
     if(physical) W32(stack+20,0);
     if(waiting) ctx.eax&=0xFFFFFF00u; // defer scope entry too, until its eyepiece is placed
     bool focused=tracking.focused && tracking.hands[1].aim.valid;
@@ -2611,12 +2617,12 @@ void VrWeaponUpdate(X86Context& ctx,uint8_t* base) {
         CallGuest(ctx,0x147FD0,{ctx.ecx,ctx.eax,ctx.edx});ctx=saved;
         G<uint8_t>(weapon+0x10A)=0;W32(weapon+0xD8,0);
         float end=G<float>(clip+0x1C)-.5f;G<float>(clip+0x14)=G<float>(clip+0x18)=end;
-        LOGR("VR launcher: launch ended, its clip jumped to frame %.1f",end);
+        if(vr::DebugLog()) LOGR("VR launcher: launch ended, its clip jumped to frame %.1f",end);
     }
     __imp__sub_001EEFD0(ctx,base);
     if(launcher && R32(launcher+0x14)<shells) {
         float& wait=G<float>(weapon+0xDC);wait=std::min(wait,.4f);
-        LOGR("VR launcher: fired, its clip cut to %.2f s",wait);
+        if(vr::DebugLog()) LOGR("VR launcher: fired, its clip cut to %.2f s",wait);
     }
     W32(stack+8,fire);W32(stack+12,alternate);W32(stack+16,grenade);W32(stack+20,reload);
 }

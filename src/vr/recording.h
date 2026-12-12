@@ -2,10 +2,11 @@
 // Recording a headset session and replaying it without a headset, so a change to how the arms and hands are drawn can
 // be looked at against a player's real motion.
 //
-// BLACK_VR_RECORD=DIR writes DIR/<date>-<time>.bvr: each game frame's tracking as the game latched it, each drawn
-// first-person rig (every bone's matrix in the first-person model's space, and the head there), a line of game state
-// whenever it changes, and the headset's eyes once. tools/launch-vr.sh sets it from a source tree whose .local holds a
-// file named "record". A file stops at 1 GB, and none is started with less than 5 GB free.
+// VR DEBUG LOG (in VR DEBUG) starts and stops recording into recordings/<date>-<time>.bvr beside the executable (or
+// BLACK_VR_RECORD=DIR when set), and enables verbose VR action logging. Setting BLACK_VR_RECORD=DIR also starts
+// recording on launch: each game frame's tracking as the game latched it, each drawn first-person rig (every bone's
+// matrix in the first-person model's space, and the head there), a line of game state whenever it changes, and the
+// headset's eyes once. A file stops at 1 GB, and none is started with less than 5 GB free.
 //
 // BLACK_VR_REPLAY=FILE plays a recording's tracking in place of the headset: no OpenXR session is opened, the two eyes
 // are drawn side by side into the window from the recorded head, with the recorded eye fields. BLACK_VR_REPLAY_FROM
@@ -22,6 +23,8 @@
 
 namespace input { struct Pad; }
 namespace vr {
+bool DebugLog();
+void SetDebugLog(bool on,const std::string& default_dir={});
 bool RecordingOn();
 void RecordTracking(const Tracking& tracking);
 // The headset's eyes, recorded once: their fields' angles and their poses relative to the head.

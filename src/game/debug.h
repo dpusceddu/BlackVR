@@ -17,5 +17,6 @@ std::string Refill(int step);      // fills the held gun's magazine and its ammu
 std::string NoDamage(int step);    // health held at full
 std::string Flourishes(int step);  // whether the guns' idles skip their flourishes (on at start)
 std::string Smoothing(int step);   // the held gun's turning smoothed while the hand is nearly still (on at start)
+std::string DebugLog(int step);    // writes .bvr session recordings and verbose VR action logs (off at start)
 
 }  // namespace game::debug
