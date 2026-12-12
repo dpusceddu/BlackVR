@@ -370,7 +370,9 @@ void VrRig(bool begin) {
                              bname.find("Pumpgrip") != std::string::npos || bname == "Shotgun_Door";
             }
             b.is_pumpgrip = bname == "Shotgun_Pumpgrip";
-            b.is_cover = bname == gun.profile.cover.bone || bname == gun.profile.cover.edge_bone;
+            b.is_cover = gun.profile.cover.enabled &&
+                         ((gun.profile.cover.bone && bname == gun.profile.cover.bone) ||
+                          (gun.profile.cover.edge_bone && bname == gun.profile.cover.edge_bone));
             b.hand = (bname.find("_lft") != std::string::npos || bname == "Joint_wrist_twist") ? 0
                      : (bname.find("_rt") != std::string::npos ? 1 : -1);
             b.part = bname == "Joint_wrist_twist" ? 3
@@ -1100,7 +1102,7 @@ static SightVertexCache sight_cache;
 static void LiftSight(uint32_t mesh,const vr::WeaponProfile& profile,bool lifted) {
     if(!mesh || profile.sight_lift==0) return;
     if(sight_cache.mesh==mesh && sight_cache.lifted==lifted && sight_cache.vertex &&
-       G<float>(sight_cache.vertex+4)==sight_cache.y) return;
+       mem::IsCommitted(sight_cache.vertex+4) && G<float>(sight_cache.vertex+4)==sight_cache.y) return;
     const auto& at=profile.sight_at;const auto& area=profile.sight_area;
     auto within=[&](const vr::Vec3& p) {return std::fabs(p.x-at.x)<=area.x && std::fabs(p.z-at.z)<=area.z;};
     const float top=profile.sight_top,lift=profile.sight_lift,tolerance=.00002f;
@@ -1168,7 +1170,7 @@ static void WidenAperture(uint32_t mesh,const vr::WeaponProfile& profile,bool wi
     const auto& a=profile.aperture;
     if(!mesh || a.scale==0) return;
     if(aperture_cache.mesh==mesh && aperture_cache.widened==widened && aperture_cache.vertex &&
-       G<float>(aperture_cache.vertex+4)==aperture_cache.y) return;
+       mem::IsCommitted(aperture_cache.vertex+4) && G<float>(aperture_cache.vertex+4)==aperture_cache.y) return;
     // On a ring: within `depth` of its plane, and within 6% of its radius from its centre in the plane.
     vr::Vec3 n=a.normal*(1/a.normal.Length());
     auto on_ring=[&](const vr::Vec3& p,bool wide) {

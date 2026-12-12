@@ -846,7 +846,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     bool launched=id==frame.id && name==equipped_name && frame.profile.underbarrel && ammo.launcher>=0 && ammo.launcher<frame.ammo.launcher;
     // Native pickups can replace the weapon in the same object. Address alone is not identity.
     static std::map<std::string,RigReport> measured;
-    static RigReport* known_measured=nullptr;
+    static RigReport* known_measured=&measured[""];
     static bool is_smg=false;
     static uint64_t recoil_gen=0,recoil_rev=0;
     static WeaponRecoil cached_recoil;static SharedRecoil cached_shared;
