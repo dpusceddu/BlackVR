@@ -24,8 +24,12 @@ struct Options {
     bool hdr_output = true;  // HDR10 on a display with Windows HDR on
     bool reload_blur = true;
     uint32_t ambient_occlusion = 0;  // screen space, from the scene's depth: 0 off, 1 SSAO, 2 GTAO
-    uint32_t msaa = 0;  // samples a pixel of the scene, 0 off
+    uint32_t msaa = 4;  // samples a pixel of the scene, 0 off
+#ifdef __ANDROID__
     uint32_t draw_distance = 1;  // times the game's LOD and draw distances
+#else
+    uint32_t draw_distance = 2;  // times the game's LOD and draw distances
+#endif
     float mouse_sensitivity = 1.0f;  // horizontal
     float mouse_vertical_sensitivity = 1.0f;
     float aim_horizontal_sensitivity = 1.0f;  // while the view is zoomed in: aiming and scopes, in place of the mouse's
