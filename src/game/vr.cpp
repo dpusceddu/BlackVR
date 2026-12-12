@@ -1626,8 +1626,8 @@ static std::vector<vr::Vec3> MeshPoints(uint32_t mesh) {
     std::vector<vr::Vec3> points;
     uint32_t parts=R32(mesh+0x1C),count=R32(mesh+0x24);
     for(uint32_t i=0;parts && i<count && i<64;i++) {
-        uint32_t part=parts+i*0x1C,vertices=R32(part+4)|0x80000000,stride=R32(part+20),draw=R32(part+12);
-        if(stride<12 || stride>128 || !draw || !mem::IsCommitted(draw)) continue;
+        uint32_t part=parts+i*0x1C,vertices=mem::VirtualFromPhysical(R32(part+4)),stride=R32(part+20),draw=R32(part+12);
+        if(!vertices || stride<12 || stride>128 || !draw || !mem::IsCommitted(draw)) continue;
         uint32_t indices_count=G<uint16_t>(draw+0x24),indices=R32(draw+0x28),used=0;
         if(!indices_count || !indices || !mem::IsCommitted(indices) || !mem::IsCommitted(indices+indices_count*2-1)) continue;
         for(uint32_t k=0;k<indices_count;k++) used=std::max<uint32_t>(used,G<uint16_t>(indices+k*2)+1u);
@@ -1656,10 +1656,108 @@ static const vr::GrenadeShape& LevelGrenadeShape() {
          shape.centre.x*100,shape.centre.y*100,shape.centre.z*100,radii.c_str());
     return shape;
 }
+// Close the open front face of any uncapped suppressor mesh with an annulus and recessed 4 cm muzzle bore, matching
+// the capped MAC-10 / M16 cans so tilting it towards the eye does not show through backface-culled interior walls.
+static uint32_t PackSuppressorNormal(vr::Vec3 n) {
+    auto s11=[](float v) {return uint32_t(int32_t(std::lround(std::clamp(v,-1.f,1.f)*1023.f)))&0x7FFu;};
+    auto s10=[](float v) {return uint32_t(int32_t(std::lround(std::clamp(v,-1.f,1.f)*511.f)))&0x3FFu;};
+    return s11(n.x)|(s11(n.y)<<11)|(s10(n.z)<<22);
+}
+static void CapSuppressor(uint32_t mesh) {
+    uint32_t parts=R32(mesh+0x1C),count=R32(mesh+0x24);
+    if(!parts || count!=1) return;
+    uint32_t part=parts,vertices=mem::VirtualFromPhysical(R32(part+4)),stride=R32(part+20),draw=R32(part+12);
+    if(!vertices || stride!=24 || !draw || !mem::IsCommitted(draw)) return;
+    uint32_t prim=R32(draw+0x20),indices=R32(draw+0x28);uint16_t indices_count=G<uint16_t>(draw+0x24);
+    if((prim!=5 && prim!=6) || indices_count<3 || !indices || !mem::IsCommitted(indices) ||
+       !mem::IsCommitted(indices+uint32_t(indices_count)*2-1)) return;
+    struct CappedMesh {uint32_t mesh=0,vb=0,ib=0;};
+    static CappedMesh cache[8];static int cache_count=0;
+    for(int i=0;i<cache_count;i++) if(cache[i].vb==vertices) return;
+    uint32_t used=0;
+    for(uint32_t k=0;k<indices_count;k++) used=std::max<uint32_t>(used,G<uint16_t>(indices+k*2)+1u);
+    if(!used || used>400 || !mem::IsCommitted(vertices) || !mem::IsCommitted(vertices+used*stride-1)) return;
+    struct Vtx {float x,y,z;uint32_t n;float u,v;};
+    static_assert(sizeof(Vtx)==24);
+    const auto* src=reinterpret_cast<const Vtx*>(HostPtr(vertices));
+    float max_z=-1e9f;
+    for(uint32_t i=0;i<used;i++) max_z=std::max(max_z,src[i].z);
+    std::vector<uint16_t> tris;tris.reserve(size_t(indices_count)*3);
+    for(uint32_t t=0;t+2<indices_count;t+=prim==5 ? 3u:1u) {
+        uint16_t a=G<uint16_t>(indices+t*2),b=G<uint16_t>(indices+t*2+2),c=G<uint16_t>(indices+t*2+4);
+        if(prim==6 && (t&1)) std::swap(a,b);
+        if(a==b || b==c || a==c) continue;
+        vr::Vec3 pa{src[a].x,src[a].y,src[a].z},pb{src[b].x,src[b].y,src[b].z},pc{src[c].x,src[c].y,src[c].z};
+        if(pa.z>=max_z-.002f && pb.z>=max_z-.002f && pc.z>=max_z-.002f) {
+            vr::Vec3 fn=vr::Cross(pb-pa,pc-pa);
+            if(fn.Length()>1e-9f && std::fabs(fn.z)/fn.Length()>.7f) return; // already front-capped
+        }
+        tris.push_back(a);tris.push_back(b);tris.push_back(c);
+    }
+    std::vector<Vtx> rim;
+    float cx=0,cy=0;int rim_n=0;
+    for(uint32_t i=0;i<used;i++) if(src[i].z>=max_z-.0015f) {cx+=src[i].x;cy+=src[i].y;rim_n++;}
+    if(rim_n<6) return;
+    cx/=float(rim_n);cy/=float(rim_n);
+    for(uint32_t i=0;i<used;i++) {
+        if(src[i].z<max_z-.0015f) continue;
+        bool dup=false;
+        for(const auto& r:rim) if(std::hypot(src[i].x-r.x,src[i].y-r.y)<=.0005f) {dup=true;break;}
+        if(!dup) rim.push_back(src[i]);
+    }
+    const uint32_t N=uint32_t(rim.size());
+    if(N<6 || N>64) return;
+    std::sort(rim.begin(),rim.end(),[&](const Vtx& a,const Vtx& b) {
+        return std::atan2(a.y-cy,a.x-cx)<std::atan2(b.y-cy,b.x-cx);
+    });
+    const uint32_t added=4*N+1,new_tris=5*N*3;
+    constexpr uint32_t kVbBytes=16384,kIbBytes=6144;
+    if((used+added)*stride>kVbBytes || (tris.size()+new_tris)*2>kIbBytes) return;
+    CappedMesh* slot=nullptr;
+    for(int i=0;i<cache_count;i++) if(cache[i].mesh==mesh) {slot=&cache[i];break;}
+    if(!slot) {
+        if(cache_count>=int(std::size(cache))) return;
+        slot=&cache[cache_count++];slot->mesh=mesh;
+        slot->vb=mem::AllocSystem(kVbBytes,16);slot->ib=mem::AllocSystem(kIbBytes,16);
+    }
+    if(!slot->vb || !slot->ib) return;
+    auto* dst=reinterpret_cast<Vtx*>(HostPtr(slot->vb));
+    std::memcpy(dst,src,used*stride);
+    float r_front=0,u_avg=0,v_avg=0;
+    for(const auto& q:rim) {r_front+=std::hypot(q.x-cx,q.y-cy);u_avg+=q.u;v_avg+=q.v;}
+    u_avg/=float(N);v_avg/=float(N);
+    const float bore_scale=.35f,z_bore=max_z-.04f;
+    const uint32_t n_fwd=PackSuppressorNormal({0,0,1});
+    const uint32_t base_a=used,base_b=base_a+N,base_c=base_b+N,base_d=base_c+N,idx_e=base_d+N;
+    for(uint32_t i=0;i<N;i++) {
+        const auto& q=rim[i];
+        float bx=cx+(q.x-cx)*bore_scale,by=cy+(q.y-cy)*bore_scale;
+        uint32_t n_in=PackSuppressorNormal(vr::Normalized({cx-q.x,cy-q.y,0}));
+        dst[base_a+i]={q.x,q.y,max_z,n_fwd,q.u,q.v};
+        dst[base_b+i]={bx,by,max_z,n_fwd,q.u,q.v};
+        dst[base_c+i]={bx,by,max_z,n_in,q.u,q.v};
+        dst[base_d+i]={bx,by,z_bore,n_in,q.u,q.v};
+    }
+    dst[idx_e]={cx,cy,z_bore,n_fwd,u_avg,v_avg};
+    for(uint32_t i=0;i<N;i++) {
+        uint32_t j=(i+1)%N;
+        auto push=[&](uint32_t x,uint32_t y,uint32_t z) {
+            tris.push_back(uint16_t(x));tris.push_back(uint16_t(y));tris.push_back(uint16_t(z));
+        };
+        push(base_a+i,base_a+j,base_b+j);push(base_a+i,base_b+j,base_b+i);
+        push(base_c+i,base_c+j,base_d+j);push(base_c+i,base_d+j,base_d+i);
+        push(idx_e,base_d+i,base_d+j);
+    }
+    std::memcpy(HostPtr(slot->ib),tris.data(),tris.size()*2);
+    W32(part+4,mem::PhysicalFromVirtual(slot->vb));
+    W32(draw+0x20,5);G<uint16_t>(draw+0x24)=uint16_t(tris.size());W32(draw+0x28,slot->ib);
+    LOGR("VR suppressor: capped open front at z=%.1f cm (r=%.1f cm, %u rim, %u -> %zu indices)",
+         max_z*100,(r_front/float(N))*100,N,indices_count,tris.size());
+}
 // The suppressor the player draws, its attachment model (player+0x26C): its mesh is the model's +0x0C entry for the
-// level of detail at +0x19, as sub_001D25D0 takes it. Measured once each time it changes, as a grenade is, but
-// along its length: the shape's Y is the mesh's Z, the tube's axis, and its X and Z the mesh's X and Y. A mesh that is
-// not at least twice as long as it is wide is not taken for a tube.
+// level of detail at +0x19, as sub_001D25D0 takes it. Measured once each time it changes, taking each band's outer
+// shell so an inner bore (BG1_SM3, BG1_M16) never narrows it: the shape's Y is the mesh's Z, the tube's axis, and its
+// X and Z the mesh's X and Y. A mesh that is not at least twice as long as it is wide is not taken for a tube.
 static const vr::GrenadeShape& SuppressorShape(uint32_t player) {
     static uint32_t measured=0;static vr::GrenadeShape shape;
     uint32_t model=R32(player+0x26C),lod=model && mem::IsCommitted(model+0x19) ? model+0x0C+G<uint8_t>(model+0x19)*4u:0;
@@ -1672,6 +1770,29 @@ static const vr::GrenadeShape& SuppressorShape(uint32_t player) {
     shape=vr::MeasureGrenade(points);
     vr::Vec3 size=shape.high-shape.low;
     if(shape.valid && size.y<2*std::max(size.x,size.z)) shape.valid=false;
+    if(shape.valid) {
+        std::array<float,vr::GrenadeShape::kBands> outer{};
+        int filled=0;
+        for(vr::Vec3 p:points) {
+            int band=std::min(int((p.y-shape.low.y)/size.y*vr::GrenadeShape::kBands),vr::GrenadeShape::kBands-1);
+            outer[size_t(band)]=std::max(outer[size_t(band)],std::hypot(p.x-shape.centre.x,p.z-shape.centre.z));
+            filled|=1<<band;
+        }
+        float widest=0;
+        for(float r:outer) widest=std::max(widest,r);
+        for(int i=0;i<vr::GrenadeShape::kBands;i++) if(outer[size_t(i)]<widest*.7f) filled&=~(1<<i);
+        if(filled) {
+            for(int i=0;i<vr::GrenadeShape::kBands;i++) if(!(filled>>i&1)) {
+                outer[size_t(i)]=widest;
+                for(int d=1;d<vr::GrenadeShape::kBands;d++) {
+                    if(i-d>=0 && (filled>>(i-d)&1)) {outer[size_t(i)]=outer[size_t(i-d)];break;}
+                    if(i+d<vr::GrenadeShape::kBands && (filled>>(i+d)&1)) {outer[size_t(i)]=outer[size_t(i+d)];break;}
+                }
+            }
+            shape.radius=outer;shape.widest=widest;
+        }
+        CapSuppressor(mesh);
+    }
     std::string radii;
     for(float r:shape.radius) radii+=std::to_string(int(std::lround(r*1000)))+" ";
     LOGR("VR suppressor: mesh at %08X, %zu vertices, %.1f cm along its Z (%.1f to %.1f), %.1f by %.1f cm across, axis at "
