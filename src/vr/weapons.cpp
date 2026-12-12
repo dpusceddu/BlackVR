@@ -510,21 +510,22 @@ WeaponProfile Profile(const std::string& name) {
         // The rig refines the closed seat and the barrel's rest.
         p.socketed=p.rig_seat=p.action=p.breech=true;p.breech_shift={0,0,-.14f};
         p.magazine={0,.0248f,-.1727f};p.mechanism={0,.0149f,-.3778f};p.feed_axis={0,0,-1};p.feed_travel=.13f;
+        p.feed.capture_radius=.075f;p.feed.retention_radius=.105f;
         p.feed.commit=.65f;
-        // Its grenade (Shotgun_Shell) is a can 4.6 cm across and 8 cm long, held across the palm in the finger roots,
-        // the nose towards the thumb, as the rocket is. Fitted on its triangles (tools/grip): the palm's skin on its
-        // side at its middle, 0.85 of the way to the knuckles; all four fingers along it and the thumb over the far
-        // side, none into it. Before, it lay along the fingers through the fist.
-        p.item_from_hand={{.7071f,0,0,.7071f},{.0417f,-.0138f,-.0726f},true};
+        // Its grenade (Shotgun_Shell) is a 40 mm round 5.0 cm across and 8.1 cm long, held by its brass rear rim
+        // between index/middle/ring pads and the opposing thumb (68 degree pitch), leaving the front warhead clear for
+        // aiming into the open breech. Fitted on its triangles (tools/grip): index +0.0 cm, middle +0.0 cm,
+        // ring -0.1 cm, thumb -0.1 cm (0 phalanges > 3 mm inside).
+        p.item_from_hand={{.5592f,0,0,.8290f},{.0640f,.0200f,-.1080f},true};
         // Pulled onto the breech's seat as the seat holds it, the grenade turned the hand holding it by 55 to 66 degrees in
         // five frames in a headset recording, mostly about the grenade's length; it now keeps the hand's roll and
         // straightens as it goes in (SocketKeepHand).
         p.round_feed=true;
         {
             auto& g=p.magazine_grasp;g.valid=true;
-            const float curl[4][3]={{.9691f,1.1737f,2.1608f},{1.0713f,1.2070f,2.2305f},{.9282f,1.3219f,2.1438f},{.5704f,1.2507f,1.5000f}};
+            const float curl[4][3]={{.3400f,.7400f,1.1400f},{.4200f,.8800f,1.3400f},{.4600f,.9400f,1.4200f},{1.1500f,2.3000f,3.0000f}};
             for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=curl[f][j];
-            g.thumb[0]={-.5796f,.0319f,.8143f};g.thumb[1]={-.1677f,.0320f,.9853f};g.thumb[2]={-.9791f,.0320f,.2007f};
+            g.thumb[0]={-.5471f,-.0497f,.8356f};g.thumb[1]={-.6191f,.1598f,.7689f};g.thumb[2]={-.8184f,.1996f,.5389f};
         }
         // Its native support hand is on the grip under the receiver; the hand may also hold the barrel
         // up to 28 cm further forward, short of the breech's action.
@@ -885,7 +886,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(frame.spent_in) {
             const auto& feed=frame.profile.feed;
             float travel=SocketTravel(feed);
-            float depth=frame.profile.sliding_barrel && travel>1e-4f ? 1.f-(.08f/travel)*frame.breech_open:1.f;
+            float depth=frame.profile.sliding_barrel && travel>1e-4f ? 1.f-(.047f/travel)*frame.breech_open:1.f;
             frame.magazine=SocketPose(feed,frame.aim,depth);
             if(Rotate(frame.aim.rotation,{0,0,-1}).y>=.707f) {
                 frame.spent_in=false;cylinder_rounds=0;
