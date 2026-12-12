@@ -442,7 +442,7 @@ std::wstring Blocker(const std::vector<Target>& targets) {
             return L"The game's folder cannot be written to. Move it somewhere you can write to, such as Documents.";
     }
     ULARGE_INTEGER free{};
-    if (GetDiskFreeSpaceExW(CompilerDir().c_str(), &free, nullptr, nullptr) && free.QuadPart < kDiskNeeded)
+    if (GetDiskFreeSpaceExW(ExeDir().c_str(), &free, nullptr, nullptr) && free.QuadPart < kDiskNeeded)
         return L"Preparing the game needs 1 GB of free space on the drive it is on.";
     return {};
 }

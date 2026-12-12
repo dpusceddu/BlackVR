@@ -52,12 +52,26 @@ namespace {
 
 namespace fs = std::filesystem;
 
+#ifdef _WIN32
+bool HasGameInDir(const fs::path& dir) {
+    std::error_code ec;
+    if (fs::exists(dir / "GlobData.bin", ec)) return true;
+    for (auto& e : fs::directory_iterator(dir, ec)) {
+        std::u8string ext = e.path().extension().u8string();
+        std::transform(ext.begin(), ext.end(), ext.begin(), [](char8_t c) { return char8_t(std::tolower(c)); });
+        if (ext == u8".iso" && e.is_regular_file(ec)) return true;
+    }
+    return false;
+}
+#endif
+
 // assets beside the exe or in any folder above it (the build output); on Windows the data folder's first, where a
 // copied ISO goes
 fs::path FindAssets() {
     std::error_code ec;
 #ifdef _WIN32
-    if (fs::is_directory(ExeDir() / "assets", ec)) return ExeDir() / "assets";
+    fs::path data_assets = ExeDir() / "assets";
+    if (HasGameInDir(data_assets)) return data_assets;
     auto dir = InstallDir();
 #else
     auto dir = ExeDir();
