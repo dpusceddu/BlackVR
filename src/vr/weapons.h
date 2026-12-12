@@ -115,11 +115,14 @@ struct WeaponProfile {
     // hand's fingers (their last knuckles' centre), or the AK's fist. A fresh grip with that point within
     // rack_knob_capture of the handle takes hold of the slide, before the support palm, the magazine or a feed cover
     // unless it is nearer them.
-    bool rack_knob_known=false;Vec3 rack_knob,knob_in_fist;float rack_knob_capture=.05f;
+    bool rack_knob_known=false;Vec3 rack_knob,knob_in_fist;float rack_knob_capture=.07f;
     // A rifle's fore-end and seated magazine as measured in its model (each body's extent, in the model's frame). A fresh
     // grip takes whichever of them or the handle is nearest the open hand's fingers (UpdateWeapon's fingers_part).
     bool fore_end_known=false;Vec3 fore_end_min,fore_end_max;
     bool magazine_body_known=false;Vec3 magazine_body_min,magazine_body_max;
+    // A pistol's slide as measured in its model (its extent in the model's frame). A fresh grip with the open hand's
+    // fingers within slide_body_capture of the slide takes hold of it before the wrist alone reaches the rail point.
+    bool slide_body_known=false;Vec3 slide_body_min,slide_body_max;float slide_body_capture=.04f;
     // How far ahead of the rear palm a native support palm must lie to count as on the gun.
     float native_reach=.12f;
     // The hand may also take hold anywhere along the bore up to this far ahead of the support palm, and is
