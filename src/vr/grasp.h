@@ -74,8 +74,9 @@ enum class HandShape { Relaxed, Support, Magazine, Slide, Shell, Pump, Box, Fist
 struct HandGrasp {bool valid=false;float curl[4][3]{};Vec3 thumb[3];};
 inline Pose TrackedHandReach(const Pose& head,Pose hand,float reach=.65f) {
     if(!head.valid || !hand.valid) return hand;
-    float yaw=Yaw(head.rotation);
-    Vec3 shoulder=head.position+Rotate({0,std::sin(yaw/2),0,std::cos(yaw/2)},{-.18f,-.23f,.06f});
+    const Vec3 neck=head.position-Rotate(head.rotation,{0,.09f,-.08f});
+    float yaw=HeadYaw(head.rotation);
+    Vec3 shoulder=neck+Rotate({0,std::sin(yaw/2),0,std::cos(yaw/2)},{-.18f,-.14f,-.02f});
     Vec3 offset=hand.position-shoulder;float distance=offset.Length();
     if(distance>reach) hand.position=shoulder+offset*(reach/distance);
     return hand;

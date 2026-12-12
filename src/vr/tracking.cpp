@@ -68,7 +68,7 @@ bool HeadLook(float& yaw_degrees,float& pitch_degrees,float current_pitch_degree
     {std::lock_guard guard(lock);if(head_reset) initialized=head_reset=false;}
     auto head=tracking.head;
     const Vec3 forward=Rotate(head.rotation,{0,0,-1});
-    float yaw=std::atan2(-forward.x,-forward.z),pitch=std::asin(std::clamp(forward.y,-1.f,1.f));
+    float yaw=HeadYaw(head.rotation),pitch=std::asin(std::clamp(forward.y,-1.f,1.f));
     bool recenter=tracking.hands[0].secondary && tracking.hands[0].squeeze>0.8f;
     // A recentre by the runtime moves the tracking space under the head: the head's yaw jumps, which would turn the
     // game camera, and the origin no longer stands under it. It is taken as left grip + Y is.

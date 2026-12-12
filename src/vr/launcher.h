@@ -61,6 +61,7 @@ struct LauncherHands {
     Pose gun,grip,drawn_grip; // the tracked gun, the left grip, and the grip as drawn within the arm's reach
     bool at_pouch=false;      // the left wrist at the hip pouch, where shells are taken
     bool closed=false,grab=false; // the left grip closed, and closing on this update
+    bool suppress_edges=false;    // controller just reacquired tracking; do not commit/seat on open grip
     bool free=false;          // the left hand holds and works nothing else
     // The bracing hand, and how much further apart the hands are than when it took hold, in metres: it pushes the
     // barrel by that much while the barrel is unlocked.
@@ -126,7 +127,7 @@ inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const La
         // Pushing the shell home or letting go along its path seats it onto the breech.
         if(s.socket.captured && s.socket.depth>=socket.commit) {s.held=false;s.seating=1;out.sounds|=LauncherLoad;}
         else if(!in.closed) {
-            if(s.socket.captured) {s.held=false;s.seating=0;out.sounds|=LauncherLoad;}
+            if(s.socket.captured && !in.suppress_edges) {s.held=false;s.seating=0;out.sounds|=LauncherLoad;}
             else {s.held=false;s.socket={};out.shell={};out.hand=out.guided=false;out.shape=HandShape::Relaxed;RequestHaptic(0,.1f,.03f);}
         }
     }

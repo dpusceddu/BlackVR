@@ -203,7 +203,7 @@ inline Vec3 HeadNeck(const Matrix& head) {
 // about the neck, the head leaves them where they were.
 inline Vec3 HeadShoulder(const Pose& head,int side) {
     const Vec3 neck=head.position-Rotate(head.rotation,{0,kEyesAboveNeck,-kEyesAheadOfNeck});
-    const float yaw=Yaw(head.rotation);
+    const float yaw=HeadYaw(head.rotation);
     const Quat turn{0,std::sin(yaw*.5f),0,std::cos(yaw*.5f)};
     return neck+Rotate(turn,{side ? kShoulderOut:-kShoulderOut,kEyesAboveNeck-kShoulderBelowEyes,kShoulderBehindEyes-kEyesAheadOfNeck});
 }

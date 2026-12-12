@@ -54,7 +54,7 @@ bool ApplyPad(int port, input::Pad& pad) {
     bool moved=tracking.recenters!=recenters;recenters=tracking.recenters;
     float push=std::hypot(left.stick_x,left.stick_y);
     if(movement!=Movement::LatchedHead || !gameplay || !tracking.head.valid || push<.2f) latched=false;
-    else if(!latched || moved) {latched_yaw=Yaw(tracking.head.rotation);latched=true;}
+    else if(!latched || moved) {latched_yaw=HeadYaw(tracking.head.rotation);latched=true;}
     // Left hand: the left controller's yaw. Within 30 degrees of straight up or down it has no steady one (at 10
     // degrees, a 5 degree wobble of the wrist swings it by 27; at 30, by 10), so the last is kept, in tracking space as
     // the latched head's is. Until the controller has had one since the mode, gameplay or the tracking space began,
@@ -66,7 +66,7 @@ bool ApplyPad(int port, input::Pad& pad) {
         if(std::fabs(pointing.y)<.866f) {hand_yaw=std::atan2(-pointing.x,-pointing.z);hand_known=true;}
     }
     if((hand && hand_known) || latched) {
-        float yaw=(hand ? hand_yaw:latched_yaw)-Yaw(tracking.head.rotation);
+        float yaw=(hand ? hand_yaw:latched_yaw)-HeadYaw(tracking.head.rotation);
         pad.lx=axis(std::cos(yaw)*left.stick_x-std::sin(yaw)*left.stick_y);
         pad.ly=axis(std::sin(yaw)*left.stick_x+std::cos(yaw)*left.stick_y);
     }
