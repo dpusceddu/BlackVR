@@ -11,6 +11,7 @@
 #include "common/aspect.h"
 #include "common/options.h"
 #include "game/layout.h"
+#include "game/vr.h"
 #include "xdk/d3d8.h"
 #include "xdk/hle.h"
 #include "vr/body_hud.h"
@@ -277,6 +278,14 @@ namespace {
 enum class Place { Screen, Plane, Wrist };
 Place g_place = Place::Screen;
 bool g_wrist_shown = false;
+
+bool ScreenOnly() {
+    static bool screen_only = [] {
+        auto* v = std::getenv("BLACK_VR_IMMERSIVE");
+        return v && v[0] == '0' && !v[1];
+    }();
+    return screen_only;
+}
 }  // namespace
 
 // List draw, ecx the list
@@ -314,7 +323,7 @@ bool HudItem(X86Context& ctx, uint8_t*) {
         anchor = G<float>(kAnchors + R32(c + kComponentAnchor) * kAnchorSize);
         if (float& height = G<float>(frame + kFrameHeight); height == G<float>(kTaller)) height = 1;
     }
-    static bool screen_only=[] {auto* v=std::getenv("BLACK_VR_IMMERSIVE");return v && v[0]=='0' && !v[1];}();
+    bool screen_only = ScreenOnly();
     if(g_hud) {
         auto tracking=vr::ReadGameTracking();
         bool worn=vr::BodyHud() && !screen_only && tracking.active;
@@ -345,3 +354,18 @@ bool HudItem(X86Context& ctx, uint8_t*) {
     if (g_anchor != kOff) g_anchor = anchor;
     return true;
 }
+
+namespace game {
+VrWristHud VrWristHudState() {
+    auto tracking = vr::ReadGameTracking();
+    if (!vr::BodyHud() || ScreenOnly() || !tracking.active || !vr::ReadScene().gameplay)
+        return {};
+    vr::Pose face = vr::WristFace(tracking.hands[0].grip, vr::ReadLeftForearm());
+    g_wrist_shown = vr::Glanced(face, tracking.head, g_wrist_shown);
+    if (!g_wrist_shown) return {true, false, 0, {}};
+    float y = g_height / 2 + kWatchGap / 2 + kWatchGap;
+    if (!g_drawn[1].Empty()) y += g_drawn[1].y1 - g_drawn[1].y0;
+    float below_480 = g_height > 0 ? y * 480.0f / g_height : 240.0f;
+    return {true, true, below_480, vr::FaceCamera(face)};
+}
+}  // namespace game

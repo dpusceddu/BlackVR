@@ -11,6 +11,13 @@ bool VrAimMarker(vr::Pose& marker);
 void VrDrawAmmo();
 void VrDrawReticle();
 void VrDrawFrontSight();
+struct VrWristHud {
+    bool active = false;  // VR gameplay is using the left-wrist HUD
+    bool shown = false;   // wrist is currently glanced at and valid
+    float below_y = 0;    // 480-line y just below the lower watch indicator
+    vr::Pose camera{};    // space-4 FaceCamera pose for the watch face
+};
+VrWristHud VrWristHudState();
 void VrTick(X86Context&);
 void VrRig(bool begin);
 // Puts the submitted gun's mirror planes in the draw state while its list is drawn (begin), and takes them out.

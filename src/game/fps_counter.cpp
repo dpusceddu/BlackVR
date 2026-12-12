@@ -1,4 +1,4 @@
-// Frame rate (top left) and the main menu watermark, drawn by the game in its small font over the finished frame.
+// Frame rate (top left, or on the VR wrist HUD in gameplay) and the main menu watermark, drawn by the game in its small font over the finished frame.
 #include <algorithm>
 #include <bit>
 #include <cstdio>
@@ -144,10 +144,13 @@ void DrawOverlay(X86Context& ctx, uint8_t*) {
     float w = float(R32(viewport + kViewportWidth));
     float h = float(R32(viewport + kViewportHeight));
     bool fps = game::Opt().fps_counter;
+    game::VrWristHud wrist = fps ? game::VrWristHudState() : game::VrWristHud{};
+    bool fps_on_wrist = fps && wrist.active && wrist.shown;
+    bool fps_on_plane = fps && !wrist.active;
     const TitlePage* title = CurrentTitlePage();
     std::optional<float> slide = title ? LegendSlide(*title) : std::nullopt;
     bool watermark = slide.has_value();
-    if (!(fps || watermark || hint) || !font || !(h > 0)) {
+    if (!(fps_on_plane || fps_on_wrist || watermark || hint) || !font || !(h > 0)) {
         if(in_vr) game::VrDrawReticle();
         return;
     }
@@ -156,22 +159,35 @@ void DrawOverlay(X86Context& ctx, uint8_t*) {
     float game_width = width;
     float output_width = game::Aspect() * 480;
     float watermark_x = output_width - kWatermarkRight - TextWidth(font, kWatermark) + slide.value_or(0.0f);
+    char fps_text[32] = {};
+    float fps_w = 0;
+    if (fps_on_plane || fps_on_wrist) {
+        std::snprintf(fps_text, sizeof fps_text, "FPS: %.1f", double(game::g_fps.load()));
+        if (fps_on_wrist) fps_w = TextWidth(font, fps_text);
+    }
     CallGuest(ctx, kBegin, {});
     std::lock_guard<std::recursive_mutex> guard(d3d::Lock());
     uint32_t previous_space=d3d::State().vr_space;
+    auto previous_head=d3d::State().vr_game_head;
     if(in_vr) d3d::State().vr_space=2;
     width = game_width * view.narrow;
-    if (fps) {
-        char text[32];
-        std::snprintf(text, sizeof text, "FPS: %.1f", double(game::g_fps.load()));
-        DrawText(ctx, font, view, text, kMargin, kMargin, true);
-    }
+    if (fps_on_plane) DrawText(ctx, font, view, fps_text, kMargin, kMargin, true);
     if (watermark) DrawText(ctx, font, view, kWatermark, watermark_x, kWatermarkTop, false);
     if (hint) DrawText(ctx,font,view,hint,(output_width-TextWidth(font,hint))*.5f,390,true);
+    if (fps_on_wrist) {
+        if (R32(kQuads)) CallGuest(ctx, kFlush, {});
+        auto& state = d3d::State();
+        state.vr_space = 4;
+        state.vr_game_head = {wrist.camera.rotation.x, wrist.camera.rotation.y, wrist.camera.rotation.z,
+                              wrist.camera.rotation.w, wrist.camera.position.x, wrist.camera.position.y,
+                              wrist.camera.position.z, 1};
+        DrawText(ctx, font, view, fps_text, (output_width - fps_w) * .5f, wrist.below_y, true);
+    }
     width = game_width;
     if (R32(kQuads)) CallGuest(ctx, kFlush, {});
     CallGuest(ctx, kEnd, {});
     d3d::State().vr_space=previous_space;
+    d3d::State().vr_game_head=previous_head;
     W32(kTexture, 0);
     CallGuest(ctx, kApplyStates, {});
     if(in_vr) game::VrDrawReticle();
