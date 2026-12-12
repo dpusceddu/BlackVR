@@ -340,16 +340,17 @@ WeaponProfile Profile(const std::string& name) {
         for(int j=0;j<3;j++) fit.fingers.thumb[j]=support.thumb[j];
     }
     // Rack grasps fitted to the same models' slides (the Pistol_Slide bone's vertices), rows as above, the palm at rest:
-    // palm down on the slide's top left, rear of the ejection port, the fingers hooked down its right side. The thumb
-    // stays above the slide: no fit brought it down the left side.
-    // The last field is the slide's front, from its vertices.
+    // palm on the slide's top-left corner along the forearm, the fingers hooked down its right side, the thumb pressed
+    // onto its left side, clearing the frame below (tools/grip). The last field is the slide's front, from its vertices.
     static const struct {const char* code[3];Quat rotation;Vec3 palm;float curl[4][3];Vec3 thumb[3];float front;} racks[]={
-        // The Glock's slide side is 2.5 cm tall; the fingertips reach past it onto the frame's top.
-        {{"GK1","GK5",""},{.5945f,-.3781f,-.3817f,.5982f},{-.0238f,.0752f,.0571f},{{1.3022f,2.2579f,2.3646f},{1.2577f,2.3754f,2.4036f},{1.5514f,1.8867f,2.7880f},{1.5513f,1.7911f,2.3495f}},
-         {{-.6634f,.5567f,-.5000f},{-.8710f,-.4794f,.1077f},{-.0000f,-.3413f,.9399f}},-.101f},
-        // The M9's and PS5's slide is wider (3.3 cm) and taller; the hand settles pitched 36 degrees, the fingers along its side.
-        {{"PS5","PST",""},{.6207f,-.3018f,-.3443f,.6365f},{-.0314f,.0755f,.0599f},{{1.4743f,2.0419f,2.1859f},{1.4580f,2.1370f,2.1916f},{1.5313f,1.9643f,2.1926f},{1.3640f,1.8047f,2.0753f}},
-         {{-.7307f,.4649f,-.5000f},{-.6754f,-.7136f,-.1859f},{-.0000f,-.5838f,.8119f}},-.129f},
+        // The Glock's slide is 2.5 cm wide and 3.5 cm tall; palm rests flat across its top-left (20 of 130 skin points
+        // within 5 mm), fingers wrap down its right side clearing the frame, thumb clamps its rear-left side (0 phalanges > 3 mm inside).
+        {{"GK1","GK5",""},{.5221f,-.4046f,-.4599f,.5934f},{-.0222f,.0797f,.0519f},{{1.3200f,2.1200f,2.2600f},{1.3200f,2.1200f,2.2600f},{1.2800f,2.0600f,2.1800f},{1.1200f,1.8800f,2.0400f}},
+         {{-.1153f,-.9933f,.0109f},{-.7694f,-.2364f,.5935f},{-.3971f,.8320f,.3874f}},-.101f},
+        // The M9's and PS5's slide is 3.4 cm wide and 4.7 cm tall; palm on its top-left (18 of 130 skin points within 5 mm),
+        // all four fingers snug down its right side, thumb pressed along its rear-left side (0 phalanges > 3 mm inside).
+        {{"PS5","PST",""},{.5286f,-.4096f,-.4554f,.5877f},{-.0241f,.0832f,.0538f},{{1.1800f,2.0400f,2.3400f},{1.2000f,2.0600f,2.3600f},{1.1600f,2.0000f,2.2800f},{1.1000f,1.8800f,2.1400f}},
+         {{-.1346f,-.9460f,.2947f},{-.9173f,-.0906f,.3878f},{-.4679f,.8829f,-.0387f}},-.129f},
         // The rifles' charging handles are held as the guns' own cocking clips hold them (fpguns/*.db, their animation
         // banks sampled as the game samples them): the left hand at the clip's deepest pull while it still holds the
         // handle, taken back to the handle's rest. Their fronts keep the hand where the clip has it on the short handle.
