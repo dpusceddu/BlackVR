@@ -97,8 +97,11 @@ else()
 endif()
 
 if(WIN32)
-    # src/vr/launch_options.cpp splits the command line
-    target_link_libraries(Black PRIVATE shell32)
+    # src/vr/launch_options.cpp splits the command line; app::ExeDir finds %LOCALAPPDATA%
+    target_link_libraries(Black PRIVATE shell32 ole32)
+    # a development build keeps its data beside the exe, with the DLL it was built with; the release zip leaves
+    # this file out, so a player's data goes to %LOCALAPPDATA%\BlackVR
+    file(TOUCH ${CMAKE_CURRENT_BINARY_DIR}/portable.txt)
     # build_info.h for the version resource, rewritten only when the commit changes
     find_package(Git QUIET)
     set(BUILD_INFO ${CMAKE_CURRENT_BINARY_DIR}/build_info.h)
