@@ -97,7 +97,7 @@ FILE* OpenFile(const std::filesystem::path& path, const char* mode) {
 }
 
 constexpr int kFrames = 3;
-// The view a pass records, in g_vr_eye: the left eye (and the desktop), the right eye, a scope's own picture, or both
+// The view a pass records, in g_vr_eye: the left eye, the right eye, a scope's own picture, or both
 // eyes at once. In VR each target the eyes draw holds a layer per eye, the left eye's first; guest read-backs take
 // that one. A draw for both eyes renders both layers in one pass (multiview). A scope's targets are its own.
 constexpr uint32_t kEyeLeft = 0;
@@ -1056,7 +1056,7 @@ struct PassPipe {
 class VulkanBackend final : public Backend {
     std::unique_ptr<vr::OpenXR> xr_;
     bool vr_frame_started_ = false, stereo_frame_ = false;
-    // the left eye (and desktop), the right eye, and while an eye is at a scope, the scope's own picture
+    // the left eye, the right eye, and while an eye is at a scope, the scope's own picture
     std::array<vr::Eye,3> vr_eyes_;
     vr::Pose vr_head_;
     std::array<vr::Matrix,2> vr_hud_clip_;
@@ -1333,9 +1333,9 @@ private:
     void DestroySwapchainImages();
     bool Acquire(uint32_t& index);
     void UploadGammaRamp();
-    void DrawFrame(Target* t, uint32_t bi);
-    Image* PrepareShownFrame(Target* t);
-    Image* Smaa(Image* src, VkFormat fmt, uint32_t w, uint32_t h);
+    void DrawFrame(Target* t, uint32_t bi, EyeImage mirror, int mirror_eye);
+    EyeImage PrepareShownFrame(Target* t, EyeImage frame);
+    Image* Smaa(EyeImage src);
     struct SmaaLookup {
         VkFormat fmt;
         uint32_t w;
@@ -1346,11 +1346,11 @@ private:
     bool EnsureSmaaLookups();
     ImageRef CreateLookupTexture(const SmaaLookup& l);
     bool EnsureSmaaTargets(VkFormat fmt, uint32_t w, uint32_t h);
-    bool DrawSmaaPasses(Image* src, VkFormat fmt, uint32_t w, uint32_t h, const char* hlsl);
-    void DrawSdrFrame(Target* t, Image* r, Image* bb);
+    bool DrawSmaaPasses(EyeImage src, const char* hlsl);
+    void DrawSdrFrame(EyeImage frame, Image* bb, int mirror_eye);
     bool EnsureOutTargets();
-    void DrawHdrFrame(Target* t, Image* r, Image* bb);
-    void BlitFrame(Target& t, Image* r, VkFormat rtv);
+    void DrawHdrFrame(EyeImage frame, Image* bb, int mirror_eye);
+    void BlitFrame(EyeImage frame, VkFormat rtv, int mirror_eye);
     void RenderUi();
     void SubmitPresent(bool acquired, uint32_t bi);
     void ReleaseOldTextures();
@@ -4630,7 +4630,7 @@ static bool MirrorPlane(const State& s, size_t at) {
 
 void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) {
     StartVrFrame();
-    // Both views consume the same protected inputs and uploaded geometry; the desktop mirrors the left eye.
+    // Both views consume the same protected inputs and uploaded geometry.
     vr_draw_assembled_=vr_geometry_uploaded_=false;vr_vertex_constants_={};
     bool open = OpenSide(s);
     if (!open || !open_side_.replace) {
@@ -5294,16 +5294,16 @@ bool VulkanBackend::Acquire(uint32_t& index) {
     return r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR;
 }
 
-void VulkanBackend::DrawFrame(Target* t, uint32_t bi) {
-    Image* r = PrepareShownFrame(t);
+void VulkanBackend::DrawFrame(Target* t, uint32_t bi, EyeImage mirror, int mirror_eye) {
+    EyeImage frame = PrepareShownFrame(t, mirror);
     Image& bb = *bb_[bi];
     // the last frame's picture is not kept
     bb.layout = VK_IMAGE_LAYOUT_UNDEFINED;
     // without its targets an HDR10 back buffer stays black: the SDR pipelines don't match its format
     if (!hdr_out_) {
-        DrawSdrFrame(t, r, &bb);
+        DrawSdrFrame(frame, &bb, mirror_eye);
     } else if (EnsureOutTargets()) {
-        DrawHdrFrame(t, r, &bb);
+        DrawHdrFrame(frame, &bb, mirror_eye);
     } else {
         Transition(bb, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         VkClearColorValue black{};
@@ -5358,23 +5358,22 @@ bool VulkanBackend::CompositeScope(const Surface& front, EyeImage (&eyes)[2]) {
 }
 
 // what the frame shows: the target made readable, SMAA's blend of it when that is on
-Image* VulkanBackend::PrepareShownFrame(Target* t) {
-    if (!t) return nullptr;
-    Image* r = Flat(*t);
-    if (!r) return nullptr;
-    Transition(*r, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+VulkanBackend::EyeImage VulkanBackend::PrepareShownFrame(Target* t, EyeImage frame) {
+    if (!frame.image && t) frame = {Flat(*t), 0};
+    if (!frame.image) return {};
+    Transition(*frame.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     if (game::Opt().smaa) {
-        if (Image* aa = Smaa(r, t->fmt, t->w, t->h)) r = aa;
+        if (Image* aa = Smaa(frame)) return {aa, 0};
     }
-    return r;
+    return frame;
 }
 
 // src readable: SMAA's blend of it, null when it can't run
-Image* VulkanBackend::Smaa(Image* src, VkFormat fmt, uint32_t w, uint32_t h) {
+Image* VulkanBackend::Smaa(EyeImage src) {
     static const std::string hlsl = std::string(kSmaaConfig) + kSmaaHlsl + kSmaaPasses;
     if (!EnsureSmaaLookups()) return nullptr;
-    if (!EnsureSmaaTargets(fmt, w, h)) return nullptr;
-    if (!DrawSmaaPasses(src, fmt, w, h, hlsl.c_str())) return nullptr;
+    if (!EnsureSmaaTargets(src.image->format, src.image->w, src.image->h)) return nullptr;
+    if (!DrawSmaaPasses(src, hlsl.c_str())) return nullptr;
     return smaa_[2].get();
 }
 
@@ -5437,29 +5436,32 @@ bool VulkanBackend::EnsureSmaaTargets(VkFormat fmt, uint32_t w, uint32_t h) {
 }
 
 // edges, blend weights, then the blend of src into smaa_[2], left readable
-bool VulkanBackend::DrawSmaaPasses(Image* src, VkFormat fmt, uint32_t w, uint32_t h, const char* hlsl) {
+bool VulkanBackend::DrawSmaaPasses(EyeImage src, const char* hlsl) {
     // edge detection discards where there is no edge, so the edges and weights start clear each frame
     for (int i = 0; i < 2; i++) {
         smaa_[i]->clear_color = {};
         smaa_[i]->clear_color_mask = 1;
     }
+    uint32_t w = src.image->w, h = src.image->h;
     float p[8] = {1.0f / w, 1.0f / h, float(w), float(h)};
-    Image* const edges[3] = {src, nullptr, nullptr};
-    if (!Pass(hlsl, "vs_edges", "smaa_edges", kSmaaEdgeFormat, smaa_[0].get(), w, h, edges, p, -1)) return false;
+    Image* const edges[3] = {src.image, nullptr, nullptr};
+    if (!Pass(hlsl, "vs_edges", "smaa_edges", kSmaaEdgeFormat, smaa_[0].get(), w, h, edges, p, -1, 8, src.layer))
+        return false;
     Image* const weights[3] = {smaa_[0].get(), smaa_lut_[0].get(), smaa_lut_[1].get()};
     if (!Pass(hlsl, "vs_weights", "smaa_weights", kSmaaWeightFormat, smaa_[1].get(), w, h, weights, p, -1)) return false;
-    Image* const blend[3] = {src, smaa_[1].get(), nullptr};
-    if (!Pass(hlsl, "vs_blend", "smaa_blend", fmt, smaa_[2].get(), w, h, blend, p, -1, 8, 0, true)) return false;
+    Image* const blend[3] = {src.image, smaa_[1].get(), nullptr};
+    if (!Pass(hlsl, "vs_blend", "smaa_blend", src.image->format, smaa_[2].get(), w, h, blend, p, -1, 8, src.layer, true))
+        return false;
     Transition(*smaa_[2], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     return true;
 }
 
-void VulkanBackend::DrawSdrFrame(Target* t, Image* r, Image* bb) {
+void VulkanBackend::DrawSdrFrame(EyeImage frame, Image* bb, int mirror_eye) {
     bb->clear_color = {{0.0f, 0.0f, 0.0f, 1.0f}};
     bb->clear_color_mask = 1;
     SetAttachments(bb, nullptr);
     bound_rt_ = bound_ds_ = nullptr;
-    if (t) BlitFrame(*t, r, kBgra);
+    if (frame.image) BlitFrame(frame, kBgra, mirror_eye);
     RenderUi();
 }
 
@@ -5481,14 +5483,14 @@ bool VulkanBackend::EnsureOutTargets() {
 }
 
 // frame and panel into their own targets, then both into the back buffer as HDR10, panel at SDR white
-void VulkanBackend::DrawHdrFrame(Target* t, Image* r, Image* bb) {
+void VulkanBackend::DrawHdrFrame(EyeImage frame, Image* bb, int mirror_eye) {
     for (int i = 0; i < kOutTargets; i++) {
         out_[i]->clear_color = {};
         out_[i]->clear_color_mask = 1;
     }
     SetAttachments(out_[kOutFrame].get(), nullptr);
     bound_rt_ = bound_ds_ = nullptr;
-    if (t) BlitFrame(*t, r, kOutFrameFormat);
+    if (frame.image) BlitFrame(frame, kOutFrameFormat, mirror_eye);
     SetAttachments(out_[kOutPanel].get(), nullptr);
     RenderUi();
     Image* const src[3] = {out_[kOutFrame].get(), out_[kOutPanel].get(), nullptr};
@@ -5496,18 +5498,40 @@ void VulkanBackend::DrawHdrFrame(Target* t, Image* r, Image* bb) {
     Pass(kHdrHlsl, "vs", "hdr10", kHdr10Format, bb, bb_w_, bb_h_, src, p, -1, 8, 0, true);
 }
 
-// the frame letterboxed to the game's aspect into the bound target
-void VulkanBackend::BlitFrame(Target& t, Image* r, VkFormat rtv) {
-    float aspect = game::Aspect();
+// the frame letterboxed to the game's aspect into the bound target, or cropped to 1:1 frustum aspect for VR mirror
+void VulkanBackend::BlitFrame(EyeImage frame, VkFormat rtv, int mirror_eye) {
     float w = float(bb_w_);
     float h = float(bb_h_);
+    if (mirror_eye >= 0 && mirror_eye < 2 && w > 0 && h > 0) {
+        const vr::Eye& eye = vr_eyes_[size_t(mirror_eye)];
+        float l = std::tan(eye.left), r = std::tan(eye.right), u = std::tan(eye.up), d = std::tan(eye.down);
+        float uv[4] = {0, 0, 1, 1};
+        float target_aspect = w / h;
+        if (r - l > 0.01f && u - d > 0.01f && l < 0.0f && r > 0.0f && d < 0.0f && u > 0.0f) {
+            float max_hx = std::min(-l, r);
+            float max_hy = std::min(u, -d);
+            float hx = max_hx, hy = hx / target_aspect;
+            if (hy > max_hy) {
+                hy = max_hy;
+                hx = hy * target_aspect;
+            }
+            uv[0] = (-hx - l) / (r - l);
+            uv[1] = (u - hy) / (u - d);
+            uv[2] = (2.0f * hx) / (r - l);
+            uv[3] = (2.0f * hy) / (u - d);
+        }
+        SetViewport(0, 0, w, h);
+        SetScissor({0, 0, int32_t(bb_w_), int32_t(bb_h_)});
+        Blit(frame.image, uv, {.gamma = gamma_, .rtv = rtv, .layer = frame.layer});
+        return;
+    }
+    float aspect = game::Aspect();
     float vw = std::min(w, h * aspect);
     float vh = vw / aspect;
     float uv[4] = {0, 0, 1, 1};
     SetViewport((w - vw) / 2, (h - vh) / 2, vw, vh);
     SetScissor({0, 0, int32_t(bb_w_), int32_t(bb_h_)});
-    (void)t;
-    if (r) Blit(r, uv, {.gamma = gamma_, .rtv = rtv});
+    Blit(frame.image, uv, {.gamma = gamma_, .rtv = rtv, .layer = frame.layer});
 }
 
 // the panel over the bound target; ImGui binds its own pipeline and viewport
@@ -5770,7 +5794,12 @@ void VulkanBackend::Present(const Surface& front) {
     uint32_t bi = 0;
     bool acquired = (surface_ || !stereo_frame_) && Acquire(bi);
     if (acquired) {
-        DrawFrame(t, bi);
+        static const int mirror_eye_index = [] {
+            const char* eye = std::getenv("BLACK_VR_MIRROR_EYE");
+            return (eye && std::strcmp(eye, "left") == 0) ? 0 : 1;
+        }();
+        bool vr_mirror = xr_ && stereo_frame_ && eyes[mirror_eye_index].image;
+        DrawFrame(t, bi, vr_mirror ? eyes[mirror_eye_index] : EyeImage{}, vr_mirror ? mirror_eye_index : -1);
         if (vr::Replaying() && stereo_frame_) {
             // the two eyes side by side in the window
             Image& output = *bb_[bi];
