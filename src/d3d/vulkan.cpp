@@ -46,6 +46,7 @@
 #include "common/options.h"
 #include "core/diag.h"
 #include "core/log.h"
+#include "vr/recording.h"
 #include "d3d/gpu_frame.h"
 #include "d3d/occlusion.h"
 #include "d3d/smaa_shader.h"
@@ -1365,6 +1366,8 @@ private:
     void CapSave(const CapImage& img, const char* name) { CapSave(img, cap_dir_ / (std::string(name) + ".bmp")); }
     void CapSave(const CapImage& img, const std::filesystem::path& file);
     void CapSave(Target& t, const char* name, float mul);
+    BufferRef RecordReplayShot(uint32_t bi);
+    void SaveReplayShot(const Buffer& b);
     void CapStep(const Surface& rt);
     // Clear's arguments past the state
     struct ClearArgs {
@@ -1598,6 +1601,8 @@ bool VulkanBackend::Init(uint32_t width, uint32_t height) {
     // Windows players start the executable itself: VR whenever the OpenXR runtime has a headset, BLACK_VR=0 for none
     if (!enable) enable = "1";
 #endif
+    // A replay stands in for the headset (vr/recording.h).
+    if (vr::Replaying()) enable = "0";
     if (enable && std::strcmp(enable, "0")) {
         xr_ = std::make_unique<vr::OpenXR>();
         if (!xr_->Initialize()) {
@@ -1644,8 +1649,16 @@ bool VulkanBackend::Init(uint32_t width, uint32_t height) {
     vsync_ = !xr_ && app::Get().vsync;
     if (!CreateSwapchain(px.width, px.height, false)) return false;
     if (!InitUi()) return false;
-    eye_layers_ = xr_ != nullptr;
-    if (xr_) eye_aspect_ = xr_->EyeAspect();
+    eye_layers_ = xr_ != nullptr || vr::Replaying();
+    if (xr_) {
+        eye_aspect_ = xr_->EyeAspect();
+    } else if (vr::Replaying()) {
+        vr::Eye eye;
+        eye_aspect_ = (std::tan(eye.right) - std::tan(eye.left)) / (std::tan(eye.up) - std::tan(eye.down));
+        vr::Eye left, right;
+        if (vr::ReplayEyes(left, right))
+            eye_aspect_ = (std::tan(left.right) - std::tan(left.left)) / (std::tan(left.up) - std::tan(left.down));
+    }
     LoadSettings();
     LOGI("vulkan: %ux%u guest, %ux%u window, render scale %.3f (%.3f across, %.3f down)", width, height, bb_w_, bb_h_,
          scale_, scale_x_, scale_y_);
@@ -4564,6 +4577,26 @@ void VulkanBackend::StartVrFrame() {
                         {v.pose.position.x,v.pose.position.y,v.pose.position.z},true},
                        v.fov.angleLeft,v.fov.angleRight,v.fov.angleUp,v.fov.angleDown};
     }
+    if (xr_ && stereo_frame_ && vr::RecordingOn()) vr::RecordEyes(vr_eyes_[0], vr_eyes_[1], vr::ReadTracking().head);
+    if (vr::Replaying()) {
+        // The recorded head, seen through the recorded eyes (or 3.2 cm to either side with a 77 degree field).
+        vr::ReplayTick();
+        auto head = vr::ReadTracking().head;
+        auto scene = vr::ReadScene();
+        stereo_frame_ = scene.gameplay && scene.game_head.valid && head.valid;
+        static int shown = -1;
+        int state = scene.gameplay + 2 * scene.game_head.valid + 4 * head.valid;
+        if (state != shown) LOGR("VR replay: gameplay %d, game head %d, head %d", state & 1, state >> 1 & 1, state >> 2);
+        shown = state;
+        vr::Eye eyes[2];
+        if (!vr::ReplayEyes(eyes[0], eyes[1]))
+            for (int i=0;i<2;i++) eyes[i].pose = {{}, {i ? .032f : -.032f, 0, 0}, true};
+        for (int i=0;i<2;i++) {
+            vr_eyes_[i] = eyes[i];
+            vr_eyes_[i].pose.rotation = vr::Multiply(head.rotation, eyes[i].pose.rotation);
+            vr_eyes_[i].pose.position = head.position + vr::Rotate(head.rotation, eyes[i].pose.position);
+        }
+    }
     // A third view, from the scope, only while an eye is at it: it repeats every world draw.
     open_side_ = vr::ReadOpenSide();
     scope_ = vr::ReadScope();
@@ -5716,12 +5749,32 @@ void VulkanBackend::Present(const Surface& front) {
     bool acquired = (surface_ || !stereo_frame_) && Acquire(bi);
     if (acquired) {
         DrawFrame(t, bi);
+        if (vr::Replaying() && stereo_frame_) {
+            // the two eyes side by side in the window
+            Image& output = *bb_[bi];
+            Transition(output, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            for (uint32_t eye = 0; eye < 2; eye++) {
+                Image* image = eyes[eye].image;
+                if (!image) continue;
+                Transition(*image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+                VkImageBlit blit{};
+                blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, LayerOf(*image, eyes[eye].layer), 1};
+                blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+                blit.srcOffsets[1] = {int32_t(image->w), int32_t(image->h), 1};
+                blit.dstOffsets[0] = {int32_t(eye * output.w / 2), 0, 0};
+                blit.dstOffsets[1] = {int32_t((eye + 1) * output.w / 2), int32_t(output.h), 1};
+                vkCmdBlitImage(cl_, image->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, output.image,
+                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+            }
+            Transition(output, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        }
         if (xr_ && xr_->FrameOpen() && !stereo_frame_) {
             Transition(*bb_[bi], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
             xr_->CopyScreen(cl_, bb_[bi]->image, bb_[bi]->format, bb_[bi]->w, bb_[bi]->h);
             Transition(*bb_[bi], VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
         }
     }
+    BufferRef shot = acquired && stereo_frame_ ? RecordReplayShot(bi) : nullptr;
     present_fence_[presents_ % (kFrames + 1)].store(fence_value_ + 1);
     auto perf_swap = PerfNow();
     SubmitPresent(acquired, bi);
@@ -5729,6 +5782,10 @@ void VulkanBackend::Present(const Surface& front) {
     if (xr_) xr_->EndFrame();
     vr_frame_started_ = false;
     g_perf.swap += PerfMs(perf_swap);
+    if (shot) {
+        WaitFence(fence_value_);
+        SaveReplayShot(*shot);
+    }
 
     presents_++;
     presents_seen_.store(presents_);
@@ -5961,6 +6018,53 @@ void VulkanBackend::CapSave(const CapImage& img, const std::filesystem::path& fi
     put(kBmpImageSize, uint32_t(px.size()));
     fwrite(hd, 1, kBmpHeaderBytes, f);
     fwrite(px.data(), 1, px.size(), f);
+    fclose(f);
+}
+
+// BLACK_VR_REPLAY_SHOTS=DIR: while a replay plays, the window (both eyes) every BLACK_VR_REPLAY_EVERY seconds of it
+// (.1 by default) to DIR/<seconds into the recording>.bmp. The back buffer is copied with the frame and written once
+// the GPU is past it.
+BufferRef VulkanBackend::RecordReplayShot(uint32_t bi) {
+    static const char* dir = std::getenv("BLACK_VR_REPLAY_SHOTS");
+    static const double every = [] {
+        const char* v = std::getenv("BLACK_VR_REPLAY_EVERY");
+        return v ? std::max(.01, std::atof(v)) : .1;
+    }();
+    static double next = 0;
+    double t = vr::ReplayTime();
+    if (!dir || t < next || swap_fmt_ != kBgra) return nullptr;
+    next = t + every;
+    Image& bb = *bb_[bi];
+    BufferRef b = CreateBuffer(uint64_t(bb.w) * bb.h * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
+    if (!b) return nullptr;
+    CopyImageToBuffer(&bb, b->buffer, bb.w, bb.h);
+    HostReadBarrier();
+    Transition(bb, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    return b;
+}
+
+void VulkanBackend::SaveReplayShot(const Buffer& b) {
+    std::error_code ec;
+    std::filesystem::path dir = std::getenv("BLACK_VR_REPLAY_SHOTS");
+    std::filesystem::create_directories(dir, ec);
+    char name[32];
+    snprintf(name, sizeof(name), "%08.3f.bmp", vr::ReplayTime());
+    vmaInvalidateAllocation(vma_, b.alloc, 0, VK_WHOLE_SIZE);
+    FILE* f = OpenFile(dir / name, "wb");
+    if (!f) return;
+    uint32_t bytes = bb_w_ * bb_h_ * 4;
+    uint8_t hd[kBmpHeaderBytes] = {'B', 'M'};
+    auto put = [&](int o, uint32_t v) { std::memcpy(hd + o, &v, 4); };
+    put(kBmpFileSize, kBmpHeaderBytes + bytes);
+    put(kBmpPixelOffset, kBmpHeaderBytes);
+    put(kBmpInfoSize, kBmpInfoBytes);
+    put(kBmpWidth, bb_w_);
+    put(kBmpHeight, uint32_t(-int32_t(bb_h_)));
+    hd[kBmpPlanes] = 1;
+    hd[kBmpBitCount] = 32;
+    put(kBmpImageSize, bytes);
+    fwrite(hd, 1, kBmpHeaderBytes, f);
+    fwrite(b.map, 1, bytes, f);
     fclose(f);
 }
 

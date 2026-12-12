@@ -16,20 +16,27 @@ struct Launcher {
     // barrel's but for its roll, its origin its back end, 7.2 cm from its nose) 10.6 cm behind the open barrel's
     // bone: its back end flush with the barrel's mouth.
     Vec3 seat{0,-.0293f,.0176f},shift{0,0,-.1072f},mouth{0,.0023f,.1056f};
-    // A shell is caught on a path from 4 cm behind its seat, and up to 4 cm short of that: from where its nose
-    // is a centimetre short of the mouth.
-    float entry=.04f;
+    // A shell is caught on a path from 9.5 cm behind its seat (clearing the receiver breech face so the nose
+    // straightens coaxially outside the 2.1 cm-forward mouth), and up to 4 cm short of that.
+    float entry=.095f;
     float opens=.8f;      // pushed this far, the barrel opens all the way and stays open
     // The open barrel is taken hold of anywhere from the support palm to this far ahead of where the hand pushed it
     // open, and this near that line.
     float reach=.15f,capture=.12f;
     float seating_seconds=.2f; // up to 10 cm home from the mouth
-    Pose shell_from_hand{{},{0,-.015f,-.06f},true}; // the shell's back end in the fist, its nose ahead along the grip's -Z
+    // The shell (4.4 cm across, 7.2 cm long, GrenadeShell in bg1_bns.db) is held by its brass rear rim between
+    // index/middle/ring pads and the opposing thumb (68 degree pitch, adapted from BG1_GRL), leaving the front warhead
+    // exposed for aiming into the open breech. Fitted on its triangles (tools/grip): index +0.1 cm, middle +0.2 cm,
+    // ring +0.0 cm, thumb +0.0 cm (0 phalanges > 3 mm inside).
+    Pose shell_from_hand{{.5592f,0,0,.8290f},{.0615f,.0010f,-.1010f},true};
+    HandGrasp grasp{true,{{.3400f,.7400f,1.1400f},{.4200f,.8800f,1.3400f},{.4600f,.9400f,1.4200f},{1.1500f,2.3000f,3.0000f}},
+                    {{-.5471f,-.0497f,.8356f},{-.6597f,.3200f,.6800f},{-.8304f,.2000f,.5200f}}};
 };
 inline float LauncherTravel(const Launcher& l) {return l.shift.Length();}
 inline Socket LauncherSocket(const Launcher& l) {
     Socket s;
     s.seated={{},l.seat+l.shift+l.mouth,true};s.open={{},l.seat+l.shift+l.mouth+Vec3{0,0,l.entry},true};
+    s.capture_radius=.075f;s.retention_radius=.105f;s.commit=.65f;
     return s;
 }
 // Shutting it, the hand pulls the barrel back from where it pushed it open.
@@ -113,17 +120,19 @@ inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const La
     }
     if(s.held) {
         if(TrackSocket(socket,s.socket,in.gun,item,in.dt)) RequestHaptic(0,.15f,.02f);
+        if(s.socket.captured) SocketKeepHand(socket,s.socket,in.gun,item);
         out.shell=s.socket.captured ? SocketHeld(socket,s.socket,in.gun,item):Attach(in.drawn_grip,l.shell_from_hand);
         out.hand=true;out.guided=s.socket.captured;out.shape=HandShape::Shell;out.hand_pose=Detach(out.shell,l.shell_from_hand);
-        // Lined up at the barrel's mouth, it slides onto its seat; let go anywhere else, it goes back.
-        if(s.socket.captured) {s.held=false;s.seating=0;out.sounds|=LauncherLoad;}
+        // Pushing the shell home or letting go along its path seats it onto the breech.
+        if(s.socket.captured && s.socket.depth>=socket.commit) {s.held=false;s.seating=1;out.sounds|=LauncherLoad;}
         else if(!in.closed) {
-            s.held=false;s.socket={};out.shell={};out.hand=out.guided=false;out.shape=HandShape::Relaxed;RequestHaptic(0,.1f,.03f);
+            if(s.socket.captured) {s.held=false;s.seating=0;out.sounds|=LauncherLoad;}
+            else {s.held=false;s.socket={};out.shell={};out.hand=out.guided=false;out.shape=HandShape::Relaxed;RequestHaptic(0,.1f,.03f);}
         }
     }
     if(s.seating>=0) {
         s.seating=std::min(1.f,s.seating+in.dt/l.seating_seconds);
-        out.shell=SocketPose(socket,in.gun,s.socket.depth+(1-s.socket.depth)*s.seating);
+        out.shell=SocketPose(socket,in.gun,s.socket.depth+(1-s.socket.depth)*s.seating,s.socket.roll,s.socket.tilt);
         out.hand=out.guided=true;out.shape=HandShape::Shell;out.hand_pose=Detach(out.shell,l.shell_from_hand);
         if(s.seating>=1) {
             s.seating=-1;s.socket={};s.shell=LauncherShell::Live;out.shell={};

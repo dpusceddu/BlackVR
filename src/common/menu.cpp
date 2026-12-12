@@ -274,7 +274,7 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kGyroAiming, kGyroSensitivity, kAimAssist, kGyroAxis, kGyroButton, kGyroButtonMode, kGyroRecenter,
              kGyroCalibrate, kColourBlind, kSensitivityVertical, kAimHorizontal, kAimVertical, kInvertMouseX,
              kControllerVertical, kPadAimHorizontal, kPadAimVertical, kInvertPadX, kTextureReplacement,
-             kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing, kDebugFlourishes,
+             kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugSilver, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing, kDebugFlourishes, kDebugLog,
              kVrAimDot, kVrReloadHints, kRecoilGun, kRecoilLift, kRecoilBack, kRecoilSpeed,
              kRecoilTwoHand, kRecoilCap, kRecoilResetGun, kRecoilResetShared, kVrPlayerBody, kVrBodyTracking,
              kVrMovement, kVrTurn };
@@ -366,11 +366,13 @@ constexpr Row kVrRows[] = {
 
 constexpr Row kVrDebugRows[] = {
     {Kind::Value, kDebugGun, "GIVE GUN"},
+    {Kind::Value, kDebugSilver, "SILVER"},
     {Kind::Value, kDebugSuppressor, "SUPPRESSOR"},
     {Kind::Value, kDebugRefill, "REFILL AMMO"},
     {Kind::Value, kDebugNoDamage, "NO DAMAGE"},
     {Kind::Value, kDebugSmoothing, "AIM SMOOTHING"},
     {Kind::Value, kDebugFlourishes, "DISABLE FLOURISHES"},
+    {Kind::Value, kDebugLog, "VR DEBUG LOG"},
     {Kind::Subheading, -1, "RECOIL: PER GUN"},
     {Kind::Value, kRecoilGun, "GUN"},
     {Kind::Value, kRecoilLift, "MUZZLE LIFT"},
@@ -787,6 +789,7 @@ void StepInputRow(int id, int step, char (&text)[64]) {
 bool DebugRow(int id, int step, std::string& text) {
     switch (id) {
         case kDebugGun: text = game::debug::Gun(step); return true;
+        case kDebugSilver: text = game::debug::Silver(step); return true;
         case kRecoilGun: text = game::debug::RecoilGun(step); return true;
         case kRecoilLift: text = game::debug::Recoil(game::debug::RecoilValue::Lift,step); return true;
         case kRecoilBack: text = game::debug::Recoil(game::debug::RecoilValue::Pushback,step); return true;
@@ -800,6 +803,7 @@ bool DebugRow(int id, int step, std::string& text) {
         case kDebugNoDamage: text = game::debug::NoDamage(step); return true;
         case kDebugSmoothing: text = game::debug::Smoothing(step); return true;
         case kDebugFlourishes: text = game::debug::Flourishes(step); return true;
+        case kDebugLog: text = game::debug::DebugLog(step); return true;
         default: return false;
     }
 }

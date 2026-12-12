@@ -7,6 +7,7 @@
 namespace game::debug {
 
 std::string Gun(int step);         // original NONE/gun selector; queues a give once play resumes
+std::string Silver(int step);      // swaps first-person weapon models to their silver versions
 std::string RecoilGun(int step);   // selects the gun to tune; does not equip it
 enum class RecoilValue { Lift, Pushback, Speed, TwoHand, Cap };
 std::string Recoil(RecoilValue value,int step);
@@ -17,5 +18,6 @@ std::string Refill(int step);      // fills the held gun's magazine and its ammu
 std::string NoDamage(int step);    // health held at full
 std::string Flourishes(int step);  // whether the guns' idles skip their flourishes (on at start)
 std::string Smoothing(int step);   // the held gun's turning smoothed while the hand is nearly still (on at start)
+std::string DebugLog(int step);    // writes .bvr session recordings and verbose VR action logs (off at start)
 
 }  // namespace game::debug

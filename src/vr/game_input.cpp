@@ -1,6 +1,7 @@
 #include "vr/game_input.h"
 #include "vr/types.h"
 #include "vr/weapons.h"
+#include "vr/recording.h"
 #include "core/input.h"
 #include <algorithm>
 #include <atomic>
@@ -14,6 +15,7 @@ static std::atomic<Movement> movement{Movement::Head};
 void SetMovement(Movement value) {movement=value;}
 bool ApplyPad(int port, input::Pad& pad) {
     if(port!=0) return false;
+    if(ReplayPad(pad)) return true;
     auto tracking=ReadTracking();
     if(!tracking.active) return false;
     pad={}; pad.connected=true;

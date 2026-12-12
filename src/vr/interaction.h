@@ -17,16 +17,41 @@ struct Socket {
     float capture_cos=.643f, retention_cos=.26f, key_cos=.5f; // 50, 75 and 60 degrees
     float commit=.9f;  // insertion fraction that loads while still held
 };
-// Depth is a fraction of the travel; negative depths lie outside the opening.
-struct SocketState {bool captured=false;float depth=0,snap=0;};
+// Depth is a fraction of the travel; negative depths lie outside the opening. `roll` and `tilt` keep a round item as the
+// hand holds it (SocketKeepHand).
+struct SocketState {bool captured=false;float depth=0,snap=0;Quat roll,tilt;};
 
 inline Vec3 SocketEntry(const Socket& s) {return s.open.position+Rotate(s.open.rotation,s.feed);}
 inline float SocketTravel(const Socket& s) {return (s.seated.position-s.open.position).Length();}
 inline Vec3 SocketAxis(const Socket& s) {return Normalized(s.seated.position-s.open.position);}
-inline Pose SocketPose(const Socket& s,const Pose& gun,float depth) {
+inline Pose SocketPose(const Socket& s,const Pose& gun,float depth,Quat roll={},Quat tilt={}) {
     auto local=BlendPose(s.open,s.seated,std::clamp(depth,0.f,1.f));
     local.position=s.open.position+(s.seated.position-s.open.position)*depth;
+    local.rotation=Multiply(BlendRotation(tilt,{},std::clamp(depth*2.5f,0.f,1.f)),Multiply(local.rotation,roll));
     return Attach(gun,local);
+}
+// The shortest turn carrying direction `from` onto `to`.
+inline Quat TurnOnto(Vec3 from,Vec3 to) {
+    auto cross=[](Vec3 a,Vec3 b) {return Vec3{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};};
+    from=Normalized(from);to=Normalized(to);
+    float d=Dot(from,to);
+    if(d<-.9999f) {
+        auto side=Normalized(cross(from,std::fabs(from.x)<.9f ? Vec3{1,0,0}:Vec3{0,1,0}));
+        return {side.x,side.y,side.z,0};
+    }
+    auto c=cross(from,to);float n=std::sqrt(c.x*c.x+c.y*c.y+c.z*c.z+(1+d)*(1+d));
+    return {c.x/n,c.y/n,c.z/n,(1+d)/n};
+}
+// A round item (a grenade, a shell) goes in whatever its roll about its own axis, and straightens as it is pushed in:
+// `roll` turns the path's pose about the item's axis to the roll the item has in the hand, and `tilt` (gun space) is the
+// shortest turn from the path's axis to the item's, which SocketPose gives in full at the opening and none at the seat.
+// The hand holding it then keeps its own turn at the opening and is turned onto the path as it pushes the item home.
+inline void SocketKeepHand(const Socket& s,SocketState& state,const Pose& gun,const Pose& item) {
+    auto path=SocketPose(s,gun,state.depth);
+    auto axis=Rotate(Conjugate(s.open.rotation),SocketAxis(s)); // the item's own, along the path at the opening
+    auto held=Rotate(item.rotation,axis),along=Rotate(path.rotation,axis);
+    state.roll=Multiply(Conjugate(path.rotation),Multiply(TurnOnto(held,along),item.rotation));
+    state.tilt=Multiply(Conjugate(gun.rotation),Multiply(TurnOnto(along,held),gun.rotation));
 }
 struct SocketReading {float alignment=-1,key=-1,depth=0,lateral=0;};
 inline SocketReading ReadSocket(const Socket& s,const Pose& gun,const Pose& item) {
@@ -67,7 +92,7 @@ inline void SeatSocket(Socket& s,Vec3 seated,Vec3 axis,float travel) {
 }
 // The rendered item eases from the hand onto the path instead of popping.
 inline Pose SocketHeld(const Socket& s,const SocketState& state,const Pose& gun,const Pose& item) {
-    return state.captured ? BlendPose(item,SocketPose(s,gun,state.depth),state.snap):item;
+    return state.captured ? BlendPose(item,SocketPose(s,gun,state.depth,state.roll,state.tilt),state.snap):item;
 }
 
 // A rail carries a grasped mechanism (slide, bolt, pump) from its rest point along one

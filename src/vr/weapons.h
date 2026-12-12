@@ -19,6 +19,7 @@ void SetWeaponRecoil(const std::string& name,WeaponRecoil recoil);
 void ResetWeaponRecoil(const std::string& name);
 SharedRecoil GetSharedRecoil();
 void SetSharedRecoil(SharedRecoil recoil);
+std::string BaseWeaponName(const std::string& name);
 enum class Loader { Magazine, Tube, Single, Unsupported };
 enum class ReloadPhase { Ready, Removed, FreshMagazine, Seating, NeedsRack };
 enum class AmmoPresentation { Hidden, Inserted, Held };
@@ -59,6 +60,9 @@ struct WeaponProfile {
     Rail rail;
     Vec3 feed_axis{0,1,0};float feed_travel=.05f;
     Pose item_from_hand{{},{0,-.015f,-.075f},true};
+    // The ammunition is round about its feed axis: captured, it keeps the roll it has in the hand and straightens as it
+    // goes in (SocketKeepHand), so the hand holding it is not snapped onto the path.
+    bool round_feed=false;
     // A breech opens to load: ejecting opens it, and loading closes it, or with an `action` the
     // hand closes it along the rail. When open, the action's parts move by `breech_shift` (a
     // sliding barrel), and the crane bone turns `breech_swing` radians about its own axis (a
@@ -102,6 +106,8 @@ struct WeaponProfile {
     // A grasp racking the slide, fitted as support_fit is, its palm in the model's frame, carried back with the slide.
     // The slide is taken hold of anywhere up to its front (rack_front, along the bore in the model's frame).
     FittedSupport rack_fit;float rack_front=0;
+    // A grasp lifting or shutting the feed cover, fitted in the shut cover's model frame and slid along Z.
+    FittedSupport cover_fit;
     // Where the rig draws the model's origin (its *_Root bone) in the gun frame, which places the fitted grasps.
     bool root_known=false;Vec3 root_at;
     float support_capture=.12f;
@@ -110,11 +116,14 @@ struct WeaponProfile {
     // hand's fingers (their last knuckles' centre), or the AK's fist. A fresh grip with that point within
     // rack_knob_capture of the handle takes hold of the slide, before the support palm, the magazine or a feed cover
     // unless it is nearer them.
-    bool rack_knob_known=false;Vec3 rack_knob,knob_in_fist;float rack_knob_capture=.05f;
+    bool rack_knob_known=false;Vec3 rack_knob,knob_in_fist;float rack_knob_capture=.07f;
     // A rifle's fore-end and seated magazine as measured in its model (each body's extent, in the model's frame). A fresh
     // grip takes whichever of them or the handle is nearest the open hand's fingers (UpdateWeapon's fingers_part).
     bool fore_end_known=false;Vec3 fore_end_min,fore_end_max;
     bool magazine_body_known=false;Vec3 magazine_body_min,magazine_body_max;
+    // A pistol's slide as measured in its model (its extent in the model's frame). A fresh grip with the open hand's
+    // fingers within slide_body_capture of the slide takes hold of it before the wrist alone reaches the rail point.
+    bool slide_body_known=false;Vec3 slide_body_min,slide_body_max;float slide_body_capture=.04f;
     // How far ahead of the rear palm a native support palm must lie to count as on the gun.
     float native_reach=.12f;
     // The hand may also take hold anywhere along the bore up to this far ahead of the support palm, and is
