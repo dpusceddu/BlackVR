@@ -610,3 +610,8 @@ call = "MoveEase"
 [[hook]]
 at = 0x124624
 call = "MenuAnimations"
+
+# src/game/options_menu.cpp, after the Flash player's tick
+[[hook]]
+at = 0x12462A
+call = "PauseMenuLayout"
