@@ -556,19 +556,16 @@ WeaponProfile Profile(const std::string& name) {
         p.socketed=p.action=p.pump=true;
         p.feed.open={{.4384f,0,0,.8988f},{.0123f,-.0393f,.0781f},true};
         p.feed.seated={{.3007f,0,0,.9537f},{.0049f,-.0022f,.0294f},true};
-        p.feed.capture_cos=.42f;
+        p.feed.capture_radius=.08f;p.feed.retention_radius=.11f;p.feed.capture_cos=.42f;
         p.rail={{0,-.0103f,-.1987f},{0,0,1},.07f};
-        // A shell (5.7 cm long, 2.3 cm across) is pinched at the fingertips by its brass half, its nose towards the thumb
-        // and 3 cm past the index, so it goes up into the gate nose first with the thumb's side leading. Fitted on its
-        // triangles (tools/grip) with the fingers set lightly curled: the index's and middle finger's tips on its far
-        // side, the thumb's tip on its wrist side 9 mm from where it was aimed, the ring and little finger loose and 7 mm
-        // or more clear of it, the palm 3.3 cm from it. The wrap it replaces closed all four fingers round it 3 cm in
-        // front of the palm, and a headset recording drew it as a fist.
-        p.item_from_hand={{.7071f,0,0,.7071f},{.0550f,.0440f,-.1100f},true};
+        // A shell (5.7 cm long, 2.2 cm across) is held in a 3-finger tripod pinch near its brass half: index and middle
+        // pads oppose the thumb pad, shell nose pitched 18 degrees towards the palm, ring and little tucked clear. Fitted
+        // on its triangles (tools/grip): index -0.2 cm, middle -0.2 cm, thumb -0.1 cm (0 phalanges > 3 mm inside).
+        p.item_from_hand={{0,-.1564f,0,.9877f},{.0600f,.0220f,-.1180f},true};
         auto& g=p.magazine_grasp;g.valid=true;
-        const float curl[4][3]={{.4000f,.9000f,1.2500f},{.4500f,1.0000f,1.3500f},{.8000f,1.7000f,2.1000f},{.9000f,1.8000f,2.2000f}};
+        const float curl[4][3]={{.4200f,.9600f,1.4000f},{.4300f,.9400f,1.3800f},{1.0500f,2.1500f,2.8500f},{1.1500f,2.3000f,3.0000f}};
         for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=curl[f][j];
-        g.thumb[0]={-.6522f,-.5172f,.5542f};g.thumb[1]={-.7798f,.4767f,.4058f};g.thumb[2]={-.8258f,.4447f,.3470f};
+        g.thumb[0]={-.6782f,-.0997f,.7281f};g.thumb[1]={-.7409f,.1201f,.6608f};g.thumb[2]={-.8393f,.1599f,.5196f};
         // Reaching for the pump straightens the native elbow, and the sleeve's forearm then meets the upper arm's
         // in a ledge. Turned 80 degrees the two join smoothly at headset poses replayed in the preview; 60 still shows it.
         p.support_forearm_roll=80/57.29578f;
