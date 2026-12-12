@@ -872,6 +872,7 @@ void RestoreDefaults(int page) {
         o.vr_aim_dot = game::Options{}.vr_aim_dot;
         o.vr_reload_hints = game::Options{}.vr_reload_hints;
         o.vr_player_body = game::Options{}.vr_player_body;
+        o.vr_recoil = game::Options{}.vr_recoil;
         o.vr_body_tracking = game::Options{}.vr_body_tracking;
         Save();
         return;
@@ -896,6 +897,7 @@ void RestoreDefaults(int page) {
     o.vr_aim_dot = keep.vr_aim_dot;
     o.vr_reload_hints = keep.vr_reload_hints;
     o.vr_player_body = keep.vr_player_body;
+    o.vr_recoil = keep.vr_recoil;
     o.vr_body_tracking = keep.vr_body_tracking;
     CopyKeyboardValues(o, keep);
     CopyControllerValues(o, keep);

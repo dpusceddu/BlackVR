@@ -70,7 +70,7 @@ struct Recorder {
     double Seconds() const {return std::chrono::duration<double>(Clock::now()-start).count();}
     void Chunk(const char* tag,const void* data,size_t size) {
         if(!file || full) return;
-        if(bytes+size+8>kMaxBytes) {full=true;LOGR("VR record: 1 GB reached, stopped");std::fflush(file);return;}
+        if(bytes+size+8>kMaxBytes) {full=true;LOGR("VR record: 1 GB reached, stopped");Stop();return;}
         uint32_t length=uint32_t(size);
         std::fwrite(tag,1,4,file);std::fwrite(&length,4,1,file);std::fwrite(data,1,size,file);bytes+=size+8;
         if(Clock::now()-flushed>std::chrono::seconds(1)) {std::fflush(file);flushed=Clock::now();}

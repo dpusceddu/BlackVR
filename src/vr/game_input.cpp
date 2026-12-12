@@ -1,4 +1,6 @@
 #include "vr/game_input.h"
+#include "audio/output.h"
+#include "common/options.h"
 #include "vr/types.h"
 #include "vr/weapons.h"
 #include "vr/recording.h"
@@ -17,11 +19,32 @@ bool ApplyPad(int port, input::Pad& pad) {
     if(port!=0) return false;
     if(ReplayPad(pad)) return true;
     auto tracking=ReadTracking();
-    if(!tracking.active) return false;
-    pad={}; pad.connected=true;
-    if(!tracking.focused) return true;
-    const auto& left=tracking.hands[0]; const auto& right=tracking.hands[1];
+    static bool vr_audio_paused=false,was_focused=false;
+    static int pause_pulse=0;
+    if(!tracking.active) {
+        if(vr_audio_paused) {audio::SetPaused(false);vr_audio_paused=false;}
+        was_focused=false;pause_pulse=0;
+        return false;
+    }
+    bool pause_enabled=game::Opt().pause_on_focus_loss;
     bool gameplay=ReadScene().gameplay;
+    if(!tracking.focused && pause_enabled) {
+        if(!vr_audio_paused) {audio::SetPaused(true);vr_audio_paused=true;}
+        if(was_focused && gameplay) pause_pulse=6;
+    } else {
+        if(vr_audio_paused) {audio::SetPaused(false);vr_audio_paused=false;}
+        pause_pulse=0;
+    }
+    was_focused=tracking.focused;
+    pad={}; pad.connected=true;
+    if(!tracking.focused) {
+        if(pause_pulse>0) {
+            if(gameplay) pad.buttons|=0x10;
+            pause_pulse--;
+        }
+        return true;
+    }
+    const auto& left=tracking.hands[0]; const auto& right=tracking.hands[1];
     auto axis=[](float v) { return int16_t(std::lround(std::clamp(v,-1.f,1.f)*32767)); };
     pad.lx=axis(left.stick_x); pad.ly=axis(left.stick_y);
     // Latched head: the head's yaw as the stick leaves the game's dead zone (0.2), kept until it is back inside, so

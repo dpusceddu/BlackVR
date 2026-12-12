@@ -278,6 +278,7 @@ namespace {
 enum class Place { Screen, Plane, Wrist };
 Place g_place = Place::Screen;
 bool g_wrist_shown = false;
+std::array<float, 8> g_saved_head{};
 
 bool ScreenOnly() {
     static bool screen_only = [] {
@@ -292,12 +293,16 @@ bool ScreenOnly() {
 X86_EXTERN_FUNC(__imp__sub_000DA4B0);
 X86_FUNC(sub_000DA4B0) {
     std::lock_guard<std::recursive_mutex> guard(d3d::Lock());
-    uint32_t previous_space=d3d::State().vr_space;
+    auto& state = d3d::State();
+    uint32_t previous_space = state.vr_space;
+    auto previous_head = state.vr_game_head;
+    g_saved_head = previous_head;
     bool hud = R32(ctx.esp) == kFromHud;
     g_hud = hud ? ctx.ecx - kHudList : 0;
     __imp__sub_000DA4B0(ctx, base);
     if (g_place != Place::Screen && R32(kQuads)) CallGuest(ctx, kFlush, {});
-    d3d::State().vr_space=previous_space;
+    state.vr_space = previous_space;
+    state.vr_game_head = previous_head;
     g_hud = 0;
     g_pull = {};
     g_place = Place::Screen;
@@ -326,11 +331,14 @@ bool HudItem(X86Context& ctx, uint8_t*) {
     bool screen_only = ScreenOnly();
     if(g_hud) {
         auto tracking=vr::ReadGameTracking();
+        bool gameplay=vr::ReadScene().gameplay;
+        if(!gameplay) g_wrist_shown=false;
         bool worn=vr::BodyHud() && !screen_only && tracking.active;
-        Place place=!vr::ReadScene().gameplay || screen ? Place::Screen : worn && (health || ammo) ? Place::Wrist : Place::Plane;
+        Place place=!gameplay || screen ? Place::Screen : worn && (health || ammo) ? Place::Wrist : Place::Plane;
         if (place != g_place && R32(kQuads)) CallGuest(ctx, kFlush, {});
-        g_place=place;
         auto& state=d3d::State();
+        if (g_place == Place::Wrist && place != Place::Wrist) state.vr_game_head = g_saved_head;
+        g_place=place;
         state.vr_space=place==Place::Screen ? 0 : place==Place::Plane ? 2 : 4;
         // the frame's middle where Emit puts it, as a share of the screen: on the plane pulled in, worn centred
         float narrow=game::Wide() ? game::Narrow() : 1;

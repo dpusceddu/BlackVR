@@ -246,28 +246,47 @@ bool OpenXR::CreateInput() {
     primary_=Action("primary",XR_ACTION_TYPE_BOOLEAN_INPUT); secondary_=Action("secondary",XR_ACTION_TYPE_BOOLEAN_INPUT);
     click_=Action("stick_click",XR_ACTION_TYPE_BOOLEAN_INPUT); menu_=Action("menu",XR_ACTION_TYPE_BOOLEAN_INPUT);
     haptic_=Action("haptic",XR_ACTION_TYPE_VIBRATION_OUTPUT);
-    std::vector<XrActionSuggestedBinding> bindings;
-    auto bind=[&](XrAction action,const std::string& path) {
-        XrPath p; if(XR_SUCCEEDED(xrStringToPath(instance_,path.c_str(),&p))) bindings.push_back({action,p});
+    auto suggest=[&](const char* profile_path,const std::vector<XrActionSuggestedBinding>& bindings,bool required) {
+        XrInteractionProfileSuggestedBinding profile{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
+        if(XR_FAILED(xrStringToPath(instance_,profile_path,&profile.interactionProfile))) return !required;
+        profile.countSuggestedBindings=uint32_t(bindings.size()); profile.suggestedBindings=bindings.data();
+        XrResult res=xrSuggestInteractionProfileBindings(instance_,&profile);
+        if(XR_SUCCEEDED(res)) return true;
+        if(!required && res==XR_ERROR_PATH_UNSUPPORTED) return true;
+        return Check(res,profile_path);
+    };
+    auto add_common=[&](std::vector<XrActionSuggestedBinding>& out,bool squeeze_click,bool x_y,const char* primary_btn,
+                          const char* secondary_btn,const char* left_menu) {
+        auto bind=[&](XrAction action,const std::string& path) {
+            XrPath p; if(XR_SUCCEEDED(xrStringToPath(instance_,path.c_str(),&p))) out.push_back({action,p});
+        };
+        for(int hand=0;hand<2;hand++) {
+            std::string p=hand ? "/user/hand/right" : "/user/hand/left";
+            bind(grip_,p+"/input/grip/pose"); bind(aim_,p+"/input/aim/pose");
+            bind(trigger_,p+"/input/trigger/value");
+            bind(squeeze_,p+(squeeze_click ? "/input/squeeze/click":"/input/squeeze/value"));
+            bind(stick_,p+"/input/thumbstick"); bind(click_,p+"/input/thumbstick/click");
+            if(primary_btn) bind(primary_,p+(x_y && hand==0 ? "/input/x/click":primary_btn));
+            if(secondary_btn) bind(secondary_,p+(x_y && hand==0 ? "/input/y/click":secondary_btn));
+            bind(haptic_,p+"/output/haptic");
+        }
+        if(left_menu) bind(menu_,left_menu);
     };
     for(int hand=0;hand<2;hand++) {
-        std::string p=hand ? "/user/hand/right" : "/user/hand/left";
-        bind(grip_,p+"/input/grip/pose"); bind(aim_,p+"/input/aim/pose");
-        bind(trigger_,p+"/input/trigger/value"); bind(squeeze_,p+"/input/squeeze/value");
-        bind(stick_,p+"/input/thumbstick"); bind(click_,p+"/input/thumbstick/click");
-        bind(primary_,p+(hand ? "/input/a/click" : "/input/x/click"));
-        bind(secondary_,p+(hand ? "/input/b/click" : "/input/y/click")); bind(haptic_,p+"/output/haptic");
         for(auto pair:{std::pair{grip_,&grip_spaces_[hand]},std::pair{aim_,&aim_spaces_[hand]}}) {
             XrActionSpaceCreateInfo space{XR_TYPE_ACTION_SPACE_CREATE_INFO};
             space.action=pair.first; space.subactionPath=hands_[hand]; space.poseInActionSpace.orientation.w=1;
             if(!Check(xrCreateActionSpace(session_,&space,pair.second),"create controller space")) return false;
         }
     }
-    bind(menu_,"/user/hand/left/input/menu/click");
-    XrInteractionProfileSuggestedBinding profile{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
-    xrStringToPath(instance_,"/interaction_profiles/oculus/touch_controller",&profile.interactionProfile);
-    profile.countSuggestedBindings=uint32_t(bindings.size()); profile.suggestedBindings=bindings.data();
-    if(!Check(xrSuggestInteractionProfileBindings(instance_,&profile),"Touch bindings")) return false;
+    std::vector<XrActionSuggestedBinding> touch,index,wmr;
+    add_common(touch,false,true,"/input/a/click","/input/b/click","/user/hand/left/input/menu/click");
+    if(!suggest("/interaction_profiles/oculus/touch_controller",touch,true)) return false;
+    add_common(index,false,false,"/input/a/click","/input/b/click","/user/hand/left/input/trackpad/click");
+    suggest("/interaction_profiles/valve/index_controller",index,false);
+    add_common(wmr,true,false,"/input/trackpad/click",nullptr,"/user/hand/left/input/menu/click");
+    suggest("/interaction_profiles/microsoft/motion_controller",wmr,false);
+    suggest("/interaction_profiles/bytedance/pico4_controller",touch,false);
     XrSessionActionSetsAttachInfo attach{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
     attach.countActionSets=1; attach.actionSets=&actions_;
     return Check(xrAttachSessionActionSets(session_,&attach),"attach controls");
@@ -570,7 +589,12 @@ bool OpenXR::Acquire(XrSwapchain swapchain,uint32_t& index) {
     XrSwapchainImageAcquireInfo acquire{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
     if(!Check(xrAcquireSwapchainImage(swapchain,&acquire,&index),"acquire image")) return false;
     XrSwapchainImageWaitInfo wait{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};wait.timeout=XR_INFINITE_DURATION;
-    return Check(xrWaitSwapchainImage(swapchain,&wait),"wait image");
+    if(!Check(xrWaitSwapchainImage(swapchain,&wait),"wait image")) {
+        XrSwapchainImageReleaseInfo release{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+        xrReleaseSwapchainImage(swapchain,&release);
+        return false;
+    }
+    return true;
 }
 namespace {
 VkFormat SrgbOf(VkFormat format) {

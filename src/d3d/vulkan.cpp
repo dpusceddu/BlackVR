@@ -1058,6 +1058,9 @@ class VulkanBackend final : public Backend {
     bool vr_frame_started_ = false, stereo_frame_ = false;
     // the left eye (and desktop), the right eye, and while an eye is at a scope, the scope's own picture
     std::array<vr::Eye,3> vr_eyes_;
+    vr::Pose vr_head_;
+    std::array<vr::Matrix,2> vr_hud_clip_;
+    bool vr_hud_clip_valid_ = false;
     bool scope_frame_ = false;
     vr::ScopeView scope_;
     ImageRef scope_out_[2];  // each eye's picture with the scope's laid on its eyepiece
@@ -4163,11 +4166,20 @@ void VulkanBackend::UploadConstants(const State& s, const DrawShaders& sh, const
     auto correct = [&](const vr::Eye& eye) {
         vr::Matrix correction = vr::Matrix::Identity();
         if (!stereo_frame_ || !eye_space) return correction;
-        if (s.vr_space == 2) correction = vr::HudClip(vr::ReadTracking().head,eye);
+        uint32_t index = uint32_t(&eye - vr_eyes_.data());
+        if (s.vr_space == 2) {
+            if (index < 2) {
+                if (!vr_hud_clip_valid_) {
+                    for (int i = 0; i < 2; i++) vr_hud_clip_[size_t(i)] = vr::HudClip(vr_head_, vr_eyes_[size_t(i)]);
+                    vr_hud_clip_valid_ = true;
+                }
+                return vr_hud_clip_[index];
+            }
+            return vr::HudClip(vr_head_, eye);
+        }
         else if (s.vr_space == 3) correction = vr::ObjectClip(head,eye,view_projection_);
         else if (s.vr_space == 4) correction = vr::FaceHudClip(head,eye,vr::kFaceDistance);
         else if (head.valid) {
-            uint32_t index = uint32_t(&eye - vr_eyes_.data());
             for (const auto& e : eye_corrections_) {
                 if (e.eye == index && e.mirrored == mirrored_ && e.projection == projection && e.head == s.vr_game_head &&
                     (!mirrored_ || e.plane == s.vr_mirror))
@@ -4570,7 +4582,9 @@ void VulkanBackend::StartVrFrame() {
     if (vr_frame_started_) return;
     vr_frame_started_ = true;
     eye_corrections_.clear();
+    vr_hud_clip_valid_ = false;
     if (xr_) xr_->BeginFrame();
+    vr_head_ = (xr_ || vr::Replaying()) ? vr::ReadTracking().head : vr::Pose{};
     stereo_frame_ = xr_ && xr_->FrameOpen() && xr_->Immersive();
     if (xr_ && stereo_frame_) for (int i=0;i<2;i++) {
         const auto& v = xr_->Views()[i];
@@ -4578,11 +4592,12 @@ void VulkanBackend::StartVrFrame() {
                         {v.pose.position.x,v.pose.position.y,v.pose.position.z},true},
                        v.fov.angleLeft,v.fov.angleRight,v.fov.angleUp,v.fov.angleDown};
     }
-    if (xr_ && stereo_frame_ && vr::RecordingOn()) vr::RecordEyes(vr_eyes_[0], vr_eyes_[1], vr::ReadTracking().head);
+    if (xr_ && stereo_frame_ && vr::RecordingOn()) vr::RecordEyes(vr_eyes_[0], vr_eyes_[1], vr_head_);
     if (vr::Replaying()) {
         // The recorded head, seen through the recorded eyes (or 3.2 cm to either side with a 77 degree field).
         vr::ReplayTick();
-        auto head = vr::ReadTracking().head;
+        vr_head_ = vr::ReadTracking().head;
+        auto head = vr_head_;
         auto scene = vr::ReadScene();
         stereo_frame_ = scene.gameplay && scene.game_head.valid && head.valid;
         static int shown = -1;
