@@ -217,15 +217,15 @@ WeaponProfile Profile(const std::string& name) {
     }
     if(code=="HVY") {
         // The box is cradled by its lower-left edge, tilted ~50 degrees into the palm so the palm supports its weight
-        // from underneath and the left: the fingers wrap forward round the front edge and the thumb braces on the tall
-        // left wall (posed in Blender and checked on its mirrored triangles, tools/grip: 30 of 130 palm skin points
-        // within 5 mm, all four fingers and thumb on it, 0 phalanges over 3 mm into it).
+        // from underneath and the left: the fingers wrap forward round the front edge and the thumb hugs the tall
+        // left wall (fitted to its mirrored triangles in tools/grip: 30 of 130 palm skin points within 5 mm, all
+        // four fingers and thumb within +0.1..-0.0..+0.1 cm along the wall, 0 phalanges over 3 mm into it).
         p.item_from_hand={{.0531f,.0256f,-.4338f,.8991f},{.0382f,-.0623f,-.0048f},true};
         {
             auto& g=p.magazine_grasp;g.valid=true;
-            const float curl[4][3]={{.7963f,1.4044f,2.4047f},{.7704f,1.6394f,2.3880f},{.9313f,.9313f,2.2791f},{.9400f,.9400f,.9400f}};
+            const float curl[4][3]={{.7927f,1.4094f,2.3970f},{.7686f,1.6388f,2.3891f},{.9303f,.9303f,2.2793f},{.9400f,.9400f,.9400f}};
             for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=curl[f][j];
-            g.thumb[0]={-.1664f,-.9619f,.2170f};g.thumb[1]={-.4535f,-.1176f,.8835f};g.thumb[2]={-.8020f,.5922f,.0773f};
+            g.thumb[0]={-.4500f,-.5283f,.7200f};g.thumb[1]={-.7574f,-.4200f,.5000f};g.thumb[2]={-.8874f,-.3000f,.3500f};
         }
         // A fist closed beside the 10 cm box pressed its knuckles into it, and its belt rode 10 cm off on the back of
         // the hand. The hand lies along the box's side instead, and the belt, fed in only after a box goes in in the
