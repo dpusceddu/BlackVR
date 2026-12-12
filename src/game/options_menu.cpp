@@ -289,7 +289,7 @@ bool Entries(X86Context& ctx, uint32_t root, uint32_t holder) {
     return true;
 }
 
-void PauseControls(X86Context& ctx, uint32_t ui, bool leaving) {
+void LayoutPauseControls(X86Context& ctx, bool leaving) {
     uint32_t root = flash::Level(flash::kMenuLevel);
     uint32_t holder = Member(ctx, root, "Main");
     uint32_t lead = Member(ctx, holder, "Options");
@@ -317,9 +317,11 @@ void PauseControls(X86Context& ctx, uint32_t ui, bool leaving) {
         Link(ctx, options, button);
         Link(ctx, button, quit);
     }
-    if (!(R32(button + flash::kClipFlags) & flash::kClipShown)) return;
+    if (!Member(ctx, button, "actionSelectPage")) return;
     G<float>(button + flash::kClipX) = G<float>(lead + flash::kClipX);
     std::memcpy(HostPtr(button + flash::kClipColours), HostPtr(lead + flash::kClipColours), flash::kColoursSize);
+    uint32_t& flags = G<uint32_t>(button + flash::kClipFlags);
+    flags = (flags & ~flash::kClipShown) | (R32(lead + flash::kClipFlags) & flash::kClipShown);
     // Keep Quit and the prompts in place. There is room above the stock list for one more row.
     float quit_y = G<float>(quit_clip + flash::kClipY);
     for (size_t i = 0; i < std::size(kPauseRowsBeforeQuit); i++) {
@@ -327,13 +329,24 @@ void PauseControls(X86Context& ctx, uint32_t ui, bool leaving) {
         if (flash::IsClip(row))
             G<float>(row + flash::kClipY) = quit_y - kPausePitch * float(std::size(kPauseRowsBeforeQuit) - i);
     }
+}
 
-    if (!leaving && InputTaken(ui) && R32(ui + kMenuInput) == kInputConfirm &&
-        Member(ctx, Member(ctx, root, "MyMenu"), "mFocusButton") == button) {
+void PauseControlsInput(X86Context& ctx, uint32_t ui) {
+    if (!InputTaken(ui) || R32(ui + kMenuInput) != kInputConfirm) return;
+    uint32_t root = flash::Level(flash::kMenuLevel);
+    uint32_t holder = Member(ctx, root, "Main");
+    uint32_t button = Member(ctx, holder, kPauseControlsButton);
+    if (button && Member(ctx, Member(ctx, root, "MyMenu"), "mFocusButton") == button) {
         g_next = kVrControlsMode;
         g_controls_from_pause = true;
     }
 }
+
+bool MenuReady(uint32_t ui) {
+    return R32(flash::kPlayerReady) == 1 && R32(flash::kPlayer) && R32(ui + kPageReady) == kPageRunning;
+}
+
+bool PageLeaving(uint32_t ui) { return R32(ui + kPageLeaving) || R32(ui + kPageAsked) == 1; }
 
 // Recomp, keyboard and controller show categories; VR Settings and its debug child show their rows directly.
 bool Grouped(int mode) { return mode != 0 && mode != kVrMode && mode != kVrDebugMode; }
@@ -689,7 +702,7 @@ void Tick(X86Context& ctx, uint32_t ui) {
     Page& p = g_page;
     const char* name = static_cast<const char*>(HostPtr(ui + kPageName));
     const Host* host = FindHost(name);
-    bool ready = R32(flash::kPlayerReady) == 1 && R32(flash::kPlayer) && R32(ui + kPageReady) == kPageRunning;
+    bool ready = MenuReady(ui);
     if (!host || !ready) {
         bool pause = _stricmp(name, kPausePage) == 0;
         bool opening_controls = pause && g_controls_from_pause && g_next == kVrControlsMode;
@@ -699,8 +712,7 @@ void Tick(X86Context& ctx, uint32_t ui) {
             g_controls_from_pause = false;
         }
         p = {};
-        if (pause && ready && vr::ReadTracking().active)
-            PauseControls(ctx, ui, R32(ui + kPageLeaving) || R32(ui + kPageAsked) == 1);
+        if (pause && ready && !PageLeaving(ui) && vr::ReadTracking().active) PauseControlsInput(ctx, ui);
         return;
     }
     uint32_t going = R32(ui + kPageLeaving);
@@ -751,6 +763,16 @@ void Tick(X86Context& ctx, uint32_t ui) {
 void OptionsMenu(X86Context& ctx, uint8_t*) {
     X86Context saved = ctx;
     Tick(ctx, ctx.ebp);
+    ctx = saved;
+}
+
+// ebp the front end, after Flash has applied the pause page's animated transforms.
+void PauseMenuLayout(X86Context& ctx, uint8_t*) {
+    uint32_t ui = ctx.ebp;
+    const char* name = static_cast<const char*>(HostPtr(ui + kPageName));
+    if (_stricmp(name, kPausePage) != 0 || !MenuReady(ui) || !vr::ReadTracking().active) return;
+    X86Context saved = ctx;
+    LayoutPauseControls(ctx, PageLeaving(ui));
     ctx = saved;
 }
 
