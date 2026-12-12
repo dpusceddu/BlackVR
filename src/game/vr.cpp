@@ -551,36 +551,16 @@ void VrRig(bool begin) {
     // rack grasp is fitted clear of it, and closes fully.
     float finger_closure=gun.hand_closure*(sniper_hand && gun.slide_grabbed && !rack_fitted ? .5f:1.f);
     // A magazine in the hand takes the gun's own grasp of it, where it has one, the launcher's shell the launcher's,
-    // and the bracing hand the fore-end's; the suppressor is closed on below.
-    const vr::HandGrasp* finger_grasp=launcher_hand && gun.left_shape==vr::HandShape::Shell ? &gun.profile.launcher.grasp:
+    // a held suppressor its fitted cylindrical grasp, and the bracing hand the fore-end's.
+    const vr::HandGrasp suppressor_grasp=gun.suppressor==vr::SuppressorPlace::Hand ?
+        vr::SuppressorGrasp(SuppressorShape(player).valid ? SuppressorShape(player).widest:vr::kSuppressorRadius):vr::HandGrasp{};
+    const vr::HandGrasp* finger_grasp=suppressor_grasp.valid ? &suppressor_grasp:
+        launcher_hand && gun.left_shape==vr::HandShape::Shell ? &gun.profile.launcher.grasp:
         gun.magazine_in_hand ? &gun.profile.magazine_grasp:fitted_support ? &gun.profile.support_fit.fingers:
         rack_fitted ? &gun.profile.rack_fit.fingers:nullptr;
     auto finger_pose=fingers_ready ? vr::PoseHandFingers(finger_reference,finger_shape,finger_closure,finger_grasp):finger_reference;
     if(uzi_support && fingers_ready)
         finger_pose=vr::PoseUziSupportFingers(finger_reference,gun.profile.support_grasp.rotation,gun.profile.support_palm,gun.hand_closure);
-    // The suppressor in the hand: the fingers close round its measured tube where it lies in the drawn hand, across the
-    // fist (vr::SuppressorFromHand).
-    if(fingers_ready && gun.suppressor==vr::SuppressorPlace::Hand && gun.suppressor_pose.valid && gun.left_hand.valid &&
-       SuppressorShape(player).valid) {
-        const auto& tube=SuppressorShape(player);
-        auto inverse=vr::Conjugate(gun.left_hand.rotation);
-        vr::Pose held{vr::Multiply(inverse,gun.suppressor_pose.rotation),vr::Rotate(inverse,gun.suppressor_pose.position-gun.left_hand.position),true};
-        auto from_held=vr::Conjugate(held.rotation);
-        // A wrist-space point in the shape's space: the pose's X and Z run against the mesh's (VrPose), and the
-        // shape's X, Y and Z are the mesh's X, Z and Y.
-        auto shape_at=[&](vr::Vec3 p) {vr::Vec3 t=vr::Rotate(from_held,vr::Vec3{p.z,-p.y,p.x}-held.position);return vr::Vec3{-t.x,-t.z,t.y};};
-        auto clearance=[&](vr::Vec3 p,float margin) {
-            vr::Vec3 q=shape_at(p);float radial=std::hypot(q.x-tube.centre.x,q.z-tube.centre.z);
-            if(q.y>=tube.low.y && q.y<=tube.high.y) return radial-tube.Radius(q.y)-margin;
-            bool back=q.y<tube.low.y;float end=tube.radius[back ? 0:vr::GrenadeShape::kBands-1];
-            return std::hypot(std::max(radial-end,0.f),back ? tube.low.y-q.y:q.y-tube.high.y)-margin;
-        };
-        // The fingers wrap round the axis where it passes the palm.
-        vr::Vec3 q=shape_at(vr::Position(finger_reference[3])*vr::kGrenadeAlongPalm);
-        float along=std::clamp(q.y,tube.low.y,tube.high.y);
-        vr::Vec3 hand=held.position+vr::Rotate(held.rotation,vr::Vec3{-tube.centre.x,tube.centre.z,-along}); // back to the pose's frame
-        finger_pose=vr::WrapFingers(finger_reference,clearance,vr::Vec3{hand.z,-hand.y,hand.x},finger_closure,6);
-    }
     // A held grenade: the fingers closed around the measured mesh, which is drawn where they hold it.
     if(fingers_ready && finger_shape==vr::HandShape::Grenade) {
         auto grip=vr::GripGrenade(finger_reference,LevelGrenadeShape(),vr::kGrenadeScale,finger_closure);

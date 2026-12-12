@@ -1343,6 +1343,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             if(!state.captured || state.depth<.5f) suppressor_leaving=false;
             // Drawn, the hand and the suppressor share the arm's reach, as held ammunition does.
             if(state.captured) {
+                SocketKeepHand(socket,state,frame.aim,item);
                 frame.suppressor_pose=SocketHeld(socket,state,frame.aim,item);
                 frame.left_hand=Detach(frame.suppressor_pose,SuppressorFromHand(suppressor_along,suppressor.radius,suppressor_thumb_forward));
             } else {
