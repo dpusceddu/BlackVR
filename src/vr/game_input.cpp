@@ -14,7 +14,10 @@
 
 namespace vr {
 static std::atomic<Movement> movement{Movement::Head};
+static std::atomic<bool> weapon_cycle{false};
 void SetMovement(Movement value) {movement=value;}
+void SetWeaponCycle(bool on) {weapon_cycle.store(on,std::memory_order_relaxed);}
+bool WeaponCycleEnabled() {return weapon_cycle.load(std::memory_order_relaxed);}
 bool ApplyPad(int port, input::Pad& pad) {
     if(port!=0) return false;
     if(ReplayPad(pad)) return true;
@@ -88,7 +91,7 @@ bool ApplyPad(int port, input::Pad& pad) {
     bool trigger_aims=!(gameplay && weapon.manual && weapon.profile.underbarrel);
     if((trigger_aims && left.trigger>0.6f) || (gameplay && ReadScope().at_eye>.5f)) pad.buttons|=0x80; // aim/scope
     if(left.stick_click) pad.buttons|=0x40; // crouch
-    if(left.secondary && left.squeeze<0.8f) pad.buttons|=4; // next weapon; grip+Y recenters
+    if(left.secondary && left.squeeze<0.8f && !(gameplay && WeaponCycleEnabled())) pad.buttons|=4; // next weapon; grip+Y recenters
     if(left.menu) pad.buttons|=left.squeeze>.8f ? 0x20:0x10; // objectives / pause
     if(gameplay && right.stick_y>.7f) pad.buttons|=1; // firing mode / scope zoom
     if(gameplay && right.stick_y<-.7f) pad.buttons|=2; // health pack

@@ -7,6 +7,7 @@
 #include "vr/idle.h"
 #include "vr/body.h"
 #include "vr/recording.h"
+#include "vr/game_input.h"
 #include "game/vr.h"
 #include "game/debug.h"
 #include "game/layout.h"
@@ -1950,6 +1951,11 @@ std::string debug::Gun(int step) {
     }
     return gun<0 ? "NONE":GunName(uint32_t(gun));
 }
+std::string debug::WeaponCycle(int step) {
+    bool on=vr::WeaponCycleEnabled();
+    if(step) {on=!on;vr::SetWeaponCycle(on);}
+    return on ? "ON" : "OFF";
+}
 std::string debug::Silver(int step) {
     bool on=WantSilver(R32(kWorld));
     if(step) {on=!on;debug_silver=on ? 1:0;}
@@ -2041,6 +2047,46 @@ std::string debug::DebugLog(int step) {
     return on ? "ON" : "OFF";
 }
 
+// Opt-in showcase shortcut (VR DEBUG -> WEAPON CYCLE): Y cycles through all 17 weapons in campaign unlock order
+// (Right Grip + Y steps backwards), giving each gun with its suppressor unattached on the chest.
+static void StepWeaponCycle(X86Context& ctx,uint32_t player,uint32_t weapon,bool immersive,const vr::Tracking& tracking) {
+    static constexpr const char* kShowcaseOrder[]={
+        "BG1_PST","BG1_SHG","BG1_AK1","BG1_SMG","BG1_RPG",
+        "BG1_GK1","BG1_SNR","BG1_GRL","BG1_ASR","BG1_MGN",
+        "BG1_P90","BG1_MP1","BG1_M16","BG1_SM3","BG1_RM1",
+        "BG1_HVY","BG1_BNS",
+    };
+    constexpr int kCount=int(std::size(kShowcaseOrder));
+    static bool prev_y=false;
+    static int cycle_equip_type=-1;
+    bool y_down=immersive && tracking.active && tracking.focused && tracking.hands[0].secondary && tracking.hands[0].squeeze<.8f;
+    bool y_pressed=y_down && !prev_y;
+    prev_y=y_down;
+    if(!vr::WeaponCycleEnabled() || !immersive) {cycle_equip_type=-1;return;}
+    uint32_t inventory=player+0x278;
+    bool busy=R32(inventory+0x38)!=0 || debug_gun>=0;
+    if(cycle_equip_type>=0 && weapon && !busy && G<uint8_t>(weapon)==uint8_t(cycle_equip_type)) {
+        if(G<uint8_t>(weapon+0x108)) FitSuppressor(ctx,weapon,false);
+        if(uint32_t launcher=R32(weapon+0xF8);launcher && R32(launcher+0x14)<3) W32(launcher+0x14,3);
+        cycle_equip_type=-1;
+    }
+    if(!y_pressed || !weapon || busy) return;
+    int dir=tracking.hands[1].squeeze>.65f ? -1:1;
+    std::string cur=WeaponTypeName(G<uint8_t>(weapon));
+    int next_idx=dir>0 ? 0:kCount-1;
+    for(int i=0;i<kCount;i++) {
+        if(cur==kShowcaseOrder[i]) {next_idx=(i+dir+kCount)%kCount;break;}
+    }
+    uint32_t count=0,type=0;
+    if(!WeaponTypes(count)) return;
+    while(type<count && WeaponTypeName(type)!=kShowcaseOrder[next_idx]) type++;
+    if(type>=count) return;
+    if(uint32_t owned=SuppressorOwned(inventory,type)) G<uint8_t>(owned)=1;
+    debug_gun=int(type);
+    cycle_equip_type=int(type);
+    LOGR("VR debug: weapon cycle -> %s (%d/%d)",GunName(type).c_str(),next_idx+1,kCount);
+}
+
 void VrTick(X86Context& ctx) {
     // VR SETTINGS: the body tracker runs while the body is shown and BODY TRACKING is LOW or HIGH.
     vr::WantBodyTracking(Opt().vr_player_body && Opt().vr_body_tracking>0);
@@ -2086,6 +2132,7 @@ void VrTick(X86Context& ctx) {
                         world ? int(G<uint16_t>(player+kGrenadeCount)) : 0};
     auto tracking=vr::LatchGameTracking();
     vr::RecordTracking(tracking);
+    StepWeaponCycle(ctx,player,weapon,immersive,tracking);
     // The level can begin drawing its first gun before immersive play starts.
     // Finish that one in-progress draw when VR takes over, rather than replaying
     // it each tick or leaving its original animation running behind the rig.
