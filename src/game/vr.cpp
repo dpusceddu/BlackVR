@@ -253,9 +253,10 @@ void VrRig(bool begin) {
     if(!begin) {patch.Restore();return;}
     auto gun=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
     if(!gun.id || !tracking.active || !tracking.focused) return;
-    // A slide racked in a fitted grasp carries the hand, drawn on it.
+    // A slide or feed cover worked in a fitted grasp carries the hand, drawn on it.
     bool rack_fitted=gun.slide_grabbed && gun.profile.rack_fit.valid && gun.profile.root_known && gun.left_hand.valid;
-    if((gun.two_handed || rack_fitted) && gun.left_hand.valid) gun.left_hand=vr::DrawnAttachment(gun,gun.left_hand);
+    bool cover_fitted=gun.cover_held && gun.profile.cover_fit.valid && gun.profile.root_known && gun.left_hand.valid;
+    if((gun.two_handed || rack_fitted || cover_fitted) && gun.left_hand.valid) gun.left_hand=vr::DrawnAttachment(gun,gun.left_hand);
     gun.aim=vr::DrawnAim(gun); // the rig is drawn with the shot's kick
     bool pistol_hand=gun.manual && gun.profile.pistol_grasp.enabled;
     bool spas_hand=gun.profile.spas_grasp.enabled;
@@ -540,7 +541,7 @@ void VrRig(bool begin) {
         // The Uzi's sparse rig also supplies a relaxed empty hand, its bolt grasp and
         // its fitted grasp on a magazine in the hand. Its native fingers still load otherwise.
         bool fitted_magazine=gun.magazine_in_hand && gun.profile.magazine_grasp.valid;
-        fingers_ready=finger_mesh==mesh && (full_finger_rig || uzi_support || uzi_bolt_hand || free_hand || fitted_magazine || fitted_support || rack_fitted);
+        fingers_ready=finger_mesh==mesh && (full_finger_rig || uzi_support || uzi_bolt_hand || free_hand || fitted_magazine || fitted_support || rack_fitted || cover_fitted);
         // A free hand closes into a fist with its grip, once it has opened from what it last held.
         if(bare_rack_hand) finger_shape=vr::HandShape::Fist;
         else if(gun.left_shape!=vr::HandShape::Relaxed) finger_shape=gun.left_shape;
@@ -557,7 +558,7 @@ void VrRig(bool begin) {
     const vr::HandGrasp* finger_grasp=suppressor_grasp.valid ? &suppressor_grasp:
         launcher_hand && gun.left_shape==vr::HandShape::Shell ? &gun.profile.launcher.grasp:
         gun.magazine_in_hand ? &gun.profile.magazine_grasp:fitted_support ? &gun.profile.support_fit.fingers:
-        rack_fitted ? &gun.profile.rack_fit.fingers:nullptr;
+        cover_fitted ? &gun.profile.cover_fit.fingers:rack_fitted ? &gun.profile.rack_fit.fingers:nullptr;
     auto finger_pose=fingers_ready ? vr::PoseHandFingers(finger_reference,finger_shape,finger_closure,finger_grasp):finger_reference;
     if(uzi_support && fingers_ready)
         finger_pose=vr::PoseUziSupportFingers(finger_reference,gun.profile.support_grasp.rotation,gun.profile.support_palm,gun.hand_closure);
@@ -684,9 +685,9 @@ void VrRig(bool begin) {
             bool knuckle_known=fingers_ready;
             if(fingers_ready) knuckle_local=finger_pose[size_t(vr::HandFingerSlot("Finger2_Top_lft"))];
             else if(drawn_bone(knuckle[0]) && vr::Inverse(old_w,wrist_inverse)) {knuckle_local=vr::Product(bone(knuckle[0]),wrist_inverse);knuckle_known=true;}
-            // A fitted rack grasp's palm is where the hand's pose puts it, on the slide.
-            vr::Pose palm_at=rack_fitted ? vr::Pose{{},gun.left_hand.position,true}:vr::Attach(gun.aim,{{},gun.profile.support_palm,true});
-            if(((gun.two_handed && !spas_hand) || rack_fitted) && knuckle_known && model_pose(palm_at,target)) {
+            // A fitted rack or feed-cover grasp's palm is where the hand's pose puts it, on the gun.
+            vr::Pose palm_at=(rack_fitted || cover_fitted) ? vr::Pose{{},gun.left_hand.position,true}:vr::Attach(gun.aim,{{},gun.profile.support_palm,true});
+            if(((gun.two_handed && !spas_hand) || rack_fitted || cover_fitted) && knuckle_known && model_pose(palm_at,target)) {
                 auto knuckle_at=vr::Position(vr::Product(knuckle_local,desired_w));
                 vr::Position(desired_w,vr::Position(desired_w)+vr::Position(target)-(vr::Position(desired_w)+knuckle_at)*.5f);
             }

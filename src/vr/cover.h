@@ -17,6 +17,7 @@ struct FeedCover {
     // hold of it, unless the bolt is nearly as near.
     float reach=.06f,bolt_margin=.02f,front=.3f;
     float latch=.08f,spring=.3f; // pushed down this near shut it latches; let go past this far up it springs up
+    float fit_z=0,z_min=0,z_max=0; // along the cover from Heavy_Root where cover_fit was posed and clamps
 };
 // The turn that carries the shut cover to `open` (0 shut to 1 fully up) about its hinge: its rear edge goes up and
 // forward.

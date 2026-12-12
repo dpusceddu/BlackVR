@@ -240,6 +240,15 @@ WeaponProfile Profile(const std::string& name) {
         cover.enabled=true;cover.bone="Heavy_Case";cover.edge_bone="Heavy_Clip";
         cover.hinge={0,.0583f,.2246f};cover.edge={-.0176f,.0511f,.407f};cover.rear={0,.055f,.54f};
         cover.swing=105/57.29578f;
+        cover.fit_z=-.025f;cover.z_min=-.085f;cover.z_max=.085f;
+        {
+            auto& fit=p.cover_fit;fit.valid=true;
+            fit.rotation={.4735f,-.4527f,-.3456f,.6719f};fit.palm={-.0200f,.1380f,-.0250f};
+            fit.fingers.valid=true;
+            const float curl[4][3]={{1.2800f,2.2472f,2.2472f},{1.1800f,2.3289f,2.3289f},{1.3200f,2.2297f,2.2297f},{1.3400f,2.0560f,2.0560f}};
+            for(int f=0;f<4;f++) for(int j=0;j<3;j++) fit.fingers.curl[f][j]=curl[f][j];
+            fit.fingers.thumb[0]={-.7500f,-.5500f,.3674f};fit.fingers.thumb[1]={-.8396f,0,.5433f};fit.fingers.thumb[2]={-.7996f,0,.6006f};
+        }
     }
     // The AK's model puts its rounds up in the receiver: the top round's top is 2.6 cm above the magazine's top, where
     // the M16's, MP5's, Glock's and SM3's stand 0.3 to 0.5 cm proud. Out of the gun they are drawn 2.2 cm lower, in its lips.
@@ -1524,7 +1533,13 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             frame.phase!=ReloadPhase::FreshMagazine && frame.phase!=ReloadPhase::Seating;
         if(!cover_held && grab && hand_free && cover_reach()<1e9f) {
             cover_held=true;cover_lifted=cover>c.spring;cover_grab=CoverAngle(c,point)-cover*c.swing;
-            cover_hand=Relative(Attach(frame.aim,CoverTurn(c,cover)),left.grip);
+            if(profile.cover_fit.valid && profile.root_known) {
+                Pose cover_frame=Attach(frame.aim,CoverTurn(c,cover));
+                Vec3 fingers=Rotate(Conjugate(cover_frame.rotation),
+                    left.grip.position+Rotate(left.grip.rotation,kOpenFingersFromWrist)-cover_frame.position);
+                float along=std::clamp(fingers.z-profile.root_at.z,c.z_min,c.z_max)-c.fit_z;
+                cover_hand={profile.cover_fit.rotation,profile.root_at+profile.cover_fit.palm+Vec3{0,0,along},true};
+            } else cover_hand=Relative(Attach(frame.aim,CoverTurn(c,cover)),left.grip);
             grab=false;RequestHaptic(0,.2f,.025f);
         }
         if(cover_held && !grip) {
