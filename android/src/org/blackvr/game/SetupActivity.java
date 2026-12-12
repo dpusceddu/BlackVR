@@ -37,6 +37,7 @@ public class SetupActivity extends Activity {
     private volatile int pickedFd = -1;
     private volatile CountDownLatch promptLatch;
     private volatile boolean promptResult = false;
+    private volatile boolean promptCheckboxValue = false;
     private Bundle launchExtras;
 
     private void launchVrAndFinish() {
@@ -171,20 +172,28 @@ public class SetupActivity extends Activity {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                setupView.setState(title, stage, detail, fraction, footer, null, false);
+                setupView.setState(title, stage, detail, fraction, footer, null, null, false, false);
             }
         });
     }
 
     public boolean showPrompt(final String title, final String stage, final String body,
                               final String confirmLabel, final String cancelLabel) {
+        return showPromptWithCheckbox(title, stage, body, confirmLabel, cancelLabel, null, false);
+    }
+
+    public boolean showPromptWithCheckbox(final String title, final String stage, final String body,
+                                          final String confirmLabel, final String cancelLabel,
+                                          final String checkboxLabel, final boolean initialChecked) {
         final CountDownLatch latch = new CountDownLatch(1);
         promptResult = false;
+        promptCheckboxValue = initialChecked;
         promptLatch = latch;
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                setupView.setState(title, stage, body, -1.0f, confirmLabel, cancelLabel, true);
+                setupView.setState(title, stage, body, -1.0f, confirmLabel, cancelLabel,
+                        checkboxLabel, initialChecked, true);
             }
         });
         try {
@@ -194,6 +203,10 @@ public class SetupActivity extends Activity {
             return false;
         }
         return promptResult && !cancelled;
+    }
+
+    public boolean getPromptCheckboxValue() {
+        return promptCheckboxValue;
     }
 
     public void showMessage(final String title, final String body) {
@@ -250,6 +263,11 @@ public class SetupActivity extends Activity {
                 resolvePrompt(false);
                 return true;
             }
+            if ((keyCode == KeyEvent.KEYCODE_BUTTON_X || keyCode == KeyEvent.KEYCODE_SPACE) &&
+                setupView != null && setupView.hasCheckbox()) {
+                setupView.toggleCheckbox();
+                return true;
+            }
         }
         return super.onKeyDown(keyCode, event);
     }
@@ -269,11 +287,14 @@ public class SetupActivity extends Activity {
         private float fraction = -1.0f;
         private String primaryLabel = null;
         private String secondaryLabel = null;
+        private String checkboxLabel = null;
+        private boolean checkboxChecked = false;
         private boolean interactive = false;
 
         private final RectF primaryRect = new RectF();
         private final RectF secondaryRect = new RectF();
-        private int pressedButton = 0;  // 0 none, 1 primary, 2 secondary
+        private final RectF checkboxRect = new RectF();
+        private int pressedButton = 0;  // 0 none, 1 primary, 2 secondary, 3 checkbox
         private float scale = 1f;
         private float offsetX = 0f;
         private float offsetY = 0f;
@@ -300,14 +321,29 @@ public class SetupActivity extends Activity {
         }
 
         void setState(String title, String stage, String detail, float fraction,
-                      String primaryLabel, String secondaryLabel, boolean interactive) {
+                      String primaryLabel, String secondaryLabel, String checkboxLabel,
+                      boolean checkboxChecked, boolean interactive) {
             this.title = title != null ? title : "BLACK VR";
             this.stage = stage != null ? stage : "";
             this.detail = detail != null ? detail : "";
             this.fraction = fraction;
             this.primaryLabel = primaryLabel;
             this.secondaryLabel = secondaryLabel;
+            this.checkboxLabel = checkboxLabel;
+            this.checkboxChecked = checkboxChecked;
             this.interactive = interactive;
+            this.pressedButton = 0;
+            invalidate();
+        }
+
+        boolean hasCheckbox() {
+            return interactive && checkboxLabel != null && !checkboxLabel.isEmpty();
+        }
+
+        void toggleCheckbox() {
+            if (!hasCheckbox()) return;
+            checkboxChecked = !checkboxChecked;
+            promptCheckboxValue = checkboxChecked;
             invalidate();
         }
 
@@ -416,6 +452,7 @@ public class SetupActivity extends Activity {
 
             primaryRect.setEmpty();
             secondaryRect.setEmpty();
+            checkboxRect.setEmpty();
 
             float y = barY + barH + 34f;
             if (fraction >= 0f) {
@@ -480,6 +517,35 @@ public class SetupActivity extends Activity {
                 paint.setLetterSpacing(0.01f);
                 paint.setColor(Color.rgb(194, 204, 196));
                 drawWrapped(canvas, detail, colX, y + 22f, maxW + 48f, 32f, paint);
+
+                if (hasCheckbox()) {
+                    float bx = colX;
+                    float by = 535f;
+                    float bs = 22f;
+                    boolean focused = pressedButton == 3;
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(focused ? Color.rgb(28, 34, 29) : Color.rgb(10, 14, 12));
+                    canvas.drawRect(bx, by, bx + bs, by + bs, paint);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(2f);
+                    paint.setColor((checkboxChecked || focused) ? Color.rgb(218, 194, 144) : Color.rgb(104, 118, 108));
+                    canvas.drawRect(bx, by, bx + bs, by + bs, paint);
+                    paint.setStyle(Paint.Style.FILL);
+                    if (checkboxChecked) {
+                        paint.setColor(Color.rgb(234, 211, 162));
+                        canvas.drawRect(bx + 5f, by + 5f, bx + bs - 5f, by + bs - 5f, paint);
+                    }
+                    paint.setTypeface(regularFace);
+                    paint.setTextSize(21f);
+                    paint.setLetterSpacing(0.05f);
+                    paint.setColor((checkboxChecked || focused) ? Color.rgb(244, 247, 243) : Color.rgb(136, 148, 138));
+                    String cbLabel = upper(checkboxLabel);
+                    Paint.FontMetrics cfm = paint.getFontMetrics();
+                    float cbBase = by + (bs - (cfm.descent - cfm.ascent)) * 0.5f - cfm.ascent;
+                    canvas.drawText(cbLabel, bx + 34f, cbBase, paint);
+                    float labelW = paint.measureText(cbLabel);
+                    checkboxRect.set(colX - 8f, 518f, Math.min(boxR, bx + 34f + labelW + 16f), 570f);
+                }
 
                 if (interactive && primaryLabel != null && !primaryLabel.isEmpty()) {
                     float btnY = 588f;
@@ -573,6 +639,7 @@ public class SetupActivity extends Activity {
             int hit = 0;
             if (!primaryRect.isEmpty() && primaryRect.contains(lx, ly)) hit = 1;
             else if (!secondaryRect.isEmpty() && secondaryRect.contains(lx, ly)) hit = 2;
+            else if (!checkboxRect.isEmpty() && checkboxRect.contains(lx, ly)) hit = 3;
 
             int action = event.getAction();
             if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
@@ -585,6 +652,7 @@ public class SetupActivity extends Activity {
                 invalidate();
                 if (hit == 1) resolvePrompt(true);
                 else if (hit == 2) resolvePrompt(false);
+                else if (hit == 3) toggleCheckbox();
             } else if (action == MotionEvent.ACTION_CANCEL) {
                 pressedButton = 0;
                 invalidate();

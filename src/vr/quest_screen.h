@@ -29,7 +29,8 @@ void ShowQuestMessage(const std::string& title, const std::string& body);
 
 // Shows a blocking prompt in VR with (A) confirm and (B) cancel; returns true if confirmed.
 bool ShowQuestActionPrompt(const std::string& title, const std::string& stage, const std::string& body,
-                           const std::string& confirm_label, const std::string& cancel_label = "EXIT");
+                           const std::string& confirm_label, const std::string& cancel_label = "EXIT",
+                           const std::string& checkbox_label = {}, bool* checkbox_value = nullptr);
 
 // 2D SetupActivity bridge: active when first-launch setup runs in the 2D :setup process (all CPU cores).
 bool QuestSetupActive();

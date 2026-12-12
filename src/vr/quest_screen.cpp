@@ -894,15 +894,19 @@ void ShowQuestMessage(const std::string& title, const std::string& body) {
 }
 
 bool ShowQuestActionPrompt(const std::string& title, const std::string& stage, const std::string& body,
-                           const std::string& confirm_label, const std::string& cancel_label) {
+                           const std::string& confirm_label, const std::string& cancel_label,
+                           const std::string& checkbox_label, bool* checkbox_value) {
     if (QuestSetupActive()) {
         ActiveJni j;
         if (!j.env || !j.activity) return false;
         jclass cls = j.env->GetObjectClass(j.activity);
+        bool with_checkbox = !checkbox_label.empty() && checkbox_value != nullptr;
         jmethodID mid =
             cls ? j.env->GetMethodID(
-                      cls, "showPrompt",
-                      "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z")
+                      cls, with_checkbox ? "showPromptWithCheckbox" : "showPrompt",
+                      with_checkbox
+                          ? "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)Z"
+                          : "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z")
                 : nullptr;
         bool ok = false;
         if (mid) {
@@ -911,10 +915,24 @@ bool ShowQuestActionPrompt(const std::string& title, const std::string& stage, c
             jstring j3 = j.env->NewStringUTF(body.c_str());
             jstring j4 = j.env->NewStringUTF(confirm_label.c_str());
             jstring j5 = j.env->NewStringUTF(cancel_label.c_str());
-            ok = j.env->CallBooleanMethod(j.activity, mid, j1, j2, j3, j4, j5) == JNI_TRUE;
+            if (with_checkbox) {
+                jstring j6 = j.env->NewStringUTF(checkbox_label.c_str());
+                ok = j.env->CallBooleanMethod(j.activity, mid, j1, j2, j3, j4, j5, j6,
+                                              *checkbox_value ? JNI_TRUE : JNI_FALSE) == JNI_TRUE;
+                j.env->DeleteLocalRef(j6);
+            } else {
+                ok = j.env->CallBooleanMethod(j.activity, mid, j1, j2, j3, j4, j5) == JNI_TRUE;
+            }
             if (j.env->ExceptionCheck()) {
                 j.env->ExceptionClear();
                 ok = false;
+            } else if (with_checkbox) {
+                jmethodID cb_mid = cls ? j.env->GetMethodID(cls, "getPromptCheckboxValue", "()Z") : nullptr;
+                if (cb_mid) {
+                    jboolean checked = j.env->CallBooleanMethod(j.activity, cb_mid);
+                    if (j.env->ExceptionCheck()) j.env->ExceptionClear();
+                    else *checkbox_value = (checked == JNI_TRUE);
+                }
             }
             j.env->DeleteLocalRef(j1);
             j.env->DeleteLocalRef(j2);

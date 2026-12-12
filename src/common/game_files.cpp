@@ -18,7 +18,13 @@
 #include <cstdio>
 #include <fstream>
 #include <mutex>
-#ifndef __ANDROID__
+#ifdef __ANDROID__
+#include <cerrno>
+#include <chrono>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#else
 #include <thread>
 #include <SDL3/SDL.h>
 #endif
@@ -190,10 +196,130 @@ bool ConvertEurope(std::vector<uint8_t>& xbe) {
     return true;
 }
 
+enum class CopyResult { Ok, Cancelled, Failed };
+
 #ifdef __ANDROID__
 int CallActivityInt(const char* method) { return vr::QuestActivityCallInt(method); }
 std::string CallActivityString(const char* method) { return vr::QuestActivityCallString(method); }
 void CallActivityVoid(const char* method) { vr::QuestActivityCallVoid(method); }
+
+struct ScopedFd {
+    int fd = -1;
+    explicit ScopedFd(int f = -1) : fd(f) {}
+    ~ScopedFd() {
+        if (fd >= 0) close(fd);
+    }
+    void reset(int f = -1) {
+        if (fd >= 0) close(fd);
+        fd = f;
+    }
+    ScopedFd(const ScopedFd&) = delete;
+    ScopedFd& operator=(const ScopedFd&) = delete;
+};
+
+CopyResult CopyIsoFdWithProgress(int src_fd, const fs::path& dest, std::string& error) {
+    struct stat src_st{};
+    if (src_fd < 0 || fstat(src_fd, &src_st) != 0 || src_st.st_size <= 0) {
+        error = "could not read source size";
+        return CopyResult::Failed;
+    }
+    uint64_t total = uint64_t(src_st.st_size);
+
+    std::error_code ec;
+    struct stat dst_st{};
+    if (stat(dest.c_str(), &dst_st) == 0 && dst_st.st_dev == src_st.st_dev && dst_st.st_ino == src_st.st_ino)
+        return CopyResult::Ok;
+
+    fs::create_directories(dest.parent_path(), ec);
+    if (ec) {
+        error = "could not create " + dest.parent_path().string() + ": " + ec.message();
+        return CopyResult::Failed;
+    }
+    fs::space_info sp = fs::space(dest.parent_path(), ec);
+    if (!ec && sp.available < total + (64ull << 20)) {
+        uint64_t need_mb = (total + (64ull << 20)) >> 20;
+        error = "needs at least " + std::to_string(need_mb) + " MB free";
+        return CopyResult::Failed;
+    }
+
+    fs::path tmp = dest;
+    tmp += ".tmp";
+    int out_fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (out_fd < 0) {
+        error = "could not write destination file";
+        return CopyResult::Failed;
+    }
+
+    constexpr char kFooter[] = "Copying your disc image into app data so the original can be moved or deleted.";
+    auto show_progress = [&](uint64_t cur) {
+        float frac = float(double(cur) / double(total));
+        char detail[96];
+        std::snprintf(detail, sizeof(detail), "%.1f / %.1f GB", double(cur) / double(1ull << 30),
+                      double(total) / double(1ull << 30));
+        vr::QuestSetupUpdate("Black VR", "COPYING GAME ISO", detail, frac, kFooter);
+    };
+
+    show_progress(0);
+    std::vector<char> buf(4u << 20);
+    uint64_t copied = 0;
+    auto last_ui = std::chrono::steady_clock::now();
+
+    while (copied < total) {
+        if (vr::QuestSetupCancelled()) {
+            close(out_fd);
+            fs::remove(tmp, ec);
+            return CopyResult::Cancelled;
+        }
+        size_t want = size_t(std::min<uint64_t>(buf.size(), total - copied));
+        ssize_t n;
+        do {
+            n = pread(src_fd, buf.data(), want, off_t(copied));
+        } while (n < 0 && errno == EINTR);
+        if (n < 0) {
+            error = "read failed (" + std::string(std::strerror(errno)) + ")";
+            close(out_fd);
+            fs::remove(tmp, ec);
+            return CopyResult::Failed;
+        }
+        if (n == 0) break;
+
+        size_t written = 0;
+        while (written < size_t(n)) {
+            ssize_t w;
+            do {
+                w = write(out_fd, buf.data() + written, size_t(n) - written);
+            } while (w < 0 && errno == EINTR);
+            if (w <= 0) {
+                error = "write failed (storage full or I/O error)";
+                close(out_fd);
+                fs::remove(tmp, ec);
+                return CopyResult::Failed;
+            }
+            written += size_t(w);
+        }
+        copied += uint64_t(n);
+
+        auto now = std::chrono::steady_clock::now();
+        if (now - last_ui >= std::chrono::milliseconds(50) || copied >= total) {
+            show_progress(copied);
+            last_ui = now;
+        }
+    }
+
+    if (close(out_fd) != 0) {
+        error = "flush failed (storage full or I/O error)";
+        fs::remove(tmp, ec);
+        return CopyResult::Failed;
+    }
+    fs::rename(tmp, dest, ec);
+    if (ec) {
+        fs::remove(tmp, ec);
+        error = "could not finalize copy: " + ec.message();
+        return CopyResult::Failed;
+    }
+    LOGR("Game: copied ISO to %s", dest.c_str());
+    return CopyResult::Ok;
+}
 #else
 fs::path SavedIsoFile() { return ExeDir() / "saved_iso.txt"; }
 
@@ -271,8 +397,6 @@ PickStatus PickIsoFile(SetupWindow* setup, fs::path& out_path, std::string& erro
     }
     return state.status;
 }
-
-enum class CopyResult { Ok, Cancelled, Failed };
 
 CopyResult CopyIsoWithProgress(const fs::path& src, const fs::path& dest, SetupWindow* setup, std::string& error) {
     std::error_code ec;
@@ -469,10 +593,13 @@ bool FindGame(GameFiles& game) {
 
     // No ISO in assets/ or saved URI: let the player pick one directly on the headset.
     if (other_name.empty()) {
-        std::string body = "Select your original Xbox Black (.iso) disc image (USA or Europe).\n\n"
-                           "Black VR reads game assets directly from this file, so keep it on your headset.";
+        bool copy_iso = true;
+        std::string body =
+            "Select your original Xbox Black (.iso) disc image (USA or Europe).\n\n"
+            "Uncheck below to read the file in place instead of copying it.";
         while (other_name.empty()) {
-            if (!vr::ShowQuestActionPrompt("Black VR", "GAME ISO REQUIRED", body, "SELECT ISO FILE", "EXIT")) {
+            if (!vr::ShowQuestActionPrompt("Black VR", "GAME ISO REQUIRED", body, "SELECT ISO FILE", "EXIT",
+                                           "Copy ISO into game data folder", &copy_iso)) {
                 LOGE("Game files not found in %s", assets.c_str());
                 return false;
             }
@@ -481,8 +608,40 @@ bool FindGame(GameFiles& game) {
                 body = "No file selected. Select your original Xbox Black (.iso) disc image to continue.";
                 continue;
             }
+            // try_saf_fd hands picked_fd to Disc, so keep an independent handle when copying.
+            ScopedFd copy_fd(copy_iso ? dup(picked_fd) : -1);
             std::string reason;
-            if (try_saf_fd(picked_fd, reason)) return true;
+            if (try_saf_fd(picked_fd, reason)) {
+                if (!copy_iso) return true;
+                if (copy_fd.fd < 0) copy_fd.reset(CallActivityInt("openSavedIsoFd"));
+                fs::path dest = assets / "game.iso";
+                std::string copy_err;
+                CopyResult cr = CopyIsoFdWithProgress(copy_fd.fd, dest, copy_err);
+                if (cr == CopyResult::Cancelled) {
+                    kernel::MountDisc(nullptr);
+                    CallActivityVoid("clearSavedIso");
+                    return false;
+                }
+                if (cr == CopyResult::Failed) {
+                    kernel::MountDisc(nullptr);
+                    CallActivityVoid("clearSavedIso");
+                    body = "Could not copy the ISO (" + copy_err + ").\n\n"
+                           "Free up storage space or uncheck the box below to read the file in place.";
+                    continue;
+                }
+                auto copied_disc = std::make_unique<kernel::Disc>();
+                std::string open_err;
+                if (!copied_disc->Open(dest, open_err)) {
+                    kernel::MountDisc(nullptr);
+                    CallActivityVoid("clearSavedIso");
+                    body = "Copied ISO could not be opened (" + open_err + ").\n\n"
+                           "Uncheck the box below to read the file in place, or try again.";
+                    continue;
+                }
+                kernel::MountDisc(std::move(copied_disc));
+                CallActivityVoid("clearSavedIso");
+                return true;
+            }
             if (!other_name.empty()) break;
             CallActivityVoid("clearSavedIso");
             body = "That file could not be used (" + reason + ").\n\n"
