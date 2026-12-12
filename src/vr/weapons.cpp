@@ -469,21 +469,24 @@ WeaponProfile Profile(const std::string& name) {
         {{"MP1","MP5",""},{-.0237f,.0958f,-.2055f}},{{"ASR","AS5",""},{-.0178f,.0754f,-.1021f}},
         {{"P90","",""},{-.0202f,.0279f,-.1009f}},{{"HVY","",""},{-.0263f,.0767f,-.0818f}},
         {{"SMG","SM5",""},{-.0218f,.0515f,-.0290f}},{{"SNR","",""},{-.0206f,.0452f,-.0650f}},
-        {{"SM3","MC5",""},{-.0287f,.0736f,.0005f}},{{"M16","M45","BNS"},{0,.0951f,.0880f}}};
+        {{"SM3","MC5",""},{-.0287f,.0736f,.0005f}},{{"M16","M45","BNS"},{0,.0951f,.0880f}},
+        {{"AK1","",""},{-.0236f,.0650f,-.1316f}}};
     for(const auto& k:knobs) if(p.rack_fit.valid && (code==k.code[0] || code==k.code[1] || code==k.code[2])) {
         p.rack_knob_known=true;p.rack_knob=k.knob;p.knob_in_fist=kOpenFingersFromWrist;
     }
     // Each of those rifles' fore-end, from its model's surface (no magazine, rounds or hands) below the bore (the barrel's
     // centre at the muzzle end) and below the slide: its sides, bottom and length, from its front to the magazine well or
-    // trigger guard. The G36's and the M16's handguards, the P90's body round its front loop, the heavy MG's handguard,
-    // the Uzi's and the MAC 10's receiver ahead of the grip, the sniper's forearm, and the launcher under the M16's
-    // barrel. Only the P90's slide reaches below its bore: its knob, on the body's left side, 1 cm above what is left.
+    // trigger guard. The AK's wooden handguard, the G36's and the M16's handguards, the P90's body round its front loop,
+    // the heavy MG's handguard, the Uzi's and the MAC 10's receiver ahead of the grip, the sniper's forearm, and the
+    // launcher under the M16's barrel. Only the P90's slide reaches below its bore: its knob, on the body's left side,
+    // 1 cm above what is left.
     static const struct {const char* code[3];Vec3 min,max;} fore_ends[]={
         {{"MP1","",""},{-.023f,.034f,-.26f},{.023f,.069f,-.11f}},{{"MP5","",""},{-.022f,.036f,-.27f},{.022f,.069f,-.13f}},
         {{"ASR","AS5",""},{-.033f,.011f,-.36f},{.025f,.076f,-.13f}},{{"P90","",""},{-.018f,-.088f,-.17f},{.019f,.018f,-.03f}},
         {{"HVY","",""},{-.030f,.028f,-.45f},{.024f,.090f,-.20f}},{{"SMG","SM5",""},{-.023f,.005f,-.15f},{.023f,.037f,-.05f}},
         {{"SNR","",""},{-.017f,-.002f,-.42f},{.013f,.056f,-.15f}},{{"SM3","MC5",""},{-.028f,-.017f,-.095f},{.024f,.042f,-.02f}},
-        {{"M16","M45",""},{-.032f,.039f,-.34f},{.032f,.072f,-.13f}},{{"BNS","",""},{-.032f,-.037f,-.40f},{.032f,.032f,-.14f}}};
+        {{"M16","M45",""},{-.032f,.039f,-.34f},{.032f,.072f,-.13f}},{{"BNS","",""},{-.032f,-.037f,-.40f},{.032f,.032f,-.14f}},
+        {{"AK1","",""},{-.017f,.018f,-.31f},{.016f,.065f,-.15f}}};
     for(const auto& f:fore_ends) if(p.rack_knob_known && (code==f.code[0] || code==f.code[1] || code==f.code[2])) {
         p.fore_end_known=true;p.fore_end_min=f.min;p.fore_end_max=f.max;
     }
@@ -504,13 +507,6 @@ WeaponProfile Profile(const std::string& name) {
         {{"PS5","PST",""},{-.0174f,.0241f,-.1285f},{.0164f,.0710f,.0941f}}};
     for(const auto& s:slides) if(p.rack_fit.valid && (code==s.code[0] || code==s.code[1] || code==s.code[2])) {
         p.slide_body_known=true;p.slide_body_min=s.min;p.slide_body_max=s.max;
-    }
-    if(code=="AK1") {
-        // The AK's knob: a 1.5 cm stub on the bolt carrier's left side in the model (bind pose, as the idle rig draws it).
-        // Both AK1 and AK5 are drawn mirrored on the right and hooked over the top in their fitted grasp (racks above)
-        // and taken by the open fingers as the other fitted rifles' are.
-        p.rack_knob_known=true;p.rack_knob={-.0236f,.0650f,-.1316f};
-        p.knob_in_fist=p.rack_fit.valid ? kOpenFingersFromWrist:Vec3{.0439f,.0495f,-.0482f};
     }
     if(code=="AK1") {
         // Measured from BG1_AK1's native rig in the preview; the live rig report refines them.
@@ -1265,8 +1261,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // Which part of a rifle with a measured fore-end a fresh grip takes: the one nearest the open hand's fingers (the
     // centre of their last knuckles, where the hand closes on what it takes, kOpenFingersFromWrist), within its reach.
     // The fore-end and the magazine are measured to their bodies, within 3 cm (half the open hand's span across its
-    // knuckles); the handle to its knob, within rack_knob_capture and less 2 cm (or unconditionally over the fore-end
-    // when the palm faces downward to pinch the handle rather than palm-up to brace).
+    // knuckles); the handle to its knob, within rack_knob_capture and less 2 cm (unless cradling the fore-end palm-up,
+    // where a fore-end touch wins cleanly; conversely palm-down over the handle beats the fore-end unconditionally).
     enum class Part {None,Handle,ForeEnd,Magazine};
     struct FingersReach {Part part=Part::None;float handle=1e9f,fore_end=1e9f,magazine=1e9f;};
     auto fingers_part=[&] {
@@ -1280,8 +1276,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(profile.magazine_body_known && magazine_free())
             reach.magazine=box_distance(fingers,profile.magazine_body_min,profile.magazine_body_max);
         float nearest=1e9f;
-        if(reach.handle<profile.rack_knob_capture) {nearest=reach.handle-.02f;reach.part=Part::Handle;}
-        if(reach.fore_end<.03f && reach.fore_end<nearest && !(reach.part==Part::Handle && palm_normal.y<0)) {
+        bool palm_up=palm_normal.y>.35f;
+        if(reach.handle<profile.rack_knob_capture) {nearest=reach.handle-(palm_up ? 0.f:.02f);reach.part=Part::Handle;}
+        if(reach.fore_end<.03f && (reach.fore_end<nearest || palm_up) && !(reach.part==Part::Handle && palm_normal.y<0)) {
             nearest=reach.fore_end;reach.part=Part::ForeEnd;
         }
         if(reach.magazine<.03f && reach.magazine<nearest &&
