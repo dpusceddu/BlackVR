@@ -242,6 +242,7 @@ WeaponProfile Profile(const std::string& name) {
         cover.swing=105/57.29578f;
         cover.fit_z=-.025f;cover.z_min=-.085f;cover.z_max=.085f;
         cover.body_known=true;cover.body_min={-.0267f,.089f,-.173f};cover.body_max={.0265f,.125f,.122f};
+        cover.forearm_roll=-105/57.29578f;
         {
             auto& fit=p.cover_fit;fit.valid=true;
             fit.rotation={.4735f,-.4527f,-.3456f,.6719f};fit.palm={-.0200f,.1380f,-.0250f};

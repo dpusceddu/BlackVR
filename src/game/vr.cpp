@@ -784,6 +784,10 @@ void VrRig(bool begin) {
                 new_e=vr::Product(new_e,vr::TurnAbout(joints.wrist-joints.elbow,gun.profile.support_forearm_roll));
                 new_t=new_e;
             }
+            if(cover_fitted && gun.profile.cover.forearm_roll) {
+                new_e=vr::Product(new_e,vr::TurnAbout(joints.wrist-joints.elbow,gun.profile.cover.forearm_roll));
+                new_t=new_e;
+            }
         }
         vr::Position(new_s,joints.shoulder);vr::Position(new_e,joints.elbow);vr::Position(new_t,joints.elbow);
         vr::Position(desired_w,joints.wrist);

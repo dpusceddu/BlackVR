@@ -19,6 +19,7 @@ struct FeedCover {
     float latch=.08f,spring=.3f; // pushed down this near shut it latches; let go past this far up it springs up
     float fit_z=0,z_min=0,z_max=0; // along the cover from Heavy_Root where cover_fit was posed and clamps
     bool body_known=false;Vec3 body_min,body_max;float body_reach=.04f; // cover box in model frame
+    float forearm_roll=0; // unwinds a native forearm-to-wrist roll offset on rigs without a twist bone
 };
 // The turn that carries the shut cover to `open` (0 shut to 1 fully up) about its hinge: its rear edge goes up and
 // forward.
