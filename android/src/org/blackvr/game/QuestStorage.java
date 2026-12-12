@@ -182,7 +182,7 @@ final class QuestStorage {
         return false;
     }
 
-    private static boolean hasCurrentGameCode(Context ctx) {
+    static boolean hasCurrentGameCode(Context ctx) {
         File nativeDir = new File(ctx.getApplicationInfo().nativeLibraryDir);
         // Tier 1: APK-bundled libblack_code.so (dev build).
         if (new File(nativeDir, "libblack_code.so").isFile()) return true;

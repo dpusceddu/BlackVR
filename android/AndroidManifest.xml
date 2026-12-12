@@ -39,12 +39,13 @@
         <activity
             android:name=".SetupActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:process=":setup"
             android:taskAffinity="org.blackvr.game.setup"
             android:screenOrientation="landscape"
             android:resizeableActivity="true"
             android:theme="@android:style/Theme.Black.NoTitleBar"
-            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|uiMode">
+            android:configChanges="density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode">
             <layout
                 android:defaultWidth="1024dp"
                 android:defaultHeight="576dp"
@@ -64,7 +65,7 @@
             android:screenOrientation="landscape"
             android:resizeableActivity="false"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
-            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|uiMode">
+            android:configChanges="density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="com.oculus.intent.category.VR" />

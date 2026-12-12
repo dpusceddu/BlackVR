@@ -1052,14 +1052,21 @@ void QuestActivityCallVoid(const char* method) {
 }  // namespace vr
 
 extern "C" JNIEXPORT jboolean JNICALL Java_org_blackvr_game_SetupActivity_nativeRunSetup(JNIEnv* env, jobject thiz) {
+    static std::atomic<bool> running{false};
+    if (running.exchange(true)) return JNI_FALSE;
     JavaVM* vm = nullptr;
-    if (env->GetJavaVM(&vm) != JNI_OK || !vm) return JNI_FALSE;
+    if (env->GetJavaVM(&vm) != JNI_OK || !vm) {
+        running = false;
+        return JNI_FALSE;
+    }
     vr::g_setup_vm = vm;
     vr::g_setup_activity = env->NewGlobalRef(thiz);
     logx::Init((app::ExeDir() / "logs").string(), "setup", false);
     {
         std::error_code ec;
-        std::filesystem::create_directories(app::ExeDir() / "assets", ec);
+        std::filesystem::path assets = app::ExeDir() / "assets";
+        std::filesystem::create_directories(assets, ec);
+        std::filesystem::remove(assets / "game.iso.tmp", ec);
     }
     app::GameFiles game;
     bool ok = app::FindGame(game) && app::PrepareGameCode(game);
@@ -1067,6 +1074,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_org_blackvr_game_SetupActivity_native
     vr::g_setup_activity = nullptr;
     vr::g_setup_vm = nullptr;
     if (ref) env->DeleteGlobalRef(ref);
+    running = false;
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 #endif

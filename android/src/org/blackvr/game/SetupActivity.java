@@ -63,7 +63,6 @@ public class SetupActivity extends Activity {
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         QuestStorage.exportCommonEnv(this);
-        QuestStorage.extractCompilerAssets(this);
 
         setupView = new BlackSetupView(this);
         setContentView(setupView);
@@ -73,6 +72,7 @@ public class SetupActivity extends Activity {
             public void run() {
                 boolean ok = false;
                 try {
+                    QuestStorage.extractCompilerAssets(SetupActivity.this);
                     System.loadLibrary("main");
                     ok = nativeRunSetup();
                 } catch (Throwable t) {
@@ -115,7 +115,7 @@ public class SetupActivity extends Activity {
         promptLatch = null;
         if (pr != null) pr.countDown();
         super.onDestroy();
-        if (setupView != null) {
+        if (isFinishing() && setupView != null) {
             android.os.Process.killProcess(android.os.Process.myPid());
         }
     }

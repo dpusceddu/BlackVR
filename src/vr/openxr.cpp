@@ -2,6 +2,9 @@
 #include "app/app.h"
 #include "core/log.h"
 #include "vr/grasp.h"
+#ifdef __ANDROID__
+#include "vr/quest_screen.h"
+#endif
 #include <algorithm>
 #include <cstring>
 #include <string>
@@ -359,12 +362,21 @@ void OpenXR::UpdateBodyTracker() {
     if(!body_offered_ || !session_) return;
     int wanted=BodyTrackingWanted();
     if(wanted==1 && !body_tracker_ && !body_failed_) {
+#ifdef __ANDROID__
+        int perm=QuestActivityCallInt("bodyTrackingPermissionState");
+        if(perm==0) { QuestActivityCallVoid("requestBodyTrackingPermission"); return; }
+        if(perm==2) return;
+        if(perm<0) { body_failed_=true; LOGR("VR: body tracking permission denied"); return; }
+#endif
         XrBodyTrackerCreateInfoFB body{XR_TYPE_BODY_TRACKER_CREATE_INFO_FB}; body.bodyJointSet=XR_BODY_JOINT_SET_DEFAULT_FB;
         if(!Check(create_body_tracker_(session_,&body,&body_tracker_),"create body tracker")) {body_tracker_=XR_NULL_HANDLE;body_failed_=true;}
         LOGR("VR: %s",body_tracker_ ? "body tracker started":"no body tracker");
-    } else if(wanted==0 && body_tracker_) {
-        destroy_body_tracker_(body_tracker_);body_tracker_=XR_NULL_HANDLE;body_tracked_=false;fidelity_requested_=-1;
-        LOGR("VR: body tracker stopped, as the game no longer wants it");
+    } else if(wanted==0) {
+        body_failed_=false;
+        if(body_tracker_) {
+            destroy_body_tracker_(body_tracker_);body_tracker_=XR_NULL_HANDLE;body_tracked_=false;fidelity_requested_=-1;
+            LOGR("VR: body tracker stopped, as the game no longer wants it");
+        }
     }
     // High fidelity lets a headset that can follow the arms and torso with its cameras (Meta's Quest 3) do so, at a
     // cost in the headset's processor time; low fidelity infers them from the head and hands. The runtime may give

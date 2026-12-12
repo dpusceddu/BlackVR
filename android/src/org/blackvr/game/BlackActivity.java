@@ -1,6 +1,7 @@
 package org.blackvr.game;
 
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
@@ -10,9 +11,12 @@ import org.libsdl.app.SDLActivity;
 // SDL's activity, loading libmain.so (SDL is linked into it) and starting the game through its SDL_main
 public class BlackActivity extends SDLActivity {
     private static final int REQ_PICK_ISO = 4201;
+    private static final int REQ_BODY_TRACKING = 4203;
+    private static final String PERM_BODY_TRACKING = "com.oculus.permission.BODY_TRACKING";
 
     private volatile CountDownLatch pickLatch;
     private volatile int pickedFd = -1;
+    private volatile int bodyPermState = 0;  // 0 not asked, 1 granted, 2 pending, -1 denied
     private boolean redirectedToSetup = false;
 
     @Override
@@ -31,6 +35,44 @@ public class BlackActivity extends SDLActivity {
 
     public void clearSavedIso() {
         QuestStorage.clearSavedIso(this);
+    }
+
+    public int bodyTrackingPermissionState() {
+        if (checkSelfPermission(PERM_BODY_TRACKING) == PackageManager.PERMISSION_GRANTED) {
+            bodyPermState = 1;
+            return 1;
+        }
+        return bodyPermState;
+    }
+
+    public void requestBodyTrackingPermission() {
+        if (checkSelfPermission(PERM_BODY_TRACKING) == PackageManager.PERMISSION_GRANTED) {
+            bodyPermState = 1;
+            return;
+        }
+        if (bodyPermState == 2) return;
+        bodyPermState = 2;
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    requestPermissions(new String[] {PERM_BODY_TRACKING}, REQ_BODY_TRACKING);
+                } catch (Exception e) {
+                    android.util.Log.w("Black", "requestBodyTrackingPermission failed: " + e);
+                    bodyPermState = -1;
+                }
+            }
+        });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode == REQ_BODY_TRACKING) {
+            bodyPermState = (grantResults != null && grantResults.length > 0 &&
+                             grantResults[0] == PackageManager.PERMISSION_GRANTED) ? 1 : -1;
+            return;
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 
     // Fallback JNI picker if BlackActivity ever needs to pick an ISO directly.
@@ -127,7 +169,7 @@ public class BlackActivity extends SDLActivity {
             return;
         }
         QuestStorage.exportCommonEnv(this);
-        QuestStorage.extractCompilerAssets(this);
+        if (!QuestStorage.hasCurrentGameCode(this)) QuestStorage.extractCompilerAssets(this);
         Bundle extras = getIntent().getExtras();
         if (extras != null) {
             for (String key : extras.keySet()) {

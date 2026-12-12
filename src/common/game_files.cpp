@@ -235,6 +235,9 @@ CopyResult CopyIsoFdWithProgress(int src_fd, const fs::path& dest, std::string& 
         error = "could not create " + dest.parent_path().string() + ": " + ec.message();
         return CopyResult::Failed;
     }
+    fs::path tmp = dest;
+    tmp += ".tmp";
+    fs::remove(tmp, ec);
     fs::space_info sp = fs::space(dest.parent_path(), ec);
     if (!ec && sp.available < total + (64ull << 20)) {
         uint64_t need_mb = (total + (64ull << 20)) >> 20;
@@ -242,8 +245,6 @@ CopyResult CopyIsoFdWithProgress(int src_fd, const fs::path& dest, std::string& 
         return CopyResult::Failed;
     }
 
-    fs::path tmp = dest;
-    tmp += ".tmp";
     int out_fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (out_fd < 0) {
         error = "could not write destination file";
@@ -311,10 +312,16 @@ CopyResult CopyIsoFdWithProgress(int src_fd, const fs::path& dest, std::string& 
         fs::remove(tmp, ec);
         return CopyResult::Failed;
     }
+    if (copied != total) {
+        error = "unexpected end of file while reading ISO";
+        fs::remove(tmp, ec);
+        return CopyResult::Failed;
+    }
     fs::rename(tmp, dest, ec);
     if (ec) {
+        std::string rename_err = ec.message();
         fs::remove(tmp, ec);
-        error = "could not finalize copy: " + ec.message();
+        error = "could not finalize copy: " + rename_err;
         return CopyResult::Failed;
     }
     LOGR("Game: copied ISO to %s", dest.c_str());
@@ -411,6 +418,9 @@ CopyResult CopyIsoWithProgress(const fs::path& src, const fs::path& dest, SetupW
         error = "could not read source size";
         return CopyResult::Failed;
     }
+    fs::path tmp = dest;
+    tmp += ".tmp";
+    fs::remove(tmp, ec);
     fs::space_info sp = fs::space(dest.parent_path(), ec);
     if (!ec && sp.available < total + (64ull << 20)) {
         uint64_t need_mb = (total + (64ull << 20)) >> 20;
@@ -418,8 +428,6 @@ CopyResult CopyIsoWithProgress(const fs::path& src, const fs::path& dest, SetupW
         return CopyResult::Failed;
     }
 
-    fs::path tmp = dest;
-    tmp += ".tmp";
     std::atomic<uint64_t> copied{0};
     std::atomic<bool> cancel{false};
     std::atomic<bool> done{false};
@@ -444,6 +452,10 @@ CopyResult CopyIsoWithProgress(const fs::path& src, const fs::path& dest, SetupW
                 break;
             }
             copied.fetch_add(uint64_t(n), std::memory_order_relaxed);
+        }
+        if (io_err.empty() && !cancel.load(std::memory_order_relaxed)) {
+            if (in.bad()) io_err = "read failed (I/O error)";
+            else if (copied.load(std::memory_order_relaxed) != total) io_err = "unexpected end of file while reading ISO";
         }
         if (io_err.empty() && !cancel.load(std::memory_order_relaxed)) {
             out.flush();
@@ -479,8 +491,9 @@ CopyResult CopyIsoWithProgress(const fs::path& src, const fs::path& dest, SetupW
     }
     fs::rename(tmp, dest, ec);
     if (ec) {
+        std::string rename_err = ec.message();
         fs::remove(tmp, ec);
-        error = "could not finalize copy: " + ec.message();
+        error = "could not finalize copy: " + rename_err;
         return CopyResult::Failed;
     }
     LOGR("Game: copied ISO to %s", PathToUtf8(dest).c_str());
@@ -593,13 +606,21 @@ bool FindGame(GameFiles& game) {
 
     // No ISO in assets/ or saved URI: let the player pick one directly on the headset.
     if (other_name.empty()) {
-        bool copy_iso = true;
+        bool setup_2d = vr::QuestSetupActive();
+        bool copy_iso = setup_2d;
         std::string body =
-            "Select your original Xbox Black (.iso) disc image (USA or Europe).\n\n"
-            "Uncheck below to read the file in place instead of copying it.";
+            setup_2d
+                ? "Select your original Xbox Black (.iso) disc image (USA or Europe).\n\n"
+                  "Uncheck below to read the file in place instead of copying it."
+                : "Select your original Xbox Black (.iso) disc image (USA or Europe).\n\n"
+                  "Black VR reads game assets directly from this file, so keep it on your headset.";
         while (other_name.empty()) {
-            if (!vr::ShowQuestActionPrompt("Black VR", "GAME ISO REQUIRED", body, "SELECT ISO FILE", "EXIT",
-                                           "Copy ISO into game data folder", &copy_iso)) {
+            bool confirmed =
+                setup_2d
+                    ? vr::ShowQuestActionPrompt("Black VR", "GAME ISO REQUIRED", body, "SELECT ISO FILE", "EXIT",
+                                                "Copy ISO into game data folder", &copy_iso)
+                    : vr::ShowQuestActionPrompt("Black VR", "GAME ISO REQUIRED", body, "SELECT ISO FILE", "EXIT");
+            if (!confirmed) {
                 LOGE("Game files not found in %s", assets.c_str());
                 return false;
             }
@@ -777,10 +798,20 @@ bool FindGame(GameFiles& game) {
 #endif
         return false;
     }
+#ifdef __ANDROID__
+    std::string msg = other_name.filename().string() +
+                      " is a different release of the game than this build was made from, and will most likely "
+                      "crash.\n\nStart it anyway?";
+    if (!vr::ShowQuestActionPrompt("Black VR", "DIFFERENT RELEASE", msg, "START ANYWAY", "EXIT")) {
+        CallActivityVoid("clearSavedIso");
+        return false;
+    }
+#else
     std::wstring text = other_name.filename().wstring() +
                         L" is a different release of the game than this build was made from, and will most likely "
                         L"crash.\n\nStart it anyway?";
     if (!AskYesNo(text)) return false;
+#endif
     game = std::move(other);
     kernel::MountDisc(std::move(other_disc));
     return true;
