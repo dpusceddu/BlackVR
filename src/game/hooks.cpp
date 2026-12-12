@@ -232,12 +232,12 @@ constexpr float kNearPlane = 0.08f;  // every camera's, set once at renderer ini
 // Wider than the game's 70 it shows parts nearer than the near plane, which are kept
 X86_EXTERN_FUNC(__imp__sub_00176F60);
 X86_FUNC(sub_00176F60) {
+    bool list = ctx.esi == R32(kDisplay) + kDisplayDrawLists + kGunDrawList * kDrawListSize;
+    if (list) game::VrRig(true);
     std::lock_guard<std::recursive_mutex> guard(d3d::Lock());
     auto& state = d3d::State();
     uint32_t previous_space = state.vr_space;
     state.vr_space = 1;
-    bool list = ctx.esi == R32(kDisplay) + kDisplayDrawLists + kGunDrawList * kDrawListSize;
-    if (list) game::VrRig(true);
     if (list) game::VrMirrorState(true);
     bool scale = list && g_gun != 1;
     // In VR the eye comes nearer the gun than the near plane whenever it aims down the sights,

@@ -212,37 +212,7 @@ bool VrAimMarker(vr::Pose& marker) {
 }
 
 // The latest unsettled rig measurement, for the diagnostics state file.
-static vr::RigReport rig_live;static int rig_steady=0,rig_palm_steady=0;
-// What the player sees, measured from the drawn rig in the tracked gun frame (metres) for the
-// diagnostics state file. Tests aim at drawn geometry, and drawn geometry that disagrees with
-// the interaction logic shows up as a number instead of in the headset.
-struct DrawnRig {
-    uint64_t generation=0;
-    bool two_handed=false;
-    bool palms=false,held=false,seat=false;
-    vr::Vec3 rear_error,support_error;   // drawn palm minus its controller's grip
-    vr::Vec3 right_palm,right_y,right_z; // the shooting grasp in the drawn gun frame
-    vr::Vec3 right_reference_y,right_reference_z; // unmodified native grip, captured before any render patch
-    bool support_fingers=false;
-    vr::Vec3 support_knuckle,support_tip,support_curl,support_forearm; // the Uzi's drawn grasp, in the gun frame
-    vr::Vec3 support_hand_axis;float support_elbow_cos=-1;
-    bool tracked_wrist=false,left_fingers=false;
-    vr::Vec3 left_wrist_error,left_grip_y,left_grip_z,left_middle_direction;
-    float left_bend=-1;                      // degrees between the left forearm and the wrist-to-knuckle line
-    bool charging_handle=false;vr::Vec3 action_at;
-    vr::Vec3 held_at,held_y,held_z;      // drawn primary ammunition: origin and axes
-    vr::Vec3 hand_at,hand_y,hand_z;      // the same in the left controller's grip frame
-    vr::Vec3 seat_at,seat_y,seat_z;      // the same while the native rig draws it inserted
-    float held_error=-1,rigid_error=0;   // against the interaction's ammunition, and its parts' spread
-    float breech=-1;                     // how far the drawn breech stands open, as a fraction of the profile's
-    float launcher_open=-1;              // and the BNS's launcher barrel, as a fraction of its travel
-    bool barrel=false;vr::Vec3 barrel_at; // that barrel's drawn origin, where its shell's back end seats
-    bool shell=false;vr::Vec3 shell_at;  // its drawn shell's origin, when drawn
-    bool cover=false;vr::Vec3 cover_at;  // a drawn feed cover's bone origin, its rear edge
-    std::string ammo;                    // bones drawn as ammunition
-    vr::Pose aim,left;                   // the gun and left grip these were measured against
-};
-static std::mutex drawn_lock;static DrawnRig drawn_rig;
+static int rig_steady=0,rig_palm_steady=0;
 // The level's grenade mesh as measured (see the hand grenades below), and where the posed left fist last held one:
 // the mesh origin's offset in the tracked hand's space, from GripGrenade.
 static const vr::GrenadeShape& LevelGrenadeShape();
@@ -322,25 +292,100 @@ void VrRig(bool begin) {
     // A captured magazine or rocket also carries the hand onto its insertion path.
     bool posed_hand=(posed_left || gun.magazine_guided) && gun.left_hand.valid;
     if(!model_pose(posed_hand ? gun.left_hand:tracking.hands[0].grip,left_model)) return;
-    std::vector<std::string> bone_names(count);
-    std::vector<uint32_t> indices(count);
-    bool has_magazine=false;
-    int shoulder[2]={-1,-1},elbow[2]={-1,-1},wrist[2]={-1,-1},knuckle[2]={-1,-1},pump_bone=-1,support_tip=-1,support_mid=-1,twist_bone=-1;
-    for(uint32_t i=0;i<count;i++) {
-        bone_names[i]=ReadCString(R32(names+i*4),24);indices[i]=R32(remap+i*4);
-        if(bone_names[i].find("Magazine")!=std::string::npos) has_magazine=true;
-        if(bone_names[i]=="Shotgun_Pumpgrip") pump_bone=int(i);
-        if(bone_names[i]=="Finger2_Tip_lft") support_tip=int(i);
-        if(bone_names[i]=="Finger2_Mid_lft") support_mid=int(i);
-        if(bone_names[i]=="Joint_wrist_twist") twist_bone=int(i);
-        for(int hand=0;hand<2;hand++) {
-            const std::string suffix=hand ? "_rt":"_lft";
-            if(bone_names[i]=="Shoulder"+suffix) shoulder[hand]=int(i);
-            if(bone_names[i]=="Elbow"+suffix) elbow[hand]=int(i);
-            if(bone_names[i]=="Wrist"+suffix) wrist[hand]=int(i);
-            if(bone_names[i]=="Finger2_Top"+suffix) knuckle[hand]=int(i);
+    struct RigBone {
+        int8_t hand = -1;
+        int8_t part = 2;
+        int8_t finger = -1;
+        bool is_crane : 1 = false;
+        bool is_ammo : 1 = false;
+        bool is_bullet : 1 = false;
+        bool is_slide : 1 = false;
+        bool is_pumpgrip : 1 = false;
+        bool is_cover : 1 = false;
+    };
+    struct RigBoneCache {
+        uint32_t mesh = 0, remap = 0, count = 0;
+        uint64_t generation = 0;
+        bool manual = false;
+        std::vector<uint32_t> indices;
+        std::vector<std::string> names;
+        std::vector<RigBone> bones;
+        int shoulder[2]{-1, -1}, elbow[2]{-1, -1}, wrist[2]{-1, -1}, knuckle[2]{-1, -1};
+        int pump_bone = -1, twist_bone = -1, crane_pivot = -1, primary = -1, root_bone = -1;
+        int launcher_barrel = -1, launcher_shell = -1;
+    };
+    static RigBoneCache bc;
+    if (mesh != bc.mesh || remap != bc.remap || count != bc.count || gun.generation != bc.generation ||
+        gun.manual != bc.manual) {
+        bc = {mesh, remap, count, gun.generation, gun.manual};
+        bc.indices.resize(count);
+        bc.names.resize(count);
+        bc.bones.resize(count);
+        bool has_magazine = false;
+        for (uint32_t i = 0; i < count; i++) {
+            bc.indices[i] = R32(remap + i * 4);
+            const std::string& bname = (bc.names[i] = ReadCString(R32(names + i * 4), 24));
+            if (bname.find("Magazine") != std::string::npos) has_magazine = true;
+            if (bname == "Shotgun_Pumpgrip") bc.pump_bone = int(i);
+            if (bname == "Joint_wrist_twist") bc.twist_bone = int(i);
+            if (bname == "Shoulder_lft") bc.shoulder[0] = int(i);
+            else if (bname == "Elbow_lft") bc.elbow[0] = int(i);
+            else if (bname == "Wrist_lft") bc.wrist[0] = int(i);
+            else if (bname == "Finger2_Top_lft") bc.knuckle[0] = int(i);
+            else if (bname == "Shoulder_rt") bc.shoulder[1] = int(i);
+            else if (bname == "Elbow_rt") bc.elbow[1] = int(i);
+            else if (bname == "Wrist_rt") bc.wrist[1] = int(i);
+            else if (bname == "Finger2_Top_rt") bc.knuckle[1] = int(i);
+            if (bc.crane_pivot < 0 && gun.profile.breech_swing && bc.indices[i] < count &&
+                bname.size() > 4 && bname.compare(bname.size() - 4, 4, "_Pin") == 0) {
+                bc.crane_pivot = int(i);
+            }
+            if (bc.root_bone < 0 && bc.indices[i] < count && bname.size() > 5 &&
+                bname.compare(bname.size() - 5, 5, "_Root") == 0) {
+                bc.root_bone = int(i);
+            }
+            if (gun.profile.underbarrel && gun.manual && bc.indices[i] < count) {
+                if (bname == "G_Slide") bc.launcher_barrel = int(i);
+                if (bname == "GrenadeShell") bc.launcher_shell = int(i);
+            }
+        }
+        std::string crane_parent;
+        if (bc.crane_pivot >= 0) {
+            const std::string& pivot = bc.names[size_t(bc.crane_pivot)];
+            crane_parent = pivot.substr(0, pivot.size() - 4);
+        }
+        for (uint32_t i = 0; i < count; i++) {
+            const std::string& bname = bc.names[i];
+            auto& b = bc.bones[i];
+            if (bc.crane_pivot >= 0 && (bname == bc.names[size_t(bc.crane_pivot)] || bname == crane_parent))
+                b.is_crane = true;
+            bool is_prim = gun.profile.loader != vr::Loader::Magazine
+                               ? (bname.find("Shell") != std::string::npos || bname.find("Rocket") != std::string::npos)
+                               : (bname.find(has_magazine ? "Magazine" : "Clip") != std::string::npos);
+            b.is_bullet = bname.find("Bullet") != std::string::npos;
+            b.is_ammo = !b.is_crane && (is_prim || (gun.profile.loader == vr::Loader::Magazine && b.is_bullet));
+            if (bc.primary < 0 && bc.indices[i] < count && is_prim) bc.primary = int(i);
+            if (!(gun.profile.underbarrel && bname == "G_Slide")) {
+                b.is_slide = bname.find("Slide") != std::string::npos || bname.find("Bolt") != std::string::npos ||
+                             bname.find("Pumpgrip") != std::string::npos || bname == "Shotgun_Door";
+            }
+            b.is_pumpgrip = bname == "Shotgun_Pumpgrip";
+            b.is_cover = bname == gun.profile.cover.bone || bname == gun.profile.cover.edge_bone;
+            b.hand = (bname.find("_lft") != std::string::npos || bname == "Joint_wrist_twist") ? 0
+                     : (bname.find("_rt") != std::string::npos ? 1 : -1);
+            b.part = bname == "Joint_wrist_twist" ? 3
+                     : (bname.find("Shoulder") != std::string::npos ? 0
+                        : (bname.find("Elbow") != std::string::npos ? 1 : 2));
+            b.finger = int8_t(vr::HandFingerSlot(bname));
         }
     }
+    const auto& indices = bc.indices;
+    const auto* shoulder = bc.shoulder;
+    const auto* elbow = bc.elbow;
+    const auto* wrist = bc.wrist;
+    const auto* knuckle = bc.knuckle;
+    int pump_bone = bc.pump_bone, twist_bone = bc.twist_bone;
+    int crane_pivot = bc.crane_pivot, primary = bc.primary;
     // A gun cycled by hand (the sniper's bolt, a pump worked by hand) still plays the game's shot clip, in which the
     // arms work its action. The rig moves the wrists and elbows but keeps each finger's place on its wrist and each
     // arm bone's roll from the clip, so after every shot the fingers and sleeves moved by themselves. Through the
@@ -358,36 +403,6 @@ void VrRig(bool begin) {
     };
     auto bone=[&](int i) {return palette_bone(0,i);};
     auto drawn_bone=[&](int i) {return i>=0 && indices[size_t(i)]<count;};
-    // The primary ammunition bone carries the magazine, shell or rocket; a magazine's top
-    // rounds (e.g. BG1_AK1's "Bullets") are separate bones that travel with it. A single-round
-    // gun's "Clip" is part of the gun (BG1_GRL's "Shotgun_Clip").
-    auto primary_ammo=[&](const std::string& name) {
-        if(gun.profile.loader!=vr::Loader::Magazine) return name.find("Shell")!=std::string::npos || name.find("Rocket")!=std::string::npos;
-        return name.find(has_magazine ? "Magazine":"Clip")!=std::string::npos;
-    };
-    // A swinging breech turns its crane ("Pistol_Magazine_Pin") and the part named after it, which
-    // the gun mesh draws from a palette slot past the arms mesh's bones (the revolver's cylinder,
-    // "Pistol_Magazine"). Neither is ammunition.
-    int crane_pivot=-1;
-    for(uint32_t i=0;i<count && gun.profile.breech_swing;i++)
-        if(indices[i]<count && bone_names[i].size()>4 && bone_names[i].compare(bone_names[i].size()-4,4,"_Pin")==0) crane_pivot=int(i);
-    auto crane_bone=[&](const std::string& name) {
-        if(crane_pivot<0) return false;
-        const auto& pivot=bone_names[size_t(crane_pivot)];
-        return name==pivot || name==pivot.substr(0,pivot.size()-4);
-    };
-    auto ammo_bone=[&](const std::string& name) {
-        return !crane_bone(name) && (primary_ammo(name) || (gun.profile.loader==vr::Loader::Magazine && name.find("Bullet")!=std::string::npos));
-    };
-    int primary=-1;
-    for(uint32_t i=0;i<count && primary<0;i++) if(indices[i]<count && primary_ammo(bone_names[i])) primary=int(i);
-    // BG1_RM1's bolt ("Shotgun_Door") rides with its pump; the pump is the action the hand works. The BNS's launcher
-    // barrel ("G_Slide") is not the rifle's action.
-    auto slide_bone=[&](const std::string& name) {
-        if(gun.profile.underbarrel && name=="G_Slide") return false;
-        return name.find("Slide")!=std::string::npos || name.find("Bolt")!=std::string::npos || name.find("Pumpgrip")!=std::string::npos ||
-            name=="Shotgun_Door";
-    };
     // Report where the native rig draws the inserted ammunition, the action and both palms
     // (wrist/middle-knuckle midpoints) in the tracked gun frame, so weapons need no
     // hand-measured offsets. A report is published once it holds still for a few frames.
@@ -400,6 +415,7 @@ void VrRig(bool begin) {
         if(state==1) {idle_weight=1;shot_ended=now;}
         else if(shot_ended>=0 && now-shot_ended<kIdleEase) idle_weight=float(1-(now-shot_ended)/kIdleEase);
         else if(state==0) for(int p=0;p<2;p++) {
+            if(p && palettes[1]==palettes[0]) continue;
             idle_rig[size_t(p)].resize(count);
             for(uint32_t i=0;i<count;i++) if(indices[i]<count)
                 idle_rig[size_t(p)][i]=vr::Product(ReadMatrix(palettes[p]+indices[i]*64),muzzle_inverse);
@@ -421,12 +437,13 @@ void VrRig(bool begin) {
         bool resting=gun.phase==vr::ReloadPhase::Ready && gun.ammo.loaded>0;
         // Empty and equipping guns still need their shooting grip. Their magazine
         // and action, unlike the palms, are not safe rest-pose measurements yet.
-        for(uint32_t i=0;resting && i<count;i++) {
-            if(indices[i]>=count) continue;
-            const auto& name=bone_names[i];
-            if(int(i)==primary) {report.seat_at=local(int(i));report.seat=report.seat_at.Length()<.8f;}
-            if(slide_bone(name) && (!report.action || name.find("Pumpgrip")!=std::string::npos)) {
-                report.action_at=local(int(i));report.action=report.action_at.Length()<.8f;
+        if(resting) {
+            if(primary>=0) {report.seat_at=local(primary);report.seat=report.seat_at.Length()<.8f;}
+            for(uint32_t i=0;i<count;i++) {
+                if(indices[i]>=count) continue;
+                if(bc.bones[i].is_slide && (!report.action || bc.bones[i].is_pumpgrip)) {
+                    report.action_at=local(int(i));report.action=report.action_at.Length()<.8f;
+                }
             }
         }
         if(drawn_bone(wrist[0]) && drawn_bone(wrist[1]) && drawn_bone(knuckle[0]) && drawn_bone(knuckle[1])) {
@@ -448,13 +465,10 @@ void VrRig(bool begin) {
             report.grip=report.grip_at.Length()<.8f;
         }
         // The model's origin, its *_Root bone, places a support grasp fitted to the model.
-        for(uint32_t i=0;i<count && !report.root;i++) {
-            const auto& name=bone_names[i];
-            if(name.size()>5 && name.compare(name.size()-5,5,"_Root")==0 && drawn_bone(int(i))) {
-                report.root_at=local(int(i));report.root=report.root_at.Length()<.8f;
-            }
+        if(bc.root_bone>=0) {
+            report.root_at=local(bc.root_bone);report.root=report.root_at.Length()<.8f;
         }
-        static vr::RigReport previous;int& steady=rig_steady;rig_live=report;
+        static vr::RigReport previous;int& steady=rig_steady;
         auto still=[](bool a,bool b,vr::Vec3 p,vr::Vec3 q) {return a==b && (!a || (p-q).Length()<.001f);};
         bool same_rear=previous.generation==report.generation &&
             still(report.palms,previous.palms,report.rear_palm,previous.rear_palm);
@@ -499,7 +513,7 @@ void VrRig(bool begin) {
     bool hand_pump=!spas_hand && gun.manual && ((gun.manual_pump && gun.profile.pump) || sliding_breech || gun.profile.bolt_action) && muzzle;
     if(hand_pump && gun.generation!=rest_weapon && gun.phase==vr::ReloadPhase::Ready && gun.ammo.loaded>0 && rig_steady>=10) {
         slide_rest.clear();
-        for(uint32_t i=0;i<count;i++) if(indices[i]<count && slide_bone(bone_names[i])) slide_rest.push_back({int(i),vr::Product(bone(int(i)),muzzle_inverse)});
+        for(uint32_t i=0;i<count;i++) if(indices[i]<count && bc.bones[i].is_slide) slide_rest.push_back({int(i),vr::Product(bone(int(i)),muzzle_inverse)});
         rest_weapon=gun.generation;
     }
     bool slide_at_rest=hand_pump && rest_weapon==gun.generation;
@@ -529,7 +543,7 @@ void VrRig(bool begin) {
             vr::Matrix inverse_wrist;
             unsigned present=0;
             if(vr::Inverse(bone(wrist[0]),inverse_wrist)) for(uint32_t i=0;i<count;i++) {
-                int slot=vr::HandFingerSlot(bone_names[i]);
+                int slot=bc.bones[i].finger;
                 if(slot>=0 && indices[i]<count) {
                     finger_reference[size_t(slot)]=vr::Product(bone(int(i)),inverse_wrist);present|=1u<<slot;
                 }
@@ -580,7 +594,6 @@ void VrRig(bool begin) {
     static vr::Matrix left_alignment;
     static uint32_t grasp_mesh=0;static uint64_t grasp_weapon=0;
     static vr::Matrix grasp_alignment[2];static vr::Vec3 grasp_palm[2];
-    static vr::Vec3 grasp_native_y[2],grasp_native_z[2];
     static bool grasp_known[2]={},grasp_settled[2]={};
     vr::Matrix grasp_reference;
     bool native_grasp=muzzle && drawn_bone(wrist[1]) && drawn_bone(knuckle[1]) && model_pose(gun.aim,grasp_reference);
@@ -594,7 +607,6 @@ void VrRig(bool begin) {
         // carry the flat-screen animation's wrist motion into the independently recoiling VR gun.
         if(!vr::CaptureWristGrasp(bone(wrist[hand]),grasp_reference,grasp_alignment[hand])) continue;
         grasp_palm[hand]=(local(wrist[hand])+local(knuckle[hand]))*.5f;
-        local_axes(wrist[hand],grasp_native_y[hand],grasp_native_z[hand]);
         grasp_known[hand]=true;grasp_settled[hand]=rig_steady>=10;
     }
     if(mesh!=calibrated_mesh || instance!=calibrated_instance || gun.generation!=calibrated_weapon) {
@@ -684,7 +696,8 @@ void VrRig(bool begin) {
             // The knuckle sits where the posed fingers put it, or the native hand's on an incomplete rig.
             vr::Matrix knuckle_local,wrist_inverse;
             bool knuckle_known=fingers_ready;
-            if(fingers_ready) knuckle_local=finger_pose[size_t(vr::HandFingerSlot("Finger2_Top_lft"))];
+            static const int kMiddleKnuckleSlot=vr::HandFingerSlot("Finger2_Top_lft");
+            if(fingers_ready) knuckle_local=finger_pose[size_t(kMiddleKnuckleSlot)];
             else if(drawn_bone(knuckle[0]) && vr::Inverse(old_w,wrist_inverse)) {knuckle_local=vr::Product(bone(knuckle[0]),wrist_inverse);knuckle_known=true;}
             // A fitted rack or feed-cover grasp's palm is where the hand's pose puts it, on the gun.
             vr::Pose palm_at=(rack_fitted || cover_fitted) ? vr::Pose{{},gun.left_hand.position,true}:vr::Attach(gun.aim,{{},gun.profile.support_palm,true});
@@ -844,7 +857,6 @@ void VrRig(bool begin) {
         vr::Position(held_primary,vr::Position(ammo_model));
     }
     auto ammo_presentation=vr::PresentAmmo(gun);
-    std::vector<std::pair<int,vr::Vec3>> native_ammo; // model-space origins before this frame's patch
     // Actions move along their rail as they are pulled. An open breech moves its action's parts,
     // with any ammunition inserted in them, or turns its crane.
     const auto& profile=gun.profile;
@@ -880,11 +892,7 @@ void VrRig(bool begin) {
     // not show. Its shell ("GrenadeShell", which the rig parks below the gun) is drawn as the clip holds it seated in
     // the open barrel (frames 114 to 128): its matrix that one times the barrel's, rolled 48 degrees and 10.6 cm back
     // along the bore. In the barrel it is carried along; held or falling, it is moved from its seat to where it is.
-    int launcher_barrel=-1,launcher_shell=-1;
-    for(uint32_t i=0;i<count && gun.profile.underbarrel && gun.manual && muzzle;i++) if(indices[i]<count) {
-        if(bone_names[i]=="G_Slide") launcher_barrel=int(i);
-        if(bone_names[i]=="GrenadeShell") launcher_shell=int(i);
-    }
+    int launcher_barrel=muzzle ? bc.launcher_barrel:-1,launcher_shell=muzzle ? bc.launcher_shell:-1;
     static uint64_t barrel_weapon=0;static vr::Matrix barrel_rest;
     if(launcher_barrel>=0 && gun.generation!=barrel_weapon && G<uint32_t>(gun.id+0xD8)==0 && rig_steady>=10) {
         barrel_rest=vr::Product(bone(launcher_barrel),muzzle_inverse);barrel_weapon=gun.generation;
@@ -906,18 +914,12 @@ void VrRig(bool begin) {
         if(shell_out) shell_move=vr::Product(seated_inverse,at);
     }
     bool shell_in=vr::LauncherShellInBarrel(gun.launcher);
-    // The drawn breech is measured against the bone that shows it, as the rig left it.
-    int breech_bone=profile.breech_swing ? crane_pivot:-1;vr::Vec3 breech_at,breech_y,breech_z;
-    for(uint32_t i=0;i<count && profile.breech && !profile.breech_swing && breech_bone<0;i++)
-        if(indices[i]<count && slide_bone(bone_names[i])) breech_bone=int(i);
-    if(breech_bone>=0) {breech_at=local(breech_bone);local_axes(breech_bone,breech_y,breech_z);}
     for(uint32_t i=0;i<count;i++) {
-        const auto& name=bone_names[i];
-        bool crane=crane_bone(name);
+        const auto& b=bc.bones[i];
+        bool crane=b.is_crane;
         if(indices[i]>=count && !(crane && mem::IsCommitted(palettes[0]+indices[i]*64+63) && mem::IsCommitted(palettes[1]+indices[i]*64+63))) continue;
-        bool magazine=ammo_bone(name),slide=slide_bone(name),cover=cover_turned && (name==profile.cover.bone || name==profile.cover.edge_bone);
-        int hand=name.find("_lft")!=std::string::npos || name=="Joint_wrist_twist" ? 0:name.find("_rt")!=std::string::npos ? 1:-1;
-        int part=name=="Joint_wrist_twist" ? 3:name.find("Shoulder")!=std::string::npos ? 0:name.find("Elbow")!=std::string::npos ? 1:2;
+        bool magazine=b.is_ammo,slide=b.is_slide,cover=cover_turned && b.is_cover;
+        int hand=b.hand,part=b.part;
         // A part the native rig parks out of its camera's sight hangs about 30 cm below the gun, in view in
         // VR (the revolver's speedloader and its rounds once loaded, the BNS's grenade shell): it is not drawn.
         bool parked=hand<0 && !crane && muzzle && local(int(i)).y<-.20f;
@@ -927,9 +929,8 @@ void VrRig(bool begin) {
             if(p && palettes[1]==palettes[0]) continue;
             uint32_t address=palettes[p]+indices[i]*64;
             auto matrix=palette_bone(p,int(i));
-            if(!p && magazine) native_ammo.push_back({int(i),vr::Position(matrix)});
             if(hand>=0 && arm_valid[hand]) matrix=vr::Product(matrix,arm_delta[hand][part]);
-            int finger=vr::HandFingerSlot(name);
+            int finger=b.finger;
             if(fingers_ready && arm_valid[0] && finger>=0) matrix=vr::Product(finger_pose[size_t(finger)],posed_left_wrist);
             if(magazine && gun.manual) {
                 // Socketed weapons draw their own held ammunition; others hide it behind VrDrawAmmo's prop.
@@ -942,7 +943,7 @@ void VrRig(bool begin) {
                     matrix=pistol_hand ? vr::Product(vr::PistolMagazineBasis(),ammo_model):ammo_model;
                 } else if(ammo_presentation==vr::AmmoPresentation::Held && held_native) {
                     auto to_held=held_primary;
-                    if(gun.profile.rounds_drop && name.find("Bullet")!=std::string::npos) {
+                    if(gun.profile.rounds_drop && b.is_bullet) {
                         auto drop=vr::Matrix::Identity();vr::Position(drop,{0,-gun.profile.rounds_drop,0});
                         to_held=vr::Product(drop,held_primary); // down the magazine, in its own frame
                     }
@@ -956,11 +957,11 @@ void VrRig(bool begin) {
                     vr::Position(matrix,vr::Position(matrix)+breech_delta);
                 }
                 // A belt is fed in once its box is: out of the gun its rounds shrink to nothing where they are.
-                if(gun.profile.belt_in_gun && ammo_presentation==vr::AmmoPresentation::Held && name.find("Bullet")!=std::string::npos)
+                if(gun.profile.belt_in_gun && ammo_presentation==vr::AmmoPresentation::Held && b.is_bullet)
                     for(int j=0;j<12;j++) matrix.m[j]=0;
             }
             if(slide) {
-                if(spas_hand && name=="Shotgun_Pumpgrip" && pump_pose) {
+                if(spas_hand && b.is_pumpgrip && pump_pose) {
                     if(gun.manual_pump || gun.phase!=vr::ReloadPhase::Ready) matrix=pump_model;
                 }
                 else {
@@ -983,92 +984,11 @@ void VrRig(bool begin) {
     if(vr::RecordingOn()) {
         // every drawn bone as drawn, with the head, in the model's space
         std::vector<std::string> drawn_names;std::vector<vr::Matrix> drawn_bones;
-        for(uint32_t i=0;i<count;i++) if(indices[i]<count) {drawn_names.push_back(bone_names[i]);drawn_bones.push_back(ReadMatrix(palettes[0]+indices[i]*64));}
+        drawn_names.reserve(count);drawn_bones.reserve(count);
+        for(uint32_t i=0;i<count;i++) if(indices[i]<count) {drawn_names.push_back(bc.names[i]);drawn_bones.push_back(ReadMatrix(palettes[0]+indices[i]*64));}
         vr::Matrix head;
         if(model_pose(tracking.head,head)) vr::RecordRig(DecodeWeapon(gun.id),drawn_names,drawn_bones,head);
     }
-    if(!muzzle) return;
-    // Bones now read as drawn.
-    idle_weight=0;
-    DrawnRig drawn{gun.generation};drawn.two_handed=gun.two_handed;
-    {std::lock_guard guard(drawn_lock);if(drawn_rig.generation==gun.generation) {
-        drawn.seat=drawn_rig.seat;drawn.seat_at=drawn_rig.seat_at;drawn.seat_y=drawn_rig.seat_y;drawn.seat_z=drawn_rig.seat_z;
-    }}
-    drawn.aim=gun.aim;drawn.left=tracking.hands[0].grip;
-    auto in_gun=[&](vr::Vec3 p) {return vr::Rotate(vr::Conjugate(gun.aim.rotation),p-gun.aim.position);};
-    if(drawn_bone(wrist[0]) && drawn_bone(wrist[1]) && drawn_bone(knuckle[0]) && drawn_bone(knuckle[1])) {
-        drawn.palms=true;
-        drawn.right_palm=(local(wrist[1])+local(knuckle[1]))*.5f;local_axes(wrist[1],drawn.right_y,drawn.right_z);
-        drawn.right_reference_y=grasp_native_y[1];drawn.right_reference_z=grasp_native_z[1];
-        drawn.rear_error=(local(wrist[1])+local(knuckle[1]))*.5f-in_gun(tracking.hands[1].grip.position);
-        drawn.support_error=(local(wrist[0])+local(knuckle[0]))*.5f-in_gun(tracking.hands[0].grip.position);
-    }
-    if(uzi_support && fingers_ready && drawn_bone(knuckle[0]) && drawn_bone(support_tip)) {
-        drawn.support_fingers=true;drawn.support_knuckle=local(knuckle[0]);drawn.support_tip=local(support_tip);
-        drawn.support_forearm=vr::Normalized(local(wrist[0])-local(elbow[0]));
-        drawn.support_hand_axis=vr::Normalized(local(knuckle[0])-local(wrist[0]));
-        drawn.support_elbow_cos=vr::Dot(drawn.support_forearm,vr::Normalized(local(elbow[0])-local(shoulder[0])));
-        vr::Vec3 y;local_axes(wrist[0],y,drawn.support_curl);
-    }
-    if(drawn_bone(wrist[0]) && drawn_bone(elbow[0]) && drawn_bone(knuckle[0])) {
-        auto forearm=vr::Normalized(local(wrist[0])-local(elbow[0])),hand=vr::Normalized(local(knuckle[0])-local(wrist[0]));
-        drawn.left_bend=std::acos(std::clamp(vr::Dot(forearm,hand),-1.f,1.f))*57.29578f;
-    }
-    if(posed_left && !gun.two_handed && drawn_bone(wrist[0])) {
-        drawn.tracked_wrist=true;drawn.left_wrist_error=local(wrist[0])-in_gun(tracking.hands[0].grip.position);
-        vr::Vec3 y,z;local_axes(wrist[0],y,z);
-        drawn.left_grip_y=y*-1;drawn.left_grip_z=vr::Cross(y,z);
-        vr::Matrix inverse_wrist;
-        if(fingers_ready && drawn_bone(support_mid) && drawn_bone(support_tip) && vr::Inverse(bone(wrist[0]),inverse_wrist)) {
-            drawn.left_fingers=true;
-            drawn.left_middle_direction=vr::Normalized(vr::Position(vr::Product(bone(support_tip),inverse_wrist))-
-                vr::Position(vr::Product(bone(support_mid),inverse_wrist)));
-        }
-    }
-    if(gun.profile.p90_grasp.enabled || gun.profile.bolt_action) for(uint32_t i=0;i<count;i++) if(drawn_bone(int(i)) && slide_bone(bone_names[i])) {
-        drawn.charging_handle=true;drawn.action_at=local(int(i));break;
-    }
-    if(breech_bone>=0) {
-        vr::Vec3 y,z;local_axes(breech_bone,y,z);
-        drawn.breech=profile.breech_swing ? std::acos(std::clamp(vr::Dot(y,breech_y),-1.f,1.f))/profile.breech_swing:
-            vr::Dot(local(breech_bone)-breech_at,profile.breech_shift)/vr::Dot(profile.breech_shift,profile.breech_shift);
-    }
-    if(launcher_barrel>=0) {drawn.barrel=true;drawn.barrel_at=local(launcher_barrel);}
-    if(launcher_barrel>=0 && barrel_weapon==gun.generation) {
-        const auto& m=barrel_rest.m;auto shift=profile.launcher.shift;
-        drawn.launcher_open=vr::Dot(local(launcher_barrel)-(profile.muzzle+vr::Vec3{-m[12],m[13],-m[14]}),shift)/vr::Dot(shift,shift);
-    }
-    if(launcher_shell>=0 && launcher_barrel>=0) {
-        auto m=bone(launcher_shell);
-        drawn.shell=std::any_of(m.m.begin(),m.m.begin()+12,[](float v) {return v!=0;});
-        if(drawn.shell) drawn.shell_at=local(launcher_shell);
-    }
-    if(profile.cover.enabled) for(uint32_t i=0;i<count;i++) if(drawn_bone(int(i)) && bone_names[i]==profile.cover.edge_bone) {
-        drawn.cover=true;drawn.cover_at=local(int(i));
-    }
-    for(uint32_t i=0;i<count;i++) if(indices[i]<count && ammo_bone(bone_names[i])) drawn.ammo+=(drawn.ammo.empty() ? "":",")+bone_names[i];
-    if(drawn_bone(primary)) {
-        if(ammo_presentation==vr::AmmoPresentation::Held && gun.magazine_in_hand) {
-            drawn.held=true;drawn.held_at=local(primary);local_axes(primary,drawn.held_y,drawn.held_z);
-            if(gun.held.valid && !gun.magazine_guided) drawn.held_error=(drawn.held_at-in_gun(gun.held.position)).Length();
-            const auto& left=tracking.hands[0].grip;
-            auto to_hand=[&](vr::Vec3 v) {return vr::Rotate(vr::Conjugate(left.rotation),vr::Rotate(gun.aim.rotation,v));};
-            drawn.hand_at=to_hand(drawn.held_at)+vr::Rotate(vr::Conjugate(left.rotation),gun.aim.position-left.position);
-            drawn.hand_y=to_hand(drawn.held_y);drawn.hand_z=to_hand(drawn.held_z);
-            // Every part drawn as ammunition keeps its native offset from the primary bone.
-            vr::Vec3 native_primary;
-            for(auto& [i,at]:native_ammo) if(i==primary) native_primary=at;
-            for(auto& [i,at]:native_ammo) drawn.rigid_error=std::max(drawn.rigid_error,std::fabs(
-                (vr::Position(bone(i))-vr::Position(bone(primary))).Length()-(at-native_primary).Length()));
-        } else if(ammo_presentation==vr::AmmoPresentation::Inserted && gun.phase==vr::ReloadPhase::Ready && rig_steady>=10 &&
-                  gun.breech_open<=0 && (local(primary)-(profile.feed.seated.position-profile.breech_shift)).Length()<.10f) {
-            // Once the native rig holds still, as the seat the interaction uses is measured. A rig that puts
-            // its ammunition away once loaded (the revolver's speedloader) draws no seat. A breech's seat is
-            // drawn closed, not while a loaded barrel is pushed partway with its lock released.
-            drawn.seat=true;drawn.seat_at=local(primary);local_axes(primary,drawn.seat_y,drawn.seat_z);
-        }
-    }
-    std::lock_guard guard(drawn_lock);drawn_rig=drawn;
 }
 // Weapon types: the manager's table holds a 0x20-byte entry per type, its name key first and
 // its data at +8.
@@ -1175,28 +1095,40 @@ template<class Visit> static void EachRootVertex(uint32_t mesh,Visit&& visit) {
 // the mesh is lifted is read from the notch's tops: a vertex at `sight_top` and none above it is a sight as modelled,
 // one lifted by `sight_lift` and none at `sight_top` a lifted one, and anything else is another gun's mesh, left
 // alone. So the mesh is never lifted twice, and one the level loads again comes as modelled and is lifted again.
+struct SightVertexCache {uint32_t mesh=0;bool lifted=false;uint32_t vertex=0;float y=0;};
+static SightVertexCache sight_cache;
 static void LiftSight(uint32_t mesh,const vr::WeaponProfile& profile,bool lifted) {
     if(!mesh || profile.sight_lift==0) return;
+    if(sight_cache.mesh==mesh && sight_cache.lifted==lifted && sight_cache.vertex &&
+       G<float>(sight_cache.vertex+4)==sight_cache.y) return;
     const auto& at=profile.sight_at;const auto& area=profile.sight_area;
     auto within=[&](const vr::Vec3& p) {return std::fabs(p.x-at.x)<=area.x && std::fabs(p.z-at.z)<=area.z;};
     const float top=profile.sight_top,lift=profile.sight_lift,tolerance=.00002f;
     bool modelled=false,raised=false;
-    EachRootVertex(mesh,[&](vr::Vec3& p,uint32_t) {
+    uint32_t witness=0;float witness_y=0;
+    EachRootVertex(mesh,[&](vr::Vec3& p,uint32_t vert) {
         if(!within(p)) return;
+        if(!witness) {witness=vert;witness_y=p.y;}
         modelled|=std::fabs(p.y-top)<tolerance;raised|=std::fabs(p.y-top-lift)<tolerance;
     });
-    if(modelled==raised || raised==lifted) return;
+    if(modelled==raised || raised==lifted) {
+        if(witness && modelled!=raised) sight_cache={mesh,lifted,witness,witness_y};
+        return;
+    }
     // The notch's tops are the vertices within 2 mm of its top; the base plate's top and the blade lie below them.
     float notch=top-.002f,base=profile.sight_base,sign=lifted ? 1.f:-1.f;
     if(!lifted) {notch+=lift;base+=profile.sight_base_lift;}
     int moved=0;
-    EachRootVertex(mesh,[&](vr::Vec3& p,uint32_t) {
+    witness=0;witness_y=0;
+    EachRootVertex(mesh,[&](vr::Vec3& p,uint32_t vert) {
         if(!within(p)) return;
         if(p.y>=notch) p.y+=sign*lift;
         else if(p.y>=base) p.y+=sign*profile.sight_base_lift;
         else return;
+        if(!witness) {witness=vert;witness_y=p.y;}
         moved++;
     });
+    if(witness) sight_cache={mesh,lifted,witness,witness_y};
     if(vr::DebugLog()) LOGR("VR sight: %d vertices %s %.1f mm at the notch, %.1f mm at the base",moved,lifted ? "lifted":"lowered",
         lift*1000,profile.sight_base_lift*1000);
 }
@@ -1226,6 +1158,8 @@ static bool WidenedAperturePoint(const vr::Aperture& a,vr::Vec3& p) {
 // The vertices widening an aperture moved, by mesh, with their modelled positions, to put them back.
 struct ApertureVertex {uint32_t at;vr::Vec3 modelled;};
 static std::map<uint32_t,std::vector<ApertureVertex>> widened_apertures;
+struct ApertureVertexCache {uint32_t mesh=0;bool widened=false;uint32_t vertex=0;float y=0;};
+static ApertureVertexCache aperture_cache;
 // Draws a gun's rear aperture widened (vr::WeaponProfile::aperture) while `widened`, and as modelled otherwise. Which it
 // is is read from its rings: all their vertices at the modelled radius from the modelled centres and none at the
 // widened radius from the widened ones is an aperture as modelled, the converse a widened one, and anything else
@@ -1233,6 +1167,8 @@ static std::map<uint32_t,std::vector<ApertureVertex>> widened_apertures;
 static void WidenAperture(uint32_t mesh,const vr::WeaponProfile& profile,bool widened) {
     const auto& a=profile.aperture;
     if(!mesh || a.scale==0) return;
+    if(aperture_cache.mesh==mesh && aperture_cache.widened==widened && aperture_cache.vertex &&
+       G<float>(aperture_cache.vertex+4)==aperture_cache.y) return;
     // On a ring: within `depth` of its plane, and within 6% of its radius from its centre in the plane.
     vr::Vec3 n=a.normal*(1/a.normal.Length());
     auto on_ring=[&](const vr::Vec3& p,bool wide) {
@@ -1246,13 +1182,19 @@ static void WidenAperture(uint32_t mesh,const vr::WeaponProfile& profile,bool wi
         return false;
     };
     int modelled=0,wide=0;
-    EachRootVertex(mesh,[&](vr::Vec3& p,uint32_t) {modelled+=on_ring(p,false);wide+=on_ring(p,true);});
+    uint32_t witness=0;float witness_y=0;
+    EachRootVertex(mesh,[&](vr::Vec3& p,uint32_t vert) {
+        bool m=on_ring(p,false),w=on_ring(p,true);
+        modelled+=m;wide+=w;
+        if(!witness && (m || w)) {witness=vert;witness_y=p.y;}
+    });
     if(widened && modelled==a.vertices && wide==0) {
         auto& moved=widened_apertures[mesh];moved.clear();
         EachRootVertex(mesh,[&](vr::Vec3& p,uint32_t at) {
             vr::Vec3 was=p;
             if(WidenedAperturePoint(a,p)) moved.push_back({at,was});
         });
+        if(!moved.empty()) aperture_cache={mesh,true,moved[0].at,G<float>(moved[0].at+4)};
         if(vr::DebugLog()) LOGR("VR sight: %zu aperture vertices widened %.2f times",moved.size(),a.scale);
     } else if(!widened && wide==a.vertices && modelled==0) {
         auto found=widened_apertures.find(mesh);
@@ -1260,8 +1202,11 @@ static void WidenAperture(uint32_t mesh,const vr::WeaponProfile& profile,bool wi
         for(auto& v:found->second) {
             G<float>(v.at)=-v.modelled.x;G<float>(v.at+4)=v.modelled.y;G<float>(v.at+8)=-v.modelled.z;
         }
+        if(!found->second.empty()) aperture_cache={mesh,false,found->second[0].at,found->second[0].modelled.y};
         if(vr::DebugLog()) LOGR("VR sight: %zu aperture vertices put back",found->second.size());
         widened_apertures.erase(found);
+    } else if(witness && widened==!modelled && widened==(wide==a.vertices)) {
+        aperture_cache={mesh,widened,witness,witness_y};
     }
 }
 
@@ -2121,7 +2066,10 @@ void VrTick(X86Context& ctx) {
     }
     vr::SetGameplay(immersive,weapon);
     // A restart or a death loads the level again, as a start from the menu does: the head is forgotten there too.
-    if(state!=0x1C) {vr::ResetGameHead();level_first_command=true;}
+    if(state!=0x1C) {
+        vr::ResetGameHead();level_first_command=true;
+        widened_apertures.clear();sight_cache={};aperture_cache={};
+    }
     if(immersive && weapon) GiveWeapon(player);
     if(playing) ApplyDebug(ctx,player,weapon,immersive);
     uint32_t magazine=weapon ? R32(weapon+0xF4) : 0;
