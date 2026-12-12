@@ -16,28 +16,27 @@ struct Launcher {
     // barrel's but for its roll, its origin its back end, 7.2 cm from its nose) 10.6 cm behind the open barrel's
     // bone: its back end flush with the barrel's mouth.
     Vec3 seat{0,-.0293f,.0176f},shift{0,0,-.1072f},mouth{0,.0023f,.1056f};
-    // A shell is caught on a path from 4 cm behind its seat, and up to 4 cm short of that: from where its nose
-    // is a centimetre short of the mouth.
-    float entry=.04f;
+    // A shell is caught on a path from 9.5 cm behind its seat (clearing the receiver breech face so the nose
+    // straightens coaxially outside the 2.1 cm-forward mouth), and up to 4 cm short of that.
+    float entry=.095f;
     float opens=.8f;      // pushed this far, the barrel opens all the way and stays open
     // The open barrel is taken hold of anywhere from the support palm to this far ahead of where the hand pushed it
     // open, and this near that line.
     float reach=.15f,capture=.12f;
     float seating_seconds=.2f; // up to 10 cm home from the mouth
-    // The shell (7.2 cm long, 4.6 cm across) is held as BG1_GRL's grenade is, across the palm in the finger roots,
-    // its nose towards the thumb, so it goes in nose first with the thumb's side leading. Fitted on its triangles
-    // (tools/grip): the palm's skin on its side at its middle, 0.85 of the way from the wrist to the knuckles, the
-    // fingers and thumb closed with the game's wrap; all four fingers along it, the thumb over the far side, 40 of
-    // the palm's 130 skin points within 5 mm of it, nothing into it. Before, it lay along the fingers, its back end
-    // 6 cm out in the fist, the fingers in a generic pinch.
-    Pose shell_from_hand{{.7071f,0,0,.7071f},{.0400f,-.0288f,-.0726f},true};
-    HandGrasp grasp{true,{{1.0541f,1.1314f,2.4262f},{1.1566f,1.1566f,2.5074f},{1.0178f,1.3687f,2.4151f},{.6739f,1.3287f,1.7451f}},
-                    {{-.6340f,.0319f,.7727f},{-.2348f,.0320f,.9715f},{-.9906f,.0320f,.1332f}}};
+    // The shell (4.4 cm across, 7.2 cm long, GrenadeShell in bg1_bns.db) is held by its brass rear rim between
+    // index/middle/ring pads and the opposing thumb (68 degree pitch, adapted from BG1_GRL), leaving the front warhead
+    // exposed for aiming into the open breech. Fitted on its triangles (tools/grip): index +0.1 cm, middle +0.2 cm,
+    // ring +0.0 cm, thumb +0.0 cm (0 phalanges > 3 mm inside).
+    Pose shell_from_hand{{.5592f,0,0,.8290f},{.0615f,.0010f,-.1010f},true};
+    HandGrasp grasp{true,{{.3400f,.7400f,1.1400f},{.4200f,.8800f,1.3400f},{.4600f,.9400f,1.4200f},{1.1500f,2.3000f,3.0000f}},
+                    {{-.5471f,-.0497f,.8356f},{-.6597f,.3200f,.6800f},{-.8304f,.2000f,.5200f}}};
 };
 inline float LauncherTravel(const Launcher& l) {return l.shift.Length();}
 inline Socket LauncherSocket(const Launcher& l) {
     Socket s;
     s.seated={{},l.seat+l.shift+l.mouth,true};s.open={{},l.seat+l.shift+l.mouth+Vec3{0,0,l.entry},true};
+    s.capture_radius=.075f;s.retention_radius=.105f;s.commit=.65f;
     return s;
 }
 // Shutting it, the hand pulls the barrel back from where it pushed it open.
@@ -121,17 +120,19 @@ inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const La
     }
     if(s.held) {
         if(TrackSocket(socket,s.socket,in.gun,item,in.dt)) RequestHaptic(0,.15f,.02f);
+        if(s.socket.captured) SocketKeepHand(socket,s.socket,in.gun,item);
         out.shell=s.socket.captured ? SocketHeld(socket,s.socket,in.gun,item):Attach(in.drawn_grip,l.shell_from_hand);
         out.hand=true;out.guided=s.socket.captured;out.shape=HandShape::Shell;out.hand_pose=Detach(out.shell,l.shell_from_hand);
-        // Lined up at the barrel's mouth, it slides onto its seat; let go anywhere else, it goes back.
-        if(s.socket.captured) {s.held=false;s.seating=0;out.sounds|=LauncherLoad;}
+        // Pushing the shell home or letting go along its path seats it onto the breech.
+        if(s.socket.captured && s.socket.depth>=socket.commit) {s.held=false;s.seating=1;out.sounds|=LauncherLoad;}
         else if(!in.closed) {
-            s.held=false;s.socket={};out.shell={};out.hand=out.guided=false;out.shape=HandShape::Relaxed;RequestHaptic(0,.1f,.03f);
+            if(s.socket.captured) {s.held=false;s.seating=0;out.sounds|=LauncherLoad;}
+            else {s.held=false;s.socket={};out.shell={};out.hand=out.guided=false;out.shape=HandShape::Relaxed;RequestHaptic(0,.1f,.03f);}
         }
     }
     if(s.seating>=0) {
         s.seating=std::min(1.f,s.seating+in.dt/l.seating_seconds);
-        out.shell=SocketPose(socket,in.gun,s.socket.depth+(1-s.socket.depth)*s.seating);
+        out.shell=SocketPose(socket,in.gun,s.socket.depth+(1-s.socket.depth)*s.seating,s.socket.roll,s.socket.tilt);
         out.hand=out.guided=true;out.shape=HandShape::Shell;out.hand_pose=Detach(out.shell,l.shell_from_hand);
         if(s.seating>=1) {
             s.seating=-1;s.socket={};s.shell=LauncherShell::Live;out.shell={};

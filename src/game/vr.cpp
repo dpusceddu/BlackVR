@@ -723,7 +723,7 @@ void VrRig(bool begin) {
         // measured against each gun's own idle arm: switching from the MP5 to the sniper turned the forearm by about
         // 90 degrees against the hand, in the headset. A hand taking a magazine fell to the other rule below and its
         // forearm jumped at the grab. The hand and fingers are posed from the controller either way.
-        const bool rest_hand=!hand && (free_hand || (gun.magazine_in_hand && !supporting));
+        const bool rest_hand=!hand && (free_hand || ((gun.magazine_in_hand || launcher_hand) && !supporting));
         const bool from_rest=rest_hand && rest_known && drawn_bone(twist_bone);
         const vr::Matrix& ref_s=from_rest ? rest_arm[0]:old_s;const vr::Matrix& ref_e=from_rest ? rest_arm[1]:old_e;
         const vr::Matrix& ref_w=from_rest ? rest_arm[2]:old_w;
