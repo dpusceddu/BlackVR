@@ -286,6 +286,12 @@ WeaponProfile Profile(const std::string& name) {
         const float curl[4][3]={{1.484f,1.888f,3.109f},{1.560f,1.931f,3.104f},{1.343f,2.039f,3.083f},{.514f,1.977f,1.977f}};
         for(int f=0;f<4;f++) for(int j=0;j<3;j++) g.curl[f][j]=curl[f][j];
         g.thumb[0]={0,-.952f,.305f};g.thumb[1]={-.474f,-.199f,.858f};g.thumb[2]={-.786f,.618f,.021f};
+        // The banana magazine curves 11.2 cm down and 5.8 cm forward from its seated pivot (7 to 9 cm deep
+        // front-to-back), so a hand grabbing its lower half sits well past the 7 cm single-point seat radius.
+        // Tracing its centerline with a 6 cm fist contact catches grabs all the way to the bottom while staying
+        // more than 5 cm clear of the fore-end (closest handguard vertex 11.5 cm away).
+        p.magazine_line[0]={0,0,-.008f};p.magazine_line[1]={0,-.055f,-.032f};p.magazine_line[2]={0,-.115f,-.062f};
+        p.magazine_contact=.060f;p.magazine_fist={.0306f,.0150f,-.0750f};
     }
     // The other box magazines' grasps, fitted the AK's way to each magazine's faces (fpguns/bg1_*.db, the outline
     // traced from vertices whose face normals point forward or back) and the left hand's joints: the magazine leaning
