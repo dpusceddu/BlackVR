@@ -139,6 +139,7 @@ struct Page {
     int entry_count = 0;
     uint32_t prompt[kPrompts] = {};
     uint32_t name[kSlots] = {};
+    uint32_t select_noop = 0;  // the stock Select method used by rows that stay on this page
     uint32_t value[kSlots] = {};
     size_t slots = 0;
     size_t top = 0;
@@ -307,6 +308,16 @@ void Fill(Page& p) {
     p.top = 0;
 }
 
+bool OpensPage(const Page& p, size_t index) {
+    const Row* row = p.rows[index];
+    return Listing(p) || (row && row->kind == app::rows::Kind::Page);
+}
+
+bool SetRowAction(X86Context& ctx, const Page& p, size_t slot, bool opens) {
+    return opens ? Set(ctx, p.name[slot], "actionSelectPage", String(ctx, p.host->page))
+                 : Set(ctx, p.name[slot], "actionSelectFunction", p.select_noop);
+}
+
 float ValueColumn(X86Context& ctx, const Page& p);
 
 // the panel's rows in place of the stock buttons
@@ -314,9 +325,9 @@ bool Rows(X86Context& ctx, uint32_t root, uint32_t holder, uint32_t menu) {
     Page& p = g_page;
     const Host& h = *p.host;
     uint32_t like = Member(ctx, root, h.first);
-    uint32_t nothing = Method(ctx, like, "Select");
+    p.select_noop = Method(ctx, like, "Select");
     p.lead = Member(ctx, holder, std::strrchr(h.button, '.') + 1);
-    if (!nothing || !flash::IsClip(p.lead)) return false;
+    if (!p.select_noop || !flash::IsClip(p.lead)) return false;
     p.slots = kSlots;
     Fill(p);
     for (size_t i = 0; i < p.slots; i++) {
@@ -340,10 +351,7 @@ bool Rows(X86Context& ctx, uint32_t root, uint32_t holder, uint32_t menu) {
         // a confirm on a button with no action is a back
         if (!Button(ctx, p.name[i], like)) return false;
         // A category or child-page link loads the host again with the requested rows.
-        bool opens = Listing(p) || (p.rows[i] && p.rows[i]->kind == app::rows::Kind::Page);
-        bool set = opens ? Set(ctx, p.name[i], "actionSelectPage", String(ctx, h.page))
-                              : Set(ctx, p.name[i], "actionSelectFunction", nothing);
-        if (!set) return false;
+        if (!SetRowAction(ctx, p, i, OpensPage(p, i))) return false;
         if (i) Link(ctx, p.name[i - 1], p.name[i]);
     }
     for (const char* stock : h.stock)
@@ -583,13 +591,22 @@ void ApplyRowInput(size_t slot, uint32_t id, bool locked) {
 }
 
 void UpdateRow(X86Context& ctx, uint32_t ui, size_t slot, uint32_t id, bool clear) {
-    const Row* row = g_page.rows[g_page.top + slot];
+    const Page& p = g_page;
+    size_t old_top = p.top;
+    const Row* row = p.rows[old_top + slot];
     if (clear) Clear(ctx, row);
     bool value = row && row->kind == app::rows::Kind::Value;
     bool locked = row && !app::rows::Enabled(*row);  // greyed in the panel
     bool edge = UpdateScroll(ctx, slot, id);
     if (edge) {
         W32(ui + kMenuInput, 0);
+        // Scrolling reuses the button clips. Move their actions with the rows they now show.
+        for (size_t i = 0; i < p.slots; i++) {
+            bool opens = OpensPage(p, p.top + i);
+            if (opens == OpensPage(p, old_top + i)) continue;
+            Set(ctx, p.name[i], opens ? "actionSelectFunction" : "actionSelectPage", 0);
+            SetRowAction(ctx, p, i, opens);
+        }
     } else {
         ApplyRowInput(slot, id, locked);
     }

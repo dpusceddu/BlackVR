@@ -79,6 +79,8 @@ const char* const kColourBlindNames[] = {"OFF", "PROTANOPIA", "DEUTERANOPIA", "T
 const char* const kVrMovementNames[] = {"HEAD", "HEAD, LATCHED", "LEFT HAND"};
 // game::Options::vr_turn (0 = smooth, >0 = snap degrees)
 constexpr uint32_t kVrTurnValues[] = {15, 30, 45, 60, 90, 0};
+// game::Options::vr_recoil
+const char* const kVrRecoilNames[] = {"NONE", "LOW", "MEDIUM", "HIGH", "EXTRA HIGH", "ABSURD"};
 constexpr uint32_t kDumpFormats[] = {0, 1};
 const char* const kDumpFormatNames[] = {"PNG", "DDS"};
 constexpr uint32_t kAudioOutputs[] = {audio::kOutputAuto, audio::kOutputMono, audio::kOutputStereo,
@@ -277,7 +279,7 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugSilver, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing, kDebugFlourishes, kDebugLog,
              kVrAimDot, kVrReloadHints, kRecoilGun, kRecoilLift, kRecoilBack, kRecoilSpeed,
              kRecoilTwoHand, kRecoilCap, kRecoilResetGun, kRecoilResetShared, kVrPlayerBody, kVrBodyTracking,
-             kVrMovement, kVrTurn };
+             kVrMovement, kVrTurn, kVrRecoil };
 
 using rows::Kind;
 using rows::Row;
@@ -358,6 +360,7 @@ constexpr Row kVrRows[] = {
     {Kind::Value, kVrMovement, "MOVEMENT"},
     {Kind::Value, kVrTurn, "TURNING"},
     {Kind::Value, kVrAimDot, "AIM DOT"},
+    {Kind::Value, kVrRecoil, "RECOIL"},
     {Kind::Value, kVrReloadHints, "RELOAD HINTS"},
     {Kind::Value, kVrPlayerBody, "PLAYER BODY"},
     {Kind::Value, kVrBodyTracking, "BODY TRACKING"},
@@ -722,6 +725,9 @@ void StepInputRow(int id, int step, char (&text)[64]) {
     switch (id) {
         case kVrMovement:
             StepName(o.vr_movement, kVrMovementNames, step, text);
+            break;
+        case kVrRecoil:
+            StepName(o.vr_recoil, kVrRecoilNames, step, text);
             break;
         case kVrTurn: {
             if (step) StepTable(kVrTurnValues, o.vr_turn, step);

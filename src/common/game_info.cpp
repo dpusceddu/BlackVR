@@ -34,6 +34,7 @@
 #include "core/log.h"
 #include "vr/game_input.h"
 #include "vr/types.h"
+#include "vr/weapons.h"
 
 namespace game {
 
@@ -207,6 +208,7 @@ void ApplyDeadZone(input::Pad& pad, float zone) {
 void Pad(int port, input::Pad& pad) {
     vr::SetMovement(vr::Movement(std::min(Opt().vr_movement, 2u)));
     vr::SetTurn(Opt().vr_turn);
+    vr::SetRecoilLevel(Opt().vr_recoil);
     if (vr::ApplyPad(port, pad)) {
         input::SeenPad(pad);
         if(app::MenuOpen()) pad=input::Pad{.connected=pad.connected};
@@ -312,6 +314,7 @@ void Init() {
         Opt().vr_turn = uint32_t(std::clamp(std::lround(std::strtof(v, nullptr)), 15l, 90l));
     }
     vr::SetTurn(Opt().vr_turn);
+    vr::SetRecoilLevel(Opt().vr_recoil);
 #ifndef _WIN32
     // the window opens on the setting's monitor, which Windows moves it to when it is made
     UpdateWindowMonitor(nullptr);
@@ -402,6 +405,7 @@ const app::GameInfo app::kGame = {
                 {"vr_movement", nullptr, &game::Opt().vr_movement},
                 {"vr_turn", nullptr, &game::Opt().vr_turn},
                 {"vr_aim_dot", &game::Opt().vr_aim_dot, nullptr},
+                {"vr_recoil", nullptr, &game::Opt().vr_recoil},
                 {"vr_reload_hints", &game::Opt().vr_reload_hints, nullptr},
                 {"vr_player_body", &game::Opt().vr_player_body, nullptr},
                 {"vr_body_tracking", nullptr, &game::Opt().vr_body_tracking}},
