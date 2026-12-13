@@ -1601,7 +1601,7 @@ namespace {
 void ShowVrInitError() {
 #ifdef _WIN32
     MessageBoxW(
-        static_cast<HWND>(app::Window()),
+        nullptr,
         L"BlackVR could not initialize VR with the current OpenXR runtime.\n\n"
         L"BlackVR uses OpenXR.\n"
         L"Virtual Desktop: set OpenXR Runtime to VDXR.\n"
@@ -1612,7 +1612,19 @@ void ShowVrInitError() {
         SDL_MESSAGEBOX_ERROR, "Black VR",
         "BlackVR could not initialize VR with the current OpenXR runtime.\n\n"
         "Make sure your VR headset is connected and an OpenXR runtime (such as WiVRn or SteamVR) is active.",
-        static_cast<SDL_Window*>(app::Window()));
+        nullptr);
+#endif
+}
+
+void ExitVrInitFailure(std::unique_ptr<vr::OpenXR>& xr, const char* reason) {
+    LOGR("VR: %s; closing (use --no-vr or BLACK_VR=0 to run without VR)", reason);
+    ShowVrInitError();
+    xr.reset();
+    logx::Flush();
+#ifdef __ANDROID__
+    app::Quit();
+#else
+    kernel::Shutdown(1);
 #endif
 }
 }  // namespace
@@ -1627,16 +1639,10 @@ bool VulkanBackend::Init(uint32_t width, uint32_t height) {
 #endif
     // A replay stands in for the headset (vr/recording.h).
     if (vr::Replaying()) enable = "0";
-    auto fail_vr = [&](const char* reason) {
-        LOGR("VR: %s; closing (use --no-vr or BLACK_VR=0 to run without VR)", reason);
-        ShowVrInitError();
-        xr_.reset();
-        app::Quit();
-    };
     if (enable && std::strcmp(enable, "0")) {
         xr_ = std::make_unique<vr::OpenXR>();
         if (!xr_->Initialize()) {
-            fail_vr("headset/runtime unavailable");
+            ExitVrInitFailure(xr_, "headset/runtime unavailable");
             return false;
         }
     }
@@ -1660,7 +1666,7 @@ bool VulkanBackend::Init(uint32_t width, uint32_t height) {
 #endif
     if (!PickDevice() || !CreateDevice() || !CreateLayouts()) return false;
     if (xr_ && !xr_->Bind(instance_, phys_, dev_, queue_, family_)) {
-        fail_vr("session initialization failed");
+        ExitVrInitFailure(xr_, "session initialization failed");
         return false;
     }
     CreateFrames();
@@ -1742,10 +1748,7 @@ bool VulkanBackend::PickDevice() {
         if (required) {
             list = {required};
         } else {
-            LOGR("VR: OpenXR runtime could not select a GPU; closing (use --no-vr or BLACK_VR=0 to run without VR)");
-            ShowVrInitError();
-            xr_.reset();
-            app::Quit();
+            ExitVrInitFailure(xr_, "OpenXR runtime could not select a GPU");
             return false;
         }
     }
