@@ -96,26 +96,28 @@ else()
     endif()
 endif()
 
+# build_info.h for the main menu version watermark and Windows version resource, rewritten only when changed
+find_package(Git QUIET)
+set(BUILD_INFO ${CMAKE_CURRENT_BINARY_DIR}/build_info.h)
+add_custom_target(build_info
+    COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR} -DOUT=${BUILD_INFO} -DGIT=${GIT_EXECUTABLE}
+            "-DBLACK_VERSION=${BLACK_VERSION}" -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/build_info.cmake
+    BYPRODUCTS ${BUILD_INFO}
+    VERBATIM)
+add_dependencies(Black build_info)
+target_include_directories(Black PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+
 if(WIN32)
     # src/vr/launch_options.cpp splits the command line; app::ExeDir finds %LOCALAPPDATA%
     target_link_libraries(Black PRIVATE shell32 ole32)
     # a development build keeps its data beside the exe, with the DLL it was built with; the release zip leaves
     # this file out, so a player's data goes to %LOCALAPPDATA%\BlackVR
     file(TOUCH ${CMAKE_CURRENT_BINARY_DIR}/portable.txt)
-    # build_info.h for the version resource, rewritten only when the commit changes
-    find_package(Git QUIET)
-    set(BUILD_INFO ${CMAKE_CURRENT_BINARY_DIR}/build_info.h)
-    add_custom_target(build_info
-        COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR} -DOUT=${BUILD_INFO} -DGIT=${GIT_EXECUTABLE}
-                -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/build_info.cmake
-        BYPRODUCTS ${BUILD_INFO}
-        VERBATIM)
     # version.rc also embeds src/common/europe.patch
     set_source_files_properties(src/common/version.rc PROPERTIES
         INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR};${CMAKE_CURRENT_SOURCE_DIR}/src/common"
         OBJECT_DEPENDS "${BUILD_INFO};${CMAKE_CURRENT_SOURCE_DIR}/src/common/europe.patch")
     target_sources(Black PRIVATE src/common/version.rc)
-    add_dependencies(Black build_info)
     set_target_properties(Black PROPERTIES OUTPUT_NAME BLACK)
 else()
     # src/common/europe.patch as a byte array, game_files.cpp's in place of the Windows resource

@@ -1,17 +1,64 @@
 set(commit "unknown")
+set(version "")
+if(DEFINED BLACK_VERSION AND NOT "${BLACK_VERSION}" STREQUAL "")
+    set(version "${BLACK_VERSION}")
+elseif(DEFINED ENV{BLACK_VERSION} AND NOT "$ENV{BLACK_VERSION}" STREQUAL "")
+    set(version "$ENV{BLACK_VERSION}")
+endif()
+
 if(GIT)
-    execute_process(COMMAND ${GIT} --no-optional-locks rev-parse --short HEAD WORKING_DIRECTORY ${SRC}
-                    OUTPUT_VARIABLE head OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET RESULT_VARIABLE failed)
+    execute_process(COMMAND ${GIT} -c safe.directory=${SRC} --no-optional-locks rev-parse --short HEAD
+                    WORKING_DIRECTORY ${SRC} OUTPUT_VARIABLE head OUTPUT_STRIP_TRAILING_WHITESPACE
+                    ERROR_QUIET RESULT_VARIABLE failed)
     if(NOT failed AND head)
-        set(commit ${head})
-        execute_process(COMMAND ${GIT} --no-optional-locks status --porcelain --untracked-files=no WORKING_DIRECTORY ${SRC}
-                        OUTPUT_VARIABLE changes ERROR_QUIET)
+        set(commit "${head}")
+        execute_process(COMMAND ${GIT} -c safe.directory=${SRC} --no-optional-locks status --porcelain --untracked-files=no
+                        WORKING_DIRECTORY ${SRC} OUTPUT_VARIABLE changes ERROR_QUIET)
         if(changes)
             string(APPEND commit "-dirty")
         endif()
+        if(NOT version)
+            execute_process(COMMAND ${GIT} -c safe.directory=${SRC} --no-optional-locks describe --tags --exact-match HEAD
+                            WORKING_DIRECTORY ${SRC} OUTPUT_VARIABLE exact_tag OUTPUT_STRIP_TRAILING_WHITESPACE
+                            ERROR_QUIET RESULT_VARIABLE exact_failed)
+            if(NOT exact_failed AND exact_tag AND NOT changes)
+                set(version "${exact_tag}")
+            else()
+                execute_process(COMMAND ${GIT} -c safe.directory=${SRC} --no-optional-locks describe --tags --abbrev=0 HEAD
+                                WORKING_DIRECTORY ${SRC} OUTPUT_VARIABLE latest_tag OUTPUT_STRIP_TRAILING_WHITESPACE
+                                ERROR_QUIET RESULT_VARIABLE tag_failed)
+                if(NOT tag_failed AND latest_tag)
+                    set(version "${latest_tag}-${head}")
+                else()
+                    set(version "dev-${head}")
+                endif()
+            endif()
+        endif()
     endif()
 endif()
-set(text "#define BLACK_COMMIT \"${commit}\"\n")
+
+if((NOT version OR commit STREQUAL "unknown") AND EXISTS "${SRC}/.local/build_version.txt")
+    file(STRINGS "${SRC}/.local/build_version.txt" ver_lines ENCODING UTF-8)
+    list(LENGTH ver_lines nlines)
+    if(nlines GREATER 0 AND NOT version)
+        list(GET ver_lines 0 file_ver)
+        if(file_ver)
+            set(version "${file_ver}")
+        endif()
+    endif()
+    if(nlines GREATER 1 AND commit STREQUAL "unknown")
+        list(GET ver_lines 1 file_commit)
+        if(file_commit)
+            set(commit "${file_commit}")
+        endif()
+    endif()
+endif()
+
+if(NOT version)
+    set(version "dev")
+endif()
+
+set(text "#define BLACK_COMMIT \"${commit}\"\n#define BLACK_VERSION \"${version}\"\n")
 set(old "")
 if(EXISTS ${OUT})
     file(READ ${OUT} old)

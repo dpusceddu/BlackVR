@@ -31,7 +31,7 @@ step() { echo "[$1] $2"; }
 [ -f assets/default.xbe ] || fail "Put the game files in assets first, as for build.sh."
 command -v podman >/dev/null || fail "Install podman."
 # the tree is mounted as it is: no SELinux relabelling, and files are written as the user running this
-run() { podman run --rm --security-opt label=disable --userns=keep-id -v "$ROOT:/src" -w /src "$IMAGE" bash -euc "$1"; }
+run() { podman run --rm --security-opt label=disable --userns=keep-id ${BLACK_VERSION:+-e "BLACK_VERSION=$BLACK_VERSION"} -v "$ROOT:/src" -w /src "$IMAGE" bash -euc "$1"; }
 
 step 1/4 "Build environment ($IMAGE)"
 podman image exists "$IMAGE" || podman build -t "$IMAGE" -f tools/linux/Containerfile tools/linux

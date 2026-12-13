@@ -1,11 +1,13 @@
 // Frame rate (top left, or on the VR wrist HUD in gameplay) and the main menu watermark, drawn by the game in its small font over the finished frame.
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <optional>
 
 #include "app/app.h"
+#include "build_info.h"
 #include "common/aspect.h"
 #include "common/options.h"
 #include "game/flash.h"
@@ -42,8 +44,10 @@ constexpr float kGrey = 186 / 255.0f;  // the HUD's text
 
 // as SCDA: at rest it ends 80 in from the right, on the row of the menu's button legend
 constexpr char kWatermark[] = "XBE Recomp V3";
+constexpr char kModVersion[] = "Black VR " BLACK_VERSION;
 constexpr float kWatermarkRight = 80;
 constexpr float kWatermarkTop = 427;
+constexpr float kWatermarkLineGap = 27.95f;
 // the page's Main slides its legend in from the right and back out; x is the confirm prompt's at rest (frame 29)
 struct TitlePage {
     const char* name;
@@ -106,22 +110,48 @@ uint32_t Child(uint32_t clip, const char* name) {
     return 0;
 }
 
-// a prompt is a clip of a "Button" icon and a "Text"; the lowest one confirms
-uint32_t ConfirmPrompt(uint32_t main) {
-    uint32_t found = 0;
-    int left = 4096;
-    for (uint32_t child = flash::FirstChild(main); child && left; child = R32(child + kClipNext), left--) {
-        if (!flash::IsClip(child) || !Child(child, "Button") || !Child(child, "Text")) continue;
-        if (!found || G<float>(child + kClipY) > G<float>(found + kClipY)) found = child;
-    }
-    return found;
-}
+struct TitleLegendInfo {
+    float slide;
+    float gap;
+};
 
-// how far the legend is from its rest, in lines of a 480 frame like a stage pixel; none while the page has no legend
-std::optional<float> LegendSlide(const TitlePage& page) {
-    uint32_t prompt = ConfirmPrompt(Child(flash::Level(flash::kMenuLevel), "Main"));
-    if (!prompt) return std::nullopt;
-    return G<float>(prompt + kClipX) - page.legend_rest_x;
+// reads the "Confirm" and "Select" prompt clips directly from Flash to align the two watermark lines with them
+std::optional<TitleLegendInfo> TitleLegend(const TitlePage& page) {
+    uint32_t main = Child(flash::Level(flash::kMenuLevel), "Main");
+    if (!main) return std::nullopt;
+    uint32_t confirm = Child(main, "ComfirmPrompt");
+    if (!confirm) confirm = Child(main, "ConfirmPrompt");
+    int left = 4096;
+    if (!confirm) {
+        for (uint32_t child = flash::FirstChild(main); child && left; child = R32(child + kClipNext), left--) {
+            if (!flash::IsClip(child) || !Child(child, "Button") || !Child(child, "Text")) continue;
+            if (!confirm || G<float>(child + kClipY) > G<float>(confirm + kClipY)) confirm = child;
+        }
+    }
+    if (!confirm) return std::nullopt;
+    float confirm_x = G<float>(confirm + kClipX);
+    float confirm_y = G<float>(confirm + kClipY);
+    uint32_t select = Child(main, "SelectPrompt");
+    if (!select) {
+        float best_y = 0.0f;
+        left = 4096;
+        for (uint32_t child = flash::FirstChild(main); child && left; child = R32(child + kClipNext), left--) {
+            if (!flash::IsClip(child) || child == confirm) continue;
+            float x = G<float>(child + kClipX);
+            float y = G<float>(child + kClipY);
+            if (std::abs(x - confirm_x) < 1.0f && y > confirm_y - 80.0f && y < confirm_y - 8.0f &&
+                (!select || y > best_y)) {
+                select = child;
+                best_y = y;
+            }
+        }
+    }
+    float gap = kWatermarkLineGap;
+    if (select) {
+        float dy = confirm_y - G<float>(select + kClipY);
+        if (dy > 8.0f && dy < 80.0f) gap = dy;
+    }
+    return TitleLegendInfo{confirm_x - page.legend_rest_x, gap};
 }
 
 }  // namespace
@@ -148,8 +178,8 @@ void DrawOverlay(X86Context& ctx, uint8_t*) {
     bool fps_on_wrist = fps && wrist.active && wrist.shown;
     bool fps_on_plane = fps && !wrist.active;
     const TitlePage* title = CurrentTitlePage();
-    std::optional<float> slide = title ? LegendSlide(*title) : std::nullopt;
-    bool watermark = slide.has_value();
+    std::optional<TitleLegendInfo> legend = title ? TitleLegend(*title) : std::nullopt;
+    bool watermark = legend.has_value();
     if (!(fps_on_plane || fps_on_wrist || watermark || hint) || !font || !(h > 0)) {
         if(in_vr) game::VrDrawReticle();
         return;
@@ -158,7 +188,9 @@ void DrawOverlay(X86Context& ctx, uint8_t*) {
     float& width = G<float>(font + kFontScale);
     float game_width = width;
     float output_width = game::Aspect() * 480;
-    float watermark_x = output_width - kWatermarkRight - TextWidth(font, kWatermark) + slide.value_or(0.0f);
+    float right_edge = output_width - kWatermarkRight + (legend ? legend->slide : 0.0f);
+    float watermark_x = right_edge - TextWidth(font, kWatermark);
+    float version_x = right_edge - TextWidth(font, kModVersion);
     char fps_text[32] = {};
     float fps_w = 0;
     if (fps_on_plane || fps_on_wrist) {
@@ -172,7 +204,10 @@ void DrawOverlay(X86Context& ctx, uint8_t*) {
     if(in_vr) d3d::State().vr_space=2;
     width = game_width * view.narrow;
     if (fps_on_plane) DrawText(ctx, font, view, fps_text, kMargin, kMargin, true);
-    if (watermark) DrawText(ctx, font, view, kWatermark, watermark_x, kWatermarkTop, false);
+    if (watermark) {
+        DrawText(ctx, font, view, kModVersion, version_x, kWatermarkTop - legend->gap, false);
+        DrawText(ctx, font, view, kWatermark, watermark_x, kWatermarkTop, false);
+    }
     if (hint) DrawText(ctx,font,view,hint,(output_width-TextWidth(font,hint))*.5f,390,true);
     if (fps_on_wrist) {
         if (R32(kQuads)) CallGuest(ctx, kFlush, {});
