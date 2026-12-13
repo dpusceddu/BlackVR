@@ -934,7 +934,7 @@ SetupWindow::SetupAction SetupWindow::ShowSetup(const SetupOptions& opts) {
         checkbox_rect = {kColX, 540, std::min(kFormW, cb_w), 32};
     }
 
-    int btn_y = 590;
+    int btn_y = opts.footer.empty() ? 590 : 582;
     int btn_h = 58;
     int p_w = std::max(240, d.bold_font.MeasureWidth(23, p_label, 2) + 72);
     Rect primary_rect{kColX, btn_y, p_w, btn_h};
@@ -1016,6 +1016,10 @@ SetupWindow::SetupAction SetupWindow::ShowSetup(const SetupOptions& opts) {
         DrawButton(px, d.bold_font, primary_rect, p_label, true, hovered == 1, pressed == 1, opts.primary_enabled);
         if (!secondary_rect.Empty()) {
             DrawButton(px, d.bold_font, secondary_rect, s_label, false, hovered == 2, pressed == 2);
+        }
+        if (!opts.footer.empty()) {
+            d.regular_font.DrawWrapped(px, kColX, btn_y + btn_h + 14, kFormW, kHeight - 10, 18, 22, opts.footer, kMuted,
+                                       0);
         }
         d.BlitToWindow();
     };

@@ -1721,8 +1721,27 @@ bool VulkanBackend::PickDevice() {
     vkEnumeratePhysicalDevices(instance_, &n, list.data());
     if (xr_) {
         auto required = xr_->GraphicsDevice(instance_);
-        if (!required) return false;
-        list = {required};
+        if (required) {
+            list = {required};
+        } else {
+            LOGR("VR: OpenXR runtime could not select a GPU; continuing on the desktop "
+                 "(Virtual Desktop: set OpenXR Runtime to VDXR; SteamVR: set SteamVR as your active OpenXR runtime)");
+#ifdef _WIN32
+            MessageBoxW(
+                static_cast<HWND>(app::Window()),
+                L"BlackVR could not initialize VR with the current OpenXR runtime and will continue on the desktop.\n\n"
+                L"BlackVR uses OpenXR.\n"
+                L"Virtual Desktop: set OpenXR Runtime to VDXR.\n"
+                L"SteamVR: set SteamVR as your active OpenXR runtime.",
+                L"Black VR", MB_ICONWARNING | MB_OK);
+#endif
+            if (const char* vr_req = std::getenv("BLACK_VR_REQUIRED"); vr_req && std::strcmp(vr_req, "0")) {
+                LOGR("VR: headset launch requires OpenXR; closing instead of leaving a desktop game running");
+                app::Quit();
+                return false;
+            }
+            xr_.reset();
+        }
     }
     int best = -1;
     for (VkPhysicalDevice pd : list) {

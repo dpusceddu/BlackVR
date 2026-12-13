@@ -937,6 +937,10 @@ bool FindGame(GameFiles& game) {
             opts.primary_label = "RECOMPILE";
             opts.primary_enabled = (!selected_iso.empty() || selected_is_extracted);
             opts.secondary_label = "EXIT";
+#ifdef _WIN32
+            opts.footer = "BlackVR uses OpenXR. Virtual Desktop: set OpenXR Runtime to VDXR. "
+                          "SteamVR: set SteamVR as your active OpenXR runtime.";
+#endif
 
             SetupWindow::SetupAction act = setup.ShowSetup(opts);
             if (act == SetupWindow::SetupAction::Secondary) {

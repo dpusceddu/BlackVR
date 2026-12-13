@@ -46,6 +46,7 @@ public:
         std::string primary_label = "RECOMPILE";
         bool primary_enabled = true;
         std::string secondary_label = "EXIT";
+        std::string footer;
     };
 
     SetupWindow() = default;

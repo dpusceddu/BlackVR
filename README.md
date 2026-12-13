@@ -41,7 +41,7 @@ Download the build for your platform from [Releases](https://github.com/dpuscedd
 
 - **Meta Quest (Standalone):** Sideload `black-vr-release.apk`, copy your `.iso` onto the headset (setup can copy it into app data so the original can be deleted, or read it in place), and open **Black VR** from **Unknown Sources**.
 - **Linux (PCVR):** Make `BlackVR-x86_64.AppImage` executable (`chmod +x`) and run it. Setup can add it to your app menu and WiVRn's in-headset launcher; saves persist in `~/.local/share/black-vr/`.
-- **Windows (PCVR):** Unpack `BLACK-VR-Windows.zip`, make sure your headset's OpenXR runtime is active, and run `BLACK.exe`. Saves, settings and the compiled game persist in `%LOCALAPPDATA%\BlackVR\`; to keep them beside `BLACK.exe` instead, put an empty `portable.txt` there.
+- **Windows (PCVR):** Unpack `BLACK-VR-Windows.zip` and run `BLACK.exe`.  **Virtual Desktop:** set OpenXR Runtime to VDXR; **SteamVR:** set SteamVR as your active OpenXR runtime. Saves, settings and the compiled game persist in `%LOCALAPPDATA%\BlackVR\`; to keep them beside `BLACK.exe` instead, put an empty `portable.txt` there.
 
 ## AI Disclosure
 
