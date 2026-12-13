@@ -115,10 +115,6 @@ bool OpenXR::Initialize() {
     }
 #elif defined(__linux__)
     // WiVRn leaves comp_ipc listening even when idle; connecting with no headset blocks xrCreateInstance indefinitely.
-    const bool vr_required = [] {
-        const char* r = std::getenv("BLACK_VR_REQUIRED");
-        return r && *r && std::strcmp(r, "0") != 0;
-    }();
     const WiVRnState wivrn = QueryWiVRnHeadset();
     if (const char* cur = std::getenv("XR_RUNTIME_JSON"); (!cur || !*cur) && !HasActiveRuntimeJson()) {
         const char* runtime_dir = std::getenv("XDG_RUNTIME_DIR");
@@ -126,12 +122,12 @@ bool OpenXR::Initialize() {
                                ? std::string(runtime_dir) + "/wivrn/comp_ipc"
                                : "/run/user/" + std::to_string(getuid()) + "/wivrn/comp_ipc";
         struct stat st {};
-        if ((wivrn == WiVRnState::Connected || vr_required) && stat(sock.c_str(), &st) == 0 && S_ISSOCK(st.st_mode) &&
+        if (wivrn == WiVRnState::Connected && stat(sock.c_str(), &st) == 0 && S_ISSOCK(st.st_mode) &&
             access("/usr/share/openxr/1/openxr_wivrn.json", R_OK) == 0) {
             setenv("XR_RUNTIME_JSON", "/usr/share/openxr/1/openxr_wivrn.json", 0);
         }
     }
-    if (!vr_required && wivrn == WiVRnState::Disconnected && ActiveRuntimeIsWiVRn()) {
+    if (wivrn == WiVRnState::Disconnected && ActiveRuntimeIsWiVRn()) {
         LOGR("VR: WiVRn server is running with no headset connected; skipping OpenXR");
         return false;
     }

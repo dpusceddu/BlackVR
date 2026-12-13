@@ -20,8 +20,6 @@ else
     data="$root/.local"
     lock="$data/black-vr.lock"
     cd "$root"
-    # A source build is started from the headset: without VR it closes rather than leave a game on the desktop.
-    export BLACK_VR_REQUIRED="${BLACK_VR_REQUIRED:-1}"
 fi
 
 install_launcher() {

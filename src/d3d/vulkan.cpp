@@ -1597,6 +1597,26 @@ VulkanBackend::~VulkanBackend() {
     xr_.reset();
 }
 
+namespace {
+void ShowVrInitError() {
+#ifdef _WIN32
+    MessageBoxW(
+        static_cast<HWND>(app::Window()),
+        L"BlackVR could not initialize VR with the current OpenXR runtime.\n\n"
+        L"BlackVR uses OpenXR.\n"
+        L"Virtual Desktop: set OpenXR Runtime to VDXR.\n"
+        L"SteamVR: set SteamVR as your active OpenXR runtime.",
+        L"Black VR", MB_ICONERROR | MB_OK);
+#elif !defined(__ANDROID__)
+    SDL_ShowSimpleMessageBox(
+        SDL_MESSAGEBOX_ERROR, "Black VR",
+        "BlackVR could not initialize VR with the current OpenXR runtime.\n\n"
+        "Make sure your VR headset is connected and an OpenXR runtime (such as WiVRn or SteamVR) is active.",
+        static_cast<SDL_Window*>(app::Window()));
+#endif
+}
+}  // namespace
+
 bool VulkanBackend::Init(uint32_t width, uint32_t height) {
     guest_w_ = width;
     guest_h_ = height;
@@ -1607,15 +1627,17 @@ bool VulkanBackend::Init(uint32_t width, uint32_t height) {
 #endif
     // A replay stands in for the headset (vr/recording.h).
     if (vr::Replaying()) enable = "0";
+    auto fail_vr = [&](const char* reason) {
+        LOGR("VR: %s; closing (use --no-vr or BLACK_VR=0 to run without VR)", reason);
+        ShowVrInitError();
+        xr_.reset();
+        app::Quit();
+    };
     if (enable && std::strcmp(enable, "0")) {
         xr_ = std::make_unique<vr::OpenXR>();
         if (!xr_->Initialize()) {
-            LOGR("VR: headset/runtime unavailable; continuing on the desktop");
-            if (const char* required=std::getenv("BLACK_VR_REQUIRED"); required && std::strcmp(required,"0")) {
-                LOGR("VR: headset launch requires OpenXR; closing instead of leaving a desktop game running");
-                app::Quit();
-            }
-            xr_.reset();
+            fail_vr("headset/runtime unavailable");
+            return false;
         }
     }
     if (!CreateInstance()) return false;
@@ -1638,12 +1660,8 @@ bool VulkanBackend::Init(uint32_t width, uint32_t height) {
 #endif
     if (!PickDevice() || !CreateDevice() || !CreateLayouts()) return false;
     if (xr_ && !xr_->Bind(instance_, phys_, dev_, queue_, family_)) {
-        LOGR("VR: session initialization failed; continuing on the desktop");
-        if (const char* required=std::getenv("BLACK_VR_REQUIRED"); required && std::strcmp(required,"0")) {
-            LOGR("VR: headset launch requires a VR session; closing instead of leaving a desktop game running");
-            app::Quit();
-        }
-        xr_.reset();
+        fail_vr("session initialization failed");
+        return false;
     }
     CreateFrames();
     Begin();
@@ -1724,23 +1742,11 @@ bool VulkanBackend::PickDevice() {
         if (required) {
             list = {required};
         } else {
-            LOGR("VR: OpenXR runtime could not select a GPU; continuing on the desktop "
-                 "(Virtual Desktop: set OpenXR Runtime to VDXR; SteamVR: set SteamVR as your active OpenXR runtime)");
-#ifdef _WIN32
-            MessageBoxW(
-                static_cast<HWND>(app::Window()),
-                L"BlackVR could not initialize VR with the current OpenXR runtime and will continue on the desktop.\n\n"
-                L"BlackVR uses OpenXR.\n"
-                L"Virtual Desktop: set OpenXR Runtime to VDXR.\n"
-                L"SteamVR: set SteamVR as your active OpenXR runtime.",
-                L"Black VR", MB_ICONWARNING | MB_OK);
-#endif
-            if (const char* vr_req = std::getenv("BLACK_VR_REQUIRED"); vr_req && std::strcmp(vr_req, "0")) {
-                LOGR("VR: headset launch requires OpenXR; closing instead of leaving a desktop game running");
-                app::Quit();
-                return false;
-            }
+            LOGR("VR: OpenXR runtime could not select a GPU; closing (use --no-vr or BLACK_VR=0 to run without VR)");
+            ShowVrInitError();
             xr_.reset();
+            app::Quit();
+            return false;
         }
     }
     int best = -1;

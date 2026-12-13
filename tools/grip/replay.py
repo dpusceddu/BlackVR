@@ -83,7 +83,6 @@ env = os.environ | dict(BLACK_DATA_DIR=str(run), BLACK_VR='0', SDL_AUDIO_DRIVER=
                         BLACK_VR_REPLAY=str(rec), BLACK_VR_REPLAY_FROM=str(a.start), BLACK_VR_REPLAY_TO=str(stop),
                         BLACK_VR_REPLAY_GO=str(go), BLACK_VR_REPLAY_PAD=str(pad), BLACK_VR_REPLAY_SHOTS=str(out / 'shots'),
                         BLACK_VR_REPLAY_EVERY=str(a.every), BLACK_VR_RECORD=str(out), BLACK_VR_GIVE=give)
-env.pop('BLACK_VR_REQUIRED', None)
 env.setdefault('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')
 
 cmd = []
