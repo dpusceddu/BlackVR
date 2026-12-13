@@ -205,11 +205,36 @@ bool VrOntoGun(uint32_t player,uint32_t at,bool matrix) {
     for(int row=0;row<4;row++) for(int column=0;column<3;column++) v[row*4+column]=moved.m[row*4+column]; // W lanes kept
     return true;
 }
+// Cast along the bore against world geometry, props, and actors (sub_001DAFF0 with mask 0x47,
+// omitting the 0x10 patch-consumer bit so the query has no gameplay side effects). Places the
+// VR aim dot on the actual impact surface so it has no stereo/parallax offset at close or far range.
+static float aim_dot_distance=12.f;
+static float AimRayDistance(X86Context& ctx,uint32_t world,uint32_t player) {
+    constexpr float kMaxDistance=100.f,kFallbackDistance=50.f,kMinDistance=.15f;
+    vr::Matrix muzzle;
+    if(!world || !R32(world+0x5AD0) || !VrMuzzle(player,muzzle,false)) return kFallbackDistance;
+    float dx=muzzle.m[8],dy=muzzle.m[9],dz=muzzle.m[10];
+    float len=std::sqrt(dx*dx+dy*dy+dz*dz);
+    if(len<1e-5f) return kFallbackDistance;
+    float scale=kMaxDistance/len;
+    static const uint32_t buf=mem::AllocSystem(96,16); // +0x00 origin, +0x10 end, +0x20 BlackSegmentHit (52 B)
+    uint32_t origin=buf,end=buf+0x10,hit=buf+0x20;
+    G<float>(origin+0)=muzzle.m[12];G<float>(origin+4)=muzzle.m[13];G<float>(origin+8)=muzzle.m[14];G<float>(origin+12)=1.f;
+    G<float>(end+0)=muzzle.m[12]+dx*scale;G<float>(end+4)=muzzle.m[13]+dy*scale;G<float>(end+8)=muzzle.m[14]+dz*scale;G<float>(end+12)=1.f;
+    auto saved=ctx;
+    ctx.eax=origin;ctx.ecx=end;
+    uint32_t found=CallGuest(ctx,0x1DAFF0,{world,0x47,player,1,hit});
+    ctx=saved;
+    if((found&0xFF)==0) return kFallbackDistance;
+    float frac=G<float>(hit+0x20);
+    if(!std::isfinite(frac) || frac<0.f || frac>1.f) return kFallbackDistance;
+    return std::max(frac*kMaxDistance,kMinDistance);
+}
 bool VrAimMarker(vr::Pose& marker) {
     auto gun=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
     if(!gun.id || !gun.aim.valid || !tracking.active || !tracking.focused ||
        !tracking.head.valid || !tracking.hands[1].aim.valid) return false;
-    marker={tracking.head.rotation,vr::AimPoint(gun),true};return true;
+    marker={tracking.head.rotation,vr::AimPoint(gun,aim_dot_distance),true};return true;
 }
 
 // The latest unsettled rig measurement, for the diagnostics state file.
@@ -2149,6 +2174,8 @@ void VrTick(X86Context& ctx) {
     vr::Suppressor suppressor{weapon && TakesSuppressor(player,weapon),weapon && G<uint8_t>(weapon+0x108)!=0};
     if(suppressor.available && SuppressorShape(player).valid) suppressor.radius=SuppressorShape(player).widest;
     auto interaction=vr::UpdateWeapon(weapon,name,interaction_tracking,ammo,suppressor);
+    if(Opt().vr_aim_dot && immersive && weapon && tracking.active && tracking.focused)
+        aim_dot_distance=AimRayDistance(ctx,world,player);
     // Removing the draw must not let a held trigger fire before VR has latched
     // this weapon's ammo and shooting palm. This is pose readiness, not a timer.
     if(!playing) {equipped_pose={};equip_wait_weapon=0;}

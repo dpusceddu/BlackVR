@@ -57,7 +57,7 @@ struct Options {
     bool menu_animations = true;  // off: menu pages and the pause menu change without sliding in and out
     uint32_t vr_movement = 0;  // what the left stick moves along in VR: 0 the head, 1 the head as the stick left its centre, 2 the left controller
     uint32_t vr_turn = 30;  // right-stick turning in VR: 0 smooth (90 deg/s), else snap turn angle in degrees
-    bool vr_aim_dot = false;  // the aim guide dot 12 m ahead of the gun in VR; off, the gun's own sights
+    bool vr_aim_dot = false;  // the aim guide dot raycast along the bore in VR; off, the gun's own sights
     bool vr_reload_hints = true;  // the next reload step written below the view in VR, once it has lasted 5 s
     bool vr_player_body = true;  // the body seen below the first-person arms in VR
     uint32_t vr_recoil = 3;  // how hard the gun kicks in VR: 0 none, 1 low, 2 medium, 3 high (the tuned kick), 4 extra high, 5 absurd
