@@ -294,6 +294,9 @@ void Load(const void* table) {
     std::string language = t["language"].value_or(o.language);
     bool known = std::find(std::begin(kLanguages), std::end(kLanguages), language) != std::end(kLanguages);
     if (known || language == "auto") o.language = language;
+    if (auto b = t["vr_aim_dot"].value<bool>()) o.vr_aim_dot = *b ? 1u : 0u;
+    if (o.vr_aim_dot > 2u) o.vr_aim_dot = 1u;
+    if (o.vr_aim_dot_size > 2u) o.vr_aim_dot_size = 1u;
     if (const toml::table* keys = t["keys"].as_table())
         for (auto&& [id, value] : *keys)
             if (auto v = value.value<std::string>()) o.keys[std::string(id.str())] = *v;
@@ -404,7 +407,8 @@ const app::GameInfo app::kGame = {
                 {"menu_animations", &game::Opt().menu_animations, nullptr},
                 {"vr_movement", nullptr, &game::Opt().vr_movement},
                 {"vr_turn", nullptr, &game::Opt().vr_turn},
-                {"vr_aim_dot", &game::Opt().vr_aim_dot, nullptr},
+                {"vr_aim_dot", nullptr, &game::Opt().vr_aim_dot},
+                {"vr_aim_dot_size", nullptr, &game::Opt().vr_aim_dot_size},
                 {"vr_recoil", nullptr, &game::Opt().vr_recoil},
                 {"vr_reload_hints", &game::Opt().vr_reload_hints, nullptr},
                 {"vr_player_body", &game::Opt().vr_player_body, nullptr},

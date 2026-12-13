@@ -234,7 +234,17 @@ bool VrAimMarker(vr::Pose& marker) {
     auto gun=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
     if(!gun.id || !gun.aim.valid || !tracking.active || !tracking.focused ||
        !tracking.head.valid || !tracking.hands[1].aim.valid) return false;
-    marker={tracking.head.rotation,vr::AimPoint(gun,aim_dot_distance),true};return true;
+    vr::Vec3 at=vr::AimPoint(gun,aim_dot_distance),dir=at-tracking.head.position;
+    float horiz=std::hypot(dir.x,dir.z);
+    vr::Quat orientation=tracking.head.rotation;
+    if(horiz>1e-4f) {
+        // Face the head while staying level with world up so head roll never tilts the crosshair.
+        float yaw=std::atan2(-dir.x,-dir.z),pitch=std::atan2(dir.y,horiz);
+        vr::Quat qy{0,std::sin(yaw*.5f),0,std::cos(yaw*.5f)};
+        vr::Quat qp{std::sin(pitch*.5f),0,0,std::cos(pitch*.5f)};
+        orientation=vr::Multiply(qy,qp);
+    }
+    marker={orientation,at,true};return true;
 }
 
 // The latest unsettled rig measurement, for the diagnostics state file.

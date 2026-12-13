@@ -79,6 +79,9 @@ const char* const kColourBlindNames[] = {"OFF", "PROTANOPIA", "DEUTERANOPIA", "T
 const char* const kVrMovementNames[] = {"HEAD", "HEAD, LATCHED", "LEFT HAND"};
 // game::Options::vr_turn (0 = smooth, >0 = snap degrees)
 constexpr uint32_t kVrTurnValues[] = {15, 30, 45, 60, 90, 0};
+// game::Options::vr_aim_dot / vr_aim_dot_size
+const char* const kVrAimDotNames[] = {"OFF", "DOT", "CROSSHAIR"};
+const char* const kVrAimDotSizeNames[] = {"SMALL", "MEDIUM", "LARGE"};
 // game::Options::vr_recoil
 const char* const kVrRecoilNames[] = {"NONE", "LOW", "MEDIUM", "HIGH", "EXTRA HIGH", "ABSURD"};
 constexpr uint32_t kDumpFormats[] = {0, 1};
@@ -277,7 +280,7 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kGyroCalibrate, kColourBlind, kSensitivityVertical, kAimHorizontal, kAimVertical, kInvertMouseX,
              kControllerVertical, kPadAimHorizontal, kPadAimVertical, kInvertPadX, kTextureReplacement,
              kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugWeaponCycle, kDebugSilver, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing, kDebugFlourishes, kDebugLog,
-             kVrAimDot, kVrReloadHints, kRecoilGun, kRecoilLift, kRecoilBack, kRecoilSpeed,
+             kVrAimDot, kVrAimDotSize, kVrReloadHints, kRecoilGun, kRecoilLift, kRecoilBack, kRecoilSpeed,
              kRecoilTwoHand, kRecoilCap, kRecoilResetGun, kRecoilResetShared, kVrPlayerBody, kVrBodyTracking,
              kVrMovement, kVrTurn, kVrRecoil };
 
@@ -359,7 +362,8 @@ constexpr Row kVrPanelRecompRows[] = {
 constexpr Row kVrRows[] = {
     {Kind::Value, kVrMovement, "MOVEMENT"},
     {Kind::Value, kVrTurn, "TURNING"},
-    {Kind::Value, kVrAimDot, "AIM DOT"},
+    {Kind::Value, kVrAimDot, "CROSSHAIR"},
+    {Kind::Value, kVrAimDotSize, "CROSSHAIR SIZE"},
     {Kind::Value, kVrRecoil, "RECOIL"},
     {Kind::Value, kVrReloadHints, "RELOAD HINTS"},
     {Kind::Value, kVrPlayerBody, "PLAYER BODY"},
@@ -485,7 +489,6 @@ bool* ToggleFlag(Settings& s, int id) {
         case kControllerHoldAim: return &o.controller_hold_aim;
         case kGyroAiming: return &o.gyro.enabled;
         case kAimAssist: return &o.aim_assist;
-        case kVrAimDot: return &o.vr_aim_dot;
         case kVrReloadHints: return &o.vr_reload_hints;
         case kVrPlayerBody: return &o.vr_player_body;
         default: return nullptr;
@@ -494,8 +497,10 @@ bool* ToggleFlag(Settings& s, int id) {
 
 bool DisplayRow(int id) { return id == kMonitor || id == kDisplayMode || id == kResolution; }
 
-// shown dimmed and left as it is: HDR output without an HDR display
-bool Greyed(int id) { return id == kHdrOutput && !game::g_hdr_display; }
+// shown dimmed and left as it is: HDR output without an HDR display, or crosshair size while crosshair is off
+bool Greyed(int id) {
+    return (id == kHdrOutput && !game::g_hdr_display) || (id == kVrAimDotSize && game::Opt().vr_aim_dot == 0);
+}
 
 std::string g_display_monitor;  // the held monitor, beside the held display settings
 
@@ -725,6 +730,12 @@ void StepInputRow(int id, int step, char (&text)[64]) {
         case kVrMovement:
             StepName(o.vr_movement, kVrMovementNames, step, text);
             break;
+        case kVrAimDot:
+            StepName(o.vr_aim_dot, kVrAimDotNames, step, text);
+            break;
+        case kVrAimDotSize:
+            StepName(o.vr_aim_dot_size, kVrAimDotSizeNames, step, text);
+            break;
         case kVrRecoil:
             StepName(o.vr_recoil, kVrRecoilNames, step, text);
             break;
@@ -816,7 +827,10 @@ bool DebugRow(int id, int step, std::string& text) {
 
 // steps the value first when step is not zero
 std::string RowText(int id, int step, Settings& s = Get()) {
-    if (Greyed(id)) return "NOT SUPPORTED";
+    if (Greyed(id)) {
+        if (id == kVrAimDotSize) return kVrAimDotSizeNames[std::min(game::Opt().vr_aim_dot_size, 2u)];
+        return "NOT SUPPORTED";
+    }
     if (std::string debug; DebugRow(id, step, debug)) return debug;
     char text[64] = "";
     if (bool* on = ToggleFlag(s, id)) {
@@ -872,6 +886,7 @@ void RestoreDefaults(int page) {
         o.vr_movement = game::Options{}.vr_movement;
         o.vr_turn = game::Options{}.vr_turn;
         o.vr_aim_dot = game::Options{}.vr_aim_dot;
+        o.vr_aim_dot_size = game::Options{}.vr_aim_dot_size;
         o.vr_reload_hints = game::Options{}.vr_reload_hints;
         o.vr_player_body = game::Options{}.vr_player_body;
         o.vr_recoil = game::Options{}.vr_recoil;
@@ -897,6 +912,7 @@ void RestoreDefaults(int page) {
     o.vr_movement = keep.vr_movement;
     o.vr_turn = keep.vr_turn;
     o.vr_aim_dot = keep.vr_aim_dot;
+    o.vr_aim_dot_size = keep.vr_aim_dot_size;
     o.vr_reload_hints = keep.vr_reload_hints;
     o.vr_player_body = keep.vr_player_body;
     o.vr_recoil = keep.vr_recoil;
