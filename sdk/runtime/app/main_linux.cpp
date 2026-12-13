@@ -9,6 +9,7 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -375,39 +376,215 @@ std::string Narrow(const std::wstring& w) {
 
 std::string Utf8(const std::wstring& text) { return Narrow(text); }
 
+#ifndef __ANDROID__
+namespace {
+
+std::mutex g_data_dir_mutex;
+std::filesystem::path g_data_dir;
+bool g_data_dir_init = false;
+
+std::filesystem::path SelfDir() {
+    std::error_code ec;
+    auto self = std::filesystem::read_symlink("/proc/self/exe", ec);
+    return ec ? std::filesystem::current_path() : self.parent_path();
+}
+
+std::filesystem::path DefaultAppImageDataDir() {
+    if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) {
+        return std::filesystem::path(xdg) / "black-vr";
+    }
+    if (const char* home = std::getenv("HOME"); home && *home) {
+        return std::filesystem::path(home) / ".local" / "share" / "black-vr";
+    }
+    return {};
+}
+
+std::filesystem::path DataDirFile() {
+    std::filesystem::path def = DefaultAppImageDataDir();
+    return def.empty() ? std::filesystem::path{} : def / "data_dir.txt";
+}
+
+std::filesystem::path ReadDataDirFile() {
+    std::filesystem::path file = DataDirFile();
+    if (file.empty()) return {};
+    std::ifstream f(file, std::ios::binary);
+    std::string line;
+    if (!f || !std::getline(f, line)) return {};
+    while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+    if (line.empty()) return {};
+    return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(line.data()), line.size()));
+}
+
+void WriteDataDirFile(const std::filesystem::path& dir) {
+    namespace fs = std::filesystem;
+    fs::path def = DefaultAppImageDataDir();
+    fs::path file = DataDirFile();
+    if (def.empty() || file.empty()) return;
+    std::error_code ec;
+    if (fs::equivalent(dir, def, ec)) {
+        fs::remove(file, ec);
+        return;
+    }
+    fs::create_directories(def, ec);
+    std::u8string u8 = dir.u8string();
+    std::ofstream f(file, std::ios::binary | std::ios::trunc);
+    if (f) {
+        f.write(reinterpret_cast<const char*>(u8.data()), std::streamsize(u8.size()));
+        f << "\n";
+    }
+}
+
+std::filesystem::path InitDataDirLocked() {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path data;
+    if (const char* env_data = std::getenv("BLACK_DATA_DIR"); env_data && *env_data) {
+        data = env_data;
+    } else if (const char* appimage = std::getenv("APPIMAGE"); appimage && *appimage) {
+        if (fs::path custom = ReadDataDirFile(); !custom.empty()) {
+            if (fs::is_directory(custom, ec)) return custom;
+            fs::remove(DataDirFile(), ec);
+        }
+        data = DefaultAppImageDataDir();
+    }
+    if (!data.empty()) {
+        fs::create_directories(data, ec);
+        if (!ec && fs::is_directory(data, ec)) return data;
+    }
+    return SelfDir();
+}
+
+}  // namespace
+
+std::filesystem::path ExeDir() {
+    std::lock_guard<std::mutex> lock(g_data_dir_mutex);
+    if (!g_data_dir_init) {
+        g_data_dir = InitDataDirLocked();
+        g_data_dir_init = true;
+    }
+    return g_data_dir;
+}
+
+bool DataDirLocked() {
+    if (const char* env_data = std::getenv("BLACK_DATA_DIR"); env_data && *env_data) return true;
+    const char* appimage = std::getenv("APPIMAGE");
+    if (!appimage || !*appimage) return true;
+    return DefaultAppImageDataDir().empty();
+}
+
+std::filesystem::path ResolveDataDirChoice(const std::filesystem::path& picked) {
+    namespace fs = std::filesystem;
+    if (picked.empty()) return {};
+    fs::path clean = picked.lexically_normal();
+    while (!clean.empty() && clean.filename().empty() && clean != clean.root_path()) clean = clean.parent_path();
+
+    std::u8string u8 = clean.filename().u8string();
+    std::string lower(reinterpret_cast<const char*>(u8.data()), u8.size());
+    for (char& c : lower)
+        if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+    if (lower.find("black") != std::string::npos) return clean;
+
+    std::error_code ec;
+    for (const char* entry :
+         {"BLACK.exe", "black.toml", "hdd", "assets", "BLACK.dll", "Black.so", "saved_iso.txt", "GlobData.bin"}) {
+        if (fs::exists(clean / entry, ec)) return clean;
+    }
+    if (clean != clean.root_path() && fs::is_directory(clean, ec)) {
+        fs::directory_iterator it(clean, ec);
+        if (!ec && it == fs::directory_iterator()) return clean;
+    }
+    return clean / "black-vr";
+}
+
+bool CanUseDataDir(const std::filesystem::path& dir, std::string& error) {
+    namespace fs = std::filesystem;
+    if (DataDirLocked()) {
+        error = "data folder is locked by configuration";
+        return false;
+    }
+    if (dir.empty()) {
+        error = "no folder specified";
+        return false;
+    }
+    std::error_code ec;
+    fs::path probe_dir = dir;
+    while (!probe_dir.empty() && !fs::exists(probe_dir, ec) && probe_dir.has_parent_path() &&
+           probe_dir.parent_path() != probe_dir) {
+        probe_dir = probe_dir.parent_path();
+    }
+    if (probe_dir.empty() || !fs::is_directory(probe_dir, ec)) {
+        error = "selected path is not a folder";
+        return false;
+    }
+    fs::path probe = probe_dir / ".blackvr_write_test.tmp";
+    {
+        std::ofstream test(probe, std::ios::binary | std::ios::trunc);
+        if (!test) {
+            error = "folder is not writable";
+            return false;
+        }
+    }
+    fs::remove(probe, ec);
+    return true;
+}
+
+bool SetDataDir(const std::filesystem::path& dir, std::string& error) {
+    namespace fs = std::filesystem;
+    if (DataDirLocked()) {
+        error = "data folder is locked by configuration";
+        return false;
+    }
+    if (dir.empty()) {
+        error = "no folder specified";
+        return false;
+    }
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    if (ec || !fs::is_directory(dir, ec)) {
+        error = ec ? ("could not create folder (" + ec.message() + ")") : "selected path is not a folder";
+        return false;
+    }
+    fs::path probe = dir / ".blackvr_write_test.tmp";
+    {
+        std::ofstream test(probe, std::ios::binary | std::ios::trunc);
+        if (!test) {
+            error = "folder is not writable";
+            return false;
+        }
+    }
+    fs::remove(probe, ec);
+
+    {
+        std::lock_guard<std::mutex> lock(g_data_dir_mutex);
+        g_data_dir = dir;
+        g_data_dir_init = true;
+    }
+    WriteDataDirFile(dir);
+
+    bool relaunched = HasArg("--relaunched");
+    std::string log = app::kGame.log;
+    if (app::Instance() > 1) log += "-" + std::to_string(app::Instance());
+    logx::Init((dir / "logs").string(), log, relaunched);
+    app::Load();
+    if (app::kGame.init) app::kGame.init();
+    return true;
+}
+#else
 std::filesystem::path ExeDir() {
     static const std::filesystem::path dir = [] {
-#ifdef __ANDROID__
         // the app's folder on the headset's shared storage, which a computer reaches over USB: assets, logs, hdd
         // and settings, as beside the executable elsewhere
         if (const char* env_ext = std::getenv("BLACK_EXTERNAL_DIR"); env_ext && *env_ext)
             return std::filesystem::path(env_ext);
         const char* external = SDL_GetAndroidExternalStoragePath();
         if (external) return std::filesystem::path(external);
-#else
-        // Inside a read-only AppImage mount (or explicit override), store writable user data in XDG data home.
-        std::filesystem::path data;
-        if (const char* env_data = std::getenv("BLACK_DATA_DIR"); env_data && *env_data) {
-            data = env_data;
-        } else if (const char* appimage = std::getenv("APPIMAGE"); appimage && *appimage) {
-            if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) {
-                data = std::filesystem::path(xdg) / "black-vr";
-            } else if (const char* home = std::getenv("HOME"); home && *home) {
-                data = std::filesystem::path(home) / ".local" / "share" / "black-vr";
-            }
-        }
-        if (!data.empty()) {
-            std::error_code ec;
-            std::filesystem::create_directories(data, ec);
-            return data;
-        }
-#endif
         std::error_code ec;
         auto self = std::filesystem::read_symlink("/proc/self/exe", ec);
         return ec ? std::filesystem::current_path() : self.parent_path();
     }();
     return dir;
 }
+#endif
 
 int Instance() {
     static const int n = [] {

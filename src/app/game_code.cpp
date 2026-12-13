@@ -13,7 +13,9 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <fstream>
+#include <mutex>
 #include <string_view>
 #include <thread>
 
@@ -52,7 +54,7 @@ constexpr wchar_t kClangFlags[] =
     L"-fno-strict-aliasing -DNDEBUG -DX86_GAME_CODE -nostdinc -nostdinc++ -w";
 constexpr wchar_t kLinkFlags[] = L"/dll /noentry /nodefaultlib /machine:x64 /opt:noicf";
 constexpr uint64_t kJobMemory = 512ull << 20;  // a compiler's peak on the biggest file is about half of this
-constexpr uint64_t kDiskNeeded = 1ull << 30;    // both images' sources, objects and DLLs, with room to spare
+constexpr uint64_t kDiskNeeded = 1ull << 30;    // each image's objects and dll, with room to spare
 
 enum class Stage { Translating, Compiling, Linking, Ready };
 
@@ -111,7 +113,35 @@ std::string ReadAbiStamp() {
     return abi;
 }
 
-// in the data folder: the compiler's may be read only
+std::string PathUtf8(const fs::path& p) {
+    std::u8string u8 = p.u8string();
+    return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+}
+
+std::string FormatFreeSpace(const fs::path& dir) {
+    std::error_code ec;
+    fs::path p = dir;
+    while (!p.empty() && !fs::exists(p, ec) && p.has_parent_path() && p.parent_path() != p) p = p.parent_path();
+    ULARGE_INTEGER free{};
+    if (!GetDiskFreeSpaceExW(p.c_str(), &free, nullptr, nullptr)) return {};
+    char buf[32];
+    if (free.QuadPart >= (1ull << 30)) {
+        std::snprintf(buf, sizeof(buf), "%.1f GB", double(free.QuadPart) / double(1ull << 30));
+    } else {
+        std::snprintf(buf, sizeof(buf), "%llu MB", (unsigned long long)(free.QuadPart >> 20));
+    }
+    return buf;
+}
+
+bool HasFreeSpace(const fs::path& dir, uint64_t bytes) {
+    std::error_code ec;
+    fs::path p = dir;
+    while (!p.empty() && !fs::exists(p, ec) && p.has_parent_path() && p.parent_path() != p) p = p.parent_path();
+    ULARGE_INTEGER free{};
+    return !GetDiskFreeSpaceExW(p.c_str(), &free, nullptr, nullptr) || free.QuadPart >= bytes;
+}
+
+// temporary sources and objects during compilation; DLLs and stamps live in ExeDir()
 fs::path WorkDir(const Image& image) { return ExeDir() / "work" / image.exe; }
 fs::path CodeDll(const Image& image) { return ExeDir() / (image.exe + L".dll"); }
 fs::path ReleaseStampFile(const Image& image) { return ExeDir() / (image.exe + L".built.txt"); }
@@ -410,6 +440,7 @@ bool Link(const Target& target, Processes& run) {
     if (!ReadAbiStamp().empty()) {
         std::error_code ec;
         fs::remove_all(work, ec);
+        fs::remove(work.parent_path(), ec);  // remove empty work/ folder too
     }
     return true;
 }
@@ -426,24 +457,91 @@ bool Build(std::vector<Target>& targets) {
     return true;
 }
 
+struct BlockerInfo {
+    std::string stage;
+    std::string body;
+    std::wstring message_box;
+    bool can_change_folder = false;
+};
+
+struct FolderPickState {
+    std::mutex lock;
+    std::atomic<bool> done{false};
+    int status = 0;  // 1 selected, 0 cancelled, -1 error
+    std::string path;
+    std::string error;
+};
+
+void SDLCALL OnFolderPickDone(void* userdata, const char* const* filelist, int) {
+    auto* state = static_cast<FolderPickState*>(userdata);
+    std::lock_guard guard(state->lock);
+    if (!filelist) {
+        state->status = -1;
+        const char* err = SDL_GetError();
+        state->error = err ? err : "unknown error";
+    } else if (!filelist[0] || !filelist[0][0]) {
+        state->status = 0;
+    } else {
+        state->status = 1;
+        state->path = filelist[0];
+    }
+    state->done.store(true, std::memory_order_release);
+}
+
+int PickFolderDialog(SetupWindow& setup, fs::path& out_path, std::string& error) {
+    FolderPickState state;
+    SDL_ShowOpenFolderDialog(OnFolderPickDone, &state, setup.NativeWindow(), nullptr, false);
+    while (!state.done.load(std::memory_order_acquire)) {
+        if (setup.IsOpen()) setup.PumpEvents();
+        else if (SDL_WasInit(SDL_INIT_VIDEO)) SDL_PumpEvents();
+        SDL_Delay(16);
+    }
+    std::lock_guard guard(state.lock);
+    if (state.status == 1) {
+        out_path = fs::path(std::u8string(reinterpret_cast<const char8_t*>(state.path.data()), state.path.size()));
+    } else if (state.status < 0) {
+        error = state.error;
+    }
+    return state.status;
+}
+
 // what stops a build before it starts, for the player to fix; empty when nothing does
-std::wstring Blocker(const std::vector<Target>& targets) {
+BlockerInfo CheckBlocker(const std::vector<Target>& targets) {
     for (const wchar_t* tool : {L"clang.exe", L"lld-link.exe", L"xbe_recomp.exe"}) {
         std::error_code ec;
-        if (!fs::exists(CompilerDir() / tool, ec))
-            return L"The compiler folder is missing files. Extract the whole release again, then start the game.";
+        if (!fs::exists(CompilerDir() / tool, ec)) {
+            return {{}, {},
+                    L"The compiler folder is missing files. Extract the whole release again, then start the game.",
+                    false};
+        }
     }
     for (const Target& target : targets) {
-        if (target.image->config.empty())
-            return L"The compiler folder is missing files. Extract the whole release again, then start the game.";
+        if (target.image->config.empty()) {
+            return {{}, {},
+                    L"The compiler folder is missing files. Extract the whole release again, then start the game.",
+                    false};
+        }
         std::error_code ec;
         fs::create_directories(WorkDir(*target.image), ec);
-        if (ec)
-            return L"The game's folder cannot be written to. Move it somewhere you can write to, such as Documents.";
+        if (ec) {
+            return {"FOLDER NOT WRITABLE",
+                    "Cannot write game data to:\n" + PathUtf8(ExeDir()) +
+                        "\n\nClick CHANGE FOLDER to choose a writable folder for Black VR's data.",
+                    L"Cannot write game data to:\n\n" + ExeDir().wstring() +
+                        L"\n\nMove the game folder somewhere you can write to, such as Documents.",
+                    !DataDirLocked()};
+        }
     }
-    ULARGE_INTEGER free{};
-    if (GetDiskFreeSpaceExW(ExeDir().c_str(), &free, nullptr, nullptr) && free.QuadPart < kDiskNeeded)
-        return L"Preparing the game needs 1 GB of free space on the drive it is on.";
+    if (!HasFreeSpace(ExeDir(), kDiskNeeded)) {
+        std::string free_str = FormatFreeSpace(ExeDir());
+        return {"NOT ENOUGH FREE SPACE",
+                "Preparing the game needs 1 GB of free space in:\n" + PathUtf8(ExeDir()) +
+                    (free_str.empty() ? "" : " (" + free_str + " free)") +
+                    "\n\nFree up space there, or click CHANGE FOLDER to use another drive.",
+                L"Preparing the game needs 1 GB of free space in:\n\n" + ExeDir().wstring() +
+                    L"\n\nFree up space on that drive, then start the game again.",
+                !DataDirLocked()};
+    }
     return {};
 }
 
@@ -528,9 +626,52 @@ void ShowFailure() {
 
 // the build on its own thread, the window on this one; false when it failed, the player stopped it, or chose Exit
 bool BuildWithWindow(std::vector<Target>& targets) {
-    if (std::wstring blocker = Blocker(targets); !blocker.empty()) {
-        MessageBoxW(nullptr, blocker.c_str(), kGame.title, MB_ICONERROR);
-        return false;
+    input::Init();
+    SetupWindow setup_window;
+    bool has_window = setup_window.Open("Black VR");
+    while (true) {
+        BlockerInfo blocker = CheckBlocker(targets);
+        if (blocker.stage.empty() && blocker.message_box.empty()) break;
+        if (!blocker.can_change_folder || !has_window) {
+            setup_window.Close();
+            MessageBoxW(nullptr, blocker.message_box.c_str(), kGame.title, MB_ICONERROR);
+            return false;
+        }
+        std::string note;
+        while (true) {
+            SetupWindow::PromptOptions opts;
+            opts.title = "Black VR";
+            opts.stage = blocker.stage;
+            opts.body = note.empty() ? blocker.body : (note + "\n\n" + blocker.body);
+            opts.primary_label = "CHANGE FOLDER";
+            opts.secondary_label = "EXIT";
+            if (!setup_window.ShowPrompt(opts)) {
+                setup_window.Close();
+                return false;
+            }
+            fs::path picked;
+            std::string dlg_err;
+            int st = PickFolderDialog(setup_window, picked, dlg_err);
+            if (st < 0) {
+                note = "Could not open folder picker (" + dlg_err + ").";
+                continue;
+            }
+            if (st == 0) continue;
+            fs::path prev_dir = ExeDir();
+            fs::path resolved = ResolveDataDirChoice(picked);
+            std::string set_err;
+            if (!SetDataDir(resolved, set_err)) {
+                note = "Could not use selected folder (" + set_err + ").";
+                continue;
+            }
+            std::error_code ec;
+            if (prev_dir != resolved && fs::is_regular_file(prev_dir / "saved_iso.txt", ec) &&
+                !fs::exists(resolved / "saved_iso.txt", ec)) {
+                fs::copy_file(prev_dir / "saved_iso.txt", resolved / "saved_iso.txt", ec);
+                fs::remove(prev_dir / "saved_iso.txt", ec);
+            }
+            break;
+        }
     }
     g_progress.stage = Stage::Translating;
     g_progress.bytes_done = 0;
@@ -540,9 +681,6 @@ bool BuildWithWindow(std::vector<Target>& targets) {
     g_progress.cancel = false;
     g_progress.done = false;
     SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);  // no sleep while it works
-    input::Init();
-    SetupWindow setup_window;
-    bool has_window = setup_window.Open("Black VR");
     bool ok = false;
     std::thread worker([&] {
         ok = Build(targets);

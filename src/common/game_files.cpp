@@ -16,6 +16,7 @@
 #include <atomic>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <mutex>
 #ifdef __ANDROID__
@@ -52,7 +53,7 @@ namespace {
 
 namespace fs = std::filesystem;
 
-#ifdef _WIN32
+#ifndef __ANDROID__
 bool HasGameInDir(const fs::path& dir) {
     std::error_code ec;
     if (fs::exists(dir / "GlobData.bin", ec)) return true;
@@ -65,14 +66,20 @@ bool HasGameInDir(const fs::path& dir) {
 }
 #endif
 
-// assets beside the exe or in any folder above it (the build output); on Windows the data folder's first, where a
-// copied ISO goes
+// assets beside the exe or in any folder above it (the build output); on Windows and Linux AppImage the data
+// folder's assets are checked cleanly without walking parent folders into unrelated directories
 fs::path FindAssets() {
     std::error_code ec;
 #ifdef _WIN32
     fs::path data_assets = ExeDir() / "assets";
     if (HasGameInDir(data_assets)) return data_assets;
     auto dir = InstallDir();
+#elif !defined(__ANDROID__)
+    if (const char* appimage = std::getenv("APPIMAGE"); appimage && *appimage) {
+        fs::path data_assets = ExeDir() / "assets";
+        return HasGameInDir(data_assets) ? data_assets : fs::path{};
+    }
+    auto dir = ExeDir();
 #else
     auto dir = ExeDir();
 #endif
@@ -419,14 +426,44 @@ PickStatus PickIsoFile(SetupWindow* setup, fs::path& out_path, std::string& erro
     return state.status;
 }
 
+PickStatus PickDataFolder(SetupWindow* setup, fs::path& out_path, std::string& error) {
+    PickState state;
+    SDL_Window* parent = setup ? setup->NativeWindow() : nullptr;
+    SDL_ShowOpenFolderDialog(OnIsoDialogDone, &state, parent, nullptr, false);
+    while (!state.done.load(std::memory_order_acquire)) {
+        if (setup && setup->IsOpen()) setup->PumpEvents();
+        else if (SDL_WasInit(SDL_INIT_VIDEO)) SDL_PumpEvents();
+        SDL_Delay(16);
+    }
+    std::lock_guard guard(state.lock);
+    if (state.status == PickStatus::Selected) {
+        out_path = Utf8ToPath(state.path);
+    } else if (state.status == PickStatus::Error) {
+        error = state.error;
+    }
+    return state.status;
+}
+
+std::string FormatFreeSpace(const fs::path& dir) {
+    std::error_code ec;
+    fs::path probe = dir;
+    while (!probe.empty() && !fs::exists(probe, ec) && probe.has_parent_path() && probe.parent_path() != probe) {
+        probe = probe.parent_path();
+    }
+    fs::space_info sp = fs::space(probe, ec);
+    if (ec) return {};
+    char buf[32];
+    if (sp.available >= (1ull << 30)) {
+        std::snprintf(buf, sizeof(buf), "%.1f GB", double(sp.available) / double(1ull << 30));
+    } else {
+        std::snprintf(buf, sizeof(buf), "%llu MB", (unsigned long long)(sp.available >> 20));
+    }
+    return buf;
+}
+
 CopyResult CopyIsoWithProgress(const fs::path& src, const fs::path& dest, SetupWindow* setup, std::string& error) {
     std::error_code ec;
     if (fs::exists(dest, ec) && fs::equivalent(src, dest, ec)) return CopyResult::Ok;
-    fs::create_directories(dest.parent_path(), ec);
-    if (ec) {
-        error = "could not create " + PathToUtf8(dest.parent_path()) + ": " + ec.message();
-        return CopyResult::Failed;
-    }
     uint64_t total = fs::file_size(src, ec);
     if (ec || total == 0) {
         error = "could not read source size";
@@ -435,10 +472,22 @@ CopyResult CopyIsoWithProgress(const fs::path& src, const fs::path& dest, SetupW
     fs::path tmp = dest;
     tmp += ".tmp";
     fs::remove(tmp, ec);
-    fs::space_info sp = fs::space(dest.parent_path(), ec);
-    if (!ec && sp.available < total + (64ull << 20)) {
-        uint64_t need_mb = (total + (64ull << 20)) >> 20;
-        error = "needs at least " + std::to_string(need_mb) + " MB free";
+    fs::path space_dir = dest.parent_path();
+    while (!space_dir.empty() && !fs::exists(space_dir, ec) && space_dir.has_parent_path() &&
+           space_dir.parent_path() != space_dir) {
+        space_dir = space_dir.parent_path();
+    }
+    constexpr uint64_t kCompileHeadroom = 1ull << 30;  // keep 1 GB free for recompilation
+    fs::space_info sp = fs::space(space_dir, ec);
+    if (!ec && sp.available < total + kCompileHeadroom) {
+        char need[32];
+        std::snprintf(need, sizeof(need), "%.1f GB", double(total + kCompileHeadroom) / double(1ull << 30));
+        error = std::string("needs at least ") + need + " free in " + PathToUtf8(dest.parent_path());
+        return CopyResult::Failed;
+    }
+    fs::create_directories(dest.parent_path(), ec);
+    if (ec) {
+        error = "could not create " + PathToUtf8(dest.parent_path()) + ": " + ec.message();
         return CopyResult::Failed;
     }
 
@@ -684,6 +733,37 @@ bool FindGame(GameFiles& game) {
         }
     }
 #else
+    auto scan_assets_dir = [&](const fs::path& dir) -> bool {
+        if (dir.empty()) return false;
+        std::vector<fs::path> local_isos;
+        for (auto& e : fs::directory_iterator(dir, ec)) {
+            std::u8string ext = e.path().extension().u8string();
+            std::transform(ext.begin(), ext.end(), ext.begin(), [](char8_t c) { return char8_t(std::tolower(c)); });
+            if (ext == u8".iso" && e.is_regular_file(ec)) local_isos.push_back(e.path());
+        }
+        std::sort(local_isos.begin(), local_isos.end());
+        std::vector<uint8_t> local_xbe;
+        bool has_extracted = fs::exists(dir / "GlobData.bin", ec) && ReadHostFile(dir / IMAGE_XBE, local_xbe);
+        if (has_extracted) {
+            fs::path prev_assets = assets;
+            assets = dir;
+            bool ok = consider(dir, std::move(local_xbe), nullptr);
+            if (ok) return true;
+            assets = prev_assets;
+        }
+        for (const fs::path& iso : local_isos) {
+            auto disc = std::make_unique<kernel::Disc>();
+            std::string error;
+            if (!disc->Open(iso, error) || !disc->Load(IMAGE_XBE, local_xbe)) continue;
+            fs::path prev_assets = assets;
+            assets = dir;
+            bool ok = consider(iso, std::move(local_xbe), std::move(disc));
+            if (ok) return true;
+            assets = prev_assets;
+        }
+        return false;
+    };
+
     if (assets.empty()) assets = ExeDir() / "assets";
     auto try_iso_path = [&](const fs::path& iso, std::string& reason) -> bool {
         if (iso.empty() || !fs::is_regular_file(iso, ec)) {
@@ -718,83 +798,294 @@ bool FindGame(GameFiles& game) {
         }
     }
 
-    // No game in assets/ or saved path: let the player pick their .iso directly.
+    // No game in assets/ or saved path: show the two-setting setup form (Game ISO + Data Folder) before copying/building.
     if (other_name.empty()) {
+        auto inspect_iso = [&](const fs::path& iso, std::string& display, uint64_t& size_out,
+                               std::string& reason) -> bool {
+            if (iso.empty() || !fs::is_regular_file(iso, ec)) {
+                reason = "file not found";
+                return false;
+            }
+            kernel::Disc disc;
+            std::string error;
+            if (!disc.Open(iso, error)) {
+                reason = PathToUtf8(iso.filename()) + ": " + error;
+                return false;
+            }
+            std::vector<uint8_t> tmp_xbe;
+            if (!disc.Load(IMAGE_XBE, tmp_xbe)) {
+                reason = PathToUtf8(iso.filename()) + " has no " + std::string(IMAGE_XBE);
+                return false;
+            }
+            size_out = fs::file_size(iso, ec);
+            std::string sha = Sha1(tmp_xbe);
+            bool europe = (sha == kEuropeSha1);
+            std::string image_sha = sha;
+            if (europe) {
+                if (ConvertEurope(tmp_xbe)) image_sha = Sha1(tmp_xbe);
+            }
+            const char* tag = "other release";
+            if (image_sha == kImageSha1) tag = europe ? "Europe" : "USA";
+            char sz_buf[32];
+            if (size_out >= (1ull << 30)) {
+                std::snprintf(sz_buf, sizeof(sz_buf), "%.1f GB", double(size_out) / double(1ull << 30));
+            } else {
+                std::snprintf(sz_buf, sizeof(sz_buf), "%llu MB", (unsigned long long)(size_out >> 20));
+            }
+            display = PathToUtf8(iso.filename()) + " (" + sz_buf + ", " + tag + ")";
+            return true;
+        };
+
         SetupWindow setup;
         bool has_window = setup.Open("Black VR");
         bool copy_iso = true;
-        std::string body =
-            "Select your original Xbox Black (.iso) disc image (USA or Europe).\n\n"
-            "Uncheck below to read the file in place instead of copying it.";
+        fs::path pending_dir = ExeDir();
+        fs::path selected_iso;
+        bool selected_is_extracted = false;
+        uint64_t selected_iso_size = 0;
+        std::string selected_iso_display = "Not selected";
+        std::string status = "Select your original Xbox Black (.iso) disc image (USA or Europe).";
+        bool status_error = false;
+
+        auto inspect_existing_dir = [&](const fs::path& dir) {
+            fs::path a = dir / "assets";
+            std::vector<uint8_t> tmp_xbe;
+            if (fs::exists(a / "GlobData.bin", ec) && ReadHostFile(a / IMAGE_XBE, tmp_xbe)) {
+                selected_iso.clear();
+                selected_is_extracted = true;
+                selected_iso_size = 0;
+                selected_iso_display = "Extracted game files in assets/";
+                return;
+            }
+            std::vector<fs::path> local_isos;
+            for (auto& e : fs::directory_iterator(a, ec)) {
+                std::u8string ext = e.path().extension().u8string();
+                std::transform(ext.begin(), ext.end(), ext.begin(),
+                               [](char8_t c) { return char8_t(std::tolower(c)); });
+                if (ext == u8".iso" && e.is_regular_file(ec)) local_isos.push_back(e.path());
+            }
+            std::sort(local_isos.begin(), local_isos.end());
+            for (const fs::path& iso : local_isos) {
+                std::string disp, reason;
+                uint64_t sz = 0;
+                if (inspect_iso(iso, disp, sz, reason)) {
+                    selected_iso = iso;
+                    selected_is_extracted = false;
+                    selected_iso_size = sz;
+                    selected_iso_display = disp;
+                    return;
+                }
+            }
+            std::ifstream sf(dir / "saved_iso.txt", std::ios::binary);
+            std::string line;
+            if (sf && std::getline(sf, line)) {
+                while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+                if (!line.empty()) {
+                    fs::path saved = Utf8ToPath(line);
+                    std::string disp, reason;
+                    uint64_t sz = 0;
+                    if (inspect_iso(saved, disp, sz, reason)) {
+                        selected_iso = saved;
+                        selected_is_extracted = false;
+                        selected_iso_size = sz;
+                        selected_iso_display = disp;
+                    }
+                }
+            }
+        };
+
         while (other_name.empty()) {
-            bool confirmed = false;
-            if (has_window) {
-                SetupWindow::PromptOptions opts;
-                opts.title = "Black VR";
-                opts.stage = "GAME ISO REQUIRED";
-                opts.body = body;
-                opts.primary_label = "SELECT ISO FILE";
-                opts.secondary_label = "EXIT";
+            if (!has_window) {
+                if (!PromptForIsoFallback(status)) {
+                    LOGE("Game files not found in %s", PathToUtf8(assets).c_str());
+                    return false;
+                }
+                fs::path picked;
+                std::string dialog_err;
+                PickStatus st = PickIsoFile(nullptr, picked, dialog_err);
+                if (st == PickStatus::Error) {
+                    LOGW("game: file dialog unavailable (%s)", dialog_err.c_str());
+                    break;
+                }
+                if (st == PickStatus::Cancelled) {
+                    status = "No file selected. Select your original Xbox Black (.iso) disc image to continue.";
+                    continue;
+                }
+                std::string reason;
+                if (try_iso_path(picked, reason)) {
+                    SaveIsoPath(picked);
+                    return true;
+                }
+                if (!other_name.empty()) break;
+                status = "That file could not be used (" + reason + ").";
+                continue;
+            }
+
+            std::string free_str = FormatFreeSpace(pending_dir);
+            SetupWindow::SetupOptions opts;
+            opts.title = "Black VR";
+            opts.stage = "GAME SETUP";
+            opts.status = status;
+            opts.status_error = status_error;
+            opts.rows[0] = {"GAME ISO", selected_iso_display, "BROWSE", selected_iso.empty() && !selected_is_extracted, {}};
+            opts.rows[1] = {"DATA FOLDER", PathToUtf8(pending_dir), DataDirLocked() ? "" : "CHANGE", false,
+                            free_str.empty() ? "" : (free_str + " free")};
+            if (!selected_is_extracted) {
                 opts.checkbox_label = "Copy ISO into game data folder";
                 opts.checkbox_value = &copy_iso;
-                confirmed = setup.ShowPrompt(opts);
-            } else {
-                confirmed = PromptForIsoFallback(body);
             }
-            if (!confirmed) {
+            opts.primary_label = "RECOMPILE";
+            opts.primary_enabled = (!selected_iso.empty() || selected_is_extracted);
+            opts.secondary_label = "EXIT";
+
+            SetupWindow::SetupAction act = setup.ShowSetup(opts);
+            if (act == SetupWindow::SetupAction::Secondary) {
                 LOGE("Game files not found in %s", PathToUtf8(assets).c_str());
                 return false;
             }
-            fs::path picked;
-            std::string dialog_err;
-            PickStatus status = PickIsoFile(has_window ? &setup : nullptr, picked, dialog_err);
-            if (status == PickStatus::Error) {
-                LOGW("game: file dialog unavailable (%s)", dialog_err.c_str());
-                break;
-            }
-            if (status == PickStatus::Cancelled) {
-                body = "No file selected. Select your original Xbox Black (.iso) disc image to continue.";
+            if (act == SetupWindow::SetupAction::Row0) {
+                fs::path picked;
+                std::string dialog_err;
+                PickStatus st = PickIsoFile(&setup, picked, dialog_err);
+                if (st == PickStatus::Error) {
+                    LOGW("game: file dialog unavailable (%s)", dialog_err.c_str());
+                    break;
+                }
+                if (st == PickStatus::Cancelled) continue;
+                std::string disp, reason;
+                uint64_t sz = 0;
+                if (!inspect_iso(picked, disp, sz, reason)) {
+                    status = "That file could not be used (" + reason + ").";
+                    status_error = true;
+                    continue;
+                }
+                selected_iso = picked;
+                selected_is_extracted = false;
+                selected_iso_size = sz;
+                selected_iso_display = disp;
+                status = "Ready. Adjust your data folder or click RECOMPILE to begin.";
+                status_error = false;
                 continue;
             }
+            if (act == SetupWindow::SetupAction::Row1) {
+                fs::path folder_picked;
+                std::string dialog_err;
+                PickStatus st = PickDataFolder(&setup, folder_picked, dialog_err);
+                if (st == PickStatus::Error) {
+                    status = "Could not open folder picker (" + dialog_err + ").";
+                    status_error = true;
+                    continue;
+                }
+                if (st == PickStatus::Cancelled) continue;
+                fs::path resolved = ResolveDataDirChoice(folder_picked);
+                std::string can_err;
+                if (!CanUseDataDir(resolved, can_err)) {
+                    status = "Could not use selected folder (" + can_err + ").";
+                    status_error = true;
+                    continue;
+                }
+                pending_dir = resolved;
+                if (selected_is_extracted) {
+                    selected_is_extracted = false;
+                    selected_iso_display = "Not selected";
+                }
+                if (selected_iso.empty()) inspect_existing_dir(pending_dir);
+                status = (!selected_iso.empty() || selected_is_extracted)
+                             ? "Data folder updated. Click RECOMPILE to begin."
+                             : "Data folder updated. Select your Black (.iso) disc image.";
+                status_error = false;
+                continue;
+            }
+
+            // Primary action: RECOMPILE — verify free space before creating or switching the data folder.
+            auto iso_in_assets = [&](const fs::path& iso, const fs::path& dir) {
+                std::error_code iec;
+                fs::path a = dir / "assets";
+                fs::path parent = iso.parent_path();
+                return !parent.empty() && fs::exists(a, iec) && fs::equivalent(parent, a, iec);
+            };
+            fs::path space_dir = pending_dir;
+            while (!space_dir.empty() && !fs::exists(space_dir, ec) && space_dir.has_parent_path() &&
+                   space_dir.parent_path() != space_dir) {
+                space_dir = space_dir.parent_path();
+            }
+            constexpr uint64_t kCompileHeadroom = 1ull << 30;
+            bool will_copy = copy_iso && !selected_is_extracted && !iso_in_assets(selected_iso, pending_dir);
+            uint64_t needed = will_copy ? (selected_iso_size + kCompileHeadroom) : kCompileHeadroom;
+            fs::space_info sp = fs::space(space_dir, ec);
+            if (!ec && sp.available < needed) {
+                status_error = true;
+                if (will_copy) {
+                    char need[32];
+                    std::snprintf(need, sizeof(need), "%.1f GB", double(needed) / double(1ull << 30));
+                    status = std::string("Not enough space (needs at least ") + need + " free). " +
+                             (DataDirLocked() ? "Free up space or uncheck Copy ISO."
+                                              : "Change folder or uncheck Copy ISO.");
+                } else {
+                    status = std::string("Recompiling needs at least 1.0 GB free here. ") +
+                             (DataDirLocked() ? "Free up space and try again." : "Change folder or free up space.");
+                }
+                continue;
+            }
+
+            if (pending_dir != ExeDir()) {
+                std::string set_err;
+                if (!SetDataDir(pending_dir, set_err)) {
+                    status = "Could not use selected folder (" + set_err + ").";
+                    status_error = true;
+                    continue;
+                }
+            }
+            assets = ExeDir() / "assets";
+
+            if (selected_is_extracted) {
+                if (scan_assets_dir(assets)) return true;
+                if (!other_name.empty()) break;
+                selected_is_extracted = false;
+                selected_iso_display = "Not selected";
+                status = "Extracted game files could not be loaded. Browse for your ISO instead.";
+                status_error = true;
+                continue;
+            }
+
             std::string reason;
-            if (try_iso_path(picked, reason)) {
+            if (try_iso_path(selected_iso, reason)) {
+                if (iso_in_assets(selected_iso, ExeDir())) {
+                    ClearSavedIsoPath();
+                    return true;
+                }
                 if (copy_iso) {
-#ifdef _WIN32
-                    // not the zip's assets folder beside the exe, which may be read only
                     fs::path dest = ExeDir() / "assets" / "game.iso";
-#else
-                    fs::path dest = assets / "game.iso";
-#endif
                     std::string copy_err;
-                    CopyResult cr = CopyIsoWithProgress(picked, dest, has_window ? &setup : nullptr, copy_err);
+                    CopyResult cr = CopyIsoWithProgress(selected_iso, dest, &setup, copy_err);
                     if (cr == CopyResult::Cancelled) {
                         kernel::MountDisc(nullptr);
                         return false;
                     }
                     if (cr == CopyResult::Failed) {
                         kernel::MountDisc(nullptr);
-                        body = "Could not copy the ISO (" + copy_err + ").\n\n"
-                               "Free up disk space or uncheck the box below to read the file in place.";
+                        status = "Could not copy ISO (" + copy_err + ").";
+                        status_error = true;
                         continue;
                     }
                     auto copied_disc = std::make_unique<kernel::Disc>();
                     std::string open_err;
                     if (!copied_disc->Open(dest, open_err)) {
                         kernel::MountDisc(nullptr);
-                        body = "Copied ISO could not be opened (" + open_err + ").\n\n"
-                               "Uncheck the box below to read the file in place, or try again.";
+                        status = "Copied ISO could not be opened (" + open_err + ").";
+                        status_error = true;
                         continue;
                     }
                     kernel::MountDisc(std::move(copied_disc));
                     ClearSavedIsoPath();
                     return true;
                 }
-                SaveIsoPath(picked);
+                SaveIsoPath(selected_iso);
                 return true;
             }
             if (!other_name.empty()) break;
-            body = "That file could not be used (" + reason + ").\n\n"
-                   "Select your original Xbox Black (.iso) disc image (USA or Europe).";
+            status = "That file could not be used (" + reason + ").";
+            status_error = true;
         }
     }
 #endif

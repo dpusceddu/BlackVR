@@ -14,7 +14,9 @@
 #include <chrono>
 #include <csignal>
 #include <cwchar>
+#include <fstream>
 #include <memory>
+#include <mutex>
 #include <thread>
 
 #include <imgui.h>
@@ -189,28 +191,189 @@ std::filesystem::path InstallDir() {
     return dir;
 }
 
-// the player's data: BLACK_DATA_DIR when set; beside the exe when portable.txt is there (and for development
-// builds, whose output folder has one); else %LOCALAPPDATA%\BlackVR, so an unpacked release can sit anywhere, read
-// only included, and a new one finds the saves, settings and compiled game code of the last
-std::filesystem::path ExeDir() {
-    static const std::filesystem::path dir = [] {
-        namespace fs = std::filesystem;
-        std::error_code ec;
-        fs::path data;
-        if (const wchar_t* env = _wgetenv(L"BLACK_DATA_DIR"); env && *env) {
-            data = env;
-        } else if (fs::exists(InstallDir() / "portable.txt", ec)) {
-            return InstallDir();
-        } else if (PWSTR local = nullptr;
-                   SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &local))) {
-            data = fs::path(local) / L"BlackVR";
-            CoTaskMemFree(local);
+namespace {
+
+std::mutex g_data_dir_mutex;
+std::filesystem::path g_data_dir;
+bool g_data_dir_init = false;
+
+std::filesystem::path DefaultDataDir() {
+    std::filesystem::path data;
+    if (PWSTR local = nullptr;
+        SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &local))) {
+        data = std::filesystem::path(local) / L"BlackVR";
+        CoTaskMemFree(local);
+    }
+    return data.empty() ? InstallDir() : data;
+}
+
+std::filesystem::path DataDirFile() { return DefaultDataDir() / L"data_dir.txt"; }
+
+std::filesystem::path ReadDataDirFile() {
+    std::ifstream f(DataDirFile(), std::ios::binary);
+    std::string line;
+    if (!f || !std::getline(f, line)) return {};
+    while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+    if (line.empty()) return {};
+    return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(line.data()), line.size()));
+}
+
+void WriteDataDirFile(const std::filesystem::path& dir) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path def = DefaultDataDir();
+    fs::path file = DataDirFile();
+    if (fs::equivalent(dir, def, ec)) {
+        fs::remove(file, ec);
+        return;
+    }
+    fs::create_directories(def, ec);
+    std::u8string u8 = dir.u8string();
+    std::ofstream f(file, std::ios::binary | std::ios::trunc);
+    if (f) {
+        f.write(reinterpret_cast<const char*>(u8.data()), std::streamsize(u8.size()));
+        f << "\n";
+    }
+}
+
+std::filesystem::path InitDataDirLocked() {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path data;
+    if (const wchar_t* env = _wgetenv(L"BLACK_DATA_DIR"); env && *env) {
+        data = env;
+    } else if (fs::exists(InstallDir() / "portable.txt", ec)) {
+        return InstallDir();
+    } else {
+        if (fs::path custom = ReadDataDirFile(); !custom.empty()) {
+            if (fs::is_directory(custom, ec)) return custom;
+            LOGW("Data dir in data_dir.txt unavailable (%s), falling back to default",
+                 ec ? ec.message().c_str() : "folder not found");
+            fs::remove(DataDirFile(), ec);
         }
-        if (data.empty()) return InstallDir();
-        fs::create_directories(data, ec);
-        return ec ? InstallDir() : data;
-    }();
-    return dir;
+        data = DefaultDataDir();
+    }
+    if (data.empty()) return InstallDir();
+    fs::create_directories(data, ec);
+    return ec ? InstallDir() : data;
+}
+
+}  // namespace
+
+// the player's data: BLACK_DATA_DIR when set; beside the exe when portable.txt is there (and for development
+// builds, whose output folder has one); custom folder persisted in data_dir.txt; else %LOCALAPPDATA%\BlackVR, so an
+// unpacked release can sit anywhere, read-only included, and a new one finds the saves, settings and compiled code
+std::filesystem::path ExeDir() {
+    std::lock_guard<std::mutex> lock(g_data_dir_mutex);
+    if (!g_data_dir_init) {
+        g_data_dir = InitDataDirLocked();
+        g_data_dir_init = true;
+    }
+    return g_data_dir;
+}
+
+bool DataDirLocked() {
+    std::error_code ec;
+    if (const wchar_t* env = _wgetenv(L"BLACK_DATA_DIR"); env && *env) return true;
+    return std::filesystem::exists(InstallDir() / "portable.txt", ec);
+}
+
+std::filesystem::path ResolveDataDirChoice(const std::filesystem::path& picked) {
+    namespace fs = std::filesystem;
+    if (picked.empty()) return {};
+    fs::path clean = picked.lexically_normal();
+    while (!clean.empty() && clean.filename().empty() && clean != clean.root_path()) clean = clean.parent_path();
+
+    std::u8string u8 = clean.filename().u8string();
+    std::string lower(reinterpret_cast<const char*>(u8.data()), u8.size());
+    for (char& c : lower)
+        if (c >= 'A' && c <= 'Z') c = char(c - 'A' + 'a');
+    if (lower.find("black") != std::string::npos) return clean;
+
+    std::error_code ec;
+    for (const char* entry :
+         {"BLACK.exe", "black.toml", "hdd", "assets", "BLACK.dll", "Black.so", "saved_iso.txt", "GlobData.bin"}) {
+        if (fs::exists(clean / entry, ec)) return clean;
+    }
+    if (clean != clean.root_path() && fs::is_directory(clean, ec)) {
+        fs::directory_iterator it(clean, ec);
+        if (!ec && it == fs::directory_iterator()) return clean;
+    }
+    return clean / L"BlackVR";
+}
+
+bool CanUseDataDir(const std::filesystem::path& dir, std::string& error) {
+    namespace fs = std::filesystem;
+    if (DataDirLocked()) {
+        error = "data folder is locked by configuration";
+        return false;
+    }
+    if (dir.empty()) {
+        error = "no folder specified";
+        return false;
+    }
+    std::error_code ec;
+    fs::path probe_dir = dir;
+    while (!probe_dir.empty() && !fs::exists(probe_dir, ec) && probe_dir.has_parent_path() &&
+           probe_dir.parent_path() != probe_dir) {
+        probe_dir = probe_dir.parent_path();
+    }
+    if (probe_dir.empty() || !fs::is_directory(probe_dir, ec)) {
+        error = "selected path is not a folder";
+        return false;
+    }
+    fs::path probe = probe_dir / L".blackvr_write_test.tmp";
+    {
+        std::ofstream test(probe, std::ios::binary | std::ios::trunc);
+        if (!test) {
+            error = "folder is not writable";
+            return false;
+        }
+    }
+    fs::remove(probe, ec);
+    return true;
+}
+
+bool SetDataDir(const std::filesystem::path& dir, std::string& error) {
+    namespace fs = std::filesystem;
+    if (DataDirLocked()) {
+        error = "data folder is locked by configuration";
+        return false;
+    }
+    if (dir.empty()) {
+        error = "no folder specified";
+        return false;
+    }
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    if (ec || !fs::is_directory(dir, ec)) {
+        error = ec ? ("could not create folder (" + ec.message() + ")") : "selected path is not a folder";
+        return false;
+    }
+    fs::path probe = dir / L".blackvr_write_test.tmp";
+    {
+        std::ofstream test(probe, std::ios::binary | std::ios::trunc);
+        if (!test) {
+            error = "folder is not writable";
+            return false;
+        }
+    }
+    fs::remove(probe, ec);
+
+    {
+        std::lock_guard<std::mutex> lock(g_data_dir_mutex);
+        g_data_dir = dir;
+        g_data_dir_init = true;
+    }
+    WriteDataDirFile(dir);
+
+    bool relaunched = std::wcsstr(GetCommandLineW(), L"--relaunched") != nullptr;
+    std::string log = app::kGame.log;
+    if (app::Instance() > 1) log += "-" + std::to_string(app::Instance());
+    logx::Init((dir / "logs").string(), log, relaunched);
+    app::Load();
+    if (app::kGame.init) app::kGame.init();
+    return true;
 }
 
 int Instance() {

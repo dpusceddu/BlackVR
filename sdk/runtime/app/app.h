@@ -54,8 +54,14 @@ bool Widescreen();
 
 // the player's data (settings, saves, logs, the compiled game code): beside the executable, except on the Quest
 // (its shared storage), in the Linux AppImage (XDG data home) and on Windows without portable.txt beside the exe
-// (%LOCALAPPDATA%\BlackVR)
+// (%LOCALAPPDATA%\BlackVR), or a custom folder chosen during setup (remembered in data_dir.txt)
 std::filesystem::path ExeDir();
+#ifndef __ANDROID__
+bool DataDirLocked();
+std::filesystem::path ResolveDataDirChoice(const std::filesystem::path& picked);
+bool CanUseDataDir(const std::filesystem::path& dir, std::string& error);
+bool SetDataDir(const std::filesystem::path& dir, std::string& error);
+#endif
 #ifdef _WIN32
 std::filesystem::path InstallDir();  // the executable's own folder: the compiler, splash and cursor it ships with
 #endif

@@ -44,8 +44,8 @@ namespace {
 
 constexpr int kWidth = 1280;
 constexpr int kHeight = 720;
-constexpr int kWindowW = 960;
-constexpr int kWindowH = 540;
+constexpr int kWindowW = 1120;
+constexpr int kWindowH = 630;
 
 constexpr int kStripL = 248;
 constexpr int kStripR = 472;
@@ -424,28 +424,43 @@ void BuildBackdrop(std::vector<uint32_t>& bg) {
 }
 
 void DrawButton(uint32_t* px, FontFace& bold, const Rect& r, const std::string& label, bool primary, bool hovered,
-                bool pressed) {
+                bool pressed, bool enabled = true, int text_px = 23, int track = 2) {
     Color fill;
-    if (primary) {
+    if (!enabled) {
+        fill = {14, 17, 15, 255};
+    } else if (primary) {
         fill = pressed ? Color{42, 36, 22, 255} : (hovered ? Color{29, 36, 30, 255} : Color{18, 22, 19, 255});
     } else {
         fill = pressed ? Color{32, 38, 34, 255} : (hovered ? Color{22, 28, 24, 255} : Color{10, 14, 12, 255});
     }
     FillRect(px, r.x, r.y, r.w, r.h, fill);
 
-    Color border = primary ? (hovered ? Color{242, 222, 174, 255} : Color{218, 194, 144, 255})
-                           : (hovered ? Color{148, 162, 152, 255} : Color{92, 106, 96, 255});
-    StrokeRect(px, r.x, r.y, r.w, r.h, primary ? 2 : 1, border);
-    if (primary) FillRect(px, r.x, r.y, 4, r.h, {234, 211, 162, 255});
+    Color border = !enabled ? Color{62, 72, 66, 255}
+                            : (primary ? (hovered ? Color{242, 222, 174, 255} : Color{218, 194, 144, 255})
+                                       : (hovered ? Color{148, 162, 152, 255} : Color{92, 106, 96, 255}));
+    StrokeRect(px, r.x, r.y, r.w, r.h, (primary && enabled) ? 2 : 1, border);
+    if (primary && enabled) FillRect(px, r.x, r.y, 4, r.h, {234, 211, 162, 255});
 
-    int text_px = 23;
-    int track = 2;
     int lw = bold.MeasureWidth(text_px, label, track);
     int tx = r.x + (r.w - lw) / 2;
     int ty = r.y + (r.h - text_px) / 2 - 1;
-    Color text_col = primary ? Color{246, 248, 244, 255}
-                             : (hovered ? Color{218, 226, 220, 255} : Color{166, 178, 168, 255});
-    bold.DrawText(px, tx, ty, text_px, label, text_col, track, true);
+    Color text_col = !enabled ? Color{96, 108, 100, 255}
+                              : (primary ? Color{246, 248, 244, 255}
+                                         : (hovered ? Color{218, 226, 220, 255} : Color{166, 178, 168, 255}));
+    bold.DrawText(px, tx, ty, text_px, label, text_col, track, enabled);
+}
+
+std::string EllipsizeLeft(FontFace& font, int px_size, const std::string& text, int max_w) {
+    if (font.MeasureWidth(px_size, text, 0) <= max_w) return text;
+    if (text.empty()) return {};
+    size_t best = text.size();
+    for (size_t i = text.size(); i > 0; i--) {
+        if ((static_cast<unsigned char>(text[i - 1]) & 0xC0) == 0x80) continue;
+        std::string cand = "..." + text.substr(i - 1);
+        if (font.MeasureWidth(px_size, cand, 0) > max_w) break;
+        best = i - 1;
+    }
+    return "..." + text.substr(best);
 }
 
 }  // namespace
@@ -555,13 +570,16 @@ bool SetupWindow::Open(const std::string& window_title) {
         }
         d->owns_video = true;
     }
-    d->window = SDL_CreateWindow(window_title.c_str(), kWindowW, kWindowH, SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    d->window = SDL_CreateWindow(window_title.c_str(), kWindowW, kWindowH,
+                                 SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_RESIZABLE);
     if (!d->window) {
         LOGW("SetupWindow: SDL_CreateWindow failed (%s)", SDL_GetError());
         if (d->owns_video) SDL_QuitSubSystem(SDL_INIT_VIDEO);
         delete d;
         return false;
     }
+    SDL_SetWindowMinimumSize(d->window, 800, 450);
+    SDL_SetWindowAspectRatio(d->window, 16.0f / 9.0f, 16.0f / 9.0f);
     ApplyWindowIcon(d->window);
     SDL_SetWindowPosition(d->window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     if (!SDL_GetWindowSurface(d->window)) {
@@ -687,8 +705,8 @@ bool SetupWindow::UpdateProgress(const std::string& title, const std::string& st
     return true;
 }
 
-bool SetupWindow::ShowPrompt(const PromptOptions& opts) {
-    if (!impl_) return false;
+SetupWindow::PromptResult SetupWindow::ShowPromptEx(const PromptOptions& opts) {
+    if (!impl_) return PromptResult::Secondary;
     Impl& d = *impl_;
 
     // Reset progress dirty state so a subsequent progress screen always redraws.
@@ -697,17 +715,32 @@ bool SetupWindow::ShowPrompt(const PromptOptions& opts) {
 
     std::string p_label = ToUpper(opts.primary_label.empty() ? "OK" : opts.primary_label);
     std::string s_label = ToUpper(opts.secondary_label);
+    std::string t_label = ToUpper(opts.tertiary_label);
     std::string cb_label = ToUpper(opts.checkbox_label);
     bool has_checkbox = !cb_label.empty() && opts.checkbox_value != nullptr;
 
     int btn_y = 588;
     int btn_h = 58;
-    int p_w = std::max(240, d.bold_font.MeasureWidth(23, p_label, 2) + 72);
-    Rect primary_rect{kColX, btn_y, p_w, btn_h};
+    Rect primary_rect;
+    Rect tertiary_rect;
     Rect secondary_rect;
-    if (!s_label.empty()) {
-        int s_w = std::max(150, d.bold_font.MeasureWidth(23, s_label, 2) + 64);
-        secondary_rect = {primary_rect.x + primary_rect.w + 24, btn_y, s_w, btn_h};
+    if (!t_label.empty()) {
+        constexpr int kGap = 16;
+        int p_w = std::max(180, d.bold_font.MeasureWidth(23, p_label, 2) + 48);
+        int t_w = std::max(170, d.bold_font.MeasureWidth(23, t_label, 2) + 44);
+        primary_rect = {kColX, btn_y, p_w, btn_h};
+        tertiary_rect = {primary_rect.x + primary_rect.w + kGap, btn_y, t_w, btn_h};
+        if (!s_label.empty()) {
+            int s_w = std::max(110, d.bold_font.MeasureWidth(23, s_label, 2) + 40);
+            secondary_rect = {tertiary_rect.x + tertiary_rect.w + kGap, btn_y, s_w, btn_h};
+        }
+    } else {
+        int p_w = std::max(240, d.bold_font.MeasureWidth(23, p_label, 2) + 72);
+        primary_rect = {kColX, btn_y, p_w, btn_h};
+        if (!s_label.empty()) {
+            int s_w = std::max(150, d.bold_font.MeasureWidth(23, s_label, 2) + 64);
+            secondary_rect = {primary_rect.x + primary_rect.w + 24, btn_y, s_w, btn_h};
+        }
     }
     Rect checkbox_rect;
     if (has_checkbox) {
@@ -715,12 +748,13 @@ bool SetupWindow::ShowPrompt(const PromptOptions& opts) {
         checkbox_rect = {kColX, 530, std::min(kMaxW, cb_w), 32};
     }
 
-    int hovered = 0;  // 0 none, 1 primary, 2 secondary, 3 checkbox
+    int hovered = 0;  // 0 none, 1 primary, 2 secondary, 3 checkbox, 4 tertiary
     int pressed = 0;
     uint16_t pad_held = input::HeldOnAnyController();
 
     auto hit_test = [&](float lx, float ly) -> int {
         if (primary_rect.Contains(lx, ly)) return 1;
+        if (tertiary_rect.Contains(lx, ly)) return 4;
         if (secondary_rect.Contains(lx, ly)) return 2;
         if (checkbox_rect.Contains(lx, ly)) return 3;
         return 0;
@@ -736,8 +770,8 @@ bool SetupWindow::ShowPrompt(const PromptOptions& opts) {
         constexpr Color kWhite{244, 247, 243, 255};
 
         if (!opts.body.empty()) {
-            int max_body_y = has_checkbox ? 512 : 566;
-            d.regular_font.DrawWrapped(px, kColX, 318, kMaxW + 40, max_body_y, 23, 32, opts.body, kBody, 0);
+            int max_body_y = has_checkbox ? 518 : 570;
+            d.regular_font.DrawWrapped(px, kColX, 312, kMaxW + 40, max_body_y, 22, 29, opts.body, kBody, 0);
         }
 
         if (has_checkbox) {
@@ -754,6 +788,9 @@ bool SetupWindow::ShowPrompt(const PromptOptions& opts) {
         }
 
         DrawButton(px, d.bold_font, primary_rect, p_label, true, hovered == 1, pressed == 1);
+        if (!tertiary_rect.Empty()) {
+            DrawButton(px, d.bold_font, tertiary_rect, t_label, false, hovered == 4, pressed == 4);
+        }
         if (!secondary_rect.Empty()) {
             DrawButton(px, d.bold_font, secondary_rect, s_label, false, hovered == 2, pressed == 2);
         }
@@ -769,7 +806,7 @@ bool SetupWindow::ShowPrompt(const PromptOptions& opts) {
             switch (e.type) {
                 case SDL_EVENT_QUIT:
                 case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-                    return false;
+                    return PromptResult::Secondary;
                 case SDL_EVENT_WINDOW_EXPOSED:
                 case SDL_EVENT_WINDOW_RESIZED:
                 case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
@@ -802,16 +839,17 @@ bool SetupWindow::ShowPrompt(const PromptOptions& opts) {
                         pressed = 0;
                         dirty = true;
                         if (hit == was_pressed) {
-                            if (hit == 1) return true;
-                            if (hit == 2) return false;
+                            if (hit == 1) return PromptResult::Primary;
+                            if (hit == 2) return PromptResult::Secondary;
+                            if (hit == 4) return PromptResult::Tertiary;
                             if (hit == 3 && has_checkbox) *opts.checkbox_value = !*opts.checkbox_value;
                         }
                     }
                     break;
                 case SDL_EVENT_KEY_DOWN:
                     if (e.key.repeat) break;
-                    if (e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) return true;
-                    if (e.key.key == SDLK_ESCAPE) return false;
+                    if (e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) return PromptResult::Primary;
+                    if (e.key.key == SDLK_ESCAPE) return PromptResult::Secondary;
                     if (e.key.key == SDLK_SPACE && has_checkbox) {
                         *opts.checkbox_value = !*opts.checkbox_value;
                         dirty = true;
@@ -824,8 +862,8 @@ bool SetupWindow::ShowPrompt(const PromptOptions& opts) {
                     input::OnDevice(false, e.gdevice.which);
                     break;
                 case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-                    if (e.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH) return true;
-                    if (e.gbutton.button == SDL_GAMEPAD_BUTTON_EAST) return false;
+                    if (e.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH) return PromptResult::Primary;
+                    if (e.gbutton.button == SDL_GAMEPAD_BUTTON_EAST) return PromptResult::Secondary;
                     if (e.gbutton.button == SDL_GAMEPAD_BUTTON_WEST && has_checkbox) {
                         *opts.checkbox_value = !*opts.checkbox_value;
                         dirty = true;
@@ -846,8 +884,233 @@ bool SetupWindow::ShowPrompt(const PromptOptions& opts) {
                 dirty = true;
             }
         }
-        if (pad_edge & 0x1000) return true;   // A
-        if (pad_edge & 0x2000) return false;  // B
+        if (pad_edge & 0x1000) return PromptResult::Primary;   // A
+        if (pad_edge & 0x2000) return PromptResult::Secondary;  // B
+
+        if (dirty) redraw();
+        SDL_Delay(16);
+    }
+}
+
+bool SetupWindow::ShowPrompt(const PromptOptions& opts) {
+    return ShowPromptEx(opts) == PromptResult::Primary;
+}
+
+SetupWindow::SetupAction SetupWindow::ShowSetup(const SetupOptions& opts) {
+    if (!impl_) return SetupAction::Secondary;
+    Impl& d = *impl_;
+
+    d.last_fill_w = -2;
+    d.last_pct = -2;
+
+    std::string p_label = ToUpper(opts.primary_label.empty() ? "OK" : opts.primary_label);
+    std::string s_label = ToUpper(opts.secondary_label);
+    std::string cb_label = ToUpper(opts.checkbox_label);
+    bool has_checkbox = !cb_label.empty() && opts.checkbox_value != nullptr;
+
+    constexpr int kFormW = 680;
+    Rect row_box_rect[2] = {
+        {kColX, 382, kFormW, 42},
+        {kColX, 466, kFormW, 62},
+    };
+    Rect row_btn_rect[2];
+    std::string row_btn_label[2];
+    std::string row_label[2];
+    std::string row_meta[2];
+    constexpr int kHdrY[2] = {357, 441};
+    constexpr int kBtnY[2] = {348, 432};
+    for (int i = 0; i < 2; i++) {
+        row_label[i] = ToUpper(opts.rows[i].label);
+        row_meta[i] = ToUpper(opts.rows[i].meta);
+        row_btn_label[i] = ToUpper(opts.rows[i].button_label);
+        if (!row_btn_label[i].empty()) {
+            row_btn_rect[i] = {kColX + kFormW - 124, kBtnY[i], 124, 30};
+        }
+    }
+
+    Rect checkbox_rect;
+    if (has_checkbox) {
+        int cb_w = 34 + d.regular_font.MeasureWidth(21, cb_label, 1) + 12;
+        checkbox_rect = {kColX, 540, std::min(kFormW, cb_w), 32};
+    }
+
+    int btn_y = 590;
+    int btn_h = 58;
+    int p_w = std::max(240, d.bold_font.MeasureWidth(23, p_label, 2) + 72);
+    Rect primary_rect{kColX, btn_y, p_w, btn_h};
+    Rect secondary_rect;
+    if (!s_label.empty()) {
+        int s_w = std::max(150, d.bold_font.MeasureWidth(23, s_label, 2) + 64);
+        secondary_rect = {primary_rect.x + primary_rect.w + 24, btn_y, s_w, btn_h};
+    }
+
+    int hovered = 0;  // 0 none, 1 primary, 2 secondary, 3 checkbox, 4 row0, 5 row1
+    int pressed = 0;
+    uint16_t pad_held = input::HeldOnAnyController();
+
+    auto hit_test = [&](float lx, float ly) -> int {
+        if (opts.primary_enabled && primary_rect.Contains(lx, ly)) return 1;
+        if (secondary_rect.Contains(lx, ly)) return 2;
+        if (checkbox_rect.Contains(lx, ly)) return 3;
+        if (row_btn_rect[0].Contains(lx, ly)) return 4;
+        if (row_btn_rect[1].Contains(lx, ly)) return 5;
+        return 0;
+    };
+
+    auto redraw = [&]() {
+        auto* px = static_cast<uint32_t*>(d.canvas->pixels);
+        d.DrawHeader(px, opts.title, opts.stage);
+
+        constexpr Color kBody{194, 204, 196, 255};
+        constexpr Color kWarn{234, 176, 118, 255};
+        constexpr Color kBrassTop{234, 211, 162, 255};
+        constexpr Color kMuted{136, 148, 138, 255};
+        constexpr Color kWhite{244, 247, 243, 255};
+
+        if (!opts.status.empty()) {
+            d.regular_font.DrawWrapped(px, kColX, 294, kFormW, 342, 20, 23, opts.status,
+                                       opts.status_error ? kWarn : kBody, 0);
+        }
+
+        for (int i = 0; i < 2; i++) {
+            int hdr_x = kColX;
+            if (!row_label[i].empty()) {
+                hdr_x = d.bold_font.DrawText(px, kColX, kHdrY[i], 16, row_label[i], kMuted, 2);
+            }
+            if (!row_meta[i].empty()) {
+                int meta_x = row_label[i].empty() ? kColX : (hdr_x + 20);
+                d.bold_font.DrawText(px, meta_x, kHdrY[i] + 1, 15, row_meta[i], kMuted, 1);
+            }
+            if (!row_btn_rect[i].Empty()) {
+                int code = 4 + i;
+                DrawButton(px, d.bold_font, row_btn_rect[i], row_btn_label[i], false, hovered == code, pressed == code,
+                           true, 15, 1);
+            }
+
+            const Rect& box = row_box_rect[i];
+            FillRect(px, box.x, box.y, box.w, box.h, {10, 14, 12, 255});
+            StrokeRect(px, box.x, box.y, box.w, box.h, 1, {72, 84, 76, 255});
+            Color val_col = opts.rows[i].muted_value ? kMuted : kWhite;
+            if (i == 0) {
+                std::string val = EllipsizeLeft(d.regular_font, 21, opts.rows[i].value, box.w - 24);
+                if (!val.empty()) d.regular_font.DrawText(px, box.x + 12, box.y + 10, 21, val, val_col, 0);
+            } else if (!opts.rows[i].value.empty()) {
+                d.regular_font.DrawWrapped(px, box.x + 12, box.y + 8, box.w - 24, box.y + box.h - 2, 21, 25,
+                                           opts.rows[i].value, val_col, 0);
+            }
+        }
+
+        if (has_checkbox) {
+            bool checked = *opts.checkbox_value;
+            int bx = checkbox_rect.x;
+            int by = checkbox_rect.y + 5;
+            int bs = 22;
+            FillRect(px, bx, by, bs, bs, hovered == 3 ? Color{28, 34, 29, 255} : Color{10, 14, 12, 255});
+            StrokeRect(px, bx, by, bs, bs, 2,
+                       (checked || hovered == 3) ? Color{218, 194, 144, 255} : Color{104, 118, 108, 255});
+            if (checked) FillRect(px, bx + 5, by + 5, bs - 10, bs - 10, kBrassTop);
+            d.regular_font.DrawText(px, bx + 34, checkbox_rect.y + 5, 21, cb_label,
+                                    (checked || hovered == 3) ? kWhite : kMuted, 1);
+        }
+
+        DrawButton(px, d.bold_font, primary_rect, p_label, true, hovered == 1, pressed == 1, opts.primary_enabled);
+        if (!secondary_rect.Empty()) {
+            DrawButton(px, d.bold_font, secondary_rect, s_label, false, hovered == 2, pressed == 2);
+        }
+        d.BlitToWindow();
+    };
+
+    redraw();
+
+    while (true) {
+        bool dirty = false;
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            switch (e.type) {
+                case SDL_EVENT_QUIT:
+                case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+                    return SetupAction::Secondary;
+                case SDL_EVENT_WINDOW_EXPOSED:
+                case SDL_EVENT_WINDOW_RESIZED:
+                case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+                    dirty = true;
+                    break;
+                case SDL_EVENT_MOUSE_MOTION: {
+                    float lx = 0, ly = 0;
+                    d.MapPointer(e.motion.x, e.motion.y, lx, ly);
+                    int hit = hit_test(lx, ly);
+                    if (hit != hovered) {
+                        hovered = hit;
+                        dirty = true;
+                    }
+                    break;
+                }
+                case SDL_EVENT_MOUSE_BUTTON_DOWN:
+                    if (e.button.button == SDL_BUTTON_LEFT) {
+                        float lx = 0, ly = 0;
+                        d.MapPointer(e.button.x, e.button.y, lx, ly);
+                        pressed = hit_test(lx, ly);
+                        dirty = true;
+                    }
+                    break;
+                case SDL_EVENT_MOUSE_BUTTON_UP:
+                    if (e.button.button == SDL_BUTTON_LEFT) {
+                        float lx = 0, ly = 0;
+                        d.MapPointer(e.button.x, e.button.y, lx, ly);
+                        int hit = hit_test(lx, ly);
+                        int was_pressed = pressed;
+                        pressed = 0;
+                        dirty = true;
+                        if (hit == was_pressed) {
+                            if (hit == 1 && opts.primary_enabled) return SetupAction::Primary;
+                            if (hit == 2) return SetupAction::Secondary;
+                            if (hit == 4) return SetupAction::Row0;
+                            if (hit == 5) return SetupAction::Row1;
+                            if (hit == 3 && has_checkbox) *opts.checkbox_value = !*opts.checkbox_value;
+                        }
+                    }
+                    break;
+                case SDL_EVENT_KEY_DOWN:
+                    if (e.key.repeat) break;
+                    if ((e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) && opts.primary_enabled)
+                        return SetupAction::Primary;
+                    if (e.key.key == SDLK_ESCAPE) return SetupAction::Secondary;
+                    if (e.key.key == SDLK_SPACE && has_checkbox) {
+                        *opts.checkbox_value = !*opts.checkbox_value;
+                        dirty = true;
+                    }
+                    break;
+                case SDL_EVENT_GAMEPAD_ADDED:
+                    input::OnDevice(true, e.gdevice.which);
+                    break;
+                case SDL_EVENT_GAMEPAD_REMOVED:
+                    input::OnDevice(false, e.gdevice.which);
+                    break;
+                case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+                    if (e.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH && opts.primary_enabled)
+                        return SetupAction::Primary;
+                    if (e.gbutton.button == SDL_GAMEPAD_BUTTON_EAST) return SetupAction::Secondary;
+                    if (e.gbutton.button == SDL_GAMEPAD_BUTTON_WEST && has_checkbox) {
+                        *opts.checkbox_value = !*opts.checkbox_value;
+                        dirty = true;
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        uint16_t pad_now = input::HeldOnAnyController();
+        uint16_t pad_edge = pad_now & ~pad_held;
+        pad_held = pad_now;
+        if (pad_edge & 0x4000) {  // X
+            if (has_checkbox) {
+                *opts.checkbox_value = !*opts.checkbox_value;
+                dirty = true;
+            }
+        }
+        if ((pad_edge & 0x1000) && opts.primary_enabled) return SetupAction::Primary;  // A
+        if (pad_edge & 0x2000) return SetupAction::Secondary;                             // B
 
         if (dirty) redraw();
         SDL_Delay(16);

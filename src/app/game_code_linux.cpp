@@ -16,9 +16,11 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <mutex>
 #include <string_view>
 #include <thread>
 
@@ -601,41 +603,139 @@ bool Build(std::vector<Target>& targets) {
     return true;
 }
 
+#ifdef __ANDROID__
 // what stops a build before it starts, for the player to fix; empty when nothing does
 std::string Blocker(const std::vector<Target>& targets) {
     const char* missing = "The compiler folder is missing files. Extract the whole release again, then start the game.";
     std::error_code ec;
     if (!fs::exists(RecompTool(), ec)) return missing;
     if (Clang().empty() || Lld().empty())
-#ifdef __ANDROID__
         return "This Quest APK does not include the on-device compiler. Copy a prebuilt libblack_code.so into "
                "Android/data/org.blackvr.game/files/ or install the full Quest release APK.";
-#else
-        return "The first start recompiles the game's code for your PC with clang and lld. Install them, then start the "
-               "game again:\n\n"
-               "  Fedora:          sudo dnf install clang lld\n"
-               "  Ubuntu, Debian:  sudo apt install clang lld\n"
-               "  Arch:            sudo pacman -S clang lld";
-#endif
     for (const Target& target : targets) {
         if (target.image->config.empty() || !fs::exists(HookedHeader(*target.image), ec)) return missing;
         fs::create_directories(WorkDir(*target.image), ec);
         if (ec) return "The game's folder cannot be written to. Move it somewhere you can write to, such as your home folder.";
     }
     struct statvfs disk {};
-#ifdef __ANDROID__
     fs::path disk_path = CacheDir();
-#else
-    fs::path disk_path = WorkBase();
-#endif
     if (statvfs(disk_path.c_str(), &disk) == 0 && uint64_t(disk.f_bavail) * disk.f_frsize < kDiskNeeded)
-#ifdef __ANDROID__
         return "Recompiling the game needs free space on storage.";
-#else
-        return "Preparing the game needs free space on storage.";
-#endif
     return {};
 }
+#else
+struct BlockerInfo {
+    std::string stage;
+    std::string body;
+    std::string message;
+    bool can_change_folder = false;
+};
+
+struct FolderPickState {
+    std::mutex lock;
+    std::atomic<bool> done{false};
+    int status = 0;  // 1 selected, 0 cancelled, -1 error
+    std::string path;
+    std::string error;
+};
+
+void SDLCALL OnFolderPickDone(void* userdata, const char* const* filelist, int) {
+    auto* state = static_cast<FolderPickState*>(userdata);
+    std::lock_guard guard(state->lock);
+    if (!filelist) {
+        state->status = -1;
+        const char* err = SDL_GetError();
+        state->error = err ? err : "unknown error";
+    } else if (!filelist[0] || !filelist[0][0]) {
+        state->status = 0;
+    } else {
+        state->status = 1;
+        state->path = filelist[0];
+    }
+    state->done.store(true, std::memory_order_release);
+}
+
+int PickFolderDialog(SetupWindow& setup, fs::path& out_path, std::string& error) {
+    FolderPickState state;
+    SDL_ShowOpenFolderDialog(OnFolderPickDone, &state, setup.NativeWindow(), nullptr, false);
+    while (!state.done.load(std::memory_order_acquire)) {
+        if (setup.IsOpen()) setup.PumpEvents();
+        else if (SDL_WasInit(SDL_INIT_VIDEO)) SDL_PumpEvents();
+        SDL_Delay(16);
+    }
+    std::lock_guard guard(state.lock);
+    if (state.status == 1) {
+        out_path = fs::path(std::u8string(reinterpret_cast<const char8_t*>(state.path.data()), state.path.size()));
+    } else if (state.status < 0) {
+        error = state.error;
+    }
+    return state.status;
+}
+
+std::string PathUtf8(const fs::path& p) {
+    std::u8string u8 = p.u8string();
+    return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+}
+
+std::string FormatFreeSpace(const fs::path& dir) {
+    struct statvfs disk {};
+    std::error_code ec;
+    fs::path probe = dir;
+    while (!probe.empty() && !fs::exists(probe, ec) && probe.has_parent_path() && probe.parent_path() != probe) {
+        probe = probe.parent_path();
+    }
+    if (statvfs(probe.c_str(), &disk) != 0) return {};
+    uint64_t avail = uint64_t(disk.f_bavail) * disk.f_frsize;
+    char buf[32];
+    if (avail >= (1ull << 30)) {
+        std::snprintf(buf, sizeof(buf), "%.1f GB", double(avail) / double(1ull << 30));
+    } else {
+        std::snprintf(buf, sizeof(buf), "%llu MB", (unsigned long long)(avail >> 20));
+    }
+    return buf;
+}
+
+// what stops a build before it starts, for the player to fix; empty when nothing does
+BlockerInfo CheckBlocker(const std::vector<Target>& targets) {
+    const char* missing = "The compiler folder is missing files. Extract the whole release again, then start the game.";
+    std::error_code ec;
+    if (!fs::exists(RecompTool(), ec)) return {{}, {}, missing, false};
+    if (Clang().empty() || Lld().empty()) {
+        return {{}, {},
+                "The first start recompiles the game's code for your PC with clang and lld. Install them, then start the "
+                "game again:\n\n"
+                "  Fedora:          sudo dnf install clang lld\n"
+                "  Ubuntu, Debian:  sudo apt install clang lld\n"
+                "  Arch:            sudo pacman -S clang lld",
+                false};
+    }
+    for (const Target& target : targets) {
+        if (target.image->config.empty() || !fs::exists(HookedHeader(*target.image), ec)) return {{}, {}, missing, false};
+        fs::create_directories(WorkDir(*target.image), ec);
+        if (ec) {
+            return {"FOLDER NOT WRITABLE",
+                    "Cannot write game data to:\n" + PathUtf8(ExeDir()) +
+                        "\n\nClick CHANGE FOLDER to choose a writable folder for Black VR's data.",
+                    "Cannot write game data to:\n\n" + PathUtf8(ExeDir()) +
+                        "\n\nMove the game folder somewhere you can write to, such as your home folder.",
+                    !DataDirLocked()};
+        }
+    }
+    struct statvfs disk {};
+    fs::path disk_path = WorkBase();
+    if (statvfs(disk_path.c_str(), &disk) == 0 && uint64_t(disk.f_bavail) * disk.f_frsize < kDiskNeeded) {
+        std::string free_str = FormatFreeSpace(disk_path);
+        return {"NOT ENOUGH FREE SPACE",
+                "Preparing the game needs 1 GB of free space in:\n" + PathUtf8(ExeDir()) +
+                    (free_str.empty() ? "" : " (" + free_str + " free)") +
+                    "\n\nFree up space there, or click CHANGE FOLDER to use another drive.",
+                "Preparing the game needs 1 GB of free space in:\n\n" + PathUtf8(ExeDir()) +
+                    "\n\nFree up space on that drive, then start the game again.",
+                !DataDirLocked()};
+    }
+    return {};
+}
+#endif
 
 std::string StageText() {
     switch (g_progress.stage.load()) {
@@ -810,10 +910,63 @@ void ShowFailure() {
 
 // the build on its own thread, the window on this one; false when it failed or the player closed the window
 bool BuildWithWindow(std::vector<Target>& targets) {
+    std::string title = "Black VR";
+#ifdef __ANDROID__
     if (std::string blocker = Blocker(targets); !blocker.empty()) {
         ShowMessage(blocker);
         return false;
     }
+    bool setup_2d = vr::QuestSetupActive();
+    vr::QuestScreen vr_screen;
+    bool vr_open = !setup_2d && vr_screen.Open();
+#else
+    SetupWindow setup_window;
+    bool has_window = setup_window.Open(title);
+    while (true) {
+        BlockerInfo blocker = CheckBlocker(targets);
+        if (blocker.stage.empty() && blocker.message.empty()) break;
+        if (!blocker.can_change_folder || !has_window) {
+            setup_window.Close();
+            ShowMessage(blocker.message);
+            return false;
+        }
+        std::string note;
+        while (true) {
+            SetupWindow::PromptOptions opts;
+            opts.title = title;
+            opts.stage = blocker.stage;
+            opts.body = note.empty() ? blocker.body : (note + "\n\n" + blocker.body);
+            opts.primary_label = "CHANGE FOLDER";
+            opts.secondary_label = "EXIT";
+            if (!setup_window.ShowPrompt(opts)) {
+                setup_window.Close();
+                return false;
+            }
+            fs::path picked;
+            std::string dlg_err;
+            int st = PickFolderDialog(setup_window, picked, dlg_err);
+            if (st < 0) {
+                note = "Could not open folder picker (" + dlg_err + ").";
+                continue;
+            }
+            if (st == 0) continue;
+            fs::path prev_dir = ExeDir();
+            fs::path resolved = ResolveDataDirChoice(picked);
+            std::string set_err;
+            if (!SetDataDir(resolved, set_err)) {
+                note = "Could not use selected folder (" + set_err + ").";
+                continue;
+            }
+            std::error_code ec;
+            if (prev_dir != resolved && fs::is_regular_file(prev_dir / "saved_iso.txt", ec) &&
+                !fs::exists(resolved / "saved_iso.txt", ec)) {
+                fs::copy_file(prev_dir / "saved_iso.txt", resolved / "saved_iso.txt", ec);
+                fs::remove(prev_dir / "saved_iso.txt", ec);
+            }
+            break;
+        }
+    }
+#endif
     g_progress.stage = Stage::Translating;
     g_progress.bytes_done = 0;
     g_progress.bytes_total = 0;
@@ -821,15 +974,6 @@ bool BuildWithWindow(std::vector<Target>& targets) {
     g_progress.files_total = 0;
     g_progress.cancel = false;
     g_progress.done = false;
-    std::string title = "Black VR";
-#ifdef __ANDROID__
-    bool setup_2d = vr::QuestSetupActive();
-    vr::QuestScreen vr_screen;
-    bool vr_open = !setup_2d && vr_screen.Open();
-#else
-    SetupWindow setup_window;
-    bool has_window = setup_window.Open(title);
-#endif
     bool ok = false;
     std::thread worker([&] {
         ok = Build(targets);

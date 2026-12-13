@@ -35,6 +35,10 @@ static int RunNumber(const fs::path& file, const std::string& prefix) {
 
 void Init(const std::string& dir, const std::string& prefix, bool append) {
     std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_file) {
+        std::fclose(g_file);
+        g_file = nullptr;
+    }
     std::error_code ec;
     fs::create_directories(dir, ec);
     if (!kVerbose) {
