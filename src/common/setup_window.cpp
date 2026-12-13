@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <string>
@@ -199,20 +200,29 @@ std::string ToUpper(std::string s) {
 
 class FontFace {
 public:
+    bool Loaded() const { return loaded_; }
+
+    bool LoadFile(const std::string& path) {
+        if (path.empty()) return false;
+        std::ifstream f(path, std::ios::binary | std::ios::ate);
+        if (!f) return false;
+        std::streamoff sz = f.tellg();
+        if (sz <= 0) return false;
+        std::vector<uint8_t> buf(static_cast<size_t>(sz));
+        f.seekg(0);
+        if (!f.read(reinterpret_cast<char*>(buf.data()), sz)) return false;
+        int offset = stbtt_GetFontOffsetForIndex(buf.data(), 0);
+        if (offset >= 0 && stbtt_InitFont(&info_, buf.data(), offset)) {
+            data_ = std::move(buf);
+            loaded_ = true;
+            return true;
+        }
+        return false;
+    }
+
     bool Load(std::initializer_list<const char*> paths) {
         for (const char* path : paths) {
-            std::ifstream f(path, std::ios::binary | std::ios::ate);
-            if (!f) continue;
-            std::streamoff sz = f.tellg();
-            if (sz <= 0) continue;
-            data_.resize(size_t(sz));
-            f.seekg(0);
-            if (!f.read(reinterpret_cast<char*>(data_.data()), sz)) continue;
-            int offset = stbtt_GetFontOffsetForIndex(data_.data(), 0);
-            if (offset >= 0 && stbtt_InitFont(&info_, data_.data(), offset)) {
-                loaded_ = true;
-                return true;
-            }
+            if (LoadFile(path)) return true;
         }
         data_.clear();
         loaded_ = false;
@@ -488,23 +498,63 @@ struct SetupWindow::Impl {
         bold_font.Load({"/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/System/Library/Fonts/SFNS.ttf"});
         regular_font.Load({"/System/Library/Fonts/Supplemental/Arial.ttf", "/System/Library/Fonts/SFNS.ttf"});
 #else
-        bold_font.Load({"/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-                        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
-                        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf",
-                        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-                        "/usr/share/fonts/liberation-sans/LiberationSans-Bold.ttf",
-                        "/usr/share/fonts/noto/NotoSans-Bold.ttf",
-                        "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
-                        "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf"});
-        regular_font.Load({"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                           "/usr/share/fonts/TTF/DejaVuSans.ttf",
-                           "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
-                           "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-                           "/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf",
-                           "/usr/share/fonts/noto/NotoSans-Regular.ttf",
-                           "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-                           "/usr/share/fonts/truetype/freefont/FreeSans.ttf"});
+        auto query_fc = [](const char* cmd) -> std::string {
+            FILE* p = popen(cmd, "r");
+            if (!p) return {};
+            char buf[512]{};
+            std::string out;
+            if (fgets(buf, sizeof(buf), p)) {
+                out = buf;
+                while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
+            }
+            pclose(p);
+            return out;
+        };
+        std::string fc_bold = query_fc("fc-match -f '%{file}\\n' 'sans-serif:weight=bold:fontformat=TrueType' 2>/dev/null");
+        if (!bold_font.LoadFile(fc_bold)) {
+            fc_bold = query_fc("fc-match -f '%{file}\\n' 'sans-serif:weight=bold' 2>/dev/null");
+            bold_font.LoadFile(fc_bold);
+        }
+        std::string fc_reg = query_fc("fc-match -f '%{file}\\n' 'sans-serif:fontformat=TrueType' 2>/dev/null");
+        if (!regular_font.LoadFile(fc_reg)) {
+            fc_reg = query_fc("fc-match -f '%{file}\\n' 'sans-serif' 2>/dev/null");
+            regular_font.LoadFile(fc_reg);
+        }
+        if (!bold_font.Loaded()) {
+            bold_font.Load({"/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                            "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+                            "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf",
+                            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+                            "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
+                            "/usr/share/fonts/liberation-sans/LiberationSans-Bold.ttf",
+                            "/usr/share/fonts/liberation-sans-fonts/LiberationSans-Bold.ttf",
+                            "/usr/share/fonts/noto/NotoSans-Bold.ttf",
+                            "/usr/share/fonts/google-noto/NotoSans-Bold.ttf",
+                            "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+                            "/usr/share/fonts/truetype/ubuntu/Ubuntu-B.ttf",
+                            "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf"});
+        }
+        if (!regular_font.Loaded()) {
+            regular_font.Load({"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                               "/usr/share/fonts/TTF/DejaVuSans.ttf",
+                               "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+                               "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+                               "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+                               "/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf",
+                               "/usr/share/fonts/liberation-sans-fonts/LiberationSans-Regular.ttf",
+                               "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+                               "/usr/share/fonts/google-noto/NotoSans-Regular.ttf",
+                               "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+                               "/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf",
+                               "/usr/share/fonts/truetype/freefont/FreeSans.ttf"});
+        }
+        if (!bold_font.Loaded() && !fc_reg.empty()) bold_font.LoadFile(fc_reg);
+        if (!regular_font.Loaded() && !fc_bold.empty()) regular_font.LoadFile(fc_bold);
 #endif
+        if (!bold_font.Loaded() || !regular_font.Loaded()) {
+            LOGW("SetupWindow: TrueType font missing (bold=%d regular=%d); using 8x8 fallback",
+                 int(bold_font.Loaded()), int(regular_font.Loaded()));
+        }
     }
 
     void DrawHeader(uint32_t* px, const std::string& title, const std::string& stage) {
