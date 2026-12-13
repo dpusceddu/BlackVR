@@ -362,8 +362,8 @@ constexpr Row kVrPanelRecompRows[] = {
 constexpr Row kVrRows[] = {
     {Kind::Value, kVrMovement, "MOVEMENT"},
     {Kind::Value, kVrTurn, "TURNING"},
-    {Kind::Value, kVrAimDot, "CROSSHAIR"},
-    {Kind::Value, kVrAimDotSize, "CROSSHAIR SIZE"},
+    {Kind::Value, kVrAimDot, "RETICLE"},
+    {Kind::Value, kVrAimDotSize, "RETICLE SIZE"},
     {Kind::Value, kVrRecoil, "RECOIL"},
     {Kind::Value, kVrReloadHints, "RELOAD HINTS"},
     {Kind::Value, kVrPlayerBody, "PLAYER BODY"},
@@ -497,7 +497,7 @@ bool* ToggleFlag(Settings& s, int id) {
 
 bool DisplayRow(int id) { return id == kMonitor || id == kDisplayMode || id == kResolution; }
 
-// shown dimmed and left as it is: HDR output without an HDR display, or crosshair size while crosshair is off
+// shown dimmed and left as it is: HDR output without an HDR display, or reticle size while reticle is off
 bool Greyed(int id) {
     return (id == kHdrOutput && !game::g_hdr_display) || (id == kVrAimDotSize && game::Opt().vr_aim_dot == 0);
 }

@@ -33,7 +33,7 @@
 - **Physical Crouching:** Crouching in real life changes your hitbox in-game too.
 - **Wrist HUD:** Check your health and ammo on the back of your left forearm.
 - **Picture-in-Picture Sniper Scope:** Bring your eye behind the eyepiece for a live magnified sight picture with adjustable zoom.
-- **Rich Settings:** Choose your movement direction (head, latched head, or left hand), switch between smooth and snap turning, toggle an optional aim dot, choose how hard guns recoil, and more.
+- **Rich Settings:** Choose your movement direction (head, latched head, or left hand), switch between smooth and snap turning, toggle an optional reticle (dot or crosshair), choose how hard guns recoil, and more.
 
 ## Installation
 
