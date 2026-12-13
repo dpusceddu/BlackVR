@@ -11,7 +11,9 @@
 <p align="center">
   <a href="https://github.com/dpusceddu/BlackVR/releases/latest"><img alt="Meta Quest" src="https://img.shields.io/badge/Meta%20Quest-1C2B33?logo=meta&amp;logoColor=white" /></a>
   <a href="https://github.com/dpusceddu/BlackVR/releases/latest"><img alt="Linux" src="https://img.shields.io/badge/Linux-FCC624?logo=linux&amp;logoColor=black" /></a>
-  <a href="https://github.com/dpusceddu/BlackVR/releases/latest"><img alt="Windows" src="https://img.shields.io/badge/Windows-0078D4" /></a>
+  <a href="https://github.com/dpusceddu/BlackVR/releases/latest"><img alt="Windows" src="https://img.shields.io/badge/Windows-0078D4" /></a><br />
+  <a href="https://github.com/dpusceddu/BlackVR/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/dpusceddu/BlackVR?label=Release&amp;labelColor=1C2B33&amp;color=2F81F7" /></a>
+  <a href="https://github.com/dpusceddu/BlackVR/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/dpusceddu/BlackVR/total?label=Downloads&amp;labelColor=1C2B33&amp;color=2EA043" /></a>
 </p>
 
 <p align="center">
@@ -30,9 +32,10 @@
 - **Manual Reloading:** Swap magazines, rack slides and charging handles, load shotgun shells and work the pump, swing out and speedload the revolver's cylinder, crack open grenade launchers, and front-load RPG rockets.
 - **Body-Mounted Gear:** Grab fresh ammo from your left hip, pull hand grenades off your right chest and throw them physically, and detach and stow suppressors on your left chest.
 - **Physical Melee:** Close your left fist to punch, or swing your rifle's stock or pistol to strike enemies up close.
-- **Physical Crouching:** Crouching in real life changes your hitbox in-game too.
-- **Wrist HUD:** Check your health and ammo on the back of your left forearm.
+- **Physical Crouching:** Crouching in real life changes your hitbox in-game too. Or just press the L stick if you don't want to get tired!
+- **Wrist HUD:** Check your health and ammo on your left wrist.
 - **Picture-in-Picture Sniper Scope:** Bring your eye behind the eyepiece for a live magnified sight picture with adjustable zoom.
+- **VR-Adapted Weapon Models:** widened M16 and G36C rear sights, an added G36C front sight post, a tritium front sight insert on the MP5, a mirrored AK-47, completed right-side geometry on the WA2000 and M249, and capped suppressor ends.
 - **Rich Settings:** Choose your movement direction (head, latched head, or left hand), switch between smooth and snap turning, toggle an optional reticle (dot or crosshair), choose how hard guns recoil, and more.
 
 ## Installation
