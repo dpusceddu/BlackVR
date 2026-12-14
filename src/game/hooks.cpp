@@ -330,8 +330,10 @@ X86_FUNC(sub_001D2860) {
     if (g_gun != 1 && (from == kFromTracerA || from == kFromTracerB)) OnGun(out + kMatrixPosition, true);
 }
 
-// recoil dies away by a factor a frame
-void RecoilDecay(X86Context& ctx, uint8_t*) { ctx.xmm[0].f[0] = std::pow(ctx.xmm[0].f[0], FrameShare()); }
+// recoil dies away by a factor a frame; in VR the gun kicks in hand instead of pitching the head camera
+void RecoilDecay(X86Context& ctx, uint8_t*) {
+    ctx.xmm[0].f[0] = vr::ReadTracking().active ? 0.0f : std::pow(ctx.xmm[0].f[0], FrameShare());
+}
 
 constexpr uint32_t kDataSwayShares = 0x104;
 
