@@ -1089,7 +1089,7 @@ class VulkanBackend final : public Backend {
         vr::Matrix correction;
     };
     std::vector<EyeCorrection> eye_corrections_;
-    bool OpenSide(const State& s) const;
+    const vr::MirrorPart* OpenSidePart(const State& s) const;
     bool vr_draw_assembled_ = false, vr_geometry_uploaded_ = false;
     std::array<VkBuffer,16> vr_vertex_buffers_{};
     std::array<VkDeviceSize,16> vr_vertex_offsets_{},vr_vertex_sizes_{},vr_vertex_strides_{};
@@ -4660,40 +4660,47 @@ void VulkanBackend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
     StartVrFrame();
     // Both views consume the same protected inputs and uploaded geometry.
     vr_draw_assembled_=vr_geometry_uploaded_=false;vr_vertex_constants_={};
-    bool open = OpenSide(s);
-    if (!open || !open_side_.replace) {
+    const vr::MirrorPart* open = OpenSidePart(s);
+    if (!open || !open->replace) {
+        bool trim_orig = open && open->keep_original && open->kept && count == open->count;
         for (uint32_t view=0;view<Views();view++) {
-            EyeScope scope(View(view)); DrawOne(s,prim,start,count,indices);
+            EyeScope scope(View(view));
+            if (trim_orig) DrawOne(s,5,0,uint32_t(open->kept->size()),reinterpret_cast<const uint8_t*>(open->kept->data()));
+            else DrawOne(s,prim,start,count,indices);
         }
-    } else if (open_side_.kept && open_side_.ammo && count == open_side_.count && !open_side_.ammo->empty()) {
+    } else if (open->kept && open->ammo && count == open->count && !open->ammo->empty()) {
         // A part drawn only mirrored keeps its ammunition out of the gun where it is.
         for (uint32_t view=0;view<Views();view++) {
             EyeScope scope(View(view));
-            DrawOne(s,5,0,uint32_t(open_side_.ammo->size()),reinterpret_cast<const uint8_t*>(open_side_.ammo->data()));
+            DrawOne(s,5,0,uint32_t(open->ammo->size()),reinterpret_cast<const uint8_t*>(open->ammo->data()));
         }
     }
     if (open) {
         // With its ammunition out of the gun, the mirrored copy draws the part's own triangles without it.
-        bool kept = open_side_.kept && count == open_side_.count;
-        if (kept) vr_draw_assembled_ = vr_geometry_uploaded_ = false;
+        bool kept = !open->keep_original && open->kept && count == open->count;
+        if (kept || open->keep_original) vr_draw_assembled_ = vr_geometry_uploaded_ = false;
         mirrored_ = 1;
         EyeScope scope(kEyeBoth);
-        if (kept) DrawOne(s,5,0,uint32_t(open_side_.kept->size()),reinterpret_cast<const uint8_t*>(open_side_.kept->data()));
+        if (kept) DrawOne(s,5,0,uint32_t(open->kept->size()),reinterpret_cast<const uint8_t*>(open->kept->data()));
         else DrawOne(s,prim,start,count,indices);
         // A magazine kept out of that mirror is mirrored across its own middle.
-        if (kept && open_side_.magazine && !open_side_.magazine->empty() && MirrorPlane(s, 6)) {
+        if (kept && open->magazine && !open->magazine->empty() && MirrorPlane(s, 6)) {
             vr_draw_assembled_ = vr_geometry_uploaded_ = false;
             mirrored_ = 2;
-            DrawOne(s,5,0,uint32_t(open_side_.magazine->size()),reinterpret_cast<const uint8_t*>(open_side_.magazine->data()));
+            DrawOne(s,5,0,uint32_t(open->magazine->size()),reinterpret_cast<const uint8_t*>(open->magazine->data()));
         }
         mirrored_ = 0;
     }
 }
 
-bool VulkanBackend::OpenSide(const State& s) const {
+const vr::MirrorPart* VulkanBackend::OpenSidePart(const State& s) const {
     constexpr uint32_t kVertexData = 4;  // D3DVertexBuffer's Data
-    return stereo_frame_ && open_side_.valid && MirrorPlane(s, 0) && NearDepth(s) && s.streams[0].vb &&
-           mem::VirtualFromPhysical(kernel::R32(s.streams[0].vb + kVertexData)) == open_side_.vertices;
+    if (!stereo_frame_ || !open_side_.valid || !MirrorPlane(s, 0) || !NearDepth(s) || !s.streams[0].vb) return nullptr;
+    uint32_t vb = mem::VirtualFromPhysical(kernel::R32(s.streams[0].vb + kVertexData));
+    for (uint32_t i = 0; i < open_side_.part_count; i++) {
+        if (open_side_.parts[i].vertices == vb) return &open_side_.parts[i];
+    }
+    return nullptr;
 }
 
 void VulkanBackend::DrawOne(const State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) {

@@ -358,7 +358,7 @@ bool HudItem(X86Context& ctx, uint8_t*) {
             if (const Box& box = g_drawn[g_group]; !box.Empty())
                 g_pull = {g_width / 2 - (box.x0 + box.x1) / 2,
                           health ? g_height / 2 - kWatchGap / 2 - box.y1 : g_height / 2 + kWatchGap / 2 - box.y0, true};
-            vr::Pose face=vr::WristFace(tracking.hands[0].grip,vr::ReadLeftForearm());
+            vr::Pose face=vr::WristFace(tracking.hands[vr::OffHand()].grip,vr::ReadLeftForearm());
             g_wrist_shown=vr::Glanced(face,tracking.head,g_wrist_shown);
             if (!g_wrist_shown) return false;
             vr::Pose camera=vr::FaceCamera(face);
@@ -376,7 +376,7 @@ VrWristHud VrWristHudState() {
     auto tracking = vr::ReadGameTracking();
     if (!vr::BodyHud() || ScreenOnly() || !tracking.active || !vr::ReadScene().gameplay)
         return {};
-    vr::Pose face = vr::WristFace(tracking.hands[0].grip, vr::ReadLeftForearm());
+    vr::Pose face = vr::WristFace(tracking.hands[vr::OffHand()].grip, vr::ReadLeftForearm());
     g_wrist_shown = vr::Glanced(face, tracking.head, g_wrist_shown);
     if (!g_wrist_shown) return {true, false, 0, {}};
     float y = g_height / 2 + kWatchGap / 2 + kWatchGap;

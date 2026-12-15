@@ -463,15 +463,15 @@ void OpenXR::PollInput() {
             return XR_SUCCEEDED(xrGetActionStatePose(session_,&info,&state)) && state.isActive ? Locate(space):Pose{};
         };
         h.grip=pose(grip_,grip_spaces_[hand]);h.aim=pose(aim_,aim_spaces_[hand]);
-        // The left hand is drawn and acts along the controller's pointing ray, not its handle (HandFromController).
-        // The right hand's grip is left as it is: the gun takes its direction from the aim pose already.
-        if(hand==0) {
+        // The off-hand is drawn and acts along the controller's pointing ray, not its handle (HandFromController).
+        // The dominant hand's grip is left as it is: the gun takes its direction from the aim pose already.
+        if(hand==OffHand()) {
             float turn=0,off_palm=0;h.grip=HandFromController(h.grip,h.aim,&turn,&off_palm);
             static float logged=1e9f;
             if(h.grip.valid && h.aim.valid && std::fabs(turn-logged)>.035f) {
                 logged=turn;
-                LOGR("VR left hand: turned %.1f degrees about the palm's normal, from the controller's handle onto its "
-                     "pointing ray (%.1f degrees out of the palm's plane, left)",turn*57.29578f,off_palm*57.29578f);
+                LOGR("VR off-hand: turned %.1f degrees about the palm's normal, from the controller's handle onto its "
+                     "pointing ray (%.1f degrees out of the palm's plane)",turn*57.29578f,off_palm*57.29578f);
             }
         }
         auto scalar=[&](XrAction action) { info.action=action; XrActionStateFloat s{XR_TYPE_ACTION_STATE_FLOAT}; xrGetActionStateFloat(session_,&info,&s); return s.isActive ? s.currentState : 0.f; };

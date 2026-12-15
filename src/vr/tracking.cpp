@@ -25,6 +25,12 @@ std::atomic<float> haptics_scale{.75f};
 void SetHapticsLevel(uint32_t level) {
     haptics_scale.store(kHapticsScales[std::min<size_t>(level,std::size(kHapticsScales)-1)],std::memory_order_relaxed);
 }
+std::atomic<bool> left_handed{false};
+std::atomic<bool> swap_sticks{false};
+void SetLeftHanded(bool on) {left_handed.store(on,std::memory_order_relaxed);}
+bool LeftHanded() {return left_handed.load(std::memory_order_relaxed);}
+void SetSwapSticks(bool on) {swap_sticks.store(on,std::memory_order_relaxed);}
+bool SwapSticks() {return swap_sticks.load(std::memory_order_relaxed);}
 Tracking ReadTracking() { std::lock_guard guard(lock); return current; }
 Tracking ReadGameTracking() {std::lock_guard guard(lock);return game_tracking;}
 Tracking LatchGameTracking() {std::lock_guard guard(lock);game_tracking=current;return game_tracking;}
@@ -102,7 +108,7 @@ bool HeadLook(float& yaw_degrees,float& pitch_degrees,float current_pitch_degree
     float game_pitch=std::clamp(-pitch*degrees,-70.f,70.f);
     pitch_degrees=game_pitch-current_pitch_degrees;
     last_yaw=yaw;
-    float turn=tracking.hands[1].stick_x;
+    float turn=tracking.hands[TurnHand()].stick_x;
     uint32_t deg=turn_degrees.load(std::memory_order_relaxed);
     bool smooth=deg==0;
     float snap=std::clamp(float(deg),15.f,90.f);

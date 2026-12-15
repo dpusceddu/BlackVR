@@ -73,7 +73,8 @@ inline float BodyYaw(float body,float head,float pitch,float dt) {
 inline Pose SuppressorOnChest(const Pose& head,float body_yaw) {
     Quat facing{0,std::sin(body_yaw*.5f),0,std::cos(body_yaw*.5f)},hanging{.70710678f,0,0,.70710678f}; // -Z turned up
     Vec3 neck=head.position+Rotate(head.rotation,{0,-.10f,.09f});
-    return {Multiply(facing,hanging),neck+Rotate(facing,{-.12f,-.30f,-.19f}),true};
+    float side=LeftHanded() ? .12f:-.12f;
+    return {Multiply(facing,hanging),neck+Rotate(facing,{side,-.30f,-.19f}),true};
 }
 constexpr float kChestReach=.12f;
 // How far a point is from the fitted tube, in gun space.

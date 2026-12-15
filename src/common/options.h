@@ -55,8 +55,10 @@ struct Options {
     uint32_t rumble_intensity = 100;  // percent of the game's vibration
     gyro::Settings gyro;  // the controller's gyro turns the view, beside the right stick
     bool menu_animations = true;  // off: menu pages and the pause menu change without sliding in and out
-    uint32_t vr_movement = 0;  // what the left stick moves along in VR: 0 the head, 1 the head as the stick left its centre, 2 the left controller
-    uint32_t vr_turn = 30;  // right-stick turning in VR: 0 smooth (90 deg/s), else snap turn angle in degrees
+    uint32_t vr_movement = 0;  // what the move stick moves along in VR: 0 the head, 1 the head as the stick left its centre, 2 the move controller
+    uint32_t vr_turn = 30;  // turn-stick turning in VR: 0 smooth (90 deg/s), else snap turn angle in degrees
+    bool vr_left_handed = false;  // left hand shoots, right hand supports/reloads; weapons and body gear mirrored
+    bool vr_swap_sticks = false;  // put movement on the right stick and turning on the left stick (southpaw)
     uint32_t vr_aim_dot = 0;  // VR reticle type raycast along the bore: 0 off, 1 dot, 2 crosshair
     uint32_t vr_aim_dot_size = 1;  // VR reticle size: 0 small, 1 medium, 2 large
     bool vr_reload_hints = true;  // the next reload step written below the view in VR, once it has lasted 5 s

@@ -14,18 +14,21 @@ inline bool BodyHud() {
     return on;
 }
 
-// A watch on the back of the drawn left wrist: 3 cm up the forearm from the wrist joint and 3 cm out of its middle,
-// on the side the back of the hand faces (the grip's -X; it faces its palm along +X). Read with the palm down and the
-// forearm across the body, its text runs along the forearm towards the hand, up it away from the reader. Without a
-// drawn arm the forearm runs back from the grip along its +Z.
+// A watch on the back of the drawn off-hand wrist: 3 cm up the forearm from the wrist joint and 3 cm out of its middle,
+// on the side the back of the hand faces (-X on the left grip, +X on the right). Read with the palm down and the
+// forearm across the body, its text runs left-to-right (+X along the forearm on the left wrist, -along on the right),
+// up away from the reader. Without a drawn arm the forearm runs back from the grip along its +Z.
 inline Pose WristFace(const Pose& grip,Forearm arm) {
     if(!arm.valid) arm={grip.position,grip.position+Rotate(grip.rotation,{0,0,.25f}),true};
-    Vec3 along=Normalized(arm.wrist-arm.elbow),back=Rotate(grip.rotation,{-1,0,0});
-    Vec3 out=back-along*Dot(back,along);
+    bool right_wrist=LeftHanded();
+    Vec3 along=Normalized(arm.wrist-arm.elbow);
+    Vec3 text_x=right_wrist ? along*-1.f:along;
+    Vec3 back=Rotate(grip.rotation,{right_wrist ? 1.f:-1.f,0,0});
+    Vec3 out=back-text_x*Dot(back,text_x);
     if(out.Length()<1e-3f) return {{},{},false};
     out=Normalized(out);
-    Vec3 up{out.y*along.z-out.z*along.y,out.z*along.x-out.x*along.z,out.x*along.y-out.y*along.x};
-    return {FromAxes(along,up,out),arm.wrist-along*.03f+out*.03f,grip.valid};
+    Vec3 up{out.y*text_x.z-out.z*text_x.y,out.z*text_x.x-out.x*text_x.z,out.x*text_x.y-out.y*text_x.x};
+    return {FromAxes(text_x,up,out),arm.wrist-along*.03f+out*.03f,grip.valid};
 }
 
 // Looked at: the face turned within 40 degrees of the eyes and within 30 degrees of where the head points; once

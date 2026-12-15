@@ -208,6 +208,8 @@ void ApplyDeadZone(input::Pad& pad, float zone) {
 void Pad(int port, input::Pad& pad) {
     vr::SetMovement(vr::Movement(std::min(Opt().vr_movement, 2u)));
     vr::SetTurn(Opt().vr_turn);
+    vr::SetLeftHanded(Opt().vr_left_handed);
+    vr::SetSwapSticks(Opt().vr_swap_sticks);
     vr::SetRecoilLevel(Opt().vr_recoil);
     vr::SetHapticsLevel(Opt().vr_haptics);
     if (vr::ApplyPad(port, pad)) {
@@ -319,6 +321,8 @@ void Init() {
         Opt().vr_turn = uint32_t(std::clamp(std::lround(std::strtof(v, nullptr)), 15l, 90l));
     }
     vr::SetTurn(Opt().vr_turn);
+    vr::SetLeftHanded(Opt().vr_left_handed);
+    vr::SetSwapSticks(Opt().vr_swap_sticks);
     vr::SetRecoilLevel(Opt().vr_recoil);
     vr::SetHapticsLevel(Opt().vr_haptics);
 #ifndef _WIN32
@@ -410,6 +414,8 @@ const app::GameInfo app::kGame = {
                 {"menu_animations", &game::Opt().menu_animations, nullptr},
                 {"vr_movement", nullptr, &game::Opt().vr_movement},
                 {"vr_turn", nullptr, &game::Opt().vr_turn},
+                {"vr_left_handed", &game::Opt().vr_left_handed, nullptr},
+                {"vr_swap_sticks", &game::Opt().vr_swap_sticks, nullptr},
                 {"vr_aim_dot", nullptr, &game::Opt().vr_aim_dot},
                 {"vr_aim_dot_size", nullptr, &game::Opt().vr_aim_dot_size},
                 {"vr_recoil", nullptr, &game::Opt().vr_recoil},

@@ -101,7 +101,7 @@ inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const La
                 s.drop_velocity=Rotate(in.gun.rotation,{0,-.4f,.3f});
             }
             s.opened=true;s.open=1;s.shell=LauncherShell::None;out.let_go=true;out.push=0;out.sounds|=LauncherOpen;
-            RequestHaptic(0,.35f,.04f);RequestHaptic(1,.25f,.04f);
+            RequestHaptic(OffHand(),.35f,.04f);RequestHaptic(DominantHand(),.25f,.04f);
             // The hand stays on the barrel it pushed: opened, it leaves it open; pulled back, it shuts it.
             if(in.closed) {
                 auto rail=LauncherRail(l,in.support_palm);
@@ -117,10 +117,10 @@ inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const La
     bool idle=!s.held && s.seating<0 && !s.rail.held;
     if(s.opened && idle && s.shell==LauncherShell::None && in.grab && in.free && in.at_pouch) {
         s.held=true;s.socket={};s.drop_age=-1;out.took=true; // one shell is drawn at a time
-        RequestHaptic(0,.25f,.035f);
+        RequestHaptic(OffHand(),.25f,.035f);
     }
     if(s.held) {
-        if(TrackSocket(socket,s.socket,in.gun,item,in.dt)) RequestHaptic(0,.15f,.02f);
+        if(TrackSocket(socket,s.socket,in.gun,item,in.dt)) RequestHaptic(OffHand(),.15f,.02f);
         if(s.socket.captured) SocketKeepHand(socket,s.socket,in.gun,item);
         out.shell=s.socket.captured ? SocketHeld(socket,s.socket,in.gun,item):Attach(in.drawn_grip,l.shell_from_hand);
         out.hand=true;out.guided=s.socket.captured;out.shape=HandShape::Shell;out.hand_pose=Detach(out.shell,l.shell_from_hand);
@@ -128,7 +128,7 @@ inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const La
         if(s.socket.captured && s.socket.depth>=socket.commit) {s.held=false;s.seating=1;out.sounds|=LauncherLoad;}
         else if(!in.closed) {
             if(s.socket.captured && !in.suppress_edges) {s.held=false;s.seating=0;out.sounds|=LauncherLoad;}
-            else {s.held=false;s.socket={};out.shell={};out.hand=out.guided=false;out.shape=HandShape::Relaxed;RequestHaptic(0,.1f,.03f);}
+            else {s.held=false;s.socket={};out.shell={};out.hand=out.guided=false;out.shape=HandShape::Relaxed;RequestHaptic(OffHand(),.1f,.03f);}
         }
     }
     if(s.seating>=0) {
@@ -137,7 +137,7 @@ inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const La
         out.hand=out.guided=true;out.shape=HandShape::Shell;out.hand_pose=Detach(out.shell,l.shell_from_hand);
         if(s.seating>=1) {
             s.seating=-1;s.socket={};s.shell=LauncherShell::Live;out.shell={};
-            RequestHaptic(0,.45f,.045f);RequestHaptic(1,.3f,.045f);
+            RequestHaptic(OffHand(),.45f,.045f);RequestHaptic(DominantHand(),.3f,.045f);
         }
     }
     if(s.opened && !s.held && s.seating<0) {
@@ -149,7 +149,7 @@ inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const La
             if((hand-line).Length()<l.capture) {
                 s.rail={true,false,ReadRail(rail,in.gun,in.grip.position).along,0};out.took=true;
                 s.rail_along=std::clamp(hand.z-(in.support_palm.z+l.shift.z),-l.reach,0.f);
-                RequestHaptic(0,.2f,.025f);
+                RequestHaptic(OffHand(),.2f,.025f);
             }
         }
         // Held for as long as the grip stays closed, wherever the hand drifts, as the bracing hand is: the barrel
@@ -160,7 +160,7 @@ inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const La
         if(s.rail.held) {out.barrel=true;out.barrel_shift=s.rail_along+l.shift.z*s.open;}
         if(s.rail.held && s.rail.pull>=1) {
             s.opened=false;s.open=0;s.rail={};out.rehold=true;out.barrel=false;out.sounds|=LauncherClose;
-            RequestHaptic(0,.4f,.04f);RequestHaptic(1,.3f,.04f);
+            RequestHaptic(OffHand(),.4f,.04f);RequestHaptic(DominantHand(),.3f,.04f);
         }
     }
     if(!out.shell.valid && s.drop_age>=0) out.shell=s.drop;

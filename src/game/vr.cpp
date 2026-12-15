@@ -233,7 +233,7 @@ static float AimRayDistance(X86Context& ctx,uint32_t world,uint32_t player) {
 bool VrAimMarker(vr::Pose& marker) {
     auto gun=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
     if(!gun.id || !gun.aim.valid || !tracking.active || !tracking.focused ||
-       !tracking.head.valid || !tracking.hands[1].aim.valid) return false;
+       !tracking.head.valid || !tracking.hands[vr::DominantHand()].aim.valid) return false;
     vr::Vec3 at=vr::AimPoint(gun,aim_dot_distance),dir=at-tracking.head.position;
     float horiz=std::hypot(dir.x,dir.z);
     vr::Quat orientation=tracking.head.rotation;
@@ -260,11 +260,15 @@ void VrRig(bool begin) {
     if(!begin) {patch.Restore();return;}
     auto gun=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
     if(!gun.id || !tracking.active || !tracking.focused) return;
+    const bool lh=vr::LeftHanded();
+    const int dom_i=vr::DominantHand(),off_i=vr::OffHand();
     // A slide or feed cover worked in a fitted grasp carries the hand, drawn on it.
     bool rack_fitted=gun.slide_grabbed && gun.profile.rack_fit.valid && gun.profile.root_known && gun.left_hand.valid;
     bool cover_fitted=gun.cover_held && gun.profile.cover_fit.valid && gun.profile.root_known && gun.left_hand.valid;
     if((gun.two_handed || rack_fitted || cover_fitted) && gun.left_hand.valid) gun.left_hand=vr::DrawnAttachment(gun,gun.left_hand);
     gun.aim=vr::DrawnAim(gun); // the rig is drawn with the shot's kick
+    auto mirror_pose=[&](const vr::Pose& p) {return lh ? vr::MirrorInFrame(gun.aim,p):p;};
+    auto mirror_point=[&](vr::Vec3 v) {return lh ? vr::MirrorPointInFrame(gun.aim,v):v;};
     bool pistol_hand=gun.manual && gun.profile.pistol_grasp.enabled;
     bool spas_hand=gun.profile.spas_grasp.enabled;
     bool tracked_hand=pistol_hand || spas_hand;
@@ -308,9 +312,12 @@ void VrRig(bool begin) {
     bool free_hand=!supporting && (gun.left_shape==vr::HandShape::Relaxed || bare_rack_hand);
     bool posed_left=tracked_hand || magazine_hand || loader_hand || suppressor_hand || barrel_hand || p90_hand || sniper_hand || uzi_bolt_hand || cover_hand || launcher_hand || grenade_hand || free_hand || rack_fitted || (supporting && !gun.profile.native_support && !spas_hand);
     static vr::Pose last_left;
-    if(tracking.hands[0].grip.valid) last_left=tracking.hands[0].grip;
-    else if(last_left.valid) tracking.hands[0].grip=last_left;
+    static bool last_lh=false;
+    if(lh!=last_lh) {last_lh=lh;last_left={};}
+    if(tracking.hands[off_i].grip.valid) last_left=tracking.hands[off_i].grip;
+    else if(last_left.valid) tracking.hands[off_i].grip=last_left;
     else return;
+    vr::Pose off_grip_virtual=mirror_pose(tracking.hands[off_i].grip);
     uint32_t player=R32(kWorld)+kWorldPlayer,model=R32(player+0x320),anim=R32(player+0x328);
     uint32_t mesh=model ? R32(model) : 0,instance=anim ? R32(anim+0x54) : 0;
     if(!mesh || !instance) return;
@@ -327,7 +334,7 @@ void VrRig(bool begin) {
     vr::Matrix left_model;
     // A captured magazine or rocket also carries the hand onto its insertion path.
     bool posed_hand=(posed_left || gun.magazine_guided) && gun.left_hand.valid;
-    if(!model_pose(posed_hand ? gun.left_hand:tracking.hands[0].grip,left_model)) return;
+    if(!model_pose(posed_hand ? gun.left_hand:off_grip_virtual,left_model)) return;
     struct RigBone {
         int8_t hand = -1;
         int8_t part = 2;
@@ -675,21 +682,25 @@ void VrRig(bool begin) {
         // towards a pole that keeps its place from the shoulder, down and out. The left elbow swings from there with
         // the drawn hand's roll, and follows a tracked elbow by how clearly it stands off that line
         // (vr::FollowingElbowPole).
-        shoulder_pose.position=tracked_shoulders ? tracking.body.shoulders[size_t(hand)]:vr::HeadShoulder(tracking.head,hand);
-        pole_pose.position=shoulder_pose.position+vr::Rotate(body.rotation,{hand ? .24f:-.24f,-.27f,.06f});
+        int real_side=lh ? (1-hand):hand;
+        vr::Vec3 real_shoulder=tracked_shoulders ? tracking.body.shoulders[size_t(real_side)]:vr::HeadShoulder(tracking.head,real_side);
+        vr::Vec3 real_pole=real_shoulder+vr::Rotate(body.rotation,{real_side ? .24f:-.24f,-.27f,.06f});
         bool elbow_tracked=false;
         if(!hand) {
-            const auto& drawn=posed_hand ? gun.left_hand:tracking.hands[0].grip;
+            const auto drawn=posed_hand ? gun.left_hand:off_grip_virtual;
+            const auto real_drawn=mirror_pose(drawn);
             const bool tracked=tracked_shoulders && tracking.body.elbows_valid;
             float follow=0;
-            pole_pose.position=vr::FollowingElbowPole(shoulder_pose.position,drawn.position,vr::Rotate(drawn.rotation,{0,1,0}),
-                pole_pose.position,tracked ? &tracking.body.elbows[0]:nullptr,&follow);
+            real_pole=vr::FollowingElbowPole(real_shoulder,real_drawn.position,vr::Rotate(real_drawn.rotation,{0,1,0}),
+                real_pole,tracked ? &tracking.body.elbows[size_t(real_side)]:nullptr,&follow);
             elbow_tracked=follow>=.5f;
         } else if(tracked_shoulders && tracking.body.elbows_valid) {
-            const auto elbow=tracking.body.elbows[size_t(hand)];
-            pole_pose.position=vr::ElbowPole(shoulder_pose.position,tracking.hands[size_t(hand)].grip.position,elbow,pole_pose.position);
-            elbow_tracked=(pole_pose.position-elbow).Length()==0;
+            const auto elbow=tracking.body.elbows[size_t(real_side)];
+            real_pole=vr::ElbowPole(real_shoulder,tracking.hands[size_t(dom_i)].grip.position,elbow,real_pole);
+            elbow_tracked=(real_pole-elbow).Length()==0;
         }
+        shoulder_pose.position=mirror_point(real_shoulder);
+        pole_pose.position=mirror_point(real_pole);
         vr::Matrix shoulder_model,pole_model;
         if(!model_pose(shoulder_pose,shoulder_model) || !model_pose(pole_pose,pole_model)) continue;
         // The right palm stays on the gun grip.
@@ -746,8 +757,8 @@ void VrRig(bool begin) {
         } else if(!hand) {
             if(!calibrated_mesh) {
                 vr::Matrix reference_hand,inverse_hand;
-                // Align the native palm against the gun grip, independent of where the left hand was at equip.
-                if(!model_pose(tracking.hands[1].grip,reference_hand) ||
+                // Align the native palm against the gun grip, independent of where the off-hand was at equip.
+                if(!model_pose(mirror_pose(tracking.hands[dom_i].grip),reference_hand) ||
                    !vr::Inverse(vr::RotationOnly(reference_hand),inverse_hand)) continue;
                 left_alignment=vr::Product(vr::RotationOnly(old_w),inverse_hand);
                 calibrated_mesh=mesh;calibrated_instance=instance;calibrated_weapon=gun.generation;
@@ -855,7 +866,7 @@ void VrRig(bool begin) {
                     head.x=-head.x;head.z=-head.z;
                     return vr::Rotate(game_head.rotation,head)+game_head.position;
                 };
-                vr::PublishLeftForearm({tracked(joints.wrist),tracked(joints.elbow),true});
+                vr::PublishLeftForearm({mirror_point(tracked(joints.wrist)),mirror_point(tracked(joints.elbow)),true});
             }
         }
         vr::Matrix previous[]={old_s,old_e,old_w,old_e},next[]={new_s,new_e,desired_w,new_t};
@@ -871,9 +882,12 @@ void VrRig(bool begin) {
             arm_delta[hand][part]=vr::Product(inverse,next[part]);
         }
     }
-    auto ammo_pose=vr::WristFromGrip(tracking.hands[0].grip); // where the hand holding it is drawn (UpdateWeapon)
+    // In left-handed mode, guns with neither open_part nor mirrored_part draw their whole gun part (including ammo)
+    // mirrored once across the bore, so held/falling ammo is placed in pre-mirrored space.
+    bool ammo_mirrored=lh && gun.profile.open_part<0 && gun.profile.mirrored_part<0;
+    auto ammo_pose=vr::WristFromGrip(off_grip_virtual); // where the hand holding it is drawn (UpdateWeapon)
     ammo_pose.position=ammo_pose.position+vr::Rotate(ammo_pose.rotation,{0,-.015f,-.075f});
-    if(tracked_hand || gun.profile.socketed) ammo_pose=gun.magazine;
+    if(tracked_hand || gun.profile.socketed) ammo_pose=ammo_mirrored ? mirror_pose(gun.magazine):gun.magazine;
     vr::Matrix ammo_model,reference_model,inverse_reference;
     bool held_pose=model_pose(ammo_pose,ammo_model) && model_pose(gun.aim,reference_model) &&
         vr::Inverse(vr::RotationOnly(reference_model),inverse_reference);
@@ -947,8 +961,9 @@ void VrRig(bool begin) {
     vr::Matrix shell_move;bool shell_out=false; // from its seat in the barrel to where it is held or falls
     if(launcher_shell>=0 && launcher_barrel>=0 && gun.launcher_shell.valid) {
         vr::Matrix seated,at,seated_inverse;
+        auto lshell=ammo_mirrored ? mirror_pose(gun.launcher_shell):gun.launcher_shell;
         shell_out=model_pose(vr::Attach(gun.aim,vr::LauncherShellInGun(gun.profile.launcher,gun.launcher)),seated) &&
-            model_pose(gun.launcher_shell,at) && vr::Inverse(seated,seated_inverse);
+            model_pose(lshell,at) && vr::Inverse(seated,seated_inverse);
         if(shell_out) shell_move=vr::Product(seated_inverse,at);
     }
     bool shell_in=vr::LauncherShellInBarrel(gun.launcher);
@@ -1493,7 +1508,7 @@ static Ejector MoveEjector(uint32_t player) {
     auto frame=vr::Product(vr::Product(ReadMatrix(moved+0x40),world_inverse),local);
     Ejector ejector{native,0};
     uint32_t weapon=R32(player+0x29C),entry=weapon ? R32(weapon+0xE8):0;
-    if(vr::ReadWeapon().profile.eject_right && entry && (ejector.data=R32(entry+0x10))) {
+    if((vr::ReadWeapon().profile.eject_right != vr::LeftHanded()) && entry && (ejector.data=R32(entry+0x10))) {
         // The bore across the locator's x, from its origin; the native frames, as the muzzle's is not moved.
         float bore=0;
         for(int i=0;i<3;i++) bore+=(G<float>(muzzle+48+i*4)-local.m[12+i])*local.m[i];
@@ -1786,7 +1801,8 @@ static const vr::GrenadeShape& SuppressorShape(uint32_t player) {
 // Where a hand grenade is drawn and thrown from: where the posed fist holds it, else GrenadeInHand's place.
 static vr::Pose HeldGrenadePose(const vr::HandGrenade& grenade) {
     if(!grenade_origin_known || !grenade.hand.valid) return grenade.pose;
-    return vr::Attach(grenade.hand,{{},grenade_origin,true});
+    vr::Vec3 origin=vr::LeftHanded() ? vr::Vec3{-grenade_origin.x,grenade_origin.y,grenade_origin.z}:grenade_origin;
+    return vr::Attach(grenade.hand,{{},origin,true});
 }
 static void HandGrenades(X86Context& ctx,uint32_t player,const vr::HandGrenade& hand,bool playing) {
     auto& count=G<uint16_t>(player+kGrenadeCount);
@@ -2106,7 +2122,7 @@ static void StepWeaponCycle(X86Context& ctx,uint32_t player,uint32_t weapon,bool
         cycle_equip_type=-1;
     }
     if(!y_pressed || !weapon || busy) return;
-    int dir=tracking.hands[1].squeeze>.65f ? -1:1;
+    int dir=tracking.hands[vr::DominantHand()].squeeze>.65f ? -1:1;
     std::string cur=WeaponTypeName(G<uint8_t>(weapon));
     int next_idx=dir>0 ? 0:kCount-1;
     for(int i=0;i<kCount;i++) {
@@ -2204,7 +2220,7 @@ void VrTick(X86Context& ctx) {
         std::string clip=anim ? ReadCString(anim+0x5C,13):"";
         if(clip!=last_clip) {
             if(vr::DebugLog()) LOGR("VR clip: %s (%s, weapon state %u, %s, %d loaded, trigger %.2f, A %d)",clip.c_str(),name.c_str(),R32(weapon+0xD8),
-                vr::PhaseName(interaction.phase),interaction.ammo.loaded,tracking.hands[1].trigger,int(tracking.hands[1].primary));
+                vr::PhaseName(interaction.phase),interaction.ammo.loaded,tracking.hands[vr::DominantHand()].trigger,int(tracking.hands[vr::DominantHand()].primary));
             last_clip=clip;
         }
     }
@@ -2213,41 +2229,77 @@ void VrTick(X86Context& ctx) {
     bool can_strike=immersive && weapon && tracking.active && R32(weapon+0xD8)!=0x1C;
     if(interaction.punches!=punches_seen) {
         punches_seen=interaction.punches;
-        if(can_strike) Strike(ctx,player,weapon,interaction.punch,1,"punch");
+        if(can_strike) Strike(ctx,player,weapon,interaction.punch,1<<vr::OffHand(),"punch");
     }
     if(interaction.gun_strikes!=gun_strikes_seen) {
         gun_strikes_seen=interaction.gun_strikes;
         // A gun held in both hands buzzes both.
-        if(can_strike) Strike(ctx,player,weapon,interaction.gun_strike,interaction.two_handed ? 3:2,"gun strike");
+        if(can_strike) Strike(ctx,player,weapon,interaction.gun_strike,interaction.two_handed ? 3:(1<<vr::DominantHand()),"gun strike");
     }
     HandGrenades(ctx,player,interaction.grenade,immersive && playing);
     vr::SetScope(immersive && weapon ? vr::Scope(interaction,tracking.head,g_zoom) : vr::ScopeView{});
     {
         vr::OpenSide side=immersive && weapon ? vr::OpenSidePlane(interaction) : vr::OpenSide{};
         uint32_t mesh=side.valid && R32(player+0x320) ? R32(R32(player+0x320)) : 0;
-        int part=side.replace ? interaction.profile.mirrored_part:interaction.profile.open_part;
-        if(mesh && uint32_t(part)<R32(mesh+0x24)) side.vertices=mem::VirtualFromPhysical(R32(R32(mesh+0x1C)+part*28+4));
-        side.valid=side.vertices!=0;
-        // The part's geometry never changes, so it is read once a gun.
+        uint32_t num_parts=mesh ? R32(mesh+0x24) : 0;
+        bool lh=vr::LeftHanded();
+        auto part_vb=[&](uint32_t p) {return mem::VirtualFromPhysical(R32(R32(mesh+0x1C)+p*28+4));};
+        // The special part's geometry never changes, so its ammo split is read once per gun.
         static uint32_t kept_for=0,kept_count=0;static uint64_t kept_generation=0;
         static std::shared_ptr<const std::vector<uint16_t>> kept,only_ammo,only_magazine;
-        if(side.valid && (side.vertices!=kept_for || interaction.generation!=kept_generation)) {
+        int split_part=interaction.profile.open_part>=0 ? interaction.profile.open_part:
+            (!lh ? interaction.profile.mirrored_part:-1);
+        uint32_t split_vb=(mesh && split_part>=0 && uint32_t(split_part)<num_parts) ? part_vb(uint32_t(split_part)):0;
+        if(split_vb && (split_vb!=kept_for || interaction.generation!=kept_generation)) {
             std::vector<uint16_t> ammo_triangles,magazine_triangles;
-            kept_for=side.vertices;kept_generation=interaction.generation;
-            kept=std::make_shared<const std::vector<uint16_t>>(WithoutAmmo(mesh,uint32_t(part),kept_count,ammo_triangles,
+            kept_for=split_vb;kept_generation=interaction.generation;
+            kept=std::make_shared<const std::vector<uint16_t>>(WithoutAmmo(mesh,uint32_t(split_part),kept_count,ammo_triangles,
                 magazine_triangles,interaction.profile.cover));
             only_ammo=std::make_shared<const std::vector<uint16_t>>(std::move(ammo_triangles));
             only_magazine=std::make_shared<const std::vector<uint16_t>>(std::move(magazine_triangles));
             if(vr::DebugLog()) LOGR("VR open side: %u of the part's %u indices kept without its ammunition, %u on it, %u on a magazine",
                 unsigned(kept->size()),kept_count,unsigned(only_ammo->size()),unsigned(only_magazine->size()));
         }
-        // A magazine with its own mirror never goes through the one across the bore.
         bool own_mirror=interaction.profile.mirror_magazine;
-        if(side.valid && !kept->empty() && (own_mirror || vr::PresentAmmo(interaction)!=vr::AmmoPresentation::Inserted)) {
-            side.kept=kept;side.count=kept_count;
-            if(side.replace) side.ammo=only_ammo;
-            if(own_mirror && side.magazine_valid && !only_magazine->empty()) side.magazine=only_magazine;
+        bool inserted=vr::PresentAmmo(interaction)==vr::AmmoPresentation::Inserted;
+        if(side.valid && mesh) {
+            if(!lh) {
+                if(split_vb) {
+                    auto& mp=side.parts[side.part_count++];
+                    mp.vertices=split_vb;mp.replace=interaction.profile.open_part<0;
+                    if(!kept->empty() && (own_mirror || !inserted)) {
+                        mp.kept=kept;mp.count=kept_count;
+                        if(mp.replace) mp.ammo=only_ammo;
+                        if(own_mirror && side.magazine_valid && !only_magazine->empty()) mp.magazine=only_magazine;
+                    }
+                }
+            } else {
+                for(uint32_t p=0;p<num_parts && side.part_count<side.parts.size();p++) {
+                    // AK1's gun part is already left-handed natively: leave it unmirrored while mirroring its arms.
+                    if(int(p)==interaction.profile.mirrored_part) continue;
+                    uint32_t vb=part_vb(p);
+                    if(!vb) continue;
+                    auto& mp=side.parts[side.part_count++];
+                    mp.vertices=vb;
+                    if(int(p)==interaction.profile.open_part) {
+                        mp.replace=false;
+                        if(!kept->empty()) {
+                            if(own_mirror && inserted) {
+                                // HVY inserted: draw only gun body unmirrored, full part (with box on right) mirrored.
+                                mp.kept=kept;mp.count=kept_count;mp.keep_original=true;
+                            } else if(own_mirror || !inserted) {
+                                mp.kept=kept;mp.count=kept_count;
+                                if(own_mirror && side.magazine_valid && !only_magazine->empty()) mp.magazine=only_magazine;
+                            }
+                        }
+                    } else {
+                        // Arms part on all guns, and gun part on all non-open/non-AK guns: mirror once across bore.
+                        mp.replace=true;
+                    }
+                }
+            }
         }
+        side.valid=side.part_count>0;
         vr::SetOpenSide(side);
     }
     // A rear sight lifted to the bore's line or an aperture widened in VR is drawn as modelled again in flat play.
@@ -2720,12 +2772,12 @@ void VrWeaponUpdate(X86Context& ctx,uint8_t* base) {
     uint32_t fire=R32(stack+8),alternate=R32(stack+12),grenade=R32(stack+16),reload=R32(stack+20);
     static vr::GrenadeButtons grenade_buttons;
     auto requests=grenade_buttons.Update(interaction.profile,alternate&0xFF,grenade&0xFF,
-                                         tracking.focused && tracking.hands[0].trigger>vr::kTriggerPulled);
+                                         tracking.focused && tracking.hands[vr::OffHand()].trigger>vr::kTriggerPulled);
     W32(stack+12,requests.launcher);W32(stack+16,requests.hand);
-    if(requests.launcher && !(alternate&0xFF) && vr::DebugLog()) LOGR("VR launcher: left trigger");
+    if(requests.launcher && !(alternate&0xFF) && vr::DebugLog()) LOGR("VR launcher: off-hand trigger");
     if(physical) W32(stack+20,0);
     if(waiting) ctx.eax&=0xFFFFFF00u; // defer scope entry too, until its eyepiece is placed
-    bool focused=tracking.focused && tracking.hands[1].aim.valid;
+    bool focused=tracking.focused && tracking.hands[vr::DominantHand()].aim.valid;
     // A launcher loaded by hand fires whatever the rifle's reload is doing, once it is shut on a live shell.
     bool hand_launcher=interaction.manual && interaction.profile.underbarrel;
     bool launcher_ready=hand_launcher ? interaction.launcher_ready : interaction.can_fire;
@@ -2739,7 +2791,7 @@ void VrWeaponUpdate(X86Context& ctx,uint8_t* base) {
     uint32_t sounds=R32(0x2D0D60),bank=sounds ? R32(sounds+0xD3C8) : 0,owner=bank ? R32(bank+0xC) : 0;
     // So is a launcher pulled while it can't fire, once a pull.
     bool dry_launcher=hand_launcher && requests.launcher && !interaction.launcher_ready;
-    if(physical && !waiting && focused && ((tracking.hands[1].trigger>vr::kTriggerPulled && interaction.dry) || dry_launcher) && owner) {
+    if(physical && !waiting && focused && ((tracking.hands[vr::DominantHand()].trigger>vr::kTriggerPulled && interaction.dry) || dry_launcher) && owner) {
         auto saved=ctx;ctx.ecx=sounds;ctx.edx=bank;ctx.eax=owner;
         CallGuest(ctx,0x14C6F0,{});ctx=saved;
     }

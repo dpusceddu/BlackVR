@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <iterator>
 #include <map>
 #include <string>
@@ -283,7 +284,7 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugWeaponCycle, kDebugSilver, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing, kDebugFlourishes, kDebugLog,
              kVrAimDot, kVrAimDotSize, kVrReloadHints, kRecoilGun, kRecoilLift, kRecoilBack, kRecoilSpeed,
              kRecoilTwoHand, kRecoilCap, kRecoilResetGun, kRecoilResetShared, kVrPlayerBody, kVrBodyTracking,
-             kVrMovement, kVrTurn, kVrRecoil, kVrHaptics };
+             kVrMovement, kVrTurn, kVrRecoil, kVrHaptics, kVrLeftHanded, kVrSwapSticks };
 
 using rows::Kind;
 using rows::Row;
@@ -363,6 +364,8 @@ constexpr Row kVrPanelRecompRows[] = {
 constexpr Row kVrRows[] = {
     {Kind::Value, kVrMovement, "MOVEMENT"},
     {Kind::Value, kVrTurn, "TURNING"},
+    {Kind::Value, kVrLeftHanded, "DOMINANT HAND"},
+    {Kind::Value, kVrSwapSticks, "STICKS"},
     {Kind::Value, kVrAimDot, "RETICLE"},
     {Kind::Value, kVrAimDotSize, "RETICLE SIZE"},
     {Kind::Value, kVrRecoil, "RECOIL"},
@@ -729,8 +732,18 @@ void StepInputRow(int id, int step, char (&text)[64]) {
         return;
     }
     switch (id) {
+        case kVrLeftHanded:
+            Flip(o.vr_left_handed, step);
+            std::snprintf(text, sizeof(text), "%s", o.vr_left_handed ? "LEFT" : "RIGHT");
+            break;
+        case kVrSwapSticks:
+            Flip(o.vr_swap_sticks, step);
+            std::snprintf(text, sizeof(text), "%s", o.vr_swap_sticks ? "MOVE R / TURN L" : "MOVE L / TURN R");
+            break;
         case kVrMovement:
             StepName(o.vr_movement, kVrMovementNames, step, text);
+            if (o.vr_movement == 2 && o.vr_swap_sticks)
+                std::snprintf(text, sizeof(text), "RIGHT HAND");
             break;
         case kVrAimDot:
             StepName(o.vr_aim_dot, kVrAimDotNames, step, text);
@@ -890,6 +903,8 @@ void RestoreDefaults(int page) {
     if (page == kVrPage) {
         o.vr_movement = game::Options{}.vr_movement;
         o.vr_turn = game::Options{}.vr_turn;
+        o.vr_left_handed = game::Options{}.vr_left_handed;
+        o.vr_swap_sticks = game::Options{}.vr_swap_sticks;
         o.vr_aim_dot = game::Options{}.vr_aim_dot;
         o.vr_aim_dot_size = game::Options{}.vr_aim_dot_size;
         o.vr_reload_hints = game::Options{}.vr_reload_hints;
@@ -917,6 +932,8 @@ void RestoreDefaults(int page) {
     o = game::Options{};
     o.vr_movement = keep.vr_movement;
     o.vr_turn = keep.vr_turn;
+    o.vr_left_handed = keep.vr_left_handed;
+    o.vr_swap_sticks = keep.vr_swap_sticks;
     o.vr_aim_dot = keep.vr_aim_dot;
     o.vr_aim_dot_size = keep.vr_aim_dot_size;
     o.vr_reload_hints = keep.vr_reload_hints;
@@ -1227,8 +1244,39 @@ const rows::Row* rows::Page(int page, size_t* count, bool desktop_panel) {
         return kVrDebugRows;
     }
     if (page == kVrControlsPage) {
-        *count = std::size(kVrControlsRows);
-        return kVrControlsRows;
+        bool lh = game::Opt().vr_left_handed;
+        bool swap = game::Opt().vr_swap_sticks;
+        if (!lh && !swap) {
+            *count = std::size(kVrControlsRows);
+            return kVrControlsRows;
+        }
+        static Row custom_rows[std::size(kVrControlsRows)];
+        std::copy(std::begin(kVrControlsRows), std::end(kVrControlsRows), custom_rows);
+        auto set = [&](const char* label, const char* value) {
+            for (auto& r : custom_rows) if (r.label && std::strcmp(r.label, label) == 0) { r.value = value; break; }
+        };
+        if (swap) {
+            set("MOVE", "RIGHT STICK");
+            set("TURN", "LEFT STICK LEFT / RIGHT");
+            set("CROUCH", "R STICK CLICK / KNEEL");
+            set("FIRE MODE / ZOOM", "LEFT STICK UP");
+            set("HEALTH PACK", "LEFT STICK DOWN");
+        }
+        if (lh) {
+            set("FIRE", "LEFT TRIGGER");
+            set("TWO-HAND HOLD", "R GRIP NEAR FORE-END");
+            set("TAKE GRENADE", "R GRIP L CHEST");
+            set("SUPPRESSOR", "R GRIP RIGHT CHEST");
+            set("WRIST HUD", "BACK OF RIGHT FOREARM");
+            set("FIST MELEE", "CLOSE R GRIP & PUNCH");
+            set("FRESH AMMO", "R GRIP RIGHT HIP POUCH");
+            set("EJECT MAG", "HOLD X / PULL OUT");
+            set("REVOLVER HAMMER", "TAP X TO COCK");
+            set("REVOLVER RELOAD", "FLICK R, TIP UP, LOAD, L");
+            set("M16A2 LAUNCHER", "R TRIGGER");
+        }
+        *count = std::size(custom_rows);
+        return custom_rows;
     }
     if (page == kKeyboardPage) {
         *count = InputRows().size();

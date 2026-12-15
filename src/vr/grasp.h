@@ -72,11 +72,11 @@ enum class HandShape { Relaxed, Support, Magazine, Slide, Shell, Pump, Box, Fist
 // three segment angles (index first; as the magazine shape's, radians from straight towards the palm) and the
 // thumb's three segment directions, in the wrist frame. Invalid: the magazine shape's shared fist.
 struct HandGrasp {bool valid=false;float curl[4][3]{};Vec3 thumb[3];};
-inline Pose TrackedHandReach(const Pose& head,Pose hand,float reach=.65f) {
+inline Pose TrackedHandReach(const Pose& head,Pose hand,float reach=.65f,int side=0) {
     if(!head.valid || !hand.valid) return hand;
     const Vec3 neck=head.position-Rotate(head.rotation,{0,.09f,-.08f});
     float yaw=HeadYaw(head.rotation);
-    Vec3 shoulder=neck+Rotate({0,std::sin(yaw/2),0,std::cos(yaw/2)},{-.18f,-.14f,-.02f});
+    Vec3 shoulder=neck+Rotate({0,std::sin(yaw/2),0,std::cos(yaw/2)},{side ? .18f:-.18f,-.14f,-.02f});
     Vec3 offset=hand.position-shoulder;float distance=offset.Length();
     if(distance>reach) hand.position=shoulder+offset*(reach/distance);
     return hand;

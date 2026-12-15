@@ -14,6 +14,7 @@
 #include "game/flash.h"
 #include "xdk/hle.h"
 #include "vr/types.h"
+#include "vr/weapons.h"
 
 using namespace kernel;
 
@@ -99,8 +100,25 @@ std::mutex g_lock;
 // string id, and in bit 0 the keyboard, to its wording in guest memory, 0 for none
 std::unordered_map<uint64_t, uint32_t> g_wordings;
 std::string VrButton(int button) {
-    static const char* labels[]={"A","R STICK","B","GRIP+X","","","X","R TRIGGER",
-        "R STICK UP","R STICK DOWN","Y","Y","L MENU","GRIP+MENU","L STICK","L TRIGGER"};
+    bool lh = vr::LeftHanded(), swap = vr::SwapSticks();
+    const char* labels[] = {
+        (lh && !vr::ManualReloadEnabled()) ? "X" : "A",
+        swap ? "L STICK" : "R STICK",
+        "B",
+        lh ? "GRIP+A" : "GRIP+X",
+        "",
+        "",
+        lh ? "A" : "X",
+        lh ? "L TRIGGER" : "R TRIGGER",
+        swap ? "L STICK UP" : "R STICK UP",
+        swap ? "L STICK DOWN" : "R STICK DOWN",
+        "Y",
+        "Y",
+        "L MENU",
+        "GRIP+MENU",
+        swap ? "R STICK" : "L STICK",
+        lh ? "R TRIGGER" : "L TRIGGER",
+    };
     return button>=0 && button<16 ? labels[button]:"";
 }
 

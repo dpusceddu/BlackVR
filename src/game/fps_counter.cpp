@@ -168,7 +168,7 @@ void DrawOverlay(X86Context& ctx, uint8_t*) {
     static vr::HintClock hint_clock;
     auto tracking=vr::ReadGameTracking();
     const char* hint=vr::ShownReloadHint(hint_clock,in_vr && game::Opt().vr_reload_hints ? weapon:vr::WeaponFrame{},
-        tracking.hands[1].trigger>vr::kTriggerPulled,tracking.display_seconds);
+        tracking.hands[vr::DominantHand()].trigger>vr::kTriggerPulled,tracking.display_seconds);
     uint32_t font = R32(kFont);
     uint32_t viewport = SYM(D3D_Device) + XDK_CDevice_Viewport;
     float w = float(R32(viewport + kViewportWidth));

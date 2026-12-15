@@ -81,6 +81,29 @@ int BodyTrackingWanted();
 // said yet.
 void WantHighFidelityBody(bool high);
 int HighFidelityBodyWanted();
+// Mirror a point or pose across `frame`'s local x = 0 plane (e.g. a gun's sagittal bore plane).
+// Mirroring a pose also negates its local X axis so it remains a proper right-handed rotation
+// (converting between a left controller/hand frame and its mirrored right counterpart).
+inline Vec3 MirrorPointInFrame(const Pose& frame, Vec3 point) {
+    Vec3 local = Rotate(Conjugate(frame.rotation), point - frame.position);
+    local.x = -local.x;
+    return frame.position + Rotate(frame.rotation, local);
+}
+inline Pose MirrorInFrame(const Pose& frame, const Pose& pose) {
+    Vec3 lp = Rotate(Conjugate(frame.rotation), pose.position - frame.position);
+    lp.x = -lp.x;
+    Quat lq = Multiply(Conjugate(frame.rotation), pose.rotation);
+    lq = {lq.x, -lq.y, -lq.z, lq.w};
+    return {Multiply(frame.rotation, lq), frame.position + Rotate(frame.rotation, lp), frame.valid && pose.valid};
+}
+void SetLeftHanded(bool on);
+bool LeftHanded();
+void SetSwapSticks(bool on);
+bool SwapSticks();
+inline int DominantHand() { return LeftHanded() ? 0 : 1; }
+inline int OffHand() { return LeftHanded() ? 1 : 0; }
+inline int MoveHand() { return SwapSticks() ? 1 : 0; }
+inline int TurnHand() { return 1 - MoveHand(); }
 void RequestHaptic(int hand, float amplitude, float seconds);
 // VR SETTINGS: HAPTICS, game::Options::vr_haptics: 0 off, 1 low, 2 medium, 3 high.
 void SetHapticsLevel(uint32_t level);
@@ -118,13 +141,19 @@ ScopeView ReadScope();
 // A part drawn only mirrored (`replace`) skips its own draw, except, while `kept` is given, `ammo`: the ammunition's
 // triangles, drawn where they are. The renderer mirrors across the planes in the gun draw's state (State::vr_mirror),
 // taken from the weapon frame the gun was submitted with, not across these, which may be a tick newer.
-struct OpenSide {
+struct MirrorPart {
     uint32_t vertices=0,count=0;
     std::shared_ptr<const std::vector<uint16_t>> kept,ammo;
-    Vec3 point, normal;
-    bool valid=false,replace=false;
     // A magazine's own triangles, drawn a second time mirrored across their own plane (FeedCover's gun only)
     std::shared_ptr<const std::vector<uint16_t>> magazine;
+    bool replace=false;       // true: draw mirrored only (except `ammo` unmirrored); false: draw both original and mirrored
+    bool keep_original=false; // when !replace && kept: draw only `kept` unmirrored and full part mirrored (left-handed HVY inserted)
+};
+struct OpenSide {
+    std::array<MirrorPart,4> parts{};
+    uint32_t part_count=0;
+    Vec3 point, normal;
+    bool valid=false;
     Vec3 magazine_point, magazine_normal;
     bool magazine_valid=false;
 };

@@ -81,7 +81,8 @@ constexpr float kGrenadeAheadOfNeck=.08f,kGrenadeRightOfNeck=.08f;
 inline Pose GrenadeOnChest(const Pose& head,float body_yaw) {
     Quat facing{0,std::sin(body_yaw*.5f),0,std::cos(body_yaw*.5f)};
     Vec3 neck=head.position+Rotate(head.rotation,{0,-.10f,.09f});
-    return {facing,neck+Rotate(facing,{kGrenadeRightOfNeck,-.30f+kSuppressorLength*.5f,-kGrenadeAheadOfNeck}),head.valid};
+    float side=LeftHanded() ? -kGrenadeRightOfNeck:kGrenadeRightOfNeck;
+    return {facing,neck+Rotate(facing,{side,-.30f+kSuppressorLength*.5f,-kGrenadeAheadOfNeck}),head.valid};
 }
 // Hand grenades are half the size of the game's, on the chest, in the hand and thrown: in the headset the game's size
 // stood far too big on the chest, and a third was a little too small.
@@ -93,7 +94,7 @@ constexpr float kGrenadeScale=.5f;
 constexpr float kGrenadeReachInwards=.07f;
 inline float GrenadeChestDistance(const Pose& chest,Vec3 fist) {
     Vec3 local=Rotate(Conjugate(chest.rotation),fist-chest.position);
-    local.x-=std::clamp(local.x,-kGrenadeReachInwards,0.f);
+    local.x-=LeftHanded() ? std::clamp(local.x,0.f,kGrenadeReachInwards):std::clamp(local.x,-kGrenadeReachInwards,0.f);
     return local.Length();
 }
 // The game throws a grenade at about 19 m/s on the level, and faster looking up (sub_001E32A0), and its gravity is
