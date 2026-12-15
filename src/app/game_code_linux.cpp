@@ -68,6 +68,17 @@ constexpr const char* kClangFlags[] = {"-target",          "aarch64-linux-androi
                                        "-w"};
 constexpr uint64_t kJobMemory = 384ull << 20;   // measured clang RSS is ~100 MB; safe on 6-8 GB headsets
 constexpr uint64_t kDiskNeeded = 600ull << 20;  // work dir is deleted right after linking on Quest
+#elif defined(__aarch64__)
+constexpr const char* kClangFlags[] = {"-std=c++20",       "-O2",
+                                       "-march=armv8.2-a", "-fPIC",
+                                       "-fno-strict-aliasing",
+                                       "-fno-builtin-sin", "-fno-builtin-cos",
+                                       "-fno-builtin-sinf","-fno-builtin-cosf",
+                                       "-DNDEBUG",         "-DX86_GAME_CODE",
+                                       "-nostdinc",        "-nostdinc++",
+                                       "-w"};
+constexpr uint64_t kJobMemory = 512ull << 20;  // a compiler's peak on the biggest file is about half of this
+constexpr uint64_t kDiskNeeded = 1ull << 30;    // the image's sources, objects and shared object, with room to spare
 #else
 constexpr const char* kClangFlags[] = {"-std=c++20", "-O2", "-march=x86-64-v2", "-fPIC", "-fno-strict-aliasing",
                                        "-DNDEBUG", "-DX86_GAME_CODE", "-nostdinc", "-nostdinc++", "-w"};
