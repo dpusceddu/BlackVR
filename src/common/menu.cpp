@@ -82,8 +82,9 @@ constexpr uint32_t kVrTurnValues[] = {15, 30, 45, 60, 90, 0};
 // game::Options::vr_aim_dot / vr_aim_dot_size
 const char* const kVrAimDotNames[] = {"OFF", "DOT", "CROSSHAIR"};
 const char* const kVrAimDotSizeNames[] = {"SMALL", "MEDIUM", "LARGE"};
-// game::Options::vr_recoil
+// game::Options::vr_recoil / vr_haptics
 const char* const kVrRecoilNames[] = {"NONE", "LOW", "MEDIUM", "HIGH", "EXTRA HIGH", "ABSURD"};
+const char* const kVrHapticsNames[] = {"OFF", "LOW", "MEDIUM", "HIGH"};
 constexpr uint32_t kDumpFormats[] = {0, 1};
 const char* const kDumpFormatNames[] = {"PNG", "DDS"};
 constexpr uint32_t kAudioOutputs[] = {audio::kOutputAuto, audio::kOutputMono, audio::kOutputStereo,
@@ -282,7 +283,7 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugWeaponCycle, kDebugSilver, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing, kDebugFlourishes, kDebugLog,
              kVrAimDot, kVrAimDotSize, kVrReloadHints, kRecoilGun, kRecoilLift, kRecoilBack, kRecoilSpeed,
              kRecoilTwoHand, kRecoilCap, kRecoilResetGun, kRecoilResetShared, kVrPlayerBody, kVrBodyTracking,
-             kVrMovement, kVrTurn, kVrRecoil };
+             kVrMovement, kVrTurn, kVrRecoil, kVrHaptics };
 
 using rows::Kind;
 using rows::Row;
@@ -365,6 +366,7 @@ constexpr Row kVrRows[] = {
     {Kind::Value, kVrAimDot, "RETICLE"},
     {Kind::Value, kVrAimDotSize, "RETICLE SIZE"},
     {Kind::Value, kVrRecoil, "RECOIL"},
+    {Kind::Value, kVrHaptics, "HAPTICS"},
     {Kind::Value, kVrReloadHints, "RELOAD HINTS"},
     {Kind::Value, kVrPlayerBody, "PLAYER BODY"},
     {Kind::Value, kVrBodyTracking, "BODY TRACKING"},
@@ -739,6 +741,9 @@ void StepInputRow(int id, int step, char (&text)[64]) {
         case kVrRecoil:
             StepName(o.vr_recoil, kVrRecoilNames, step, text);
             break;
+        case kVrHaptics:
+            StepName(o.vr_haptics, kVrHapticsNames, step, text);
+            break;
         case kVrTurn: {
             if (step) StepTable(kVrTurnValues, o.vr_turn, step);
             if (o.vr_turn == 0) std::snprintf(text, sizeof(text), "SMOOTH");
@@ -890,6 +895,7 @@ void RestoreDefaults(int page) {
         o.vr_reload_hints = game::Options{}.vr_reload_hints;
         o.vr_player_body = game::Options{}.vr_player_body;
         o.vr_recoil = game::Options{}.vr_recoil;
+        o.vr_haptics = game::Options{}.vr_haptics;
         o.vr_body_tracking = game::Options{}.vr_body_tracking;
         Save();
         return;
@@ -916,6 +922,7 @@ void RestoreDefaults(int page) {
     o.vr_reload_hints = keep.vr_reload_hints;
     o.vr_player_body = keep.vr_player_body;
     o.vr_recoil = keep.vr_recoil;
+    o.vr_haptics = keep.vr_haptics;
     o.vr_body_tracking = keep.vr_body_tracking;
     CopyKeyboardValues(o, keep);
     CopyControllerValues(o, keep);

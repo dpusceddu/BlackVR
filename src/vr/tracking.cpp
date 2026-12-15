@@ -20,6 +20,11 @@ void WantHighFidelityBody(bool high) {high_fidelity_wanted=high ? 1:0;}
 int HighFidelityBodyWanted() {return high_fidelity_wanted;}
 std::atomic<uint32_t> turn_degrees{30};
 void SetTurn(uint32_t degrees) {turn_degrees.store(degrees,std::memory_order_relaxed);}
+constexpr float kHapticsScales[]={0.f,.4f,.75f,1.f};
+std::atomic<float> haptics_scale{.75f};
+void SetHapticsLevel(uint32_t level) {
+    haptics_scale.store(kHapticsScales[std::min<size_t>(level,std::size(kHapticsScales)-1)],std::memory_order_relaxed);
+}
 Tracking ReadTracking() { std::lock_guard guard(lock); return current; }
 Tracking ReadGameTracking() {std::lock_guard guard(lock);return game_tracking;}
 Tracking LatchGameTracking() {std::lock_guard guard(lock);game_tracking=current;return game_tracking;}
@@ -29,6 +34,8 @@ void PublishTracking(const Tracking& value) {
 }
 void RequestHaptic(int hand, float amplitude, float seconds) {
     if(hand<0 || hand>1) return;
+    amplitude*=haptics_scale.load(std::memory_order_relaxed);
+    if(amplitude<=0.f || seconds<=0.f) return;
     std::lock_guard guard(lock);
     haptics[hand]={std::max(haptics[hand][0],std::clamp(amplitude,0.f,1.f)),
                    std::max(haptics[hand][1],std::clamp(seconds,0.f,1.f))};

@@ -209,6 +209,7 @@ void Pad(int port, input::Pad& pad) {
     vr::SetMovement(vr::Movement(std::min(Opt().vr_movement, 2u)));
     vr::SetTurn(Opt().vr_turn);
     vr::SetRecoilLevel(Opt().vr_recoil);
+    vr::SetHapticsLevel(Opt().vr_haptics);
     if (vr::ApplyPad(port, pad)) {
         input::SeenPad(pad);
         if(app::MenuOpen()) pad=input::Pad{.connected=pad.connected};
@@ -230,8 +231,9 @@ void Rumble(int port, uint16_t& left, uint16_t& right) {
     left = uint16_t(std::min(left * percent / 100, 0xFFFFu));  // past 100% the motors saturate
     right = uint16_t(std::min(right * percent / 100, 0xFFFFu));
     if(port==0 && vr::ReadTracking().active) {
-        if(left) vr::RequestHaptic(0,float(left)/65535.f*.4f,.04f);
-        if(right) vr::RequestHaptic(1,float(right)/65535.f*.4f,.04f);
+        // Xbox's left motor is the heavy low-frequency motor; blend both so the VR left hand doesn't buzz harder.
+        float rumble=(float(left)*0.22f+float(right)*0.14f)/65535.f;
+        if(rumble>0.f) {vr::RequestHaptic(0,rumble,.04f);vr::RequestHaptic(1,rumble,.04f);}
     }
 }
 
@@ -318,6 +320,7 @@ void Init() {
     }
     vr::SetTurn(Opt().vr_turn);
     vr::SetRecoilLevel(Opt().vr_recoil);
+    vr::SetHapticsLevel(Opt().vr_haptics);
 #ifndef _WIN32
     // the window opens on the setting's monitor, which Windows moves it to when it is made
     UpdateWindowMonitor(nullptr);
@@ -410,6 +413,7 @@ const app::GameInfo app::kGame = {
                 {"vr_aim_dot", nullptr, &game::Opt().vr_aim_dot},
                 {"vr_aim_dot_size", nullptr, &game::Opt().vr_aim_dot_size},
                 {"vr_recoil", nullptr, &game::Opt().vr_recoil},
+                {"vr_haptics", nullptr, &game::Opt().vr_haptics},
                 {"vr_reload_hints", &game::Opt().vr_reload_hints, nullptr},
                 {"vr_player_body", &game::Opt().vr_player_body, nullptr},
                 {"vr_body_tracking", nullptr, &game::Opt().vr_body_tracking}},

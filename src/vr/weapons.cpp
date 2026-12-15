@@ -795,8 +795,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     struct Drop {float age=-1;Pose pose;Vec3 velocity,spin;};
     static Drop drop;
     static double previous_time=0;
-    // The drawn kick: a critically damped spring. Each isolated shot peaks at 1 after 1/speed seconds.
-    static float kick=0,kick_rate=0;
+    // The drawn kick: critically damped springs for pitch/pushback, lateral chatter (yaw) and bore twist (roll).
+    // Each isolated shot peaks at 1 after 1/speed seconds.
+    static float kick=0,kick_rate=0,kick_yaw=0,kick_yaw_rate=0,kick_roll=0,kick_roll_rate=0;
+    static uint32_t kick_rng=0x9E3779B9u;
     // The smoothed turning: the gun's rotation filtered with a cutoff that rises with its filtered turning speed,
     // measured from the unfiltered rotation of the tick before.
     static Quat steady_rotation,steady_raw;static float steady_speed=0;static bool steady_known=false;
@@ -855,7 +857,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         gripped=tracking.hands[0].squeeze>.65f;pressed=tracking.hands[1].primary;
         empty_reload=racking=pump_back=spent=hammer_down=leaving=suppressor_held=suppressor_leaving=false;held_rounds=-1;barrel_push=0;rehold=false;
         p90_grasp={};p90_extraction_peak=-1;cover=0;cover_held=false;
-        kick=kick_rate=0;steady_known=right_known=false;flick_steps=0;flick_roll=0;flick_age=flick_peak=flick_pause=flick_span=0;flick_still[0]=flick_still[1]=flick_wait=0;flick_noted=false;flick_short[0]=flick_short[1]={};cylinder_rounds=0;
+        kick=kick_rate=kick_yaw=kick_yaw_rate=kick_roll=kick_roll_rate=0;steady_known=right_known=false;flick_steps=0;flick_roll=0;flick_age=flick_peak=flick_pause=flick_span=0;flick_still[0]=flick_still[1]=flick_wait=0;flick_noted=false;flick_short[0]=flick_short[1]={};cylinder_rounds=0;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=tracking.hands[0].grip.valid;
         // A launcher drawn again keeps a shell only where the game still counts one.
         launcher={};if(ammo.launcher==0) launcher.shell=LauncherShell::None;
@@ -872,9 +874,37 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     const auto& shared=cached_shared;
     frame.profile.kick_turn=recoil.turn;frame.profile.kick_back=recoil.back;frame.profile.kick_speed=recoil.speed;
     {
-        float decay=std::exp(-recoil.speed*dt),carry=(kick_rate+recoil.speed*kick)*dt;
-        kick=(kick+carry)*decay;kick_rate=(kick_rate-recoil.speed*carry)*decay;
-        if(fired || launched) kick_rate+=recoil.speed*2.7182818f;
+        auto step_spring=[dt](float& x,float& v,float speed) {
+            float decay=std::exp(-speed*dt),carry=(v+speed*x)*dt;
+            x=(x+carry)*decay;v=(v-speed*carry)*decay;
+        };
+        float jitter_speed=recoil.speed*1.5f;
+        step_spring(kick,kick_rate,recoil.speed);
+        step_spring(kick_yaw,kick_yaw_rate,jitter_speed);
+        step_spring(kick_roll,kick_roll_rate,jitter_speed);
+        if(fired || launched) {
+            kick_rate+=recoil.speed*2.7182818f;
+            auto signed_impulse=[&]() {
+                kick_rng^=kick_rng<<13;kick_rng^=kick_rng>>17;kick_rng^=kick_rng<<5;
+                float u=float(kick_rng&0xFFFFu)/65535.f;
+                float sign=(kick_rng&0x10000u) ? 1.f:-1.f;
+                return sign*(.4f+.6f*u);
+            };
+            kick_yaw_rate+=signed_impulse()*jitter_speed*2.7182818f;
+            kick_roll_rate+=signed_impulse()*jitter_speed*2.7182818f;
+            float amp=.48f,dur=.032f;
+            if(launched || frame.profile.loader==Loader::Single) {amp=.78f;dur=.065f;}
+            else if(frame.profile.loader==Loader::Tube) {amp=.80f;dur=.060f;}
+            else if(frame.profile.bolt_action) {amp=.72f;dur=.052f;}
+            else if(frame.profile.kick_turn>=6.f/57.29578f) {amp=.68f;dur=.045f;}
+            else if(frame.profile.pistol) {amp=.54f;dur=.036f;}
+            if(frame.two_handed) {
+                RequestHaptic(1,amp*.85f,dur);
+                RequestHaptic(0,amp*.40f,dur);
+            } else {
+                RequestHaptic(1,amp,dur);
+            }
+        }
     }
     RigReport seen;{std::lock_guard guard(weapon_lock);seen=rig_report;}
     // The SPAS's and the M9's grasps are authored, but their guns are placed as every other's, by the handle point on
@@ -1041,10 +1071,17 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         }
         {
             const auto& profile=frame.profile;
-            float strength=std::min(kick,shared.cap)*(frame.two_handed ? shared.two_hand:1.f)*recoil_scale.load(std::memory_order_relaxed),turn=profile.kick_turn*strength;
+            float scale=(frame.two_handed ? shared.two_hand:1.f)*recoil_scale.load(std::memory_order_relaxed);
+            float strength=std::min(kick,shared.cap)*scale;
+            float turn=profile.kick_turn*strength;
+            float yaw_turn=profile.kick_turn*.10f*std::clamp(kick_yaw,-shared.cap,shared.cap)*scale*(frame.two_handed ? .5f:1.f);
+            float roll_turn=profile.kick_turn*.12f*std::clamp(kick_roll,-shared.cap,shared.cap)*scale*(frame.two_handed ? .35f:1.f);
             Quat up{std::sin(turn*.5f),0,0,std::cos(turn*.5f)};
+            Quat yaw_q{0,std::sin(yaw_turn*.5f),0,std::cos(yaw_turn*.5f)};
+            Quat roll_q{0,0,std::sin(roll_turn*.5f),std::cos(roll_turn*.5f)};
+            Quat rot=Multiply(Multiply(yaw_q,up),roll_q);
             Vec3 pivot=profile.registered ? profile.rear_palm:Vec3{};
-            frame.kick={up,pivot-Rotate(up,pivot)+Vec3{0,0,profile.kick_back*strength},true};
+            frame.kick={rot,pivot-Rotate(rot,pivot)+Vec3{0,0,profile.kick_back*strength},true};
         }
         // A hand that let go of a round on its path (seated, or pulled back out) eases back to the controller over
         // a quarter second from where the path held it, against the gun: in a headset recording it jumped back 38 to

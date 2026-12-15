@@ -2280,9 +2280,7 @@ void VrTick(X86Context& ctx) {
            ammo.launcher!=int(R32(launcher+0x14))) {
             if(vr::DebugLog()) LOGR("VR launcher %s: %u -> %d",name.c_str(),R32(launcher+0x14),ammo.launcher);W32(launcher+0x14,uint32_t(ammo.launcher));
         }
-        static uint64_t last_weapon=0;static uint32_t last_clip=0;
-        if(last_weapon==interaction.generation && clip<last_clip) vr::RequestHaptic(1,interaction.two_handed ?.45f:.7f,.045f);
-        last_weapon=interaction.generation;last_clip=uint32_t(ammo.loaded);
+        // Firing haptics are triggered per weapon (and on both hands when two-handed) in vr::UpdateWeapon.
     }
     if(vr::RecordingOn()) {
         // the game's state, whenever it changes

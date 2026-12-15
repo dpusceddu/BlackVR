@@ -82,6 +82,8 @@ int BodyTrackingWanted();
 void WantHighFidelityBody(bool high);
 int HighFidelityBodyWanted();
 void RequestHaptic(int hand, float amplitude, float seconds);
+// VR SETTINGS: HAPTICS, game::Options::vr_haptics: 0 off, 1 low, 2 medium, 3 high.
+void SetHapticsLevel(uint32_t level);
 // Right-stick turning in VR: 0 for smooth (90 deg/s), otherwise snap turn angle in degrees (15..90).
 void SetTurn(uint32_t degrees);
 struct Scene {
