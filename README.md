@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/dpusceddu/BlackVR/releases/latest"><img alt="Meta Quest" src="https://img.shields.io/badge/Meta%20Quest-1C2B33?logo=meta&amp;logoColor=white" /></a>
+  <a href="https://github.com/dpusceddu/BlackVR/releases/latest"><img alt="Steam Frame" src="https://img.shields.io/badge/Steam%20Frame-1B2838?logo=steam&amp;logoColor=white" /></a>
   <a href="https://github.com/dpusceddu/BlackVR/releases/latest"><img alt="Linux" src="https://img.shields.io/badge/Linux-FCC624?logo=linux&amp;logoColor=black" /></a>
   <a href="https://github.com/dpusceddu/BlackVR/releases/latest"><img alt="Windows" src="https://img.shields.io/badge/Windows-0078D4" /></a><br />
   <a href="https://github.com/dpusceddu/BlackVR/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/dpusceddu/BlackVR?label=Release&amp;labelColor=1C2B33&amp;color=2F81F7" /></a>
@@ -43,6 +44,7 @@
 Download the build for your platform from [Releases](https://github.com/dpusceddu/BlackVR/releases/latest), launch it, and follow the setup prompt to select your Xbox **Black** `.iso` (USA or Europe). Recompilation runs once locally; every launch afterwards opens straight into VR.
 
 - **Meta Quest (Standalone):** Sideload `black-vr-release.apk`, copy your `.iso` onto the headset (setup can copy it into app data so the original can be deleted, or read it in place), and open **Black VR** from **Unknown Sources**.
+- **Steam Frame (Standalone):** Download `BlackVR-aarch64.AppImage`, make it executable (`chmod +x`), and run it (or add it to Steam as a non-Steam game).
 - **Linux (PCVR):** Make `BlackVR-x86_64.AppImage` executable (`chmod +x`) and run it. Setup can add it to your app menu and WiVRn's in-headset launcher; saves persist in `~/.local/share/black-vr/`.
 - **Windows (PCVR):** Unpack `BLACK-VR-Windows.zip` and run `BLACK.exe`. BlackVR uses OpenXR. **Virtual Desktop:** set OpenXR Runtime to VDXR; **SteamVR:** set SteamVR as your active OpenXR runtime. Saves, settings and the compiled game persist in `%LOCALAPPDATA%\BlackVR\`; to keep them beside `BLACK.exe` instead, put an empty `portable.txt` there.
 
