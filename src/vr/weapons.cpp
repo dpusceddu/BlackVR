@@ -1604,7 +1604,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     };
     if(frame.profile.registered) {
         const auto& profile=frame.profile;
-        auto span=real_off_wrist.position-right.grip.position; // real span from shooting grip to off-hand
+        auto span=real_off.grip.position-right.grip.position; // real span from shooting grip to off-hand grip
         bool phase=frame.phase==ReloadPhase::Ready || ((profile.pump || profile.bolt_action) && frame.phase==ReloadPhase::NeedsRack);
         bool launcher_open=profile.underbarrel && frame.manual && launcher.opened; // the barrel is taken hold of instead
         bool hold=profile.support && profile.support_ready && left.grip.valid && grip && phase && !launcher_open;
@@ -1682,7 +1682,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         hands.suppress_edges=suppress_edges;
         hands.free=!frame.two_handed && !racking && !cover_held && !grenade_held && !suppressor_held &&
             frame.phase!=ReloadPhase::FreshMagazine && frame.phase!=ReloadPhase::Seating;
-        hands.braced=frame.two_handed;hands.apart=(real_off_wrist.position-right.grip.position).Length()-support_span;
+        hands.braced=frame.two_handed;hands.apart=(real_off.grip.position-right.grip.position).Length()-support_span;
         hands.support_palm=profile.support_palm;hands.support_along=support_along;hands.dt=dt;
         launcher_out=UpdateLauncher(profile.launcher,launcher,hands);
         if(launcher_out.took) grab=false;
