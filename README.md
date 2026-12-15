@@ -37,7 +37,8 @@
 - **Wrist HUD:** Check your health and ammo on your left wrist.
 - **Picture-in-Picture Sniper Scope:** Bring your eye behind the eyepiece for a live magnified sight picture with adjustable zoom.
 - **VR-Adapted Weapon Models:** widened M16 and G36C rear sights, an added G36C front sight post, a tritium front sight insert on the MP5, a mirrored AK-47, completed right-side geometry on the WA2000 and M249, and capped suppressor ends.
-- **Rich Settings:** Choose your movement direction (head, latched head, or left hand), switch between smooth and snap turning, toggle an optional reticle (dot or crosshair), choose how hard guns recoil, and more.
+- **Left-Handed Mode:** Full left-handed weapon handling with mirrored body gear, wrist HUD, and an optional stick-swap setting.
+- **Rich Settings:** Choose your movement direction (head, latched head, or off hand), switch between smooth and snap turning, toggle an optional reticle (dot or crosshair), tune weapon recoil and haptics, and more.
 
 ## Installation
 
