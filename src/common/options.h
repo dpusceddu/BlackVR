@@ -65,6 +65,7 @@ struct Options {
     bool vr_player_body = true;  // the body seen below the first-person arms in VR
     uint32_t vr_recoil = 3;  // how hard the gun kicks in VR: 0 none, 1 low, 2 medium, 3 high (the tuned kick), 4 extra high, 5 absurd
     uint32_t vr_haptics = 2;  // VR controller vibration strength: 0 off, 1 low, 2 medium, 3 high
+    bool vr_camera_shake = false;  // explosions and hit flinch shake the headset camera in VR
 #ifdef __ANDROID__
     uint32_t vr_body_tracking = 0;  // off by default on Quest (opt-in requests BODY_TRACKING permission)
 #else

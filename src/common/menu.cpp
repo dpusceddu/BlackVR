@@ -284,7 +284,7 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugWeaponCycle, kDebugSilver, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing, kDebugFlourishes, kDebugLog,
              kVrAimDot, kVrAimDotSize, kVrReloadHints, kRecoilGun, kRecoilLift, kRecoilBack, kRecoilSpeed,
              kRecoilTwoHand, kRecoilCap, kRecoilResetGun, kRecoilResetShared, kVrPlayerBody, kVrBodyTracking,
-             kVrMovement, kVrTurn, kVrRecoil, kVrHaptics, kVrLeftHanded, kVrSwapSticks };
+             kVrMovement, kVrTurn, kVrRecoil, kVrHaptics, kVrCameraShake, kVrLeftHanded, kVrSwapSticks };
 
 using rows::Kind;
 using rows::Row;
@@ -370,6 +370,7 @@ constexpr Row kVrRows[] = {
     {Kind::Value, kVrAimDotSize, "RETICLE SIZE"},
     {Kind::Value, kVrRecoil, "RECOIL"},
     {Kind::Value, kVrHaptics, "HAPTICS"},
+    {Kind::Value, kVrCameraShake, "CAMERA SHAKE"},
     {Kind::Value, kVrReloadHints, "RELOAD HINTS"},
     {Kind::Value, kVrPlayerBody, "PLAYER BODY"},
     {Kind::Value, kVrBodyTracking, "BODY TRACKING"},
@@ -496,6 +497,7 @@ bool* ToggleFlag(Settings& s, int id) {
         case kAimAssist: return &o.aim_assist;
         case kVrReloadHints: return &o.vr_reload_hints;
         case kVrPlayerBody: return &o.vr_player_body;
+        case kVrCameraShake: return &o.vr_camera_shake;
         default: return nullptr;
     }
 }
@@ -911,6 +913,7 @@ void RestoreDefaults(int page) {
         o.vr_player_body = game::Options{}.vr_player_body;
         o.vr_recoil = game::Options{}.vr_recoil;
         o.vr_haptics = game::Options{}.vr_haptics;
+        o.vr_camera_shake = game::Options{}.vr_camera_shake;
         o.vr_body_tracking = game::Options{}.vr_body_tracking;
         Save();
         return;
@@ -940,6 +943,7 @@ void RestoreDefaults(int page) {
     o.vr_player_body = keep.vr_player_body;
     o.vr_recoil = keep.vr_recoil;
     o.vr_haptics = keep.vr_haptics;
+    o.vr_camera_shake = keep.vr_camera_shake;
     o.vr_body_tracking = keep.vr_body_tracking;
     CopyKeyboardValues(o, keep);
     CopyControllerValues(o, keep);

@@ -328,6 +328,11 @@ at = 0x1E5FB7
 call = "RecoilDecay"
 
 [[hook]]
+at = 0x2020ED
+call = "CameraShake"
+on_false = 0x2020E4
+
+[[hook]]
 at = 0x1E6392
 call = "SwayBegin"
 
@@ -605,6 +610,11 @@ call = "StickLook"
 [[hook]]
 at = 0x1CC672
 call = "MoveEase"
+
+# src/game/hooks.cpp, the 0.2 step of explosion blast knockback
+[[hook]]
+at = 0x1CC7D6
+call = "KnockbackDecay"
 
 # src/game/menu_animations.cpp, before the Flash player's tick
 [[hook]]

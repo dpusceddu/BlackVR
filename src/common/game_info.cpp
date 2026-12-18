@@ -420,6 +420,7 @@ const app::GameInfo app::kGame = {
                 {"vr_aim_dot_size", nullptr, &game::Opt().vr_aim_dot_size},
                 {"vr_recoil", nullptr, &game::Opt().vr_recoil},
                 {"vr_haptics", nullptr, &game::Opt().vr_haptics},
+                {"vr_camera_shake", &game::Opt().vr_camera_shake, nullptr},
                 {"vr_reload_hints", &game::Opt().vr_reload_hints, nullptr},
                 {"vr_player_body", &game::Opt().vr_player_body, nullptr},
                 {"vr_body_tracking", nullptr, &game::Opt().vr_body_tracking}},

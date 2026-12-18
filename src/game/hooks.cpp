@@ -335,6 +335,9 @@ void RecoilDecay(X86Context& ctx, uint8_t*) {
     ctx.xmm[0].f[0] = vr::ReadTracking().active ? 0.0f : std::pow(ctx.xmm[0].f[0], FrameShare());
 }
 
+// Explosions, shockwaves, hit flinch and weapon jolts shake the camera through CameraShakeModifier; off by default in VR
+bool CameraShake(X86Context&, uint8_t*) { return !vr::ReadTracking().active || game::Opt().vr_camera_shake; }
+
 constexpr uint32_t kDataSwayShares = 0x104;
 
 // The gun trails the stick by two shares a frame, read from the weapon's data: scaled for the four blends
@@ -356,6 +359,15 @@ void SwayEnd(X86Context&, uint8_t*) {
 
 // The player's move speed eases to the stick's by at most a fixed step a frame: the step of a frame at 30
 void MoveEase(X86Context& ctx, uint8_t*) { ctx.xmm[1].f[0] *= FrameShare(); }
+
+// Blast knockback factor (esi+0x118) drops by 0.2 a frame at 30 FPS; scale by FrameShare on flat-screen and
+// suppress in VR so explosions do not involuntarily fling a standing player.
+constexpr uint32_t kControllerKnockback = 0x118;
+void KnockbackDecay(X86Context& ctx, uint8_t*) {
+    ctx.xmm[0].f[0] = vr::ReadTracking().active
+                          ? 0.0f
+                          : std::max(G<float>(ctx.esi + kControllerKnockback) - 0.2f * FrameShare(), 0.0f);
+}
 
 static float Dt() { return G<float>(R32(kWorld) + kTimerDt); }
 
