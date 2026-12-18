@@ -253,6 +253,7 @@ bool VrAimMarker(vr::Pose& marker) {
 static int rig_steady=0,rig_palm_steady=0;
 // The level's grenade mesh as measured (see the hand grenades below), and where the posed left fist last held one:
 // the mesh origin's offset in the tracked hand's space, from GripGrenade.
+static vr::VestItems VrVestItems(uint32_t player,float tube_radius);
 static const vr::GrenadeShape& LevelGrenadeShape();
 static const vr::GrenadeShape& SuppressorShape(uint32_t player);
 static vr::Vec3 grenade_origin;static bool grenade_origin_known=false;
@@ -2300,7 +2301,8 @@ void VrTick(X86Context& ctx) {
     auto interaction_tracking=tracking;interaction_tracking.focused=tracking.focused && immersive;
     vr::Suppressor suppressor{weapon && TakesSuppressor(player,weapon),weapon && G<uint8_t>(weapon+0x108)!=0};
     if(suppressor.available && SuppressorShape(player).valid) suppressor.radius=SuppressorShape(player).widest;
-    auto interaction=vr::UpdateWeapon(weapon,name,interaction_tracking,ammo,suppressor);
+    auto interaction=vr::UpdateWeapon(weapon,name,interaction_tracking,ammo,suppressor,
+                                      VrVestItems(player,suppressor.radius));
     if(Opt().vr_aim_dot && immersive && weapon && tracking.active && tracking.focused)
         aim_dot_distance=AimRayDistance(ctx,world,player);
     // Removing the draw must not let a held trigger fire before VR has latched
@@ -2587,6 +2589,90 @@ static uint32_t VrLoadTomModel(X86Context& ctx) {
          memory.available_pages*4);
     return model;
 }
+// The draw hook owns model loading. Interaction can use its bind data from the next tick.
+static vr::BodyRig body_rig;
+static vr::BodyPlacement VrBodyPlacement(uint32_t player,const vr::BodyRig& rig,vr::Matrix& head,
+                                         bool& tracked_body,vr::Vec3* hips=nullptr) {
+    if(!rig.valid) return {};
+    auto tracking=vr::ReadGameTracking();
+    if(!VrPose(player,tracking.head,head)) return {};
+    const float feet=G<float>(player+0x70+0x34);
+    // With body tracking, the hips and spine come from it; with BODY TRACKING OFF in VR SETTINGS, the tracker
+    // doesn't run and the body is the one a headset without it gets. The player's own standing eye height is the stage's eye height plus how far the
+    // head is below the highest it has stood.
+    vr::BodyPlacement placement;
+    const bool body_tracking=tracking.body.valid;
+    const float own=tracking.eye_height>0 ? tracking.eye_height+vr::ReadScene().crouch:kStandingHeight;
+    if(body_tracking) {
+        auto world=[&](vr::Vec3 p,vr::Vec3& out) {
+            vr::Matrix m;if(!VrPose(player,{{},p,true},m)) return false;
+            out=vr::Position(m);return true;
+        };
+        vr::BodyJoints joints;
+        if(world(tracking.body.hips,joints.hips) && world(tracking.body.neck,joints.neck) &&
+           world(tracking.body.shoulders[0],joints.shoulders[0]) && world(tracking.body.shoulders[1],joints.shoulders[1])) {
+            placement=vr::PlaceTrackedBody(rig,head,joints,feet,kStandingHeight,std::clamp(kStandingHeight/own,.8f,1.25f));
+        }
+    }
+    static int placed_from=-1,changes=0; // 0 the head, 1 body tracking
+    if(int(placement.valid)!=placed_from && changes<8) {
+        changes++;
+        LOGR("VR body: placed from %s",placement.valid ? "body tracking":body_tracking ? "the head (tracked joints rejected)":"the head");
+    }
+    placed_from=int(placement.valid);
+    tracked_body=placement.valid;
+    // Following the head, the body stands upright with the player's own head height above the game's floor, which
+    // vr/tracking.cpp puts on the real floor; a head below 1.45 m keeps the game's 1.45 m, as that does.
+    // The player's own standing height is taken from the highest the neck has stood above the floor: the eyes' highest
+    // (`own`) also counts looking up, which raises the eyes, and in the headset crept 4 cm over a minute. It starts
+    // again when the eyes' highest does, on recentring.
+    static float standing_neck=-1,last_own=0;
+    if(own<last_own-.01f) standing_neck=-1;
+    last_own=own;
+    if(tracking.eye_height>0)
+        standing_neck=std::max(standing_neck,tracking.eye_height-(vr::Position(head).y-vr::HeadNeck(head).y));
+    const float own_eye=standing_neck>0 ? standing_neck+vr::kEyesAboveNeck:own;
+    if(!placement.valid) {
+        placement=vr::PlaceBody(rig,head,feet,kStandingHeight,std::clamp(own_eye,1.45f,2.05f));
+        // How high the head-following body stands, whenever the torso's drop changes by 5 cm, the first 16 times.
+        static int height_logs=0;static float logged_drop=-1;
+        float down=placement.drop*placement.world.m[5];
+        if(placement.valid && height_logs<16 && std::fabs(down-logged_drop)>.05f) {
+            height_logs++;logged_drop=down;
+            float pitch=std::asin(std::clamp(vr::Normalized(vr::Vec3{head.m[8],head.m[9],head.m[10]}).y,-1.f,1.f))*57.29578f;
+            LOGR("VR body: following the head, standing eye height %.2f m (eyes' highest %.2f), eyes %.2f m and neck %.2f m above the feet, pitch %.0f degrees, torso %.0f cm down",
+                 own_eye,own,vr::Position(head).y-feet,vr::HeadNeck(head).y-feet,pitch,down*100);
+        }
+    }
+    if(!placement.valid) return {};
+    // Keep the unadjusted hip position for gait, so eye clearance never counts as walking.
+    if(hips) *hips=vr::Carry(placement.world,vr::Pelvis(rig));
+    vr::KeepBehindEyes(placement,rig,vr::Position(head));
+    return placement;
+}
+
+static vr::VestItems VrVestItems(uint32_t player,float tube_radius) {
+    if(!Opt().vr_player_body || !body_rig.valid) return {};
+    vr::Matrix head,inverse;
+    bool tracked=false;
+    auto placement=VrBodyPlacement(player,body_rig,head,tracked);
+    if(!placement.valid || !vr::Inverse(head,inverse)) return {};
+    auto torso=vr::Product(vr::TorsoMove(body_rig,placement.drop,placement.lean),placement.world);
+    auto local=vr::Product(torso,inverse);
+    auto eye=vr::ReadGameTracking().head;
+    int side=vr::LeftHanded() ? 1:0;
+    auto tube=vr::VestMount(local,eye,body_rig.tube_mount[side]);
+    auto grenade=vr::VestMount(local,eye,body_rig.grenade_mount[1-side]);
+    // The tube pose is its bottom end. The grenade pose is the mesh origin, which
+    // can be off centre. Its lowest model Z faces the vest.
+    float radius=tube_radius>0 ? tube_radius:vr::kSuppressorRadius;
+    const auto& shape=LevelGrenadeShape();
+    vr::Vec3 offset=shape.valid ? vr::Vec3{shape.centre.x,-shape.centre.y,shape.low.z}*vr::kGrenadeScale
+                                : vr::Vec3{0,0,-.03f};
+    return {vr::Attach(tube,{{.70710678f,0,0,.70710678f},{0,-vr::kSuppressorLength*.5f,-radius},true}),
+            vr::Attach(grenade,{{},offset,true})};
+}
+
 static void VrDrawBody(X86Context& ctx,uint32_t player) {
     if(!Opt().vr_player_body) return; // VR SETTINGS: PLAYER BODY off; Tom's model is copied when it is first shown
     uint32_t actors=R32(kActors),model=VrLoadTomModel(ctx);
@@ -2594,7 +2680,7 @@ static void VrDrawBody(X86Context& ctx,uint32_t player) {
     if(!model) return;
     uint32_t bones=R32(model+0x5C),materials_size=R32(model+0x3C),params_size=R32(model+0x44),parts=R32(model+0x24);
     if(!bones || bones>kMaxBodyBones || materials_size>kMaxBodyMaterials || params_size>kMaxBodyParams || parts>64) return;
-    static uint32_t rig_model=0;static vr::BodyRig rig;static std::vector<vr::Matrix> binds;
+    static uint32_t rig_model=0;auto& rig=body_rig;static std::vector<vr::Matrix> binds;
     if(model!=rig_model) {
         std::vector<std::string> names;std::vector<std::string_view> views;std::vector<vr::Matrix> inverse;
         binds.clear();
@@ -2624,62 +2710,18 @@ static void VrDrawBody(X86Context& ctx,uint32_t player) {
             }
         }
         rig.front=vr::TorsoFront(rig,skin);
+        if(rig.valid) for(int side=0;side<2;side++) {
+            float sign=side ? -1.f:1.f;
+            rig.tube_mount[side]=vr::VestSurface(rig,skin,sign*.12f,.095f,.075f);
+            rig.grenade_mount[side]=vr::VestSurface(rig,skin,sign*.08f,.075f,.04f);
+        }
         float front=-1;for(auto p:rig.front) front=std::max(front,p.z);
         LOGR("VR body: torso front measured at %zu heights from %zu vertices, %.0f cm ahead of the shoulders",
              rig.front.size(),skin.size(),(front-rig.Shoulders().z)*100);
         LOGR("VR body: Tom's model at %08X, %u bones, %s",model,bones,rig.valid ? "rigged":"missing a joint");
     }
-    if(!rig.valid) return;
-    auto tracking=vr::ReadGameTracking();vr::Matrix head;
-    if(!VrPose(player,tracking.head,head)) return;
-    const float feet=G<float>(player+0x70+0x34);
-    // With body tracking, the hips and spine come from it; with BODY TRACKING OFF in VR SETTINGS, the tracker
-    // doesn't run and the body is the one a headset without it gets. The player's own standing eye height is the stage's eye height plus how far the
-    // head is below the highest it has stood.
-    vr::BodyPlacement placement;
-    const bool body_tracking=tracking.body.valid;
-    const float own=tracking.eye_height>0 ? tracking.eye_height+vr::ReadScene().crouch:kStandingHeight;
-    if(body_tracking) {
-        auto world=[&](vr::Vec3 p,vr::Vec3& out) {
-            vr::Matrix m;if(!VrPose(player,{{},p,true},m)) return false;
-            out=vr::Position(m);return true;
-        };
-        vr::BodyJoints joints;
-        if(world(tracking.body.hips,joints.hips) && world(tracking.body.neck,joints.neck) &&
-           world(tracking.body.shoulders[0],joints.shoulders[0]) && world(tracking.body.shoulders[1],joints.shoulders[1])) {
-            placement=vr::PlaceTrackedBody(rig,head,joints,feet,kStandingHeight,std::clamp(kStandingHeight/own,.8f,1.25f));
-        }
-    }
-    static int placed_from=-1,changes=0; // 0 the head, 1 body tracking
-    if(int(placement.valid)!=placed_from && changes<8) {
-        changes++;
-        LOGR("VR body: placed from %s",placement.valid ? "body tracking":body_tracking ? "the head (tracked joints rejected)":"the head");
-    }
-    placed_from=int(placement.valid);
-    const bool tracked_body=placement.valid;
-    // Following the head, the body stands upright with the player's own head height above the game's floor, which
-    // vr/tracking.cpp puts on the real floor; a head below 1.45 m keeps the game's 1.45 m, as that does.
-    // The player's own standing height is taken from the highest the neck has stood above the floor: the eyes' highest
-    // (`own`) also counts looking up, which raises the eyes, and in the headset crept 4 cm over a minute. It starts
-    // again when the eyes' highest does, on recentring.
-    static float standing_neck=-1,last_own=0;
-    if(own<last_own-.01f) standing_neck=-1;
-    last_own=own;
-    if(tracking.eye_height>0)
-        standing_neck=std::max(standing_neck,tracking.eye_height-(vr::Position(head).y-vr::HeadNeck(head).y));
-    const float own_eye=standing_neck>0 ? standing_neck+vr::kEyesAboveNeck:own;
-    if(!placement.valid) {
-        placement=vr::PlaceBody(rig,head,feet,kStandingHeight,std::clamp(own_eye,1.45f,2.05f));
-        // How high the head-following body stands, whenever the torso's drop changes by 5 cm, the first 16 times.
-        static int height_logs=0;static float logged_drop=-1;
-        float down=placement.drop*placement.world.m[5];
-        if(placement.valid && height_logs<16 && std::fabs(down-logged_drop)>.05f) {
-            height_logs++;logged_drop=down;
-            float pitch=std::asin(std::clamp(vr::Normalized(vr::Vec3{head.m[8],head.m[9],head.m[10]}).y,-1.f,1.f))*57.29578f;
-            LOGR("VR body: following the head, standing eye height %.2f m (eyes' highest %.2f), eyes %.2f m and neck %.2f m above the feet, pitch %.0f degrees, torso %.0f cm down",
-                 own_eye,own,vr::Position(head).y-feet,vr::HeadNeck(head).y-feet,pitch,down*100);
-        }
-    }
+    vr::Matrix head;vr::Vec3 hips;bool tracked_body=false;
+    auto placement=VrBodyPlacement(player,rig,head,tracked_body,&hips);
     if(!placement.valid) return;
     // The legs step with how far the player's feet (player+0x70's place) have moved since the last frame, in the
     // model's own axes and metres. While body tracking places the hips, they are followed instead, so walking in the
@@ -2690,7 +2732,7 @@ static void VrDrawBody(X86Context& ctx,uint32_t player) {
     auto now=std::chrono::steady_clock::now();
     float seconds=std::chrono::duration<float>(now-last_time).count();
     int source=tracked_body ? 1:0;
-    vr::Vec3 at=source ? vr::Carry(placement.world,vr::Pelvis(rig)):
+    vr::Vec3 at=source ? hips:
         vr::Vec3{G<float>(player+0x70+0x30),G<float>(player+0x70+0x34),G<float>(player+0x70+0x38)};
     if(seconds>.002f || source!=last_source) { // a second draw in the same frame adds nothing
         const auto& w=placement.world.m;
@@ -2706,8 +2748,6 @@ static void VrDrawBody(X86Context& ctx,uint32_t player) {
         }
         stepping=gait.amount>0;
     }
-    // After the step cycle has its movement, so how far this moves the body back doesn't count as walking.
-    vr::KeepBehindEyes(placement,rig,vr::Position(head));
     auto moves=vr::PoseBody(rig,placement.drop,placement.lean,gait);
     static const uint32_t world=mem::AllocSystem(64,16),palette=mem::AllocSystem(64*kMaxBodyBones,16),
         remap=mem::AllocSystem(4*kMaxBodyBones,16),materials=mem::AllocSystem(kMaxBodyMaterials,16),

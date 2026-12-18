@@ -17,6 +17,7 @@ struct BodyRig {
     std::vector<Vec3> joints;     // rest joint positions, by bone
     int hip[2]={-1,-1},knee[2]={-1,-1},ankle[2]={-1,-1},shoulder[2]={-1,-1},neck_base=-1;
     std::vector<Vec3> front;      // the torso's front by height (TorsoFront), measured from the mesh
+    Vec3 tube_mount[2]{},grenade_mount[2]{}; // left and right vest surfaces, model space
     bool valid=false;
     Vec3 Shoulders() const {return (joints[size_t(shoulder[0])]+joints[size_t(shoulder[1])])*.5f;}
 };
@@ -255,6 +256,30 @@ inline std::vector<Vec3> TorsoFront(const BodyRig& rig,const std::vector<std::pa
     }
     for(auto& p:bands) if(p) front.push_back(*p);
     return front;
+}
+// Measure once per model. Keep the lateral and vertical coordinates fixed even on sparse
+// geometry. Take the front of the vest within the item's footprint, widening for sparse panels.
+inline Vec3 VestSurface(const BodyRig& rig,const std::vector<std::pair<Vec3,int>>& skin,
+                        float left,float below,float half_height) {
+    Vec3 at=rig.Shoulders()+Vec3{left,-below,0};
+    for(float extra:{0.f,.04f,.08f}) {
+        for(const auto& [p,bone]:skin) {
+            if(bone<0 || size_t(bone)>=rig.parts.size() || rig.parts[bone]!=BodyPart::Torso) continue;
+            if(std::fabs(p.x-at.x)<=.03f+extra && std::fabs(p.y-at.y)<=half_height+extra)
+                at.z=std::max(at.z,p.z);
+        }
+        if(at.z>rig.Shoulders().z) break;
+    }
+    return at;
+}
+// Undo VrPose relative to the tracked head. Model +X/+Z are left/forward, tracking
+// +X/+Z are right/back. Scale the mount position with the body, never the equipment.
+inline Pose VestMount(const Matrix& torso_in_head,const Pose& head,Vec3 surface) {
+    auto xr=[](Vec3 v) {return Vec3{-v.x,v.y,-v.z};};
+    const auto& m=torso_in_head.m;
+    Quat facing=FromAxes(Normalized({m[0],-m[1],m[2]}),Normalized({-m[4],m[5],-m[6]}),
+                         Normalized({m[8],-m[9],m[10]}));
+    return Attach(head,{facing,xr(Carry(torso_in_head,surface)),true});
 }
 // How far the eyes stay ahead of the torso's front, along the body's facing. The model's chest stands out further
 // than a player's, so a body hung from the head at a player's proportions put the vest 17 cm ahead of the eyes:

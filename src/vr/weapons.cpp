@@ -788,7 +788,7 @@ RigReport ReadRig() {std::lock_guard guard(weapon_lock);return rig_report;}
 WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tracking,Ammunition& ammo) {
     Suppressor none;return UpdateWeapon(id,name,tracking,ammo,none);
 }
-WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tracking,Ammunition& ammo,Suppressor& suppressor) {
+WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tracking,Ammunition& ammo,Suppressor& suppressor,VestItems vest) {
     static WeaponFrame frame;
     static std::string equipped_name;static uint64_t generation=0;
     static bool action_registered=false;
@@ -853,6 +853,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     if(tracking.head.valid) {
         float yaw=HeadYaw(tracking.head.rotation),pitch=std::asin(std::clamp(Rotate(tracking.head.rotation,{0,0,-1}).y,-1.f,1.f));
         body_yaw=body_known ? BodyYaw(body_yaw,yaw,pitch,dt):yaw;body_known=true;
+        // No model (including PLAYER BODY off): retain the head-relative inventory.
+        if(!vest.suppressor.valid) vest.suppressor=SuppressorOnChest(tracking.head,body_yaw);
+        if(!vest.grenade.valid) vest.grenade=GrenadeOnChest(tracking.head,body_yaw);
     }
     const bool lh=LeftHanded();
     const int dom_i=DominantHand(),off_i=OffHand();
@@ -1022,7 +1025,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         bool fitted=(suppressor.fitted && !suppressor.remove) || suppressor.fit;
         frame.suppressor=!suppressor.available ? SuppressorPlace::None:suppressor_held ? SuppressorPlace::Hand:
             fitted ? SuppressorPlace::Muzzle:tracking.head.valid ? SuppressorPlace::Chest:SuppressorPlace::None;
-        if(frame.suppressor==SuppressorPlace::Chest) frame.suppressor_pose=SuppressorOnChest(tracking.head,body_yaw);
+        if(frame.suppressor==SuppressorPlace::Chest) frame.suppressor_pose=vest.suppressor;
         if(frame.suppressor==SuppressorPlace::Muzzle) frame.suppressor_pose=Attach(frame.aim,{{},frame.profile.muzzle,true});
         if(frame.suppressor==SuppressorPlace::Hand && frame.suppressor_pose.valid) frame.suppressor_pose=mirror_pose(frame.suppressor_pose);
         // The emptied cylinder's speedloader, or the launcher's fired case, falls out of the back once the muzzle points
@@ -1096,7 +1099,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             frame.grenade.hand=real_hand;
             frame.grenade.pose=Attach(real_hand,{{},mirror_vec(kGrenadeFist),true});
         }
-        if(tracking.head.valid) frame.grenade.chest=GrenadeOnChest(tracking.head,body_yaw);
+        if(tracking.head.valid) frame.grenade.chest=vest.grenade;
         if(launcher_out.barrel || (launcher_out.rehold && frame.two_handed)) {
             frame.support_shift={0,0,launcher_out.barrel_shift};
             if(!frame.profile.native_support) {
@@ -1561,7 +1564,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             Vec3 wrist=Rotate(Conjugate(frame.aim.rotation),left.grip.position-frame.aim.position);
             float to_tube=SuppressorDistance(frame.profile.muzzle,local);
             float to_support=frame.profile.support ? (wrist-frame.profile.support_palm).Length():1e9f;
-            Pose chest=SuppressorOnChest(tracking.head,body_yaw);
+            Pose chest=vest.suppressor;
             float to_chest=(real_fist-Attach(chest,{{},{0,0,-kSuppressorLength*.5f},true}).position).Length();
             // The wrist must be more than 4 cm ahead of the support palm: on BG1_SM3 that is 6 cm behind the
             // muzzle, so a hand bracing the gun already reaches the tube's back end; the AK's is 50 cm behind.
@@ -1608,7 +1611,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         bool hand_free=!supported && !racking && !suppressor_held && !cover_held && !launcher_busy &&
             frame.phase!=ReloadPhase::FreshMagazine && frame.phase!=ReloadPhase::Seating;
         Vec3 fist=Attach(real_off_wrist,{{},mirror_vec(kGrenadeFist),true}).position;
-        float to_chest=tracking.head.valid && real_off_wrist.valid ? GrenadeChestDistance(GrenadeOnChest(tracking.head,body_yaw),fist):1e9f;
+        float to_chest=tracking.head.valid && real_off_wrist.valid ? GrenadeChestDistance(vest.grenade,fist):1e9f;
         // A gun held against the chest is worked instead where the hand is nearer its support palm, magazine or action.
         Vec3 wrist=Rotate(Conjugate(frame.aim.rotation),left.grip.position-frame.aim.position);
         float to_support=frame.profile.support ? (wrist-frame.profile.support_palm).Length():1e9f;
