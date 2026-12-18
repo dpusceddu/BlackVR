@@ -306,7 +306,8 @@ void VrDrawAmmo() {
 
 void VrDrawReticle() {
     uint32_t style=Opt().vr_aim_dot;
-    vr::Pose marker;if(!style || !VrAimMarker(marker)) return;
+    vr::Pose marker;uint32_t fill;
+    if(!style || !VrAimMarker(marker,fill)) return;
     uint32_t size=std::min(Opt().vr_aim_dot_size,2u);
     float distance=(marker.position-vr::ReadGameTracking().head.position).Length();
     struct Trig {float c,s;};
@@ -315,37 +316,31 @@ void VrDrawReticle() {
         for(int i=0;i<=12;i++) {float a=float(i)*6.2831853f/12;t[size_t(i)]={std::cos(a),std::sin(a)};}
         return t;
     }();
-    constexpr uint32_t kOutline=0xFF101010,kFill=0xFFFFFFFF;
-    std::array<d3d::VrVertex,72> verts;size_t count=0;
-    auto add=[&](float x,float y,uint32_t colour) {verts[count++]={x,y,0,colour};};
-    auto disc=[&](float radius,uint32_t colour) {
+    std::array<d3d::VrVertex,36> verts;size_t count=0;
+    auto add=[&](float x,float y) {verts[count++]={x,y,0,fill};};
+    auto disc=[&](float radius) {
         for(int i=0;i<12;i++) {
-            add(0,0,colour);
-            add(kRing[size_t(i)].c*radius,kRing[size_t(i)].s*radius,colour);
-            add(kRing[size_t(i+1)].c*radius,kRing[size_t(i+1)].s*radius,colour);
+            add(0,0);
+            add(kRing[size_t(i)].c*radius,kRing[size_t(i)].s*radius);
+            add(kRing[size_t(i+1)].c*radius,kRing[size_t(i+1)].s*radius);
         }
     };
-    auto rect=[&](float x0,float y0,float x1,float y1,uint32_t colour) {
-        add(x0,y0,colour);add(x1,y0,colour);add(x1,y1,colour);
-        add(x0,y0,colour);add(x1,y1,colour);add(x0,y1,colour);
+    auto rect=[&](float x0,float y0,float x1,float y1) {
+        add(x0,y0);add(x1,y0);add(x1,y1);
+        add(x0,y0);add(x1,y1);add(x0,y1);
     };
     if(style==2) {
         // Compact native-style 4-tick crosshair with open center (no center dot).
         constexpr float kCrossScale[3]={.65f,1.f,1.45f};
         float s=distance*kCrossScale[size];
-        float gap=s*.0014f,outer=s*.0040f,half=s*.00038f,border=s*.00032f;
-        rect(gap-border,-half-border,outer+border,half+border,kOutline);
-        rect(-outer-border,-half-border,-gap+border,half+border,kOutline);
-        rect(-half-border,gap-border,half+border,outer+border,kOutline);
-        rect(-half-border,-outer-border,half+border,-gap+border,kOutline);
-        rect(gap,-half,outer,half,kFill);
-        rect(-outer,-half,-gap,half,kFill);
-        rect(-half,gap,half,outer,kFill);
-        rect(-half,-outer,half,-gap,kFill);
+        float gap=s*.0014f,outer=s*.0040f,half=s*.00038f;
+        rect(gap,-half,outer,half);
+        rect(-outer,-half,-gap,half);
+        rect(-half,gap,half,outer);
+        rect(-half,-outer,half,-gap);
     } else {
-        constexpr float kDotOuter[3]={.0013f,.0020f,.0032f};
-        constexpr float kDotInner[3]={.00075f,.0012f,.0019f};
-        disc(distance*kDotOuter[size],kOutline);disc(distance*kDotInner[size],kFill);
+        constexpr float kDotRadius[3]={.00075f,.0012f,.0019f};
+        disc(distance*kDotRadius[size]);
     }
     Draw(verts.data(),uint32_t(count),marker,false);
 }

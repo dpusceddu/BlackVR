@@ -207,10 +207,28 @@ bool VrOntoGun(uint32_t player,uint32_t at,bool matrix) {
     for(int row=0;row<4;row++) for(int column=0;column<3;column++) v[row*4+column]=moved.m[row*4+column]; // W lanes kept
     return true;
 }
+// Native targeting (1DCCFB) and HUD tint (139E14), applied to the bore hit instead
+// of the camera target. The actor test is independent of the body part hit.
+static uint32_t ReticleColour(X86Context& ctx,uint32_t target) {
+    if(!target) return kNeutralReticle;
+    uint32_t type=R32(target+0xC4);
+    if(type==1) return R32(target+0x39C) ? 0xFFB30000 : 0xFF00B300;
+    if(type!=3 && type!=4) return kNeutralReticle;
+
+    uint8_t flags=G<uint8_t>(target+0xD0);
+    if(!(flags&0x46)) return kNeutralReticle;
+    // Use the game's checks for whether the prop can still be destroyed.
+    if(type==3) ctx.ecx=target;
+    else ctx.esi=target;
+    if(!(CallGuest(ctx,type==3 ? 0x1BB670 : 0x1BC440,{})&0xFF)) return kNeutralReticle;
+    return (flags&0x42) ? 0xFF000000 : 0xFF0033B3;
+}
+
 // Cast along the bore against world geometry, props, and actors (sub_001DAFF0 with mask 0x47,
 // omitting the 0x10 patch-consumer bit so the query has no gameplay side effects). Places the
 // VR aim dot on the actual impact surface so it has no stereo/parallax offset at close or far range.
 static float aim_dot_distance=12.f;
+static uint32_t aim_dot_colour=kNeutralReticle;
 static float AimRayDistance(X86Context& ctx,uint32_t world,uint32_t player) {
     constexpr float kMaxDistance=100.f,kFallbackDistance=50.f,kMinDistance=.15f;
     vr::Matrix muzzle;
@@ -223,16 +241,16 @@ static float AimRayDistance(X86Context& ctx,uint32_t world,uint32_t player) {
     uint32_t origin=buf,end=buf+0x10,hit=buf+0x20;
     G<float>(origin+0)=muzzle.m[12];G<float>(origin+4)=muzzle.m[13];G<float>(origin+8)=muzzle.m[14];G<float>(origin+12)=1.f;
     G<float>(end+0)=muzzle.m[12]+dx*scale;G<float>(end+4)=muzzle.m[13]+dy*scale;G<float>(end+8)=muzzle.m[14]+dz*scale;G<float>(end+12)=1.f;
-    auto saved=ctx;
-    ctx.eax=origin;ctx.ecx=end;
-    uint32_t found=CallGuest(ctx,0x1DAFF0,{world,0x47,player,1,hit});
-    ctx=saved;
+    auto ray=ctx;
+    ray.eax=origin;ray.ecx=end;
+    uint32_t found=CallGuest(ray,0x1DAFF0,{world,0x47,player,1,hit});
     if((found&0xFF)==0) return kFallbackDistance;
     float frac=G<float>(hit+0x20);
     if(!std::isfinite(frac) || frac<0.f || frac>1.f) return kFallbackDistance;
+    aim_dot_colour=ReticleColour(ray,R32(hit+0x24));
     return std::max(frac*kMaxDistance,kMinDistance);
 }
-bool VrAimMarker(vr::Pose& marker) {
+bool VrAimMarker(vr::Pose& marker,uint32_t& colour) {
     auto gun=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
     if(!gun.id || !gun.aim.valid || !tracking.active || !tracking.focused ||
        !tracking.head.valid || !tracking.hands[vr::DominantHand()].aim.valid) return false;
@@ -246,7 +264,7 @@ bool VrAimMarker(vr::Pose& marker) {
         vr::Quat qp{std::sin(pitch*.5f),0,0,std::cos(pitch*.5f)};
         orientation=vr::Multiply(qy,qp);
     }
-    marker={orientation,at,true};return true;
+    marker={orientation,at,true};colour=aim_dot_colour;return true;
 }
 
 // The latest unsettled rig measurement, for the diagnostics state file.
@@ -2303,6 +2321,7 @@ void VrTick(X86Context& ctx) {
     if(suppressor.available && SuppressorShape(player).valid) suppressor.radius=SuppressorShape(player).widest;
     auto interaction=vr::UpdateWeapon(weapon,name,interaction_tracking,ammo,suppressor,
                                       VrVestItems(player,suppressor.radius));
+    aim_dot_colour=kNeutralReticle;
     if(Opt().vr_aim_dot && immersive && weapon && tracking.active && tracking.focused)
         aim_dot_distance=AimRayDistance(ctx,world,player);
     // Removing the draw must not let a held trigger fire before VR has latched
