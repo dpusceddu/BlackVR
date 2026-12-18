@@ -47,6 +47,7 @@
 #include "core/diag.h"
 #include "core/log.h"
 #include "vr/recording.h"
+#include "game/vr.h"
 #include "d3d/gpu_frame.h"
 #include "d3d/occlusion.h"
 #include "d3d/smaa_shader.h"
@@ -4600,6 +4601,7 @@ bool VulkanBackend::AssembleDraw(const State& s, uint32_t prim, uint32_t start, 
                                 const uint8_t* indices, Assembled& a) {
     auto perf_t = PerfNow();
     bool assembled = Assemble(s, prim, start, count, indices, a);
+    if (assembled && s.vr_stock[2] && stereo_frame_ && NearDepth(s)) game::VrFitRifleStock(a, s.vr_stock);
     g_perf.assemble += PerfMs(perf_t);
     g_perf.verts += a.vertex_count;
     g_perf.raw += a.vertices.empty();

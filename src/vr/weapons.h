@@ -158,6 +158,10 @@ struct WeaponProfile {
     float sight_lift=0,sight_base_lift=0,sight_top=0,sight_base=0;Vec3 sight_at,sight_area;
     Aperture aperture;
     FrontPost front_post;
+    // Fully extended buttpad mount in the first-person mesh frame.
+    Vec3 stock_end;
+    float stock_travel=0;
+    bool native_stock=false;
     // A magazine modelled without one end (BG1_HVY's box, open at the front): it stays out of the mirror across the
     // bore and is mirrored across its own middle, a plane through this point and square to this axis, both in the
     // gun frame from its origin when seated.
@@ -256,7 +260,7 @@ struct WeaponFrame {
     float mechanism_pull=0;
     float breech_open=0; // 0 closed to 1 fully open
     bool stock_held=false;
-    float stock_open=0; // SPAS-12, 0 folded to 1 extended
+    float stock_open=0; // 0 folded or retracted to 1 extended
     float cover_open=0;  // a feed cover, 0 shut to 1 fully up
     bool cover_held=false;
     HandShape left_shape=HandShape::Relaxed;

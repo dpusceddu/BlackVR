@@ -1,5 +1,6 @@
 #include "vr/types.h"
 #include "vr/spas_stock.h"
+#include "vr/sliding_stock.h"
 #include "vr/weapons.h"
 #include "vr/reload_hint.h"
 #include "vr/rig.h"
@@ -256,9 +257,11 @@ static const vr::GrenadeShape& LevelGrenadeShape();
 static const vr::GrenadeShape& SuppressorShape(uint32_t player);
 static vr::Vec3 grenade_origin;static bool grenade_origin_known=false;
 static std::string DecodeWeapon(uint32_t weapon);
+static thread_local std::array<float,4> rifle_stock{};
 void VrRig(bool begin) {
     static thread_local vr::RigPatch patch;
     if(!begin) {patch.Restore();return;}
+    rifle_stock={};
     auto gun=vr::ReadWeapon();auto tracking=vr::ReadGameTracking();
     if(!gun.id || !tracking.active || !tracking.focused) return;
     const bool lh=vr::LeftHanded();
@@ -312,7 +315,7 @@ void VrRig(bool begin) {
     bool bare_rack_hand=gun.slide_grabbed && !rack_fitted && !gun.profile.breech && !tracked_hand && !p90_hand && !sniper_hand &&
         !uzi_bolt_hand;
     bool free_hand=!supporting && (gun.left_shape==vr::HandShape::Relaxed || bare_rack_hand);
-    bool posed_left=tracked_hand || magazine_hand || loader_hand || suppressor_hand || barrel_hand || p90_hand || sniper_hand || uzi_bolt_hand || cover_hand || launcher_hand || grenade_hand || free_hand || rack_fitted || (supporting && !gun.profile.native_support && !spas_hand);
+    bool posed_left=gun.stock_held || tracked_hand || magazine_hand || loader_hand || suppressor_hand || barrel_hand || p90_hand || sniper_hand || uzi_bolt_hand || cover_hand || launcher_hand || grenade_hand || free_hand || rack_fitted || (supporting && !gun.profile.native_support && !spas_hand);
     static vr::Pose last_left;
     static bool last_lh=false;
     if(lh!=last_lh) {last_lh=lh;last_left={};}
@@ -479,7 +482,18 @@ void VrRig(bool begin) {
         auto relative=vr::Product(bone(i),muzzle_inverse);
         y={-relative.m[4],relative.m[5],-relative.m[6]};z={-relative.m[8],relative.m[9],-relative.m[10]};
     };
+    float retract=(1-gun.stock_open)*gun.profile.stock_travel;
+    vr::Vec3 stock_shift;
     if(muzzle) {
+        if(gun.profile.stock_travel>0 && drawn_bone(bc.root_bone) &&
+           bc.names[bc.root_bone]=="AssualtRifle_Root" && vr::ReadScene().gameplay) {
+            auto end=gun.profile.stock_end;
+            rifle_stock={-end.x,end.y,-end.z,retract};
+            if(gun.profile.native_stock) {
+                vr::Vec3 y,z;local_axes(bc.root_bone,y,z);
+                stock_shift=z*retract;
+            }
+        }
         vr::RigReport report{gun.generation};
         bool resting=gun.phase==vr::ReloadPhase::Ready && gun.ammo.loaded>0;
         // Empty and equipping guns still need their shooting grip. Their magazine
@@ -620,7 +634,8 @@ void VrRig(bool begin) {
     const vr::HandGrasp* finger_grasp=suppressor_grasp.valid ? &suppressor_grasp:
         launcher_hand && gun.left_shape==vr::HandShape::Shell ? &gun.profile.launcher.grasp:
         gun.magazine_in_hand ? &gun.profile.magazine_grasp:fitted_support ? &gun.profile.support_fit.fingers:
-        gun.stock_held ? &vr::kStockFingers:cover_fitted ? &gun.profile.cover_fit.fingers:rack_fitted ? &gun.profile.rack_fit.fingers:nullptr;
+        gun.stock_held ? (spas_hand ? &vr::kStockFingers:&vr::kPadFingers):
+        cover_fitted ? &gun.profile.cover_fit.fingers:rack_fitted ? &gun.profile.rack_fit.fingers:nullptr;
     auto finger_pose=fingers_ready ? vr::PoseHandFingers(finger_reference,finger_shape,finger_closure,finger_grasp):finger_reference;
     if(uzi_support && fingers_ready)
         finger_pose=vr::PoseUziSupportFingers(finger_reference,gun.profile.support_grasp.rotation,gun.profile.support_palm,gun.hand_closure);
@@ -919,6 +934,7 @@ void VrRig(bool begin) {
         vr::Matrix start,end;
         return model_pose(gun.aim,start) && model_pose(shifted,end) ? vr::Position(end)-vr::Position(start):vr::Vec3{};
     };
+    auto stock_delta=profile.native_stock ? moved(stock_shift):vr::Vec3{};
     vr::Vec3 slide_delta,breech_delta;
     if(profile.breech) breech_delta=moved(profile.breech_shift*gun.breech_open);
     else slide_delta=moved(profile.rail.axis*(profile.rail.travel*gun.mechanism_pull));
@@ -979,7 +995,8 @@ void VrRig(bool begin) {
         // VR (the revolver's speedloader and its rounds once loaded, the BNS's grenade shell): it is not drawn.
         bool parked=hand<0 && !crane && muzzle && local(int(i)).y<-.20f;
         bool launcher_part=int(i)==launcher_barrel || (int(i)==launcher_shell && launcher_barrel>=0);
-        if(hand<0 && !magazine && !slide && !crane && !cover && !parked && !launcher_part) continue;
+        bool stock=profile.native_stock && retract>0 && bc.names[i]=="AssualtRifle_Stock";
+        if(hand<0 && !stock && !magazine && !slide && !crane && !cover && !parked && !launcher_part) continue;
         for(int p=0;p<2;p++) {
             if(p && palettes[1]==palettes[0]) continue;
             uint32_t address=palettes[p]+indices[i]*64;
@@ -1024,6 +1041,7 @@ void VrRig(bool begin) {
                     vr::Position(matrix,vr::Position(matrix)+slide_delta+breech_delta);
                 }
             }
+            if(stock) vr::Position(matrix,vr::Position(matrix)+stock_delta);
             if(crane) matrix=vr::Product(matrix,crane_turn[p]);
             if(cover) matrix=vr::Product(vr::Product(matrix,cover_from),cover_to);
             if(parked && !launcher_part && !(magazine && gun.manual && ammo_presentation==vr::AmmoPresentation::Held)) for(int j=0;j<12;j++) matrix.m[j]=0;
@@ -2735,6 +2753,7 @@ static void SubmitMirror(const vr::WeaponFrame& gun) {
 }
 void VrMirrorState(bool begin) {
     std::lock_guard<std::recursive_mutex> guard(d3d::Lock());
+    d3d::State().vr_stock=begin ? rifle_stock:std::array<float,4>{};
     d3d::State().vr_mirror=begin ? submitted_mirror:std::array<float,12>{};
 }
 static void SubmitFirstPerson(X86Context& ctx,uint8_t* base) {
