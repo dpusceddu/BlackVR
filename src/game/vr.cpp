@@ -1,4 +1,5 @@
 #include "vr/types.h"
+#include "vr/spas_stock.h"
 #include "vr/weapons.h"
 #include "vr/reload_hint.h"
 #include "vr/rig.h"
@@ -262,10 +263,11 @@ void VrRig(bool begin) {
     if(!gun.id || !tracking.active || !tracking.focused) return;
     const bool lh=vr::LeftHanded();
     const int dom_i=vr::DominantHand(),off_i=vr::OffHand();
-    // A slide or feed cover worked in a fitted grasp carries the hand, drawn on it.
+    // A slide, stock or feed cover worked in a fitted grasp carries the hand, drawn on it.
     bool rack_fitted=gun.slide_grabbed && gun.profile.rack_fit.valid && gun.profile.root_known && gun.left_hand.valid;
     bool cover_fitted=gun.cover_held && gun.profile.cover_fit.valid && gun.profile.root_known && gun.left_hand.valid;
-    if((gun.two_handed || rack_fitted || cover_fitted) && gun.left_hand.valid) gun.left_hand=vr::DrawnAttachment(gun,gun.left_hand);
+    bool fitted_palm=rack_fitted || cover_fitted || gun.stock_held;
+    if((gun.two_handed || fitted_palm) && gun.left_hand.valid) gun.left_hand=vr::DrawnAttachment(gun,gun.left_hand);
     gun.aim=vr::DrawnAim(gun); // the rig is drawn with the shot's kick
     auto mirror_pose=[&](const vr::Pose& p) {return lh ? vr::MirrorInFrame(gun.aim,p):p;};
     auto mirror_point=[&](vr::Vec3 v) {return lh ? vr::MirrorPointInFrame(gun.aim,v):v;};
@@ -601,7 +603,7 @@ void VrRig(bool begin) {
         // The Uzi's sparse rig also supplies a relaxed empty hand, its bolt grasp and
         // its fitted grasp on a magazine in the hand. Its native fingers still load otherwise.
         bool fitted_magazine=gun.magazine_in_hand && gun.profile.magazine_grasp.valid;
-        fingers_ready=finger_mesh==mesh && (full_finger_rig || uzi_support || uzi_bolt_hand || free_hand || fitted_magazine || fitted_support || rack_fitted || cover_fitted);
+        fingers_ready=finger_mesh==mesh && (full_finger_rig || uzi_support || uzi_bolt_hand || free_hand || fitted_magazine || fitted_support || fitted_palm);
         // A free hand closes into a fist with its grip, once it has opened from what it last held.
         if(bare_rack_hand) finger_shape=vr::HandShape::Fist;
         else if(gun.left_shape!=vr::HandShape::Relaxed) finger_shape=gun.left_shape;
@@ -618,7 +620,7 @@ void VrRig(bool begin) {
     const vr::HandGrasp* finger_grasp=suppressor_grasp.valid ? &suppressor_grasp:
         launcher_hand && gun.left_shape==vr::HandShape::Shell ? &gun.profile.launcher.grasp:
         gun.magazine_in_hand ? &gun.profile.magazine_grasp:fitted_support ? &gun.profile.support_fit.fingers:
-        cover_fitted ? &gun.profile.cover_fit.fingers:rack_fitted ? &gun.profile.rack_fit.fingers:nullptr;
+        gun.stock_held ? &vr::kStockFingers:cover_fitted ? &gun.profile.cover_fit.fingers:rack_fitted ? &gun.profile.rack_fit.fingers:nullptr;
     auto finger_pose=fingers_ready ? vr::PoseHandFingers(finger_reference,finger_shape,finger_closure,finger_grasp):finger_reference;
     if(uzi_support && fingers_ready)
         finger_pose=vr::PoseUziSupportFingers(finger_reference,gun.profile.support_grasp.rotation,gun.profile.support_palm,gun.hand_closure);
@@ -748,9 +750,9 @@ void VrRig(bool begin) {
             static const int kMiddleKnuckleSlot=vr::HandFingerSlot("Finger2_Top_lft");
             if(fingers_ready) knuckle_local=finger_pose[size_t(kMiddleKnuckleSlot)];
             else if(drawn_bone(knuckle[0]) && vr::Inverse(old_w,wrist_inverse)) {knuckle_local=vr::Product(bone(knuckle[0]),wrist_inverse);knuckle_known=true;}
-            // A fitted rack or feed-cover grasp's palm is where the hand's pose puts it, on the gun.
-            vr::Pose palm_at=(rack_fitted || cover_fitted) ? vr::Pose{{},gun.left_hand.position,true}:vr::Attach(gun.aim,{{},gun.profile.support_palm,true});
-            if(((gun.two_handed && !spas_hand) || rack_fitted || cover_fitted) && knuckle_known && model_pose(palm_at,target)) {
+            // A fitted moving part's palm is where the hand's pose puts it, on the gun.
+            vr::Pose palm_at=fitted_palm ? vr::Pose{{},gun.left_hand.position,true}:vr::Attach(gun.aim,{{},gun.profile.support_palm,true});
+            if(((gun.two_handed && !spas_hand) || fitted_palm) && knuckle_known && model_pose(palm_at,target)) {
                 auto knuckle_at=vr::Position(vr::Product(knuckle_local,desired_w));
                 vr::Position(desired_w,vr::Position(desired_w)+vr::Position(target)-(vr::Position(desired_w)+knuckle_at)*.5f);
             }
@@ -786,7 +788,7 @@ void VrRig(bool begin) {
         // measured against each gun's own idle arm: switching from the MP5 to the sniper turned the forearm by about
         // 90 degrees against the hand, in the headset. A hand taking a magazine fell to the other rule below and its
         // forearm jumped at the grab. The hand and fingers are posed from the controller either way.
-        const bool rest_hand=!hand && (free_hand || ((gun.magazine_in_hand || launcher_hand) && !supporting));
+        const bool rest_hand=!hand && (free_hand || gun.stock_held || ((gun.magazine_in_hand || launcher_hand) && !supporting));
         const bool from_rest=rest_hand && rest_known && drawn_bone(twist_bone);
         const vr::Matrix& ref_s=from_rest ? rest_arm[0]:old_s;const vr::Matrix& ref_e=from_rest ? rest_arm[1]:old_e;
         const vr::Matrix& ref_w=from_rest ? rest_arm[2]:old_w;
@@ -1653,13 +1655,85 @@ static const vr::GrenadeShape& LevelGrenadeShape() {
          shape.centre.x*100,shape.centre.y*100,shape.centre.z*100,radii.c_str());
     return shape;
 }
-// Close the open front face of any uncapped suppressor mesh with an annulus and recessed 4 cm muzzle bore, matching
-// the capped MAC-10 / M16 cans so tilting it towards the eye does not show through backface-culled interior walls.
-static uint32_t PackSuppressorNormal(vr::Vec3 n) {
+static uint32_t PackMeshNormal(vr::Vec3 n) {
     auto s11=[](float v) {return uint32_t(int32_t(std::lround(std::clamp(v,-1.f,1.f)*1023.f)))&0x7FFu;};
     auto s10=[](float v) {return uint32_t(int32_t(std::lround(std::clamp(v,-1.f,1.f)*511.f)))&0x3FFu;};
     return s11(n.x)|(s11(n.y)<<11)|(s10(n.z)<<22);
 }
+// Both SPAS finishes skin the entire stock to Shotgun_Root. The three connected
+// pieces in part zero are contiguous runs, but the silver mesh orders them
+// differently. Keep the original positions and packed normals for exact folding.
+// Only touch the currently loaded mesh, never a saved guest pointer on unequip.
+struct StockVertex {
+    uint32_t offset,normal;
+    vr::Vec3 point;
+    bool plate;
+};
+struct StockMesh {
+    std::vector<StockVertex> rest;
+    float open=0;
+    uint32_t witness_y=0,witness_z=0;
+};
+static std::map<uint32_t,StockMesh> stock_meshes;
+static void DrawSpasStock(uint32_t mesh,float open) {
+    if((!open && stock_meshes.empty()) || !mesh || R32(mesh+0x24)!=2 || R32(mesh+0x5C)<=36) return;
+    uint32_t part=R32(mesh+0x1C),names=R32(mesh+0x60);
+    if(!part || !names || R32(part+20)!=36) return;
+    uint32_t vb=mem::VirtualFromPhysical(R32(part+4)),draw=R32(part+12);
+    if(!vb || !draw || G<uint16_t>(draw+0x24)!=5156 || !R32(draw+0x28)) return;
+    auto it=stock_meshes.find(vb);
+    if(it!=stock_meshes.end()) {
+        uint32_t witness=vb+it->second.rest.front().offset;
+        if(!mem::IsCommitted(witness) || R32(witness+4)!=it->second.witness_y || R32(witness+8)!=it->second.witness_z) {
+            stock_meshes.erase(it);it=stock_meshes.end(); // level reloaded at the same address
+        } else if(open==it->second.open) return;
+    }
+    if(it==stock_meshes.end()) {
+        if(!open || ReadCString(R32(names+36*4),24)!="Shotgun_Root") return;
+        uint32_t list=R32(draw+0x28),last=0;
+        for(unsigned i=0;i<5156;i++) last=std::max(last,uint32_t(G<uint16_t>(list+i*2)));
+        if(last!=4971 && last!=4972) return;
+        StockMesh stock;
+        stock.rest.reserve(1471);
+        auto run=[&](unsigned first,unsigned count,bool plate) {
+            for(unsigned i=first;i<first+count;i++) {
+                uint32_t v=vb+i*36;
+                if(G<uint16_t>(v+16)!=36*3 || G<uint8_t>(v+12)!=255) return false;
+                vr::Vec3 p{-G<float>(v),G<float>(v+4),-G<float>(v+8)};
+                if(plate) {
+                    if(std::fabs(p.x)>.020f || p.y<.069f || p.y>.096f || p.z<-.202f || p.z>-.132f) return false;
+                } else if(std::fabs(p.x)<.012f || std::fabs(p.x)>.019f || p.y<.024f || p.y>.094f ||
+                          p.z<-.134f || p.z>.073f) return false;
+                stock.rest.push_back({i*36,R32(v+24),p,plate});
+            }
+            return true;
+        };
+        if(last==4971) {
+            if(!run(987,260,false) || !run(1247,247,true) || !run(1494,964,false)) return;
+        } else if(!run(3749,1224,false) || !run(2683,247,true)) return;
+        it=stock_meshes.emplace(vb,std::move(stock)).first;
+    }
+    auto& stock=it->second;
+    vr::StockPose pose(open);
+    for(const auto& v:stock.rest) {
+        uint32_t at=vb+v.offset,n=v.normal;
+        auto p=v.point;
+        if(open) {
+            p=pose.Position(p,v.plate);
+            // DEC3N in model space, turned half a turn about Y from gun space.
+            auto unpack=[](unsigned bits,int sign) {return float(int(bits^sign)-sign)/(sign-1);};
+            vr::Vec3 normal{-unpack(n&2047,1024),unpack((n>>11)&2047,1024),-unpack(n>>22,512)};
+            normal=vr::Rotate(v.plate ? pose.plate:pose.arms,normal);
+            n=PackMeshNormal({-normal.x,normal.y,-normal.z});
+        }
+        G<float>(at+4)=p.y;G<float>(at+8)=-p.z;W32(at+24,n);
+    }
+    if(!open) {stock_meshes.erase(it);return;}
+    uint32_t witness=vb+stock.rest.front().offset;
+    stock.witness_y=R32(witness+4);stock.witness_z=R32(witness+8);stock.open=open;
+}
+// Close the open front face of any uncapped suppressor mesh with an annulus and recessed 4 cm muzzle bore, matching
+// the capped MAC-10 / M16 cans so tilting it towards the eye does not show through backface-culled interior walls.
 static void CapSuppressor(uint32_t mesh) {
     uint32_t parts=R32(mesh+0x1C),count=R32(mesh+0x24);
     if(!parts || count!=1) return;
@@ -1724,12 +1798,12 @@ static void CapSuppressor(uint32_t mesh) {
     for(const auto& q:rim) {r_front+=std::hypot(q.x-cx,q.y-cy);u_avg+=q.u;v_avg+=q.v;}
     u_avg/=float(N);v_avg/=float(N);
     const float bore_scale=.35f,z_bore=max_z-.04f;
-    const uint32_t n_fwd=PackSuppressorNormal({0,0,1});
+    const uint32_t n_fwd=PackMeshNormal({0,0,1});
     const uint32_t base_a=used,base_b=base_a+N,base_c=base_b+N,base_d=base_c+N,idx_e=base_d+N;
     for(uint32_t i=0;i<N;i++) {
         const auto& q=rim[i];
         float bx=cx+(q.x-cx)*bore_scale,by=cy+(q.y-cy)*bore_scale;
-        uint32_t n_in=PackSuppressorNormal(vr::Normalized({cx-q.x,cy-q.y,0}));
+        uint32_t n_in=PackMeshNormal(vr::Normalized({cx-q.x,cy-q.y,0}));
         dst[base_a+i]={q.x,q.y,max_z,n_fwd,q.u,q.v};
         dst[base_b+i]={bx,by,max_z,n_fwd,q.u,q.v};
         dst[base_c+i]={bx,by,max_z,n_in,q.u,q.v};
@@ -2167,6 +2241,7 @@ void VrTick(X86Context& ctx) {
     // A restart or a death loads the level again, as a start from the menu does: the head is forgotten there too.
     if(state!=0x1C) {
         vr::ResetGameHead();level_first_command=true;
+        if(!world) stock_meshes.clear();
         widened_apertures.clear();sight_cache={};aperture_cache={};
     }
     if(immersive && weapon) GiveWeapon(player);
@@ -2305,6 +2380,7 @@ void VrTick(X86Context& ctx) {
     // A sight lifted to the bore's line or an aperture widened in VR is drawn as modelled again in flat play.
     if(weapon && interaction.id==weapon && R32(player+0x320)) {
         uint32_t mesh=R32(R32(player+0x320));
+        if(interaction.profile.spas_grasp.enabled) DrawSpasStock(mesh,tracking.active ? interaction.stock_open:0.f);
         LiftSight(mesh,interaction.profile,tracking.active);
         WidenAperture(mesh,interaction.profile,tracking.active);
     }

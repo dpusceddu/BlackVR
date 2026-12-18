@@ -1,4 +1,5 @@
 #include "vr/weapons.h"
+#include "vr/spas_stock.h"
 #include "vr/recording.h"
 #include "vr/sniper.h"
 #include "vr/reload_hint.h"
@@ -822,6 +823,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // The rounds an opened cylinder still holds with its speedloader: shut again before it is tipped out, they are
     // loaded again; tipped out, they have gone back to the pouch.
     static int cylinder_rounds=0;
+    static SpasStock stock; // keep the last latched position across weapon switches
     // A feed cover, 0 shut to 1 up; while the hand holds it, the angle it took hold at, less the cover's, and the
     // hand's pose against the cover, as it is drawn carried with it.
     static float cover=0,cover_grab=0;static bool cover_held=false,cover_lifted=false;static Pose cover_hand;
@@ -857,6 +859,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     };
     static bool was_lh=false;
     if(lh!=was_lh) {
+        stock.Cancel();
         was_lh=lh;steady_known=right_known=false;
         racking=pump_back=suppressor_held=grenade_held=cover_held=support_pending=false;
         mechanics={};drop={};frame.mechanism_pull=0;throw_path.Reset();
@@ -878,6 +881,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     static uint64_t recoil_gen=0,recoil_rev=0;
     static WeaponRecoil cached_recoil;static SharedRecoil cached_shared;
     if(id!=frame.id || name!=equipped_name) {
+        stock.Cancel();
         equipped_name=name;frame={};frame.id=id;frame.generation=++generation;frame.profile=Profile(name);mechanics={};drop={};
         known_measured=&measured[equipped_name];
         is_smg=BaseWeaponName(equipped_name)=="BG1_SMG";
@@ -942,6 +946,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // well puts at the top of its grip, 2.5 cm above the magazine's joint and 7.8 cm above the grip's base.
     if(frame.profile.spas_grasp.enabled || frame.profile.pistol_grasp.enabled) {
         if(seen.generation==frame.generation && seen.grip) {
+            if(frame.profile.spas_grasp.enabled && seen.root) {
+                frame.profile.root_known=true;frame.profile.root_at=seen.root_at;
+            }
             frame.profile.grip_point=seen.grip_at;frame.profile.grip_known=true;
             LogGunGrip(equipped_name,frame.profile,frame.generation);
         }
@@ -1051,8 +1058,10 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         frame.slide_grabbed=racking;
         if(!gripped || racking || suppressor_held || grenade_held || cover_held || frame.magazine_in_hand || launcher_out.hand || launcher_out.barrel) support_pending=false;
         bool spas=frame.profile.spas_grasp.enabled;
+        frame.stock_open=spas ? stock.open:0;frame.stock_held=stock.held;
         bool shell=spas || (frame.magazine_in_hand && frame.profile.loader==Loader::Tube);
-        frame.left_shape=frame.magazine_in_hand || suppressor_held ? (shell ? HandShape::Shell:
+        frame.left_shape=stock.held ? HandShape::Slide:
+            frame.magazine_in_hand || suppressor_held ? (shell ? HandShape::Shell:
                 frame.magazine_in_hand ? frame.profile.magazine_shape:HandShape::Magazine):
             racking || cover_held ? (spas ? HandShape::Pump:HandShape::Slide):
             frame.two_handed ? (spas ? HandShape::Pump:HandShape::Support):HandShape::Relaxed;
@@ -1090,7 +1099,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             LOGR("VR punch missed: closed fist at %.1f m/s, at best %.0f degrees off its aim",miss.speed,miss.degrees);
         // The held gun strikes while no hand works its action, ammunition, cover or suppressor.
         static GunStrikeDetector gun_strikes;static Strike gun_strike;static uint32_t gun_strike_count=0;
-        bool armed=frame.profile.strikes && tracking.active && tracking.focused && !racking && !cover_held &&
+        bool armed=frame.profile.strikes && !stock.held && tracking.active && tracking.focused && !racking && !cover_held &&
             !suppressor_held && !frame.magazine_in_hand && !frame.magazine_guided && !launcher_out.hand && !launcher_out.barrel;
         if(gun_strikes.Update(frame.aim,mirror_vec(frame.profile.rear_palm+frame.profile.strike_from_palm),
                 mirror_vec(frame.profile.strike_face),tracking.head,armed,dt,gun_strike)) gun_strike_count++;
@@ -1144,6 +1153,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     frame.can_fire=frame.phase==ReloadPhase::Ready;
     if(!id || !tracking.active || !tracking.focused || !tracking.hands[dom_i].aim.valid ||
        (frame.profile.registered && !tracking.hands[dom_i].grip.valid)) {
+        stock.Cancel();
         if(frame.profile.registered) {frame.aim.valid=false;frame.two_handed=false;}
         frame.magazine.valid=false;
         gripped=tracking.hands[off_i].squeeze>.65f;pressed=tracking.hands[dom_i].primary;
@@ -1486,6 +1496,23 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
                 (bolt_nearer || rack_reach()<to_support)) ||
             (magazine<.07f && magazine<to_support) || covered<to_support;
     };
+    // Take the stock before testing the chest or fore-end. The SPAS grip is already
+    // the centre of the curled fingers. Both stock and controller are in the gun frame.
+    if(spas.enabled && frame.profile.root_known) {
+        Vec3 point=Rotate(Conjugate(frame.aim.rotation),left.grip.position-frame.aim.position)-frame.profile.root_at;
+        bool free=!supported && !racking && !grenade_held && !suppressor_held &&
+            (frame.phase==ReloadPhase::Ready || frame.phase==ReloadPhase::NeedsRack);
+        if(!left.grip.valid) stock.Cancel();
+        else {
+            if(grab && free && stock.Grab(point)) {
+                grab=false;support_pending=false;haptic_off(.22f,.025f);
+            }
+            if(stock.Step(point,grip,dt)) {
+                frame.sounds|=SoundSeat;
+                haptic_off(.45f,.045f);haptic_dom(.25f,.035f);
+            }
+        }
+    }
     // The suppressor: a fresh grip anywhere along the fitted tube, clear of the support palm and nearer the
     // tube than it or the gun's action or magazine, takes it off along the bore, and one on the chest takes it
     // from there; either is held where the hand took hold. Held, it is captured onto the muzzle's path and
@@ -1614,7 +1641,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         auto span=real_off.grip.position-right.grip.position; // real span from shooting grip to off-hand grip
         bool phase=frame.phase==ReloadPhase::Ready || ((profile.pump || profile.bolt_action) && frame.phase==ReloadPhase::NeedsRack);
         bool launcher_open=profile.underbarrel && frame.manual && launcher.opened; // the barrel is taken hold of instead
-        bool hold=profile.support && profile.support_ready && left.grip.valid && grip && phase && !launcher_open;
+        bool hold=!stock.held && profile.support && profile.support_ready && left.grip.valid && grip && phase && !launcher_open;
         // Only a fresh grip takes hold: a hand still closed from pushing ammunition home must open first.
         if(hold && !supported) {
             auto local=Rotate(Conjugate(frame.aim.rotation),left.grip.position-frame.aim.position)-profile.grip_point;
@@ -1696,6 +1723,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(launcher_out.let_go) frame.two_handed=false;
         if(launcher_out.rehold) rehold=true;
     }
+    if(stock.held) frame.left_hand=Attach(frame.aim,stock.Palm(frame.profile.root_at));
     if(!left.grip.valid) {
         racking=pump_back=support_pending=false;mechanics.rail={};frame.mechanism_pull=0;
         if(cover_held) {cover_held=false;cover=cover>frame.profile.cover.spring ? 1.f:0.f;}
@@ -1905,7 +1933,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             // pulling past either end only stops the pump there. The back stroke latches once a cycle at
             // 85% of the travel, and holding again after letting go at the back finds the pump there.
             auto along=ReadRail(profile.rail,frame.aim,rail_hand).along;
-            bool holding=grip && !grenade_held && !suppressor_held && !launcher_busy &&
+            bool holding=grip && !stock.held && !grenade_held && !suppressor_held && !launcher_busy &&
                 (frame.two_handed || ReadRail(profile.rail,frame.aim,rail_hand).distance<profile.rail.retention_radius);
             if(!rail.held && holding && (frame.two_handed || grab || pump_back)) {
                 if(frame.two_handed || ReadRail(profile.rail,frame.aim,rail_hand).distance<profile.rail.grab_radius)

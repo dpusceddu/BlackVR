@@ -255,6 +255,8 @@ struct WeaponFrame {
     bool hammer_down=false; // a revolver after a shot, until A cocks its hammer
     float mechanism_pull=0;
     float breech_open=0; // 0 closed to 1 fully open
+    bool stock_held=false;
+    float stock_open=0; // SPAS-12, 0 folded to 1 extended
     float cover_open=0;  // a feed cover, 0 shut to 1 fully up
     bool cover_held=false;
     HandShape left_shape=HandShape::Relaxed;
