@@ -190,6 +190,8 @@ struct State {
     // the planes, in tracking space, a gun's open part (point, normal) and its magazine (point, normal) are mirrored
     // across, as the gun being drawn was posed; a zero normal: none
     std::array<float,12> vr_mirror{};
+    // Rifle tube end in model space and travel towards the receiver for this gun draw.
+    std::array<float,4> vr_stock{};
 
     // Title-thread dirty tracking for render_thread::SendState (excluded from copied state ranges)
     enum DirtyBit : uint32_t {

@@ -1,6 +1,7 @@
 #pragma once
 #include "vr/stereo.h"
 #include "xdk/hle.h"
+namespace gpu {struct Assembled;}
 namespace game {
 // The tracked muzzle's world matrix, where shots leave from; `drawn` adds the shot's kick, for drawing.
 bool VrMuzzle(uint32_t player,vr::Matrix& world,bool drawn=false);
@@ -11,6 +12,7 @@ bool VrAimMarker(vr::Pose& marker);
 void VrDrawAmmo();
 void VrDrawReticle();
 void VrDrawFrontSight();
+void VrFitRifleStock(gpu::Assembled& draw,const std::array<float,4>& stock);
 struct VrWristHud {
     bool active = false;  // VR gameplay is using the left-wrist HUD
     bool shown = false;   // wrist is currently glanced at and valid
