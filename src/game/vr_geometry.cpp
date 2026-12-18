@@ -306,7 +306,8 @@ void VrDrawAmmo() {
 
 void VrDrawReticle() {
     uint32_t style=Opt().vr_aim_dot;
-    vr::Pose marker;if(!style || !VrAimMarker(marker)) return;
+    vr::Pose marker;uint32_t fill;
+    if(!style || !VrAimMarker(marker,fill)) return;
     uint32_t size=std::min(Opt().vr_aim_dot_size,2u);
     float distance=(marker.position-vr::ReadGameTracking().head.position).Length();
     struct Trig {float c,s;};
@@ -315,7 +316,8 @@ void VrDrawReticle() {
         for(int i=0;i<=12;i++) {float a=float(i)*6.2831853f/12;t[size_t(i)]={std::cos(a),std::sin(a)};}
         return t;
     }();
-    constexpr uint32_t kOutline=0xFF101010,kFill=0xFFFFFFFF;
+    // Keep dark target colours readable against shadows.
+    uint32_t outline=fill==kNeutralReticle ? 0xFF101010 : 0xFFFFFFFF;
     std::array<d3d::VrVertex,72> verts;size_t count=0;
     auto add=[&](float x,float y,uint32_t colour) {verts[count++]={x,y,0,colour};};
     auto disc=[&](float radius,uint32_t colour) {
@@ -334,18 +336,18 @@ void VrDrawReticle() {
         constexpr float kCrossScale[3]={.65f,1.f,1.45f};
         float s=distance*kCrossScale[size];
         float gap=s*.0014f,outer=s*.0040f,half=s*.00038f,border=s*.00032f;
-        rect(gap-border,-half-border,outer+border,half+border,kOutline);
-        rect(-outer-border,-half-border,-gap+border,half+border,kOutline);
-        rect(-half-border,gap-border,half+border,outer+border,kOutline);
-        rect(-half-border,-outer-border,half+border,-gap+border,kOutline);
-        rect(gap,-half,outer,half,kFill);
-        rect(-outer,-half,-gap,half,kFill);
-        rect(-half,gap,half,outer,kFill);
-        rect(-half,-outer,half,-gap,kFill);
+        rect(gap-border,-half-border,outer+border,half+border,outline);
+        rect(-outer-border,-half-border,-gap+border,half+border,outline);
+        rect(-half-border,gap-border,half+border,outer+border,outline);
+        rect(-half-border,-outer-border,half+border,-gap+border,outline);
+        rect(gap,-half,outer,half,fill);
+        rect(-outer,-half,-gap,half,fill);
+        rect(-half,gap,half,outer,fill);
+        rect(-half,-outer,half,-gap,fill);
     } else {
         constexpr float kDotOuter[3]={.0013f,.0020f,.0032f};
         constexpr float kDotInner[3]={.00075f,.0012f,.0019f};
-        disc(distance*kDotOuter[size],kOutline);disc(distance*kDotInner[size],kFill);
+        disc(distance*kDotOuter[size],outline);disc(distance*kDotInner[size],fill);
     }
     Draw(verts.data(),uint32_t(count),marker,false);
 }
