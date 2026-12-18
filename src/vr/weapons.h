@@ -149,11 +149,12 @@ struct WeaponProfile {
     Vec3 eyepiece,objective;float eyepiece_radius=0;
     // The first-person mesh's part (one draw) that has faces only on the gun's left side, -1 none
     int open_part=-1;
-    // A rear sight drawn taller in VR, so that the sights line up along a line parallel to the bore, which VR shoots
-    // along. Of the gun root's mesh vertices within `sight_area` (half sizes in x and z) of `sight_at`, in the gun frame
-    // from the mesh's origin, those within 2 mm below the height `sight_top` (the notch's tops) are lifted by
+    // A sight drawn taller in VR, so that the sights line up along a line parallel to the bore, which VR shoots
+    // along. Of the selected bone's vertices within `sight_area` (half sizes in x and z) of `sight_at`, in the gun frame
+    // from the mesh's origin, those within 2 mm below the height `sight_top` are lifted by
     // `sight_lift` metres, and those from the height `sight_base` up to there by `sight_base_lift`. 0: the sights are
     // left as modelled.
+    const char* sight_bone_suffix="_Root";
     float sight_lift=0,sight_base_lift=0,sight_top=0,sight_base=0;Vec3 sight_at,sight_area;
     Aperture aperture;
     FrontPost front_post;

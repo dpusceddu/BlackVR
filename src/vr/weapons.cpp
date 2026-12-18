@@ -539,6 +539,13 @@ WeaponProfile Profile(const std::string& name) {
         p.sight_at={0,0,-.0055f};p.sight_area={.012f,0,.0315f};
         p.sight_top=.103681f;p.sight_lift=.009593f;p.sight_base=.095f;p.sight_base_lift=.0048f;
     }
+    // Both DC3 finishes carry the sights on the slide. Lift the post and its bevel together
+    // from 67.851 mm to the rear shoulders' 71.037 mm, leaving the foot on the slide.
+    if(code=="PST") {
+        p.sight_bone_suffix="Pistol_Slide";
+        p.sight_at={0,0,-.121f};p.sight_area={.002f,0,.004f};
+        p.sight_top=.067851f;p.sight_lift=.003186f;
+    }
     // A rocket enters the front of the tube tail first, with any roll.
     if(code=="RPG") {p.socketed=p.rig_seat=true;p.feed_axis={0,0,1};p.feed_travel=.12f;}
     // The rocket (fpguns/bg1_rpg.db, RPG_Rocket) is a warhead 8.8 cm across ahead of a waist 4.6 cm across, 2.7 cm

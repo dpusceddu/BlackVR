@@ -1118,14 +1118,14 @@ static std::vector<uint16_t> WithoutAmmo(uint32_t mesh,uint32_t index,uint32_t& 
 }
 
 // Calls `visit` with the position, in the gun frame from the mesh's origin, and the guest address of every vertex of the
-// gun root (the bone named "..._Root") in a loaded first-person mesh, and keeps any change it makes to the position. Every draw reads these vertices,
+// selected bone in a loaded first-person mesh, and keeps any change it makes to the position. Every draw reads these vertices,
 // so a change shows at once, and a mesh the level loads again comes as modelled. A vertex's position is stored in the
 // model's frame, the gun frame turned half a turn about +Y; its first bone register (byte 16) is three times the bone's
 // index.
-template<class Visit> static void EachRootVertex(uint32_t mesh,Visit&& visit) {
+template<class Visit> static void EachBoneVertex(uint32_t mesh,const char* suffix,Visit&& visit) {
     uint32_t count=R32(mesh+0x5C),names=R32(mesh+0x60);
-    std::vector<bool> root(count);
-    for(uint32_t bone=0;bone<count;bone++) root[bone]=ReadCString(R32(names+bone*4),24).ends_with("_Root");
+    std::vector<bool> selected(count);
+    for(uint32_t bone=0;bone<count;bone++) selected[bone]=ReadCString(R32(names+bone*4),24).ends_with(suffix);
     for(uint32_t index=0;index<R32(mesh+0x24);index++) {
         uint32_t part=R32(mesh+0x1C)+index*28;
         uint32_t vertices=mem::VirtualFromPhysical(R32(part+4)),stride=R32(part+20),draw=R32(part+12);
@@ -1135,7 +1135,7 @@ template<class Visit> static void EachRootVertex(uint32_t mesh,Visit&& visit) {
         for(uint32_t i=0;i<indices;i++) used=std::max<uint32_t>(used,G<uint16_t>(list+i*2)+1u);
         for(uint32_t v=0;v<used;v++) {
             uint32_t vertex=vertices+v*stride,bone=G<uint16_t>(vertex+16)/3;
-            if(bone>=count || !root[bone]) continue;
+            if(bone>=count || !selected[bone]) continue;
             vr::Vec3 was{-G<float>(vertex),G<float>(vertex+4),-G<float>(vertex+8)},p=was;
             visit(p,vertex);
             if(p.x==was.x && p.y==was.y && p.z==was.z) continue;
@@ -1144,8 +1144,8 @@ template<class Visit> static void EachRootVertex(uint32_t mesh,Visit&& visit) {
     }
 }
 
-// Draws a gun's rear sight lifted (vr::WeaponProfile::sight_lift) while `lifted`, and as modelled otherwise. Whether
-// the mesh is lifted is read from the notch's tops: a vertex at `sight_top` and none above it is a sight as modelled,
+// Draws a gun's sight lifted (vr::WeaponProfile::sight_lift) while `lifted`, and as modelled otherwise. Whether
+// the mesh is lifted is read from the sight's top: a vertex at `sight_top` and none above it is a sight as modelled,
 // one lifted by `sight_lift` and none at `sight_top` a lifted one, and anything else is another gun's mesh, left
 // alone. So the mesh is never lifted twice, and one the level loads again comes as modelled and is lifted again.
 struct SightVertexCache {uint32_t mesh=0;bool lifted=false;uint32_t vertex=0;float y=0;};
@@ -1159,7 +1159,7 @@ static void LiftSight(uint32_t mesh,const vr::WeaponProfile& profile,bool lifted
     const float top=profile.sight_top,lift=profile.sight_lift,tolerance=.00002f;
     bool modelled=false,raised=false;
     uint32_t witness=0;float witness_y=0;
-    EachRootVertex(mesh,[&](vr::Vec3& p,uint32_t vert) {
+    EachBoneVertex(mesh,profile.sight_bone_suffix,[&](vr::Vec3& p,uint32_t vert) {
         if(!within(p)) return;
         if(!witness) {witness=vert;witness_y=p.y;}
         modelled|=std::fabs(p.y-top)<tolerance;raised|=std::fabs(p.y-top-lift)<tolerance;
@@ -1168,21 +1168,21 @@ static void LiftSight(uint32_t mesh,const vr::WeaponProfile& profile,bool lifted
         if(witness && modelled!=raised) sight_cache={mesh,lifted,witness,witness_y};
         return;
     }
-    // The notch's tops are the vertices within 2 mm of its top; the base plate's top and the blade lie below them.
+    // The top 2 mm include the DC3 bevel or the MAC 10 notch tips. Only the MAC 10 also lifts its base.
     float notch=top-.002f,base=profile.sight_base,sign=lifted ? 1.f:-1.f;
     if(!lifted) {notch+=lift;base+=profile.sight_base_lift;}
     int moved=0;
     witness=0;witness_y=0;
-    EachRootVertex(mesh,[&](vr::Vec3& p,uint32_t vert) {
+    EachBoneVertex(mesh,profile.sight_bone_suffix,[&](vr::Vec3& p,uint32_t vert) {
         if(!within(p)) return;
         if(p.y>=notch) p.y+=sign*lift;
-        else if(p.y>=base) p.y+=sign*profile.sight_base_lift;
+        else if(profile.sight_base_lift!=0 && p.y>=base) p.y+=sign*profile.sight_base_lift;
         else return;
         if(!witness) {witness=vert;witness_y=p.y;}
         moved++;
     });
     if(witness) sight_cache={mesh,lifted,witness,witness_y};
-    if(vr::DebugLog()) LOGR("VR sight: %d vertices %s %.1f mm at the notch, %.1f mm at the base",moved,lifted ? "lifted":"lowered",
+    if(vr::DebugLog()) LOGR("VR sight: %d vertices %s %.1f mm at the top, %.1f mm at the base",moved,lifted ? "lifted":"lowered",
         lift*1000,profile.sight_base_lift*1000);
 }
 
@@ -1236,14 +1236,14 @@ static void WidenAperture(uint32_t mesh,const vr::WeaponProfile& profile,bool wi
     };
     int modelled=0,wide=0;
     uint32_t witness=0;float witness_y=0;
-    EachRootVertex(mesh,[&](vr::Vec3& p,uint32_t vert) {
+    EachBoneVertex(mesh,"_Root",[&](vr::Vec3& p,uint32_t vert) {
         bool m=on_ring(p,false),w=on_ring(p,true);
         modelled+=m;wide+=w;
         if(!witness && (m || w)) {witness=vert;witness_y=p.y;}
     });
     if(widened && modelled==a.vertices && wide==0) {
         auto& moved=widened_apertures[mesh];moved.clear();
-        EachRootVertex(mesh,[&](vr::Vec3& p,uint32_t at) {
+        EachBoneVertex(mesh,"_Root",[&](vr::Vec3& p,uint32_t at) {
             vr::Vec3 was=p;
             if(WidenedAperturePoint(a,p)) moved.push_back({at,was});
         });
@@ -2302,7 +2302,7 @@ void VrTick(X86Context& ctx) {
         side.valid=side.part_count>0;
         vr::SetOpenSide(side);
     }
-    // A rear sight lifted to the bore's line or an aperture widened in VR is drawn as modelled again in flat play.
+    // A sight lifted to the bore's line or an aperture widened in VR is drawn as modelled again in flat play.
     if(weapon && interaction.id==weapon && R32(player+0x320)) {
         uint32_t mesh=R32(R32(player+0x320));
         LiftSight(mesh,interaction.profile,tracking.active);
