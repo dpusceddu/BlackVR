@@ -90,6 +90,7 @@ struct WeaponProfile {
     float support_forearm_roll=0;
     bool support_ready=false; // a settled grasp; early draw-pose placement alone cannot anchor a support hand
     Vec3 rear_palm,support_palm;
+    float support_grip_height=0; // controller handle height relative to the support palm, in gun space
     // The point the gun puts on the right controller's grip point: the handle point on the native right wrist
     // (RigReport::grip_at), or the rear palm until the rig has measured it.
     Vec3 grip_point;bool grip_known=false;
@@ -229,6 +230,7 @@ struct RigReport {
     Vec3 seat_at,action_at,rear_palm,support_palm,root_at; // root_at: the model's origin (its *_Root bone)
     // grip_at: where the left hand's handle point (kGripFromWrist), mirrored, falls on the native right wrist
     bool grip=false;Vec3 grip_at;
+    float support_grip_height=0;
     bool settled=true; // false until the native idle pose has 10 matching samples
 };
 // Draw/reload animations can pause on a temporary pose. Matching samples count

@@ -709,7 +709,11 @@ void RegisterPalms(WeaponProfile& p,Vec3 rear_palm,Vec3 support_palm,const Vec3*
     p.grip_known=grip!=nullptr;p.grip_point=grip ? pivot+Rotate(turn,*grip-pivot):p.rear_palm;
     // the model's origin places fitted grasps, the Uzi's rack too, though its support grasp is authored
     if(root) {p.root_known=true;p.root_at=*root;}
+    // The SPAS rail already reports a handle point. Native grasps get their offset from the settled rig.
+    p.support_grip_height=0;
     if(p.support_grasp.valid) {
+        // Authored palm is halfway to the middle knuckle, 4.3 cm down the fingers (grasp.h).
+        p.support_grip_height=Rotate(p.support_grasp.rotation,kGripFromWrist-Vec3{0,0,-.043f}).y;
         p.native_support=false;p.support_palm=rear_palm+p.support_grasp.position;p.steer=true;return;
     }
     if(p.support_fit.valid && root) {
@@ -800,12 +804,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // insertion guidance until it has cleared the gun and deliberately moved back.
     static Pose p90_grasp;
     static float p90_extraction_peak=-1;
-    static float support_x=0,support_y=0; // support hand's offset across the barrel from the rear palm
     static float support_along=0;         // and how far along the bore from the support palm it holds
     static float support_span=0;          // and how far from the right grip it was when it took hold
     static float barrel_push=0;           // a held barrel pushed forward, as a fraction of the breech's travel
-    static Vec3 rack_hand;                // where a hand closing a sliding breech took hold of it, in the gun frame
-    static bool rehold=false;             // a hand that closed a sliding breech takes hold of the gun as it is
     static double eject_start=0;static bool eject_sent=false,left_tracked=false;
     // An ejected magazine falls from the well under gravity for a second, then goes. The game's floor
     // is not at the tracked floor's height, so it is not laid on either.
@@ -898,9 +899,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         known_measured=&measured[equipped_name];
         is_smg=BaseWeaponName(equipped_name)=="BG1_SMG";
         action_registered=false;
-        support_pending=false;support_x=support_y=support_along=support_span=0;
+        support_pending=false;support_along=support_span=0;
         gripped=tracking.hands[off_i].squeeze>.65f;pressed=tracking.hands[dom_i].primary;
-        empty_reload=racking=pump_back=spent=hammer_down=leaving=suppressor_held=suppressor_leaving=false;held_rounds=-1;barrel_push=0;rehold=false;
+        empty_reload=racking=pump_back=spent=hammer_down=leaving=suppressor_held=suppressor_leaving=false;held_rounds=-1;barrel_push=0;
         p90_grasp={};p90_extraction_peak=-1;cover=0;cover_held=false;
         kick=kick_rate=kick_yaw=kick_yaw_rate=kick_roll=kick_roll_rate=0;steady_known=right_known=false;flick_steps=0;flick_roll=0;flick_age=flick_peak=flick_pause=flick_span=0;flick_still[0]=flick_still[1]=flick_wait=0;flick_noted=false;flick_short[0]=flick_short[1]={};cylinder_rounds=0;
         eject_start=tracking.display_seconds;eject_sent=pressed;left_tracked=tracking.hands[off_i].grip.valid;
@@ -994,6 +995,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             if(seen.palms && (seen.settled || !profile.support_ready)) {
                 RegisterPalms(profile,seen.rear_palm,seen.support_palm,seen.root ? &seen.root_at:nullptr,
                     seen.grip ? &seen.grip_at:nullptr);
+                if(profile.native_support) profile.support_grip_height=seen.support_grip_height;
                 profile.support_ready=seen.settled;
                 LogGunGrip(equipped_name,profile,frame.generation);
             }
@@ -1063,9 +1065,9 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         bool working=racking && !frame.profile.pump;
         frame.dry=frame.manual && !working && (uncocked ? trigger_rested:
             frame.phase!=ReloadPhase::Ready || ammo.loaded==0 || cover_up);
-        // A pump is worked by the supporting hand, which keeps holding through the stroke, as it does while a
-        // revolver's hammer is down.
-        frame.two_handed=frame.two_handed && (frame.can_fire || hammer_down ||
+        // The standalone launcher's barrel is the fore-end, including while pulling it shut.
+        bool barrel_grip=frame.profile.sliding_barrel && (frame.phase==ReloadPhase::Removed || racking);
+        frame.two_handed=frame.two_handed && (frame.can_fire || hammer_down || barrel_grip ||
             ((frame.profile.pump || frame.profile.bolt_action) && frame.phase==ReloadPhase::NeedsRack));
         frame.slide_grabbed=racking;
         if(!gripped || racking || suppressor_held || grenade_held || cover_held || frame.magazine_in_hand || launcher_out.hand || launcher_out.barrel) support_pending=false;
@@ -1076,6 +1078,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         frame.left_shape=frame.stock_held ? HandShape::Slide:
             frame.magazine_in_hand || suppressor_held ? (shell ? HandShape::Shell:
                 frame.magazine_in_hand ? frame.profile.magazine_shape:HandShape::Magazine):
+            barrel_grip && frame.two_handed ? HandShape::Support:
             racking || cover_held ? (spas ? HandShape::Pump:HandShape::Slide):
             frame.two_handed ? (spas ? HandShape::Pump:HandShape::Support):HandShape::Relaxed;
         // An underbarrel launcher's shell or barrel in the hand.
@@ -1093,7 +1096,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             frame.grenade.pose=Attach(real_hand,{{},mirror_vec(kGrenadeFist),true});
         }
         if(tracking.head.valid) frame.grenade.chest=GrenadeOnChest(tracking.head,body_yaw);
-        if(launcher_out.barrel) {
+        if(launcher_out.barrel || (launcher_out.rehold && frame.two_handed)) {
             frame.support_shift={0,0,launcher_out.barrel_shift};
             if(!frame.profile.native_support) {
                 Pose off_g=mirror_pose(tracking.hands[off_i].grip);
@@ -1131,6 +1134,12 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             if(action && frame.phase==ReloadPhase::NeedsRack) frame.breech_open=1-frame.mechanism_pull;
             else if(action && !open) frame.breech_open=frame.two_handed ? barrel_push:0;
             else frame.breech_open=std::clamp(frame.breech_open+(open ? dt:-dt)/.15f,0.f,1.f);
+            // Keep the same palm on the moving barrel through both strokes and the latch.
+            if(frame.profile.sliding_barrel && frame.two_handed) {
+                frame.support_shift=Vec3{0,0,support_along}+frame.profile.breech_shift*frame.breech_open;
+                if(!frame.profile.native_support)
+                    frame.left_hand.position=Attach(frame.aim,{{},frame.profile.support_palm+frame.support_shift,true}).position;
+            }
         }
         {
             const auto& profile=frame.profile;
@@ -1154,7 +1163,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             if(easing_weapon!=frame.generation) {easing=0;easing_weapon=frame.generation;}
             if(frame.profile.round_feed && frame.magazine_guided && frame.left_hand.valid) {
                 path_hand=Relative(frame.aim,frame.left_hand);easing=1;
-            } else if(easing>0) {
+            } else if(frame.profile.sliding_barrel && frame.two_handed) easing=0;
+            else if(easing>0) {
                 easing=std::max(0.f,easing-dt/.25f);
                 float weight=easing*easing*(3-2*easing);
                 if(frame.left_hand.valid && frame.aim.valid) frame.left_hand=BlendPose(frame.left_hand,Attach(frame.aim,path_hand),weight);
@@ -1628,8 +1638,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     // cutoff's terms are divided by the magnification, faded in with the eye's place (the last tick's view), so the
     // picture shakes about as much as the bare gun does.
     auto steady=[&] {
-        if(!aim_smoothing || !steady_known) {steady_rotation=steady_raw=frame.aim.rotation;steady_speed=0;steady_known=true;return;}
-        if(dt>0) {
+        if(!aim_smoothing || !steady_known) {steady_rotation=steady_raw=frame.aim.rotation;steady_speed=0;steady_known=true;}
+        else if(dt>0) {
             auto smoothing=[&](float cutoff) {return 1/(1+1/(2*3.14159265f*cutoff*dt));};
             auto q=frame.aim.rotation;const auto& p=steady_rotation;const auto& r=steady_raw;
             // The speed is the controller's own turn since the tick before, not the filter's lag, which reads several
@@ -1662,31 +1672,58 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     if(frame.profile.registered) {
         const auto& profile=frame.profile;
         auto span=real_off.grip.position-right.grip.position; // real span from shooting grip to off-hand grip
-        bool phase=frame.phase==ReloadPhase::Ready || ((profile.pump || profile.bolt_action) && frame.phase==ReloadPhase::NeedsRack);
+        bool phase=frame.phase==ReloadPhase::Ready || ((profile.pump || profile.bolt_action) && frame.phase==ReloadPhase::NeedsRack) ||
+            (supported && profile.sliding_barrel && frame.phase==ReloadPhase::Removed);
         bool launcher_open=profile.underbarrel && frame.manual && launcher.opened; // the barrel is taken hold of instead
         bool hold=!holding_stock && profile.support && profile.support_ready && left.grip.valid && grip && phase && !launcher_open;
         // Only a fresh grip takes hold: a hand still closed from pushing ammunition home must open first.
         if(hold && !supported) {
             auto local=Rotate(Conjugate(frame.aim.rotation),left.grip.position-frame.aim.position)-profile.grip_point;
-            auto real_local=Rotate(Conjugate(frame.aim.rotation),span);
             auto palm=profile.support_palm-profile.grip_point;
             support_along=std::clamp(local.z-palm.z,-profile.support_ahead,0.f);
             float to_support=(local-(palm+Vec3{0,0,support_along})).Length();
             auto reach=fingers_part();
-            hold=(grab || rehold || support_pending) && ((reach.part==Part::ForeEnd && !(cover_reach()<reach.fore_end)) ||
+            hold=(grab || support_pending) && ((reach.part==Part::ForeEnd && !(cover_reach()<reach.fore_end)) ||
                 (reach.part==Part::None && to_support<profile.support_capture && !nearer_action(to_support)));
             if(hold && grab) grab_report("fore-end");
-            support_x=real_local.x;support_y=real_local.y;support_span=span.Length();
+            support_span=span.Length();
+        }
+        // The open M203 barrel is also the fore-end. Take hold before steering so the
+        // hand aims the gun from the first frame of the closing stroke through the latch.
+        if(profile.sliding_barrel && frame.manual && frame.phase==ReloadPhase::NeedsRack) {
+            auto& rail=mechanics.rail;
+            if(!grip || !left.grip.valid) rail={};
+            else if(grab && !rail.held) {
+                Vec3 hand=Rotate(Conjugate(frame.aim.rotation),left.grip.position-frame.aim.position);
+                float front=profile.support_palm.z-profile.support_ahead-profile.rail.travel;
+                Vec3 bore{profile.support_palm.x,profile.support_palm.y,std::clamp(hand.z,front,profile.support_palm.z)};
+                if((hand-bore).Length()<profile.support_capture ||
+                   ReadRail(profile.rail,frame.aim,rail_hand).distance<profile.rail.grab_radius) {
+                    support_along=std::clamp(hand.z-profile.support_palm.z-profile.breech_shift.z,-profile.support_ahead,0.f);
+                    rail={true,false,span.Length(),0};
+                }
+            }
+            hold=rail.held;
+            // As on opening, turning the gun without changing hand separation moves no part of the barrel.
+            if(hold) rail.pull=std::clamp((rail.grab-span.Length())/profile.rail.travel,0.f,1.f);
         }
         if(profile.support_ready) support_pending=false;
-        frame.two_handed=hold;rehold=false;
+        frame.two_handed=hold;
         // A held barrel follows the hand pushing it forward, by how far the hands have moved apart, and
         // opens the breech 80% of the way out. It is locked while loaded, as a pump gun's action is, unless
         // the dominant primary button holds its release.
         float travel=profile.breech_shift.Length(),push=0;
         bool unlocked=ammo.loaded==0 || right.primary;
-        if(hold && frame.manual && unlocked && profile.sliding_barrel && travel>0)
-            push=std::clamp(span.Length()-support_span,0.f,travel);
+        if(hold && frame.manual && profile.sliding_barrel && frame.phase==ReloadPhase::Ready && travel>0) {
+            // Extension while aiming a loaded launcher isn't an opening stroke. A fully extended
+            // arm can draw back after the shot to make room for a forward push.
+            float distance=span.Length();
+            if(!unlocked || fired) support_span=distance;
+            else {
+                support_span=std::min(support_span,distance);
+                push=std::min(distance-support_span,travel);
+            }
+        }
         barrel_push=travel>0 ? push/travel:0;
         // So does an underbarrel launcher's, unlocked once its shell is fired (vr/launcher.h), by how far the hands
         // have moved apart since it fired: drift while it was locked doesn't open it.
@@ -1695,11 +1732,19 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             push=std::clamp(span.Length()-support_span,0.f,LauncherTravel(profile.launcher));
         if(hold) frame.support_shift={0,0,support_along-push};
         if(hold && barrel_push>=.8f) eject=true;
-        if(frame.two_handed) {
-            if(!supported) haptic_off(.2f,.025f);
-            float length=span.Length(),forward=length*length-support_x*support_x-support_y*support_y;
+        // The hand on the open underbarrel launcher still steers the rifle. The launcher owns that grab and its haptics.
+        bool barrel_held=launcher_open && launcher.rail.held && grip && left.grip.valid;
+        if(frame.two_handed || barrel_held) {
+            bool fresh=frame.two_handed && !supported;
+            if(fresh) haptic_off(.2f,.025f);
+            // A grip directly under the bore should leave yaw unchanged. The fingers wrap around
+            // the fore-end from the side, so only take the height from the posed hand.
+            Vec3 support{profile.muzzle.x,profile.support_palm.y+profile.support_grip_height,0};
+            auto line=mirror_vec(support-profile.grip_point);
+            float length=span.Length(),forward=length*length-line.x*line.x-line.y*line.y;
             if(profile.steer && forward>.0025f) {
-                auto from=Rotate(right.aim.rotation,Vec3{support_x,support_y,-std::sqrt(forward)}*(1/length));
+                if(fresh) steady_known=false; // seed smoothing at the snapped aim
+                auto from=Rotate(right.aim.rotation,Vec3{line.x,line.y,-std::sqrt(forward)}*(1/length));
                 // Hands closer along the gun than 5 cm leave no support line; steering fades in by 10 cm.
                 float near=std::clamp((forward-.0025f)/(.01f-.0025f),0.f,1.f);near=near*near*(3-2*near);
                 auto steered=frame.aim;
@@ -1739,12 +1784,19 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         hands.suppress_edges=suppress_edges;
         hands.free=!holding_stock && !frame.two_handed && !racking && !cover_held && !grenade_held && !suppressor_held &&
             frame.phase!=ReloadPhase::FreshMagazine && frame.phase!=ReloadPhase::Seating;
-        hands.braced=frame.two_handed;hands.apart=(real_off.grip.position-right.grip.position).Length()-support_span;
+        float span=(real_off.grip.position-right.grip.position).Length();
+        hands.braced=frame.two_handed;hands.apart=span-support_span;
         hands.support_palm=profile.support_palm;hands.support_along=support_along;hands.dt=dt;
         launcher_out=UpdateLauncher(profile.launcher,launcher,hands);
         if(launcher_out.took) grab=false;
         if(launcher_out.let_go) frame.two_handed=false;
-        if(launcher_out.rehold) rehold=true;
+        // The M16A2 launcher can be held farther forward than a fresh fore-end grab reaches. Carry the
+        // closed grip straight into bracing at the same point, even on the frame the barrel shuts.
+        if(launcher_out.rehold && profile.support && profile.support_ready && frame.phase==ReloadPhase::Ready) {
+            frame.two_handed=true;
+            support_along=launcher_out.barrel_shift;
+            support_span=span;
+        }
     }
     if(slider && slider->held) {
         Vec3 mount=frame.profile.root_at+frame.profile.stock_end;
@@ -1972,22 +2024,16 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             // The back stroke throws out a fired shell.
             if(rail.held && rail.pull>=.85f && !pump_back) {pump_back=true;frame.sounds|=SoundCock;frame.shell_out=spent;spent=false;}
             racking=rail.held;frame.mechanism_pull=rail.held ? rail.pull:pump_back ? 1.f:0.f;
+        } else if(profile.sliding_barrel) {
+            // The supporting hand already moved the barrel before steering.
+            racking=rail.held;frame.mechanism_pull=rail.pull;
         } else {
-            Vec3 hand=Rotate(Conjugate(frame.aim.rotation),left.grip.position-frame.aim.position);
             if(!rail.held && grab && !launcher_busy && !frame.two_handed) {
-                // An open sliding barrel is also taken hold of anywhere along it, as where it is braced.
-                bool barrel=false;
-                if(profile.sliding_barrel) {
-                    float front=profile.support_palm.z-profile.support_ahead-profile.breech_shift.Length();
-                    Vec3 bore{profile.support_palm.x,profile.support_palm.y,std::clamp(hand.z,front,profile.support_palm.z)};
-                    barrel=(hand-bore).Length()<profile.support_capture;
-                }
                 // A hand at the fitted grasp on the charging handle takes hold of it wherever the rail point is.
-                bool by_knob=!barrel && rack_reach()<1e9f;
-                if(barrel || by_knob) rail={true,false,ReadRail(profile.rail,frame.aim,rail_hand).along,0};
+                bool by_knob=rack_reach()<1e9f;
+                if(by_knob) rail={true,false,ReadRail(profile.rail,frame.aim,rail_hand).along,0};
                 else GrabRail(profile.rail,rail,frame.aim,rail_hand);
-                if(rail.held && !barrel) grab_report(by_knob ? "handle by its knob":"handle by its rail point");
-                if(rail.held && profile.breech) {rack_hand=hand;haptic_off(.2f,.025f);}
+                if(rail.held) grab_report(by_knob ? "handle by its knob":"handle by its rail point");
             }
             if(rail.held && (!grip || !TrackRail(profile.rail,rail,frame.aim,rail_hand))) rail={};
             racking=rail.held;frame.mechanism_pull=rail.pull;
@@ -2001,9 +2047,6 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
                 frame.left_hand={Multiply(frame.aim.rotation,profile.rack_fit.rotation),
                     Attach(frame.aim,{{},palm+profile.rail.axis*(shift+profile.rail.travel*rail.pull),true}).position,true};
             }
-            // The hand closing a breech is drawn holding the barrel, carried along with it.
-            if(racking && profile.breech)
-                frame.left_hand={left.grip.rotation,Attach(frame.aim,{{},rack_hand+profile.rail.axis*(profile.rail.travel*rail.pull),true}).position,true};
         }
         if(racking && articulated && !(profile.rack_fit.valid && profile.root_known)) {
             // Palm down over the slide, with fingers and thumb on opposite sides.
@@ -2016,7 +2059,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             if(chambered && !profile.pump && ammo.loaded>0) {ammo.loaded--;frame.shell_out=true;} // the chambered round is thrown out
             if(profile.bolt_action && spent) {frame.shell_out=true;spent=false;} // eject the fired case, not another live round
             frame.phase=ReloadPhase::Ready;rail={};racking=pump_back=false;frame.mechanism_pull=0;empty_reload=false;
-            rehold=profile.sliding_barrel && grip; // the hand that closed the barrel braces the gun there
+            if(profile.sliding_barrel) support_span=(real_off.grip.position-right.grip.position).Length();
             frame.sounds|=profile.pump ? SoundCockReturn:SoundCock|SoundCockReturn; // a released slide or bolt springs back
             haptic_off(.4f,.04f);haptic_dom(.3f,.04f);
         }

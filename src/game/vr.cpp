@@ -289,8 +289,6 @@ void VrRig(bool begin) {
     // So is the hand bracing a gun whose native support hand is not on it (a pistol, the Uzi).
     // And the hand holding the suppressor.
     bool suppressor_hand=gun.suppressor==vr::SuppressorPlace::Hand;
-    // And the hand closing a sliding breech, on its barrel.
-    bool barrel_hand=gun.slide_grabbed && gun.profile.breech && gun.profile.action;
     // Keep the P90 wrist basis consistent while reaching and carrying; taking a
     // magazine should close the fingers, not rotate the whole hand into another basis.
     bool p90_hand=gun.profile.p90_grasp.enabled && !gun.two_handed;
@@ -315,7 +313,7 @@ void VrRig(bool begin) {
     bool bare_rack_hand=gun.slide_grabbed && !rack_fitted && !gun.profile.breech && !tracked_hand && !p90_hand && !sniper_hand &&
         !uzi_bolt_hand;
     bool free_hand=!supporting && (gun.left_shape==vr::HandShape::Relaxed || bare_rack_hand);
-    bool posed_left=gun.stock_held || tracked_hand || magazine_hand || loader_hand || suppressor_hand || barrel_hand || p90_hand || sniper_hand || uzi_bolt_hand || cover_hand || launcher_hand || grenade_hand || free_hand || rack_fitted || (supporting && !gun.profile.native_support && !spas_hand);
+    bool posed_left=gun.stock_held || tracked_hand || magazine_hand || loader_hand || suppressor_hand || p90_hand || sniper_hand || uzi_bolt_hand || cover_hand || launcher_hand || grenade_hand || free_hand || rack_fitted || (supporting && !gun.profile.native_support && !spas_hand);
     static vr::Pose last_left;
     static bool last_lh=false;
     if(lh!=last_lh) {last_lh=lh;last_left={};}
@@ -524,6 +522,10 @@ void VrRig(bool begin) {
             const vr::Vec3 point{vr::kGripFromWrist.x,vr::kGripFromWrist.y,-vr::kGripFromWrist.z};
             report.grip_at=local(wrist[1])+vr::Cross(y,z)*point.x+y*point.y+z*point.z;
             report.grip=report.grip_at.Length()<.8f;
+            // Native left wrist (TrackedWristBasis): +Z into the palm, -Y to the thumb, -X down the fingers.
+            local_axes(wrist[0],y,z);
+            auto handle=local(wrist[0])+z*point.x-y*point.y-vr::Cross(y,z)*point.z;
+            report.support_grip_height=handle.y-report.support_palm.y;
         }
         // The model's origin, its *_Root bone, places a support grasp fitted to the model.
         if(bc.root_bone>=0) {
@@ -547,7 +549,7 @@ void VrRig(bool begin) {
         int required=equipped ? 1:10; // two matching evaluated idle poses, or the ordinary ten-sample guard
         auto published=vr::ReadRig();
         bool initial=published.generation!=report.generation || !published.palms;
-        bool settling=initial || (!gun.two_handed && !gun.slide_grabbed && !gun.magazine_guided);
+        bool settling=initial || (!supporting && !gun.slide_grabbed && !gun.magazine_guided);
         if(resting && steady>=required && settling && !(published.generation==report.generation && still(report.seat,published.seat,report.seat_at,published.seat_at) &&
            still(report.action,published.action,report.action_at,published.action_at) &&
            still(report.palms,published.palms,report.rear_palm,published.rear_palm) &&
@@ -561,6 +563,7 @@ void VrRig(bool begin) {
             auto palms=published.generation==report.generation ? published:vr::RigReport{report.generation};
             palms.palms=true;palms.rear_palm=report.rear_palm;palms.support_palm=report.support_palm;
             palms.root=report.root;palms.root_at=report.root_at;
+            palms.support_grip_height=report.support_grip_height;
             palms.grip=report.grip;palms.grip_at=report.grip_at;
             palms.settled=steady>=required;
             vr::PublishRig(palms);if(equipped && palms.settled) equipped_pose={};
@@ -766,7 +769,7 @@ void VrRig(bool begin) {
             if(fingers_ready) knuckle_local=finger_pose[size_t(kMiddleKnuckleSlot)];
             else if(drawn_bone(knuckle[0]) && vr::Inverse(old_w,wrist_inverse)) {knuckle_local=vr::Product(bone(knuckle[0]),wrist_inverse);knuckle_known=true;}
             // A fitted moving part's palm is where the hand's pose puts it, on the gun.
-            vr::Pose palm_at=fitted_palm ? vr::Pose{{},gun.left_hand.position,true}:vr::Attach(gun.aim,{{},gun.profile.support_palm,true});
+            vr::Pose palm_at=fitted_palm ? vr::Pose{{},gun.left_hand.position,true}:vr::Attach(gun.aim,{{},gun.profile.support_palm+gun.support_shift,true});
             if(((gun.two_handed && !spas_hand) || fitted_palm) && knuckle_known && model_pose(palm_at,target)) {
                 auto knuckle_at=vr::Position(vr::Product(knuckle_local,desired_w));
                 vr::Position(desired_w,vr::Position(desired_w)+vr::Position(target)-(vr::Position(desired_w)+knuckle_at)*.5f);

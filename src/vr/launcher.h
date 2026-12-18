@@ -39,11 +39,6 @@ inline Socket LauncherSocket(const Launcher& l) {
     s.capture_radius=.075f;s.retention_radius=.105f;s.commit=.65f;
     return s;
 }
-// Shutting it, the hand pulls the barrel back from where it pushed it open.
-inline Rail LauncherRail(const Launcher& l,Vec3 support_palm) {
-    Rail r;r.rest=support_palm+l.shift;r.axis=Normalized(l.shift*-1.f);r.travel=LauncherTravel(l);
-    return r;
-}
 struct LauncherState {
     LauncherShell shell=LauncherShell::Live;
     float open=0;          // the barrel, 0 shut to 1 open
@@ -63,8 +58,8 @@ struct LauncherHands {
     bool closed=false,grab=false; // the left grip closed, and closing on this update
     bool suppress_edges=false;    // controller just reacquired tracking; do not commit/seat on open grip
     bool free=false;          // the left hand holds and works nothing else
-    // The bracing hand, and how much further apart the hands are than when it took hold, in metres: it pushes the
-    // barrel by that much while the barrel is unlocked.
+    // Change in controller separation since bracing, in metres. Keep the same reference while open,
+    // including on a fresh barrel grab, so both strokes are independent of the rifle's rotation.
     bool braced=false;float apart=0;
     Vec3 support_palm;
     float support_along=0;    // where the bracing hand holds, along the gun's z from the support palm
@@ -104,8 +99,7 @@ inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const La
             RequestHaptic(OffHand(),.35f,.04f);RequestHaptic(DominantHand(),.25f,.04f);
             // The hand stays on the barrel it pushed: opened, it leaves it open; pulled back, it shuts it.
             if(in.closed) {
-                auto rail=LauncherRail(l,in.support_palm);
-                s.rail={true,false,ReadRail(rail,in.gun,in.grip.position).along,0};s.rail_along=std::min(in.support_along,0.f);
+                s.rail={true,false,in.apart,0};s.rail_along=std::min(in.support_along,0.f);
             }
         }
     }
@@ -141,21 +135,19 @@ inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const La
         }
     }
     if(s.opened && !s.held && s.seating<0) {
-        auto rail=LauncherRail(l,in.support_palm);
         Vec3 hand=Rotate(Conjugate(in.gun.rotation),in.grip.position-in.gun.position);
         if(!s.rail.held && in.grab && in.free && !out.took) {
             float front=in.support_palm.z+l.shift.z-l.reach;
             Vec3 line{in.support_palm.x,in.support_palm.y,std::clamp(hand.z,front,in.support_palm.z)};
             if((hand-line).Length()<l.capture) {
-                s.rail={true,false,ReadRail(rail,in.gun,in.grip.position).along,0};out.took=true;
+                s.rail={true,false,in.apart,0};out.took=true;
                 s.rail_along=std::clamp(hand.z-(in.support_palm.z+l.shift.z),-l.reach,0.f);
                 RequestHaptic(OffHand(),.2f,.025f);
             }
         }
-        // Held for as long as the grip stays closed, wherever the hand drifts, as the bracing hand is: the barrel
-        // follows only how far the hand has drawn back along the gun since it took hold.
+        // Only bringing the hands closer together pulls the barrel shut.
         if(s.rail.held && !in.closed) s.rail={};
-        if(s.rail.held) s.rail.pull=std::clamp((ReadRail(rail,in.gun,in.grip.position).along-s.rail.grab)/rail.travel,0.f,1.f);
+        if(s.rail.held) s.rail.pull=std::clamp((s.rail.grab-in.apart)/travel,0.f,1.f);
         s.open=1-s.rail.pull;
         if(s.rail.held) {out.barrel=true;out.barrel_shift=s.rail_along+l.shift.z*s.open;}
         if(s.rail.held && s.rail.pull>=1) {
