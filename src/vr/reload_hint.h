@@ -7,6 +7,9 @@ namespace vr {
 constexpr float kTriggerPulled=.6f; // the right trigger's travel that counts as a pull, as far as the left one aims
 constexpr double kHintSeconds=5;
 
+inline bool LauncherNeedsTip(const WeaponFrame& weapon) {
+    return weapon.profile.underbarrel && weapon.launcher.opened && weapon.launcher.shell==LauncherShell::Spent;
+}
 inline const char* ReloadHint(const WeaponFrame& weapon) {
     if(!weapon.manual) return nullptr;
     const auto& p=weapon.profile;
@@ -15,6 +18,7 @@ inline const char* ReloadHint(const WeaponFrame& weapon) {
     bool left=LeftHanded();
     switch(weapon.phase) {
     case ReloadPhase::Ready:
+        if(LauncherNeedsTip(weapon)) return "TIP THE MUZZLE UP";
         if(weapon.hammer_down) return left ? "PRESS X TO COCK THE HAMMER":"PRESS A TO COCK THE HAMMER";
         if(p.cover.enabled && weapon.cover_open>0 && weapon.ammo.loaded>0) return "CLOSE THE COVER";
         if(weapon.ammo.loaded>0) return nullptr;
@@ -53,7 +57,7 @@ struct HintClock {
 inline const char* ShownReloadHint(HintClock& clock,const WeaponFrame& weapon,bool trigger,double seconds) {
     const char* step=ReloadHint(weapon);
     if(step!=clock.step || weapon.generation!=clock.generation) clock={step,weapon.generation,false,seconds};
-    bool waits_for_pull=weapon.phase==ReloadPhase::Ready;
+    bool waits_for_pull=weapon.phase==ReloadPhase::Ready && !LauncherNeedsTip(weapon);
     if(step && !clock.started && (!waits_for_pull || trigger)) {clock.started=true;clock.since=seconds;}
     return step && clock.started && seconds-clock.since>=kHintSeconds ? step:nullptr;
 }

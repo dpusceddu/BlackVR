@@ -4,8 +4,9 @@
 namespace vr {
 // BG1_BNS's underbarrel launcher, an M203, loaded by hand one shell at a time. Its barrel slides forward to open, as
 // BG1_GRL's does. It stays locked while it holds a live shell; after a shot the bracing hand opens it by pushing it
-// forward, the fired case falls out, and the hand keeps hold of the open barrel until the grip opens. A fresh shell is taken from the hip pouch, which gives shells instead of
-// magazines while the barrel is open, brought nose first to the open barrel's back, where it slides in, and the barrel
+// forward. The barrel partially extracts the fired case. Tip the muzzle up to slide it out. The hand keeps hold
+// until the grip opens. A fresh shell is taken from the hip pouch, which gives shells instead of magazines while
+// the barrel is open, brought nose first to the open barrel's back, where it slides in, and the barrel
 // is pulled back shut. The game counts the launcher's shells (game/vr.cpp): one while it is shut on a live shell, none otherwise,
 // so it fires only then.
 enum class LauncherShell : uint8_t {None,Live,Spent};
@@ -49,7 +50,8 @@ struct LauncherState {
     // The hand holding the open barrel, and where on it: metres along the gun's z from the barrel's support spot,
     // at most 0 (ahead of it).
     RailState rail;float rail_along=0;
-    float drop_age=-1;Pose drop;Vec3 drop_velocity; // the fired case, falling for a second
+    float extraction=0;   // rearward travel of the spent case from its seat, metres
+    float drop_age=-1;Pose drop; // tracking-space pose at the instant the case cleared the tube
 };
 inline bool LauncherReady(const LauncherState& s) {return s.shell==LauncherShell::Live && !s.opened && s.open==0;}
 struct LauncherHands {
@@ -76,7 +78,7 @@ struct LauncherResult {
     bool barrel=false;float barrel_shift=0;
     HandShape shape=HandShape::Relaxed;
     uint8_t sounds=0;     // LauncherSound
-    Pose shell;           // a shell out of the gun, in the hand or falling, in tracking space; invalid when none
+    Pose shell;           // held in the hand's interaction frame, or falling in tracking space
 };
 // The shell's pose in the gun frame while it is in the barrel, which carries it.
 inline Pose LauncherShellInGun(const Launcher& l,const LauncherState& s) {return {{},l.seat+l.shift*s.open+l.mouth,true};}
@@ -90,22 +92,13 @@ inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const La
         out.push=in.braced && s.shell!=LauncherShell::Live ? std::clamp(in.apart,0.f,travel):0.f;
         s.open=out.push/travel;
         if(s.open>=l.opens) {
-            if(s.shell==LauncherShell::Spent) {
-                // Out of the back of the barrel, downwards.
-                s.drop_age=0;s.drop=Attach(in.gun,{{},l.seat+l.shift+l.mouth,true});
-                s.drop_velocity=Rotate(in.gun.rotation,{0,-.4f,.3f});
-            }
-            s.opened=true;s.open=1;s.shell=LauncherShell::None;out.let_go=true;out.push=0;out.sounds|=LauncherOpen;
+            s.opened=true;s.open=1;out.let_go=true;out.push=0;out.sounds|=LauncherOpen;
             RequestHaptic(OffHand(),.35f,.04f);RequestHaptic(DominantHand(),.25f,.04f);
             // The hand stays on the barrel it pushed: opened, it leaves it open; pulled back, it shuts it.
             if(in.closed) {
                 s.rail={true,false,in.apart,0};s.rail_along=std::min(in.support_along,0.f);
             }
         }
-    }
-    if(s.drop_age>=0) {
-        s.drop_age+=in.dt;s.drop_velocity.y-=9.8f*in.dt;s.drop.position=s.drop.position+s.drop_velocity*in.dt;
-        if(s.drop_age>1) s.drop_age=-1;
     }
     Pose item=Attach(in.grip,l.shell_from_hand);
     bool idle=!s.held && s.seating<0 && !s.rail.held;
@@ -134,6 +127,8 @@ inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const La
             RequestHaptic(OffHand(),.45f,.045f);RequestHaptic(DominantHand(),.3f,.045f);
         }
     }
+    constexpr float extracted=.047f,case_length=.072f,clearance=case_length+.008f,exit_speed=.6f;
+    bool sliding=s.extraction>extracted*s.open;
     if(s.opened && !s.held && s.seating<0) {
         Vec3 hand=Rotate(Conjugate(in.gun.rotation),in.grip.position-in.gun.position);
         if(!s.rail.held && in.grab && in.free && !out.took) {
@@ -145,9 +140,9 @@ inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const La
                 RequestHaptic(OffHand(),.2f,.025f);
             }
         }
-        // Only bringing the hands closer together pulls the barrel shut.
         if(s.rail.held && !in.closed) s.rail={};
-        if(s.rail.held) s.rail.pull=std::clamp((s.rail.grab-in.apart)/travel,0.f,1.f);
+        // Drawing the hands together closes the barrel. Keep it clear while the case slides out.
+        if(s.rail.held && !sliding) s.rail.pull=std::clamp((s.rail.grab-in.apart)/travel,0.f,1.f);
         s.open=1-s.rail.pull;
         if(s.rail.held) {out.barrel=true;out.barrel_shift=s.rail_along+l.shift.z*s.open;}
         if(s.rail.held && s.rail.pull>=1) {
@@ -155,7 +150,34 @@ inline LauncherResult UpdateLauncher(const Launcher& l,LauncherState& s,const La
             RequestHaptic(OffHand(),.4f,.04f);RequestHaptic(DominantHand(),.3f,.04f);
         }
     }
-    if(!out.shell.valid && s.drop_age>=0) out.shell=s.drop;
+    if(s.shell==LauncherShell::Spent) {
+        // The extractor follows the barrel in both directions. Once tipped, let the case
+        // finish sliding straight back even if the player lowers the muzzle again.
+        if(!sliding) s.extraction=extracted*s.open;
+        // Allow 5 mm of grip drift at the open stop, then release at 45 degrees muzzle-up.
+        if(sliding || (s.opened && (1-s.open)*travel<=.005f && Rotate(in.gun.rotation,{0,0,-1}).y>=.707f)) {
+            s.extraction+=exit_speed*in.dt;
+            if(s.extraction>=clearance) {
+                auto seat=LauncherShellInGun(l,s);
+                seat.position.z+=clearance;
+                s.drop=Attach(in.gun,seat);
+                s.drop_age=(s.extraction-clearance)/exit_speed;
+                s.extraction=0;s.shell=LauncherShell::None;
+                RequestHaptic(DominantHand(),.2f,.03f);
+            }
+        }
+    } else if(s.drop_age>=0) {
+        s.drop_age+=in.dt;
+        if(s.drop_age>1) s.drop_age=-1;
+    }
+    if(s.drop_age>=0) {
+        // The joint is at the rim. Let the centre fall freely and tumble around it.
+        float t=s.drop_age,half_angle=2.5f*t*.5f;
+        out.shell=s.drop;
+        out.shell.rotation=Multiply(s.drop.rotation,{std::sin(half_angle),0,0,std::cos(half_angle)});
+        out.shell.position=s.drop.position+Rotate(s.drop.rotation,{0,0,exit_speed*t-case_length*.5f})
+            +Rotate(out.shell.rotation,{0,0,case_length*.5f})+Vec3{0,-4.9f*t*t,0};
+    }
     return out;
 }
 } // namespace vr

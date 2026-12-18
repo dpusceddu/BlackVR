@@ -988,6 +988,8 @@ void VrRig(bool begin) {
         if(shell_out) shell_move=vr::Product(seated_inverse,at);
     }
     bool shell_in=vr::LauncherShellInBarrel(gun.launcher);
+    // Until the nose clears, the spent case follows the drawn barrel, including recoil.
+    auto extraction=gun.launcher.extraction>0 ? moved({0,0,gun.launcher.extraction}):vr::Vec3{};
     for(uint32_t i=0;i<count;i++) {
         const auto& b=bc.bones[i];
         bool crane=b.is_crane;
@@ -1051,7 +1053,10 @@ void VrRig(bool begin) {
             if(int(i)==launcher_barrel) matrix=barrel_model[p];
             if(int(i)==launcher_shell && launcher_part) {
                 if(shell_out) matrix=vr::Product(vr::Product(kShellInBarrel,barrel_model[p]),shell_move);
-                else if(shell_in) matrix=vr::Product(kShellInBarrel,barrel_model[p]);
+                else if(shell_in) {
+                    matrix=vr::Product(kShellInBarrel,barrel_model[p]);
+                    vr::Position(matrix,vr::Position(matrix)+extraction);
+                }
                 else for(int j=0;j<12;j++) matrix.m[j]=0;
             }
             patch.Apply(&G<float>(address),matrix);

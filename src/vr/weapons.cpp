@@ -1083,7 +1083,8 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
             frame.two_handed ? (spas ? HandShape::Pump:HandShape::Support):HandShape::Relaxed;
         // An underbarrel launcher's shell or barrel in the hand.
         frame.launcher=launcher;frame.launcher_ready=LauncherReady(launcher);frame.launcher_hand=launcher_out.hand;
-        frame.launcher_shell=launcher_out.shell.valid ? mirror_pose(launcher_out.shell):launcher_out.shell;
+        // A falling case is already in tracking space. Only the held shell uses the mirrored hand.
+        frame.launcher_shell=launcher_out.hand ? mirror_pose(launcher_out.shell):launcher_out.shell;
         frame.launcher_sounds=launcher_out.sounds;
         if(launcher_out.hand) {frame.left_shape=launcher_out.shape;frame.left_hand=launcher_out.hand_pose;frame.magazine_guided|=launcher_out.guided;}
         frame.launcher_support=launcher_out.barrel;
