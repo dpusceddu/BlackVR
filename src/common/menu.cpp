@@ -33,6 +33,7 @@
 #include "common/translations.h"
 #include "game/debug.h"
 #include "vr/types.h"
+#include "vr/slow_motion.h"
 
 namespace app {
 
@@ -282,7 +283,7 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kGyroCalibrate, kColourBlind, kSensitivityVertical, kAimHorizontal, kAimVertical, kInvertMouseX,
              kControllerVertical, kPadAimHorizontal, kPadAimVertical, kInvertPadX, kTextureReplacement,
              kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugWeaponCycle, kDebugSilver, kDebugSuppressor, kDebugRefill, kDebugNoDamage,
-             kInfiniteAmmo, kInfiniteMag, kOneHitKill, kInvisible, kDebugSmoothing, kDebugFlourishes, kDebugLog,
+             kInfiniteAmmo, kInfiniteMag, kOneHitKill, kInvisible, kSlowMotion, kDebugSmoothing, kDebugFlourishes, kDebugLog,
              kVrAimDot, kVrAimDotSize, kVrReloadHints, kRecoilGun, kRecoilLift, kRecoilBack, kRecoilSpeed,
              kRecoilTwoHand, kRecoilCap, kRecoilResetGun, kRecoilResetShared, kVrPlayerBody, kVrBodyTracking,
              kVrMovement, kVrTurn, kVrRecoil, kVrHaptics, kVrCameraShake, kVrLeftHanded, kVrSwapSticks };
@@ -389,6 +390,7 @@ constexpr Row kCheatsRows[] = {
     {Kind::Value, kOneHitKill, "ONE HIT KILL"},
     {Kind::Value, kDebugNoDamage, "NO DAMAGE"},
     {Kind::Value, kInvisible, "INVISIBLE"},
+    {Kind::Value, kSlowMotion, "SLOW MOTION"},
 };
 
 constexpr Row kVrDebugRows[] = {
@@ -417,6 +419,7 @@ constexpr Row kVrControlsRows[] = {
     {Kind::Info, -1, "SCOPE", "EYE TO LENS"},
     {Kind::Info, -1, "CROUCH", "L STICK CLICK / KNEEL"},
     {Kind::Info, -1, "CHANGE WEAPON", "Y"},
+    {Kind::Info, -1, "TURN STICK CLICK", "MELEE / SLOW MOTION"},
     {Kind::Info, -1, "FIRE MODE / ZOOM", "RIGHT STICK UP"},
     {Kind::Info, -1, "HEALTH PACK", "RIGHT STICK DOWN"},
     {Kind::Info, -1, "INTERACT / BACK", "B"},
@@ -849,6 +852,13 @@ bool DebugRow(int id, int step, std::string& text) {
         case kInfiniteAmmo: text = game::debug::InfiniteAmmo(step); return true;
         case kInfiniteMag: text = game::debug::InfiniteMag(step); return true;
         case kOneHitKill: text = game::debug::OneHitKill(step); return true;
+        case kSlowMotion: {
+            static constexpr const char* slowdowns[] = {"OFF", "25% SLOWER", "50% SLOWER", "75% SLOWER"};
+            int index = vr::slow_motion_quarters;
+            if (step) vr::slow_motion_quarters = index = StepIndex(index, step, std::size(slowdowns));
+            text = slowdowns[index];
+            return true;
+        }
         case kInvisible: text = game::debug::Invisible(step); return true;
         case kDebugNoDamage: text = game::debug::NoDamage(step); return true;
         case kDebugSmoothing: text = game::debug::Smoothing(step); return true;

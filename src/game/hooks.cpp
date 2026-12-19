@@ -14,6 +14,7 @@
 #include "xdk/hle.h"
 #include "xdk/layout.h"
 #include "vr/types.h"
+#include "vr/slow_motion.h"
 
 using namespace kernel;
 using namespace layout;
@@ -113,6 +114,9 @@ static float FrameTime() {
     if (uint32_t f = R32(kFrameCount); f != frame) {
         auto now = clock::now();
         dt = std::min(std::chrono::duration<float>(now - last).count(), G<float>(kGameFrameTime));
+        // Cache one scaled step for timers, weapons and physics. MenuTick
+        // and VR tracking keep using elapsed wall time.
+        dt *= vr::gameplay_rate.load(std::memory_order_relaxed);
         frame = f;
         last = now;
     }

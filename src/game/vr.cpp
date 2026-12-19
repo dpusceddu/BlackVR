@@ -10,6 +10,7 @@
 #include "vr/body.h"
 #include "vr/recording.h"
 #include "vr/game_input.h"
+#include "vr/slow_motion.h"
 #include "game/vr.h"
 #include "game/debug.h"
 #include "game/layout.h"
@@ -17,6 +18,7 @@
 #include "app/app.h"
 #include "core/log.h"
 #include "common/options.h"
+#include "common/menu.h"
 #include "kernel/disc.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
@@ -2390,6 +2392,13 @@ void VrTick(X86Context& ctx) {
                         world ? int(G<uint16_t>(player+kGrenadeCount)) : 0};
     auto tracking=vr::LatchGameTracking();
     vr::RecordTracking(tracking);
+    static vr::SlowMotion slow;
+    auto now=vr::SlowMotion::Clock::now();
+    int turn=vr::TurnHand();
+    bool in_game=immersive && tracking.active && tracking.focused && tracking.head.valid && !app::MenuOpen();
+    if(slow.Update(now,vr::slow_motion_quarters,in_game,tracking.hands[turn].stick_click))
+        vr::RequestHaptic(turn,.3f,.045f);
+    vr::gameplay_rate.store(slow.Rate(now),std::memory_order_relaxed);
     StepWeaponCycle(ctx,player,weapon,immersive,tracking);
     // The level can begin drawing its first gun before immersive play starts.
     // Finish that one in-progress draw when VR takes over, rather than replaying
