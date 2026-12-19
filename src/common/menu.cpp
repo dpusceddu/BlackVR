@@ -421,7 +421,7 @@ constexpr Row kVrControlsRows[] = {
     {Kind::Info, -1, "SCOPE", "EYE TO LENS"},
     {Kind::Info, -1, "CROUCH", "L STICK CLICK / KNEEL"},
     {Kind::Info, -1, "CHANGE WEAPON", "Y"},
-    {Kind::Info, -1, "TURN STICK CLICK", "MELEE / SLOW MOTION"},
+    {Kind::Info, kSlowMotion, "TURN STICK CLICK"},
     {Kind::Info, -1, "FIRE MODE / ZOOM", "RIGHT STICK UP"},
     {Kind::Info, -1, "HEALTH PACK", "RIGHT STICK DOWN"},
     {Kind::Info, -1, "INTERACT / BACK", "B"},
@@ -856,10 +856,11 @@ bool DebugRow(int id, int step, std::string& text) {
         case kInfiniteMag: text = game::debug::InfiniteMag(step); return true;
         case kOneHitKill: text = game::debug::OneHitKill(step); return true;
         case kSlowMotion: {
-            static constexpr const char* slowdowns[] = {"OFF", "25% SLOWER", "50% SLOWER", "75% SLOWER"};
+            static constexpr const char* slowdowns[] = {"OFF", "25%", "50%", "75%"};
             int index = vr::slow_motion_quarters;
             if (step) vr::slow_motion_quarters = index = StepIndex(index, step, std::size(slowdowns));
             text = slowdowns[index];
+            if (index) text += vr::TurnHand() == 0 ? " (CLICK L STICK)" : " (CLICK R STICK)";
             return true;
         }
         case kInvisible: text = game::debug::Invisible(step); return true;
@@ -1106,10 +1107,15 @@ void KeyRow(const Row& r) {
     g_capture_armed = false;
 }
 
+const char* InfoText(const Row& r) {
+    if (r.id == kSlowMotion) return vr::slow_motion_quarters ? "TOGGLE SLOW MOTION" : "MELEE";
+    return r.value ? r.value : "";
+}
+
 void InfoRow(const Row& r) {
     RowBox box = MeasureRow();
     RowLabel(box, r.label);
-    const char* value = r.value ? r.value : "";
+    const char* value = InfoText(r);
     float text_w = ImGui::CalcTextSize(value).x;
     ImGui::SetCursorPos(ImVec2(box.row_x + box.row_w - text_w - ImGui::GetStyle().ItemInnerSpacing.x, box.row_y));
     ImGui::AlignTextToFramePadding();
@@ -1351,7 +1357,7 @@ const rows::Row* rows::Page(int page, size_t* count, bool desktop_panel) {
 
 std::string rows::Value(const Row& row, int step) {
     if (row.kind == Kind::Page) return Ui("OPEN");
-    if (row.kind == Kind::Info) return row.value ? row.value : "";
+    if (row.kind == Kind::Info) return InfoText(row);
     return row.kind == Kind::Bind ? KeyText(input::Binding(size_t(row.id))) : RowText(row.id, step);
 }
 
