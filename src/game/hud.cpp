@@ -16,6 +16,7 @@
 #include "xdk/hle.h"
 #include "vr/body_hud.h"
 #include "vr/types.h"
+#include "vr/weapons.h"
 
 using namespace kernel;
 using namespace layout;
@@ -288,6 +289,11 @@ Place g_place = Place::Screen;
 bool g_wrist_shown = false;
 std::array<float, 8> g_saved_head{};
 
+bool ShowWrist(const vr::Pose& face, const vr::Pose& head) {
+    g_wrist_shown = vr::WristHudReady() && vr::Glanced(face, head, g_wrist_shown);
+    return g_wrist_shown;
+}
+
 bool ScreenOnly() {
     static bool screen_only = [] {
         auto* v = std::getenv("BLACK_VR_IMMERSIVE");
@@ -359,8 +365,7 @@ bool HudItem(X86Context& ctx, uint8_t*) {
                 g_pull = {g_width / 2 - (box.x0 + box.x1) / 2,
                           health ? g_height / 2 - kWatchGap / 2 - box.y1 : g_height / 2 + kWatchGap / 2 - box.y0, true};
             vr::Pose face=vr::WristFace(tracking.hands[vr::OffHand()].grip,vr::ReadLeftForearm());
-            g_wrist_shown=vr::Glanced(face,tracking.head,g_wrist_shown);
-            if (!g_wrist_shown) return false;
+            if (!ShowWrist(face, tracking.head)) return false;
             vr::Pose camera=vr::FaceCamera(face);
             state.vr_game_head={camera.rotation.x,camera.rotation.y,camera.rotation.z,camera.rotation.w,
                                 camera.position.x,camera.position.y,camera.position.z,1};
@@ -377,8 +382,7 @@ VrWristHud VrWristHudState() {
     if (!vr::BodyHud() || ScreenOnly() || !tracking.active || !vr::ReadScene().gameplay)
         return {};
     vr::Pose face = vr::WristFace(tracking.hands[vr::OffHand()].grip, vr::ReadLeftForearm());
-    g_wrist_shown = vr::Glanced(face, tracking.head, g_wrist_shown);
-    if (!g_wrist_shown) return {true, false, 0, {}};
+    if (!ShowWrist(face, tracking.head)) return {true, false, 0, {}};
     float y = g_height / 2 + kWatchGap / 2 + kWatchGap;
     if (!g_drawn[1].Empty()) y += g_drawn[1].y1 - g_drawn[1].y0;
     float below_480 = g_height > 0 ? y * 480.0f / g_height : 240.0f;

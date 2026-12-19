@@ -266,6 +266,7 @@ struct WeaponFrame {
     float cover_open=0;  // a feed cover, 0 shut to 1 fully up
     bool cover_held=false;
     HandShape left_shape=HandShape::Relaxed;
+    bool wrist_hud_ready=true; // off-hand free and past the release cooldown
     float hand_closure=0,seating=0;
     bool magazine_guided=false,slide_grabbed=false;
     bool magazine_dropping=false; // an ejected magazine falls from the well; `magazine` is its pose
@@ -308,6 +309,7 @@ struct VestItems {Pose suppressor,grenade;};
 WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking&,Ammunition& ammo,Suppressor& suppressor,
                          VestItems vest={},bool infinite_mag=false,bool infinite_ammo=false);
 WeaponFrame ReadWeapon();
+bool WristHudReady();
 inline AmmoPresentation PresentAmmo(const WeaponFrame& weapon) {
     // An open cylinder shows its speedloader at the seat: the old one until tipped out, a fresh one until shut.
     bool in_cylinder=weapon.spent_in || (weapon.profile.breech_swing!=0 && weapon.phase==ReloadPhase::NeedsRack);

@@ -783,6 +783,7 @@ const char* PhaseName(ReloadPhase phase) {
     return "";
 }
 WeaponFrame ReadWeapon() {std::lock_guard guard(weapon_lock);return published;}
+bool WristHudReady() {std::lock_guard guard(weapon_lock);return published.wrist_hud_ready;}
 void PublishRig(const RigReport& report) {std::lock_guard guard(weapon_lock);rig_report=report;}
 RigReport ReadRig() {std::lock_guard guard(weapon_lock);return rig_report;}
 WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tracking,Ammunition& ammo) {
@@ -1129,8 +1130,14 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         // A closed off-hand that braces, holds or works nothing punches.
         static PunchDetector punches;static Strike punch;static uint32_t punch_count=0; // kept across weapon changes
         const auto& fist=tracking.hands[off_i];
-        bool free_fist=tracking.active && tracking.focused && fist.squeeze>.65f && frame.left_shape==HandShape::Relaxed &&
-            !frame.magazine_guided && !frame.launcher_support;
+        bool off_free=frame.left_shape==HandShape::Relaxed && !frame.magazine_guided && !frame.launcher_support;
+        // Time the release here so hidden HUD frames and weapon swaps don't lose the transition.
+        static bool was_busy=false;
+        static double released=-1;
+        if(was_busy && off_free) released=tracking.display_seconds;
+        was_busy=!off_free;
+        frame.wrist_hud_ready=off_free && (tracking.display_seconds<released || tracking.display_seconds>=released+.2);
+        bool free_fist=tracking.active && tracking.focused && fist.squeeze>.65f && off_free;
         if(punches.Update(fist.grip,fist.aim,free_fist,dt,punch)) punch_count++;
         if(MissedStrike miss;punches.Missed(miss) && DebugLog())
             LOGR("VR punch missed: closed fist at %.1f m/s, at best %.0f degrees off its aim",miss.speed,miss.degrees);
