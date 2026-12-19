@@ -31,14 +31,17 @@
 
 - **Motion-Controlled Aiming:** Aim with the weapon in your hand using its real sights, and grab the fore-end with your off hand to stabilize long guns and reduce recoil.
 - **Manual Reloading:** Swap magazines, rack slides and charging handles, load shotgun shells and work the pump, swing out and speedload the revolver's cylinder, crack open grenade launchers, and front-load RPG rockets.
-- **Body-Mounted Gear:** Grab fresh ammo from your left hip, pull hand grenades off your right chest and throw them physically, and detach and stow suppressors on your left chest.
+- **Interactive Weapon Stocks:** Physically fold and unfold the SPAS-12 stock or adjust the MP5, M16, M16A2 and G36C stocks to one of three positions.
+- **Body-Mounted Gear:** Grab fresh ammo from your hip, pull grenades off your vest and throw them physically, and detach and stow suppressors on your vest.
 - **Physical Melee:** Close your left fist to punch, or swing your rifle's stock or pistol to strike enemies up close.
 - **Physical Crouching:** Crouching in real life changes your hitbox in-game too. Or just press the L stick if you don't want to get tired!
+- **Self-Damage:** Your own bullets can hurt you too! This can be disabled in VR settings.
 - **Wrist HUD:** Check your health and ammo on your left wrist.
 - **Picture-in-Picture Sniper Scope:** Bring your eye behind the eyepiece for a live magnified sight picture with adjustable zoom.
 - **VR-Adapted Weapon Models:** widened M16 and G36C rear sights, an added G36C front sight post, a tritium front sight insert on the MP5, a mirrored AK-47, completed right-side geometry on the WA2000 and M249, and capped suppressor ends.
 - **Left-Handed Mode:** Full left-handed weapon handling with mirrored body gear, wrist HUD, and an optional stick-swap setting.
-- **Rich Settings:** Choose your movement direction (head, latched head, or off hand), switch between smooth and snap turning, toggle an optional reticle (dot or crosshair), tune weapon recoil and haptics, and more.
+- **Cheats & Slow Motion:** Give yourself weapons, enable infinite ammo, one-hit kills, invincibility or invisibility, and experience slow motion with matching audio.
+- **Rich Settings:** Choose your movement direction (head, latched head, or off hand), switch between smooth and snap turning, customize your reticle, toggle camera shake and self-damage, tune weapon recoil and haptics, and more.
 
 ## Installation
 
