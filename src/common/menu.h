@@ -17,7 +17,10 @@ void* CursorImage();
 // the panel's rows, for the game's own options menu
 namespace rows {
 
-enum PageId { kSettingsPage, kVrPage, kKeyboardPage, kControllerPage, kVrDebugPage, kVrControlsPage };
+enum PageId { kSettingsPage, kVrPage, kKeyboardPage, kControllerPage, kVrDebugPage, kVrControlsPage, kCheatsPage };
+inline constexpr int kVrTabs[] = {kVrPage, kVrControlsPage, kCheatsPage, kSettingsPage};
+inline constexpr int kFlatTabs[] = {kSettingsPage, kVrPage, kKeyboardPage, kControllerPage};
+
 enum class Kind { Heading, Subheading, Value, Bind, Page, Info };
 struct Row {
     Kind kind;

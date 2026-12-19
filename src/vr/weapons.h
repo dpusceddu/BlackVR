@@ -304,7 +304,8 @@ inline Pose DrawnAttachment(const WeaponFrame& weapon,const Pose& attached) {
 WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking&,Ammunition& ammo);
 // The same, where the gun can take a suppressor: the hand takes it off and fits it, and `fit` or
 // `remove` asks the game to change the gun's own flag this tick.
-WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking&,Ammunition& ammo,Suppressor& suppressor);
+WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking&,Ammunition& ammo,Suppressor& suppressor,
+                         bool infinite_mag=false,bool infinite_ammo=false);
 WeaponFrame ReadWeapon();
 inline AmmoPresentation PresentAmmo(const WeaponFrame& weapon) {
     // An open cylinder shows its speedloader at the seat: the old one until tipped out, a fresh one until shut.
