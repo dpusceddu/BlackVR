@@ -282,7 +282,7 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kGyroCalibrate, kColourBlind, kSensitivityVertical, kAimHorizontal, kAimVertical, kInvertMouseX,
              kControllerVertical, kPadAimHorizontal, kPadAimVertical, kInvertPadX, kTextureReplacement,
              kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugWeaponCycle, kDebugSilver, kDebugSuppressor, kDebugRefill, kDebugNoDamage,
-             kInfiniteAmmo, kInfiniteMag, kOneHitKill, kDebugSmoothing, kDebugFlourishes, kDebugLog,
+             kInfiniteAmmo, kInfiniteMag, kOneHitKill, kInvisible, kDebugSmoothing, kDebugFlourishes, kDebugLog,
              kVrAimDot, kVrAimDotSize, kVrReloadHints, kRecoilGun, kRecoilLift, kRecoilBack, kRecoilSpeed,
              kRecoilTwoHand, kRecoilCap, kRecoilResetGun, kRecoilResetShared, kVrPlayerBody, kVrBodyTracking,
              kVrMovement, kVrTurn, kVrRecoil, kVrHaptics, kVrCameraShake, kVrLeftHanded, kVrSwapSticks };
@@ -388,6 +388,7 @@ constexpr Row kCheatsRows[] = {
     {Kind::Value, kInfiniteMag, "INFINITE MAG"},
     {Kind::Value, kOneHitKill, "ONE HIT KILL"},
     {Kind::Value, kDebugNoDamage, "NO DAMAGE"},
+    {Kind::Value, kInvisible, "INVISIBLE"},
 };
 
 constexpr Row kVrDebugRows[] = {
@@ -848,6 +849,7 @@ bool DebugRow(int id, int step, std::string& text) {
         case kInfiniteAmmo: text = game::debug::InfiniteAmmo(step); return true;
         case kInfiniteMag: text = game::debug::InfiniteMag(step); return true;
         case kOneHitKill: text = game::debug::OneHitKill(step); return true;
+        case kInvisible: text = game::debug::Invisible(step); return true;
         case kDebugNoDamage: text = game::debug::NoDamage(step); return true;
         case kDebugSmoothing: text = game::debug::Smoothing(step); return true;
         case kDebugFlourishes: text = game::debug::Flourishes(step); return true;

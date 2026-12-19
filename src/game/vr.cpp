@@ -1312,6 +1312,7 @@ static std::atomic<bool> restreaming_silver{false};
 static std::atomic<int> debug_selected_gun{-1}; // the tuning target, separate from the queued give
 static std::atomic<int> debug_suppressor{-1};  // a type's suppressor to set, type*2 + 0 or 1, -1 none
 static std::atomic<bool> debug_refill{false},debug_no_damage{false};
+static std::atomic<bool> invisible{false};
 static std::atomic<bool> infinite_ammo{false},infinite_mag{false},one_hit_kill{false};
 static std::atomic<bool> debug_no_flourishes{true};  // the idles loop their breathing (vr/idle.h)
 
@@ -1982,6 +1983,44 @@ static void FitSuppressor(X86Context& ctx,uint32_t weapon,bool fitted) {
     G<uint8_t>(weapon+0x108)=fitted;
 }
 
+// AI target lists refer to the 32 entries at manager+0xFAC. Only kind
+// zero holds an actor pointer. Match the live player, never a reused slot.
+static bool IsPlayerTarget(uint32_t slot) {
+    if(slot>=32) return false;
+    uint32_t manager=R32(0x2D1988),world=R32(kWorld);
+    if(!manager || !world) return false;
+    uint32_t entry=manager+0xFAC+slot*12;
+    return !R32(entry+4) && R32(entry+8)==world+kWorldPlayer;
+}
+
+// Both direct and shared target acquisition use this insertion routine.
+// Return the same failure as a rejected candidate (1A7A81).
+X86_EXTERN_FUNC(__imp__sub_001A7930);
+X86_FUNC(sub_001A7930) {
+    if(invisible && IsPlayerTarget(R32(ctx.esp+8))) {Return(ctx,0xFFFFFFFFu,3);return;}
+    __imp__sub_001A7930(ctx,base);
+}
+
+// Before the AI scores its three candidates, forget an existing player
+// target through the game's removal path. This also releases an active
+// attack and notifies the controller without clearing other targets.
+X86_EXTERN_FUNC(__imp__sub_001AEF40);
+X86_FUNC(sub_001AEF40) {
+    if(invisible) {
+        uint32_t targets=R32(ctx.esp+4);
+        for(uint32_t i=0;i<3;i++) {
+            uint32_t slot=R32(targets+i*0x60);
+            if(!IsPlayerTarget(slot)) continue;
+            auto saved=ctx;
+            ctx.esi=targets;ctx.edx=slot;
+            CallGuest(ctx,0x1A78E0,{});
+            ctx=saved;
+            break;
+        }
+    }
+    __imp__sub_001AEF40(ctx,base);
+}
+
 // All five player damage handlers check +0x8F2 before subtracting health or
 // dispatching death. Use the game's protected path (including its hit feedback)
 // for this call only, leaving scripted protection and current health intact.
@@ -2246,6 +2285,7 @@ static std::string CheatToggle(std::atomic<bool>& enabled,int step) {
     if(step) enabled=!enabled;
     return enabled ? "ON" : "OFF";
 }
+std::string debug::Invisible(int step) {return CheatToggle(invisible,step);}
 std::string debug::NoDamage(int step) {return CheatToggle(debug_no_damage,step);}
 std::string debug::InfiniteAmmo(int step) {return CheatToggle(infinite_ammo,step);}
 std::string debug::InfiniteMag(int step) {return CheatToggle(infinite_mag,step);}
