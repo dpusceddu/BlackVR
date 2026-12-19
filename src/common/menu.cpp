@@ -284,6 +284,7 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugWeaponCycle, kDebugSilver, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing, kDebugFlourishes, kDebugLog,
              kVrAimDot, kVrAimDotSize, kVrReloadHints, kRecoilGun, kRecoilLift, kRecoilBack, kRecoilSpeed,
              kRecoilTwoHand, kRecoilCap, kRecoilResetGun, kRecoilResetShared, kVrPlayerBody, kVrBodyTracking,
+             kVrSelfDamage,
              kVrMovement, kVrTurn, kVrRecoil, kVrHaptics, kVrCameraShake, kVrLeftHanded, kVrSwapSticks };
 
 using rows::Kind;
@@ -373,6 +374,7 @@ constexpr Row kVrRows[] = {
     {Kind::Value, kVrCameraShake, "CAMERA SHAKE"},
     {Kind::Value, kVrReloadHints, "RELOAD HINTS"},
     {Kind::Value, kVrPlayerBody, "PLAYER BODY"},
+    {Kind::Value, kVrSelfDamage, "SELF DAMAGE"},
     {Kind::Value, kVrBodyTracking, "BODY TRACKING"},
     {Kind::Page, kVrDebugPage, "VR DEBUG"},
 };
@@ -497,6 +499,7 @@ bool* ToggleFlag(Settings& s, int id) {
         case kAimAssist: return &o.aim_assist;
         case kVrReloadHints: return &o.vr_reload_hints;
         case kVrPlayerBody: return &o.vr_player_body;
+        case kVrSelfDamage: return &o.vr_self_damage;
         case kVrCameraShake: return &o.vr_camera_shake;
         default: return nullptr;
     }
@@ -911,6 +914,7 @@ void RestoreDefaults(int page) {
         o.vr_aim_dot_size = game::Options{}.vr_aim_dot_size;
         o.vr_reload_hints = game::Options{}.vr_reload_hints;
         o.vr_player_body = game::Options{}.vr_player_body;
+        o.vr_self_damage = game::Options{}.vr_self_damage;
         o.vr_recoil = game::Options{}.vr_recoil;
         o.vr_haptics = game::Options{}.vr_haptics;
         o.vr_camera_shake = game::Options{}.vr_camera_shake;
@@ -941,6 +945,7 @@ void RestoreDefaults(int page) {
     o.vr_aim_dot_size = keep.vr_aim_dot_size;
     o.vr_reload_hints = keep.vr_reload_hints;
     o.vr_player_body = keep.vr_player_body;
+    o.vr_self_damage = keep.vr_self_damage;
     o.vr_recoil = keep.vr_recoil;
     o.vr_haptics = keep.vr_haptics;
     o.vr_camera_shake = keep.vr_camera_shake;

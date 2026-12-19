@@ -8,6 +8,8 @@
 #include "vr/equip.h"
 #include "vr/idle.h"
 #include "vr/body.h"
+#include "vr/self_damage.h"
+#include <bit>
 #include "vr/recording.h"
 #include "vr/game_input.h"
 #include "game/vr.h"
@@ -2587,6 +2589,11 @@ static uint32_t VrLoadTomModel(X86Context& ctx) {
          memory.available_pages*4);
     return model;
 }
+// Cache the posed torso relative to the neck so player movement between the
+// last draw and bullet creation carries both hit volumes along with it.
+static vr::ShotBody shot_torso;
+static std::chrono::steady_clock::time_point torso_time;
+
 static void VrDrawBody(X86Context& ctx,uint32_t player) {
     if(!Opt().vr_player_body) return; // VR SETTINGS: PLAYER BODY off; Tom's model is copied when it is first shown
     uint32_t actors=R32(kActors),model=VrLoadTomModel(ctx);
@@ -2708,6 +2715,14 @@ static void VrDrawBody(X86Context& ctx,uint32_t player) {
     }
     // After the step cycle has its movement, so how far this moves the body back doesn't count as walking.
     vr::KeepBehindEyes(placement,rig,vr::Position(head));
+    if(Opt().vr_self_damage) {
+        auto torso=vr::Product(vr::TorsoMove(rig,placement.drop,placement.lean),placement.world);
+        auto neck=vr::HeadNeck(head);
+        // Centre the capsule inside the vest, inset from the shoulder and hip joints.
+        shot_torso.hips=vr::Carry(torso,vr::Pelvis(rig)+vr::Vec3{0,.06f,.045f})-neck;
+        shot_torso.chest=vr::Carry(torso,rig.Shoulders()+vr::Vec3{0,-.06f,.065f})-neck;
+        torso_time=now;
+    }
     auto moves=vr::PoseBody(rig,placement.drop,placement.lean,gait);
     static const uint32_t world=mem::AllocSystem(64,16),palette=mem::AllocSystem(64*kMaxBodyBones,16),
         remap=mem::AllocSystem(4*kMaxBodyBones,16),materials=mem::AllocSystem(kMaxBodyMaterials,16),
@@ -2828,6 +2843,64 @@ X86_FUNC(sub_001CEF40) {
     }
     __imp__sub_001CEF40(ctx,base);
     std::memcpy(HostPtr(weapon+0x10),saved.data(),32);
+}
+
+// At 1DC0D1 each player pellet has its final origin (ECX) and spread
+// direction (second argument). Consume a self-hit before allocating a bullet
+// so it cannot also strike the scenery or another actor behind the player.
+static bool SelfHit(X86Context& ctx) {
+    uint32_t world=R32(kWorld),shot=R32(ctx.esp+4);
+    if(!world || !shot || !R32(world+0x5AD0)) return false;
+    uint32_t player=world+kWorldPlayer,weapon=R32(shot+4),data=R32(shot+0xC);
+    if(!weapon || !data || R32(weapon+0xF0)!=player || weapon!=vr::ReadWeapon().id) return false;
+    vr::Matrix head;
+    if(!VrPose(player,vr::ReadGameTracking().head,head)) return false;
+    auto neck=vr::HeadNeck(head);
+    vr::ShotBody body;
+    if(Opt().vr_player_body && std::chrono::steady_clock::now()-torso_time<std::chrono::milliseconds(150)) {
+        body=shot_torso;
+        body.hips=body.hips+neck;
+        body.chest=body.chest+neck;
+    } else {
+        // Hidden or unavailable character model.
+        body.chest=neck-vr::Vec3{0,.12f,0};
+        body.hips=neck-vr::Vec3{0,.54f,0};
+    }
+    auto vector=[](uint32_t p) {return vr::Vec3{G<float>(p),G<float>(p+4),G<float>(p+8)};};
+    auto origin=vector(ctx.ecx),direction=vector(R32(ctx.esp+8));
+    float length=direction.Length();
+    if(!(length>1e-5f)) return false;
+    direction=direction*(1.f/length);
+    auto hit=vr::TraceSelfHit(head,body,origin,direction);
+    float distance=hit.distance;
+    if(!std::isfinite(distance) || distance>G<float>(ctx.esp+12)) return false;
+
+    // Same non-mutating obstruction query as the reticle, ending at the body.
+    static const uint32_t point=mem::AllocSystem(80,16);
+    auto impact=origin+direction*distance;
+    G<float>(point)=impact.x;G<float>(point+4)=impact.y;G<float>(point+8)=impact.z;G<float>(point+12)=1;
+    auto call=ctx;
+    call.eax=ctx.ecx;call.ecx=point;
+    if(distance>0 && (CallGuest(call,0x1DAFF0,{world,0x47,player,1,point+16})&0xFF)) return false;
+
+    // The close-range pellet damage at 1D8A9A. The enemy bullet handler
+    // checks the attacking AI controller (+324/+4D). Use the native general
+    // damage path with no attacker, preserving protection and death dispatch.
+    // 1ED1E0 dispatches death at zero health. Consume subsequent pellets
+    // without dispatching it again, and respect No Damage before its refill.
+    float health=G<float>(player+0x2F0);
+    if(debug_no_damage || !(health>0)) return true;
+    float damage=hit.Damage(G<float>(data+0x18),health);
+    if(!std::isfinite(damage) || damage<=0) return false;
+    call.esi=player;
+    CallGuest(call,0x1ED1E0,{point,std::bit_cast<uint32_t>(damage)});
+    if(vr::DebugLog()) LOGR("VR self hit: %s, %.3f m, %.1f damage requested",hit.headshot ? "head":"torso",distance,damage);
+    return true;
+}
+X86_EXTERN_FUNC(__imp__sub_001DB7B0);
+X86_FUNC(sub_001DB7B0) {
+    if(Opt().vr_self_damage && SelfHit(ctx)) {Return(ctx,1,5);return;}
+    __imp__sub_001DB7B0(ctx,base);
 }
 
 // A rocket (sub_001E8540, ebx the shot) leaves the muzzle towards the weapon's target point, which the game
