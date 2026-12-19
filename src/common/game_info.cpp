@@ -423,6 +423,7 @@ const app::GameInfo app::kGame = {
                 {"vr_camera_shake", &game::Opt().vr_camera_shake, nullptr},
                 {"vr_reload_hints", &game::Opt().vr_reload_hints, nullptr},
                 {"vr_player_body", &game::Opt().vr_player_body, nullptr},
+                {"vr_self_damage", &game::Opt().vr_self_damage, nullptr},
                 {"vr_body_tracking", nullptr, &game::Opt().vr_body_tracking}},
     .load = game::Load,
     .save = game::Save,

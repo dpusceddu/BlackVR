@@ -63,6 +63,7 @@ struct Options {
     uint32_t vr_aim_dot_size = 1;  // VR reticle size: 0 small, 1 medium, 2 large
     bool vr_reload_hints = true;  // the next reload step written below the view in VR, once it has lasted 5 s
     bool vr_player_body = true;  // the body seen below the first-person arms in VR
+    bool vr_self_damage = true;  // own bullets can hit the VR head and torso
     uint32_t vr_recoil = 3;  // how hard the gun kicks in VR: 0 none, 1 low, 2 medium, 3 high (the tuned kick), 4 extra high, 5 absurd
     uint32_t vr_haptics = 2;  // VR controller vibration strength: 0 off, 1 low, 2 medium, 3 high
     bool vr_camera_shake = false;  // explosions and hit flinch shake the headset camera in VR
