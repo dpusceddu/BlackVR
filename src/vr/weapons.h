@@ -306,7 +306,7 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking&,Amm
 // `remove` asks the game to change the gun's own flag this tick.
 struct VestItems {Pose suppressor,grenade;};
 WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking&,Ammunition& ammo,Suppressor& suppressor,
-                         VestItems vest={});
+                         VestItems vest={},bool infinite_mag=false,bool infinite_ammo=false);
 WeaponFrame ReadWeapon();
 inline AmmoPresentation PresentAmmo(const WeaponFrame& weapon) {
     // An open cylinder shows its speedloader at the seat: the old one until tipped out, a fresh one until shut.

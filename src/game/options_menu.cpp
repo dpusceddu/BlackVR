@@ -38,13 +38,14 @@ namespace {
 
 constexpr uint32_t kHashTable = 0x2AC908;
 const char* const kCaptions[] = {"RECOMP SETTINGS", "VR SETTINGS", "MOUSE AND KEYBOARD",
-                                 "CONTROLLER",      "VR DEBUG",    "VR HELP"};
-constexpr int kMaxEntries = app::rows::kControllerPage + 1;  // VR Debug is nested under VR Settings; VR Help is VR-only
+                                 "CONTROLLER",      "VR DEBUG",    "VR HELP", "CHEATS"};
+constexpr int kMaxEntries = std::max(std::size(app::rows::kFlatTabs), std::size(app::rows::kVrTabs));
 constexpr int kSlots = 8;
 constexpr int kDepth = 100;
 constexpr int kEscape = 0x1B;
 constexpr int kSettingsMode = 1;  // a page's mode: 0 our buttons, else the caption shown plus one
 constexpr int kVrMode = app::rows::kVrPage + 1;
+constexpr int kCheatsMode = app::rows::kCheatsPage + 1;
 constexpr int kVrDebugMode = app::rows::kVrDebugPage + 1;
 constexpr int kVrHelpMode = app::rows::kVrControlsPage + 1;
 constexpr int kPrompts = 2;
@@ -270,11 +271,9 @@ bool Entries(X86Context& ctx, uint32_t root, uint32_t holder) {
     if (!top || !above || !flash::IsClip(p.lead)) return false;
     p.entry_count = 0;
     if (vr::ReadTracking().active) {
-        p.entry_page[p.entry_count++] = app::rows::kVrPage;
-        p.entry_page[p.entry_count++] = app::rows::kVrControlsPage;
-        p.entry_page[p.entry_count++] = app::rows::kSettingsPage;
+        for (int page : app::rows::kVrTabs) p.entry_page[p.entry_count++] = page;
     } else {
-        for (int i = 0; i < kMaxEntries; i++) p.entry_page[p.entry_count++] = i;
+        for (int page : app::rows::kFlatTabs) p.entry_page[p.entry_count++] = page;
     }
     bool compact = h.hint && p.entry_count > 3;
     for (int i = 0; i < p.entry_count; i++) {
@@ -364,7 +363,8 @@ bool MenuReady(uint32_t ui) {
 bool PageLeaving(uint32_t ui) { return R32(ui + kPageLeaving) || R32(ui + kPageAsked) == 1; }
 
 // Recomp, keyboard and controller are grouped. The VR pages show their rows directly.
-bool Grouped(int mode) { return mode != 0 && mode != kVrMode && mode != kVrDebugMode && mode != kVrHelpMode; }
+bool SessionOrHelpPage(int mode) { return mode == kCheatsMode || mode == kVrDebugMode || mode == kVrHelpMode; }
+bool Grouped(int mode) { return mode != 0 && mode != kVrMode && !SessionOrHelpPage(mode); }
 
 // a grouped page's categories, each a row
 bool Listing(const Page& p) { return Grouped(p.mode) && !g_group; }
@@ -382,7 +382,7 @@ void Fill(Page& p) {
         if (heading == listing && inside) p.rows.push_back(&list[i]);
     }
     bool defaults = !Grouped(p.mode) || listing;
-    if (p.mode > kSettingsMode && p.mode != kVrDebugMode && p.mode != kVrHelpMode && defaults)
+    if (p.mode > kSettingsMode && !SessionOrHelpPage(p.mode) && defaults)
         p.rows.push_back(nullptr);
     p.slots = std::min(p.slots, p.rows.size());
     p.top = 0;
@@ -429,6 +429,8 @@ bool Rows(X86Context& ctx, uint32_t root, uint32_t holder, uint32_t menu) {
     if (!p.select_noop || !flash::IsClip(p.lead)) return false;
     p.slots = kSlots;
     Fill(p);
+    // VR Debug is below the first window of rows.
+    if (p.mode == kVrMode && g_last == kVrDebugMode) p.top = p.rows.size() - p.slots;
     for (size_t i = 0; i < p.slots; i++) {
         char name[16];
         std::snprintf(name, sizeof(name), "RC_N%d", int(i));
@@ -451,7 +453,7 @@ bool Rows(X86Context& ctx, uint32_t root, uint32_t holder, uint32_t menu) {
         // a confirm on a button with no action is a back
         if (!Button(ctx, p.name[i], like)) return false;
         // A category or child-page link loads the host again with the requested rows.
-        if (!SetRowAction(ctx, p, i, OpensPage(p, i))) return false;
+        if (!SetRowAction(ctx, p, i, OpensPage(p, p.top + i))) return false;
         if (i && !help) Link(ctx, p.name[i - 1], p.name[i]);
     }
     for (const char* stock : h.stock)
@@ -627,7 +629,7 @@ void Build(X86Context& ctx, const Host& host, uint32_t root, uint32_t holder, ui
         }
     }
     size_t at = size_t(std::find(p.rows.begin(), p.rows.end(), back) - p.rows.begin());
-    if (!p.failed && back && at < p.slots) Focus(ctx, p.name[at]);
+    if (!p.failed && back && at >= p.top && at < p.top + p.slots) Focus(ctx, p.name[at - p.top]);
     g_last = p.mode;
 }
 

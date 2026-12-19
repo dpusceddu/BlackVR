@@ -788,7 +788,8 @@ RigReport ReadRig() {std::lock_guard guard(weapon_lock);return rig_report;}
 WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tracking,Ammunition& ammo) {
     Suppressor none;return UpdateWeapon(id,name,tracking,ammo,none);
 }
-WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tracking,Ammunition& ammo,Suppressor& suppressor,VestItems vest) {
+WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tracking,Ammunition& ammo,Suppressor& suppressor,
+                         VestItems vest,bool infinite_mag,bool infinite_ammo) {
     static WeaponFrame frame;
     static std::string equipped_name;static uint64_t generation=0;
     static bool action_registered=false;
@@ -882,6 +883,11 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
     }
     frame.sounds=0;frame.shell_out=false;suppressor.fit=suppressor.remove=false;frame.grenade={};
     bool fired=id==frame.id && name==equipped_name && ammo.loaded<frame.ammo.loaded;
+    if(infinite_ammo) ammo.reserve=std::max(ammo.reserve,ammo.capacity);
+    // Detect the shot first for recoil, haptics and manual cycling. Never
+    // create rounds in a removed magazine or bypass a pending rack.
+    if(infinite_mag && (id!=frame.id || name!=equipped_name || frame.phase==ReloadPhase::Ready))
+        ammo.loaded=ammo.capacity;
     // Whether the dominant trigger has been let go since the last shot: down to 0.2 below a pull, so a finger resting
     // near kTriggerPulled doesn't make two pulls of one.
     static bool trigger_rested=true;
@@ -913,6 +919,12 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
         if(!id) {grenade_held=false;throw_path.Reset();}
     }
     if(launched && launcher.shell==LauncherShell::Live) launcher.shell=LauncherShell::Spent;
+    // Re-arm only a closed M16A2 tube. A reload already in progress must
+    // finish normally, and the shot above still drives recoil and haptics.
+    if(infinite_mag && frame.profile.underbarrel && ammo.launcher>=0 && !launcher.opened && launcher.open==0) {
+        launcher.shell=LauncherShell::Live;
+        launcher.extraction=0;
+    }
     uint64_t cur_rev=recoil_revision.load(std::memory_order_relaxed);
     if(recoil_gen!=frame.generation || recoil_rev!=cur_rev) {
         cached_recoil=GetWeaponRecoil(name);
@@ -1108,7 +1120,12 @@ WeaponFrame UpdateWeapon(uint32_t id,const std::string& name,const Tracking& tra
                     Attach(frame.aim,{{},frame.profile.support_palm+frame.support_shift,true}).position,true};
             }
         }
-        if(frame.profile.underbarrel && frame.manual && ammo.launcher>=0) ammo.launcher=frame.launcher_ready ? 1:0;
+        // The manual pouch always supplies shells. In automatic mode top up
+        // after shot detection so the next shot still produces a kick.
+        if(frame.profile.underbarrel && ammo.launcher>=0) {
+            if(frame.manual) ammo.launcher=frame.launcher_ready ? 1:0;
+            else if(infinite_mag || infinite_ammo) ammo.launcher=std::max(ammo.launcher,1);
+        }
         // A closed off-hand that braces, holds or works nothing punches.
         static PunchDetector punches;static Strike punch;static uint32_t punch_count=0; // kept across weapon changes
         const auto& fist=tracking.hands[off_i];

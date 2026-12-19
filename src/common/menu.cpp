@@ -33,6 +33,7 @@
 #include "common/translations.h"
 #include "game/debug.h"
 #include "vr/types.h"
+#include "vr/slow_motion.h"
 
 namespace app {
 
@@ -281,7 +282,8 @@ enum RowId { kDisplayMode, kResolution, kRenderResolution, kMaxFps, kVsync, kFps
              kGyroAiming, kGyroSensitivity, kAimAssist, kGyroAxis, kGyroButton, kGyroButtonMode, kGyroRecenter,
              kGyroCalibrate, kColourBlind, kSensitivityVertical, kAimHorizontal, kAimVertical, kInvertMouseX,
              kControllerVertical, kPadAimHorizontal, kPadAimVertical, kInvertPadX, kTextureReplacement,
-             kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugWeaponCycle, kDebugSilver, kDebugSuppressor, kDebugRefill, kDebugNoDamage, kDebugSmoothing, kDebugFlourishes, kDebugLog,
+             kTextureDumping, kDumpFormat, kDeadZone, kDebugGun, kDebugWeaponCycle, kDebugSilver, kDebugSuppressor, kDebugRefill, kDebugNoDamage,
+             kInfiniteAmmo, kInfiniteMag, kOneHitKill, kInvisible, kSlowMotion, kDebugSmoothing, kDebugFlourishes, kDebugLog,
              kVrAimDot, kVrAimDotSize, kVrReloadHints, kRecoilGun, kRecoilLift, kRecoilBack, kRecoilSpeed,
              kRecoilTwoHand, kRecoilCap, kRecoilResetGun, kRecoilResetShared, kVrPlayerBody, kVrBodyTracking,
              kVrMovement, kVrTurn, kVrRecoil, kVrHaptics, kVrCameraShake, kVrLeftHanded, kVrSwapSticks };
@@ -293,6 +295,7 @@ using rows::kVrPage;
 using rows::kKeyboardPage;
 using rows::kControllerPage;
 using rows::kVrDebugPage;
+using rows::kCheatsPage;
 using rows::kVrControlsPage;
 
 constexpr Row kSettingsRows[] = {
@@ -377,13 +380,21 @@ constexpr Row kVrRows[] = {
     {Kind::Page, kVrDebugPage, "VR DEBUG"},
 };
 
-constexpr Row kVrDebugRows[] = {
+constexpr Row kCheatsRows[] = {
     {Kind::Value, kDebugGun, "GIVE GUN"},
-    {Kind::Value, kDebugWeaponCycle, "WEAPON CYCLE"},
     {Kind::Value, kDebugSilver, "SILVER"},
     {Kind::Value, kDebugSuppressor, "SUPPRESSOR"},
     {Kind::Value, kDebugRefill, "REFILL AMMO"},
+    {Kind::Value, kInfiniteAmmo, "INFINITE AMMO"},
+    {Kind::Value, kInfiniteMag, "INFINITE MAG"},
+    {Kind::Value, kOneHitKill, "ONE HIT KILL"},
     {Kind::Value, kDebugNoDamage, "NO DAMAGE"},
+    {Kind::Value, kInvisible, "INVISIBLE"},
+    {Kind::Value, kSlowMotion, "SLOW MOTION"},
+};
+
+constexpr Row kVrDebugRows[] = {
+    {Kind::Value, kDebugWeaponCycle, "WEAPON CYCLE"},
     {Kind::Value, kDebugSmoothing, "AIM SMOOTHING"},
     {Kind::Value, kDebugFlourishes, "DISABLE FLOURISHES"},
     {Kind::Value, kDebugLog, "VR DEBUG LOG"},
@@ -408,6 +419,7 @@ constexpr Row kVrControlsRows[] = {
     {Kind::Info, -1, "SCOPE", "EYE TO LENS"},
     {Kind::Info, -1, "CROUCH", "L STICK CLICK / KNEEL"},
     {Kind::Info, -1, "CHANGE WEAPON", "Y"},
+    {Kind::Info, -1, "TURN STICK CLICK", "MELEE / SLOW MOTION"},
     {Kind::Info, -1, "FIRE MODE / ZOOM", "RIGHT STICK UP"},
     {Kind::Info, -1, "HEALTH PACK", "RIGHT STICK DOWN"},
     {Kind::Info, -1, "INTERACT / BACK", "B"},
@@ -821,7 +833,7 @@ void StepInputRow(int id, int step, char (&text)[64]) {
     }
 }
 
-// the VR DEBUG rows: requests to the game, not settings, so nothing is saved
+// the VR DEBUG and CHEATS rows: requests to the game, not settings, so nothing is saved
 bool DebugRow(int id, int step, std::string& text) {
     switch (id) {
         case kDebugGun: text = game::debug::Gun(step); return true;
@@ -837,6 +849,17 @@ bool DebugRow(int id, int step, std::string& text) {
         case kRecoilResetShared: text = game::debug::ResetSharedRecoil(step); return true;
         case kDebugSuppressor: text = game::debug::Suppressor(step); return true;
         case kDebugRefill: text = game::debug::Refill(step); return true;
+        case kInfiniteAmmo: text = game::debug::InfiniteAmmo(step); return true;
+        case kInfiniteMag: text = game::debug::InfiniteMag(step); return true;
+        case kOneHitKill: text = game::debug::OneHitKill(step); return true;
+        case kSlowMotion: {
+            static constexpr const char* slowdowns[] = {"OFF", "25% SLOWER", "50% SLOWER", "75% SLOWER"};
+            int index = vr::slow_motion_quarters;
+            if (step) vr::slow_motion_quarters = index = StepIndex(index, step, std::size(slowdowns));
+            text = slowdowns[index];
+            return true;
+        }
+        case kInvisible: text = game::debug::Invisible(step); return true;
         case kDebugNoDamage: text = game::debug::NoDamage(step); return true;
         case kDebugSmoothing: text = game::debug::Smoothing(step); return true;
         case kDebugFlourishes: text = game::debug::Flourishes(step); return true;
@@ -872,7 +895,7 @@ std::string KeyText(std::string keys) {
 }
 
 const char* const kPageTitles[] = {"RECOMP SETTINGS", "VR SETTINGS", "MOUSE AND KEYBOARD", "CONTROLLER",
-                                   "VR DEBUG",        "VR HELP"};
+                                   "VR DEBUG",        "VR HELP", "CHEATS"};
 
 // the MOUSE AND KEYBOARD page's values, its binds aside
 void CopyKeyboardValues(game::Options& to, const game::Options& from) {
@@ -901,7 +924,7 @@ void CopyControllerValues(game::Options& to, const game::Options& from) {
 
 void RestoreDefaults(int page) {
     game::Options& o = game::Opt();
-    if (page == kVrDebugPage || page == kVrControlsPage) return;  // no saved defaults to restore
+    if (page == kCheatsPage || page == kVrDebugPage || page == kVrControlsPage) return;  // no saved defaults to restore
     if (page == kVrPage) {
         o.vr_movement = game::Options{}.vr_movement;
         o.vr_turn = game::Options{}.vr_turn;
@@ -1097,7 +1120,7 @@ void DrawRows(int page) {
             g_subpage = -1;
             return;
         }
-        Section("VR DEBUG");
+        Section(kPageTitles[g_subpage]);
         page = g_subpage;
     }
     size_t count = 0;
@@ -1125,8 +1148,8 @@ void DrawTabs() {
     int step = ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) - ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false);
     // a selection made here shows from the next frame, the tab drawn this one still reads as selected
     bool set = step && CaptureFree();
-    static constexpr int kVrTabs[] = {kSettingsPage, kVrPage, kVrControlsPage};
-    static constexpr int kFlatTabs[] = {kSettingsPage, kVrPage, kKeyboardPage, kControllerPage};
+    using rows::kVrTabs;
+    using rows::kFlatTabs;
     const bool vr = vr::ReadTracking().active;
     const int* tabs = vr ? kVrTabs : kFlatTabs;
     const int pages = vr ? int(std::size(kVrTabs)) : int(std::size(kFlatTabs));
@@ -1200,7 +1223,7 @@ void DrawFooter(float em) {
         else ToggleMenu();
     }
     ImGui::SameLine();
-    ImGui::BeginDisabled(g_subpage >= 0 || g_page == kVrControlsPage);
+    ImGui::BeginDisabled(g_subpage >= 0 || g_page == kVrControlsPage || g_page == kCheatsPage);
     if (ImGui::Button(Ui("Defaults", false).c_str(), ImVec2(bw, 0))) Defaults();
     ImGui::EndDisabled();
     ImGui::SameLine();
@@ -1242,6 +1265,10 @@ const rows::Row* rows::Page(int page, size_t* count, bool desktop_panel) {
     if (page == kVrPage) {
         *count = std::size(kVrRows);
         return kVrRows;
+    }
+    if (page == kCheatsPage) {
+        *count = std::size(kCheatsRows);
+        return kCheatsRows;
     }
     if (page == kVrDebugPage) {
         *count = std::size(kVrDebugRows);

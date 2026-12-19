@@ -2,6 +2,7 @@
 #include <chrono>
 
 #include "sound/sound.h"
+#include "vr/slow_motion.h"
 
 namespace sound {
 
@@ -395,7 +396,7 @@ bool BufferFrame(Voice& v, const Region& region, float s[2]) {
 }
 
 // one voice's block into the mix and the reverb send
-void MixVoice(Voice& v, float* out, float* send, uint32_t frames) {
+void MixVoice(Voice& v, float* out, float* send, uint32_t frames, float from, float to) {
     Place at = Locate(v);
     Gains g = Levels(v, at);
     bool ears = at.on && v.channels == 1;
@@ -405,7 +406,11 @@ void MixVoice(Voice& v, float* out, float* send, uint32_t frames) {
     Gains dg = UpdateRamp(v, g, frames);
     Lanes lanes = AudibleLanes(v.gain, dg);
     Region region = RegionOf(v);
-    double step = double(v.freq ? v.freq : v.rate) / audio::kRate;
+    // Keep each voice's own pitch and ramp playback speed across the block.
+    // Spatial delays, gain ramps and reverb still run at the device rate.
+    double pitch = double(v.freq ? v.freq : v.rate) / audio::kRate;
+    double step = pitch * from;
+    double change = pitch * (to - from) / frames;
     // the game may have rewritten sample memory since the last block: a block left behind is decoded again
     v.spare_block = -1;
     v.block_decoded_now = false;
@@ -423,6 +428,7 @@ void MixVoice(Voice& v, float* out, float* send, uint32_t frames) {
             s[kRightEar] = EarAt(v, -v.itd);
         }
         MixFrame(lanes, s, out + i * kOuts, send[i]);
+        step += change;
         v.pos += step;
     }
     v.gain = g;
@@ -432,13 +438,16 @@ void MixVoice(Voice& v, float* out, float* send, uint32_t frames) {
 // the device clips once, after the fold to stereo sums the speakers
 void Render(float* out, uint32_t frames) {
     std::memset(out, 0, frames * kOuts * sizeof(float));
+    static float previous_rate = 1.f;
+    float rate = vr::gameplay_rate.load(std::memory_order_relaxed);
     static std::vector<float> send;  // the output thread alone renders
     send.assign(frames, 0.0f);
     std::lock_guard<std::recursive_mutex> lock(g_lock);
     for (auto& [obj, v] : g_voices) {
         if (v.paused || v.sync || (!v.stream && !v.playing)) continue;
-        MixVoice(v, out, send.data(), frames);
+        MixVoice(v, out, send.data(), frames, previous_rate, rate);
     }
+    previous_rate = rate;
     g_reverb.Run(send.data(), out, frames);
 }
 

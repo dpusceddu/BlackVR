@@ -10,6 +10,7 @@
 #include "vr/body.h"
 #include "vr/recording.h"
 #include "vr/game_input.h"
+#include "vr/slow_motion.h"
 #include "game/vr.h"
 #include "game/debug.h"
 #include "game/layout.h"
@@ -17,6 +18,7 @@
 #include "app/app.h"
 #include "core/log.h"
 #include "common/options.h"
+#include "common/menu.h"
 #include "kernel/disc.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
@@ -1324,13 +1326,15 @@ static std::vector<std::string> GunFromAnyLevel(const kernel::Disc& disc,const s
 }
 static const bool gun_fallback=[] {kernel::SetDiscFallback(GunFromAnyLevel);return true;}();
 
-// The VR DEBUG rows' requests (game/debug.h), taken by the game's tick.
+// Session-only VR debug and cheat controls (game/debug.h).
 static std::atomic<int> debug_gun{-1};         // a type to give, -1 none
 static std::atomic<int> debug_silver{-1};      // -1 follow world+0x5CB0, 0 regular, 1 silver
 static std::atomic<bool> restreaming_silver{false};
 static std::atomic<int> debug_selected_gun{-1}; // the tuning target, separate from the queued give
 static std::atomic<int> debug_suppressor{-1};  // a type's suppressor to set, type*2 + 0 or 1, -1 none
 static std::atomic<bool> debug_refill{false},debug_no_damage{false};
+static std::atomic<bool> invisible{false};
+static std::atomic<bool> infinite_ammo{false},infinite_mag{false},one_hit_kill{false};
 static std::atomic<bool> debug_no_flourishes{true};  // the idles loop their breathing (vr/idle.h)
 
 // The debug row's gun, or BLACK_VR_GIVE, is handed to the player without walking to its pickup.
@@ -1938,7 +1942,7 @@ static void HandGrenades(X86Context& ctx,uint32_t player,const vr::HandGrenade& 
     // (sub_001E4840) turns it by the spin and moves only its position.
     ScaleRotation(world,vr::kGrenadeScale);
     if(!SpawnGrenade(ctx,player,world,velocity)) return;
-    count--;
+    if(!infinite_ammo) count--;
     // The throw's sound, as the THROW event plays it after the spawn (sub_00150230 on the sound bank's owner).
     uint32_t sounds=R32(0x2D0D60),bank=sounds ? R32(sounds+0xD3C8):0,owner=bank ? R32(bank+0xC):0;
     if(owner) {auto saved=ctx;ctx.eax=owner;CallGuest(ctx,0x150230,{});ctx=saved;}
@@ -2000,12 +2004,113 @@ static void FitSuppressor(X86Context& ctx,uint32_t weapon,bool fitted) {
     G<uint8_t>(weapon+0x108)=fitted;
 }
 
-// The player's health (+0x2F0, sub_00015BB0) is full at 1200 on the two easier difficulties and 750
-// on the two harder ones, the HUD's bar showing it over that.
-static float FullHealth() {
-    uint32_t game=R32(0x2D45F0);
-    return game && R32(game+0x2014C)>=2 ? 750.f : 1200.f;
+// AI target lists refer to the 32 entries at manager+0xFAC. Only kind
+// zero holds an actor pointer. Match the live player, never a reused slot.
+static bool IsPlayerTarget(uint32_t slot) {
+    if(slot>=32) return false;
+    uint32_t manager=R32(0x2D1988),world=R32(kWorld);
+    if(!manager || !world) return false;
+    uint32_t entry=manager+0xFAC+slot*12;
+    return !R32(entry+4) && R32(entry+8)==world+kWorldPlayer;
 }
+
+// Both direct and shared target acquisition use this insertion routine.
+// Return the same failure as a rejected candidate (1A7A81).
+X86_EXTERN_FUNC(__imp__sub_001A7930);
+X86_FUNC(sub_001A7930) {
+    if(invisible && IsPlayerTarget(R32(ctx.esp+8))) {Return(ctx,0xFFFFFFFFu,3);return;}
+    __imp__sub_001A7930(ctx,base);
+}
+
+// Before the AI scores its three candidates, forget an existing player
+// target through the game's removal path. This also releases an active
+// attack and notifies the controller without clearing other targets.
+X86_EXTERN_FUNC(__imp__sub_001AEF40);
+X86_FUNC(sub_001AEF40) {
+    if(invisible) {
+        uint32_t targets=R32(ctx.esp+4);
+        for(uint32_t i=0;i<3;i++) {
+            uint32_t slot=R32(targets+i*0x60);
+            if(!IsPlayerTarget(slot)) continue;
+            auto saved=ctx;
+            ctx.esi=targets;ctx.edx=slot;
+            CallGuest(ctx,0x1A78E0,{});
+            ctx=saved;
+            break;
+        }
+    }
+    __imp__sub_001AEF40(ctx,base);
+}
+
+// All five player damage handlers check +0x8F2 before subtracting health or
+// dispatching death. Use the game's protected path (including its hit feedback)
+// for this call only, leaving scripted protection and current health intact.
+static void PlayerDamage(X86Context& ctx,uint8_t* base,uint32_t player,void (*original)(X86Context&,uint8_t*)) {
+    if(!debug_no_damage || !player || player!=R32(kWorld)+kWorldPlayer) {
+        original(ctx,base);
+        return;
+    }
+    auto& protected_flag=G<uint8_t>(player+0x8F2);
+    uint8_t saved=protected_flag;
+    protected_flag=1;
+    original(ctx,base);
+    protected_flag=saved;
+}
+X86_EXTERN_FUNC(__imp__sub_001ED1E0);
+X86_FUNC(sub_001ED1E0) { PlayerDamage(ctx,base,ctx.esi,__imp__sub_001ED1E0); }
+X86_EXTERN_FUNC(__imp__sub_001ED2B0);
+X86_FUNC(sub_001ED2B0) { PlayerDamage(ctx,base,ctx.ecx,__imp__sub_001ED2B0); }
+X86_EXTERN_FUNC(__imp__sub_001ED5D0);
+X86_FUNC(sub_001ED5D0) { PlayerDamage(ctx,base,ctx.ecx,__imp__sub_001ED5D0); }
+X86_EXTERN_FUNC(__imp__sub_001ED700);
+X86_FUNC(sub_001ED700) { PlayerDamage(ctx,base,ctx.ecx,__imp__sub_001ED700); }
+X86_EXTERN_FUNC(__imp__sub_001ED990);
+X86_FUNC(sub_001ED990) { PlayerDamage(ctx,base,ctx.ecx,__imp__sub_001ED990); }
+
+// Only the NPC bullet handler's lethal-hit check (1E78A4). ESI is the
+// shooter, and the damage after armour and scripted immunity is at ESP+20
+// before the call. Leave blocked hits and all other uses of this test alone.
+X86_EXTERN_FUNC(__imp__sub_00013FF0);
+X86_FUNC(sub_00013FF0) {
+    if(one_hit_kill && R32(ctx.esp)==0x1E78A9 && ctx.esi==ctx.eax && G<float>(ctx.esp+0x24)>0) {
+        Return(ctx,1,0);
+        return;
+    }
+    __imp__sub_00013FF0(ctx,base);
+}
+
+// Both VR strikes reach the NPC melee handler through 1C2966. It ignores
+// the damage argument and computes its own 50/100 points. Let it perform
+// the hit checks and death animation, restoring health if the hit was blocked.
+X86_EXTERN_FUNC(__imp__sub_001DFA90);
+X86_FUNC(sub_001DFA90) {
+    uint32_t target=ctx.ecx;
+    if(!one_hit_kill || R32(ctx.esp+0x10)!=R32(kWorld)+kWorldPlayer ||
+       R32(target+0xC4)!=1 || !R32(target+0x39C) || G<uint8_t>(target+0x3B0)) {
+        __imp__sub_001DFA90(ctx,base);
+        return;
+    }
+    auto& health=G<float>(target+0x2F0);
+    float saved=health;
+    if(saved>1.f) health=1.f;
+    __imp__sub_001DFA90(ctx,base);
+    if(saved>1.f && health==1.f) health=saved;
+}
+
+// The delayed blast dispatch at 1CE80F passes the attenuated damage in
+// argument 3 and credit in argument 6. Direct player hits carry 3, and
+// exploding props propagate 2 (1E416B, 1E543B). Keep native cover checks.
+X86_EXTERN_FUNC(__imp__sub_001DF830);
+X86_FUNC(sub_001DF830) {
+    if(one_hit_kill && R32(ctx.esp)==0x1CE812 && R32(ctx.ecx+0xC4)==1) {
+        uint32_t credit=R32(ctx.esp+0x18);
+        auto& damage=G<float>(ctx.esp+0xC);
+        if((credit==2 || credit==3) && damage>0)
+            damage=std::max(damage,G<float>(ctx.ecx+0x2F0));
+    }
+    __imp__sub_001DF830(ctx,base);
+}
+
 // The held gun's magazine filled, and its ammunition up to three magazines (at most 999), as a given gun's.
 static void Refill(uint32_t player,uint32_t weapon) {
     uint32_t magazine=R32(weapon+0xF4),data=magazine ? R32(magazine+8) : 0;
@@ -2036,10 +2141,8 @@ X86_FUNC(sub_001D4F30) {
     __imp__sub_001D4F30(ctx,base);
     G<uint8_t>(world+0x5CB0)=was;
 }
-// The VR DEBUG rows' requests: health every tick, the rest once play has resumed, a refill after a
-// gun being given has arrived.
+// Apply queued requests once play resumes and any requested gun has arrived.
 static void ApplyDebug(X86Context& ctx,uint32_t player,uint32_t weapon,bool immersive) {
-    if(debug_no_damage) G<float>(player+0x2F0)=FullHealth();
     if(!immersive || !weapon) {restreaming_silver=false;return;}
     int suppressor=debug_suppressor.exchange(-1);
     if(uint32_t owned=suppressor>=0 ? SuppressorOwned(player+0x278,uint32_t(suppressor/2)) : 0) {
@@ -2199,10 +2302,15 @@ std::string debug::Refill(int step) {
     if(step) debug_refill=true;
     return debug_refill ? "ON RESUME" : "FILL";
 }
-std::string debug::NoDamage(int step) {
-    if(step) debug_no_damage=!debug_no_damage;
-    return debug_no_damage ? "ON" : "OFF";
+static std::string CheatToggle(std::atomic<bool>& enabled,int step) {
+    if(step) enabled=!enabled;
+    return enabled ? "ON" : "OFF";
 }
+std::string debug::Invisible(int step) {return CheatToggle(invisible,step);}
+std::string debug::NoDamage(int step) {return CheatToggle(debug_no_damage,step);}
+std::string debug::InfiniteAmmo(int step) {return CheatToggle(infinite_ammo,step);}
+std::string debug::InfiniteMag(int step) {return CheatToggle(infinite_mag,step);}
+std::string debug::OneHitKill(int step) {return CheatToggle(one_hit_kill,step);}
 std::string debug::Flourishes(int step) {
     if(step) debug_no_flourishes=!debug_no_flourishes;
     return debug_no_flourishes ? "ON" : "OFF";
@@ -2303,6 +2411,13 @@ void VrTick(X86Context& ctx) {
                         world ? int(G<uint16_t>(player+kGrenadeCount)) : 0};
     auto tracking=vr::LatchGameTracking();
     vr::RecordTracking(tracking);
+    static vr::SlowMotion slow;
+    auto now=vr::SlowMotion::Clock::now();
+    int turn=vr::TurnHand();
+    bool in_game=immersive && tracking.active && tracking.focused && tracking.head.valid && !app::MenuOpen();
+    if(slow.Update(now,vr::slow_motion_quarters,in_game,tracking.hands[turn].stick_click))
+        vr::RequestHaptic(turn,.3f,.045f);
+    vr::gameplay_rate.store(slow.Rate(now),std::memory_order_relaxed);
     StepWeaponCycle(ctx,player,weapon,immersive,tracking);
     // The level can begin drawing its first gun before immersive play starts.
     // Finish that one in-progress draw when VR takes over, rather than replaying
@@ -2319,8 +2434,16 @@ void VrTick(X86Context& ctx) {
     auto interaction_tracking=tracking;interaction_tracking.focused=tracking.focused && immersive;
     vr::Suppressor suppressor{weapon && TakesSuppressor(player,weapon),weapon && G<uint8_t>(weapon+0x108)!=0};
     if(suppressor.available && SuppressorShape(player).valid) suppressor.radius=SuppressorShape(player).widest;
+    bool can_supply=immersive && tracking.active && data && type<10 && ammo.capacity>0 && ammo.capacity<=500;
+    bool keep_reserves=immersive && tracking.active && infinite_ammo;
+    // The chest and native throw button share this inventory count.
+    if(keep_reserves && !ammo.grenades) {
+        ammo.grenades=1;
+        G<uint16_t>(player+kGrenadeCount)=1;
+    }
+    bool keep_loaded=can_supply && infinite_mag;
     auto interaction=vr::UpdateWeapon(weapon,name,interaction_tracking,ammo,suppressor,
-                                      VrVestItems(player,suppressor.radius));
+                                      VrVestItems(player,suppressor.radius),keep_loaded,can_supply && keep_reserves);
     aim_dot_colour=kNeutralReticle;
     if(Opt().vr_aim_dot && immersive && weapon && tracking.active && tracking.focused)
         aim_dot_distance=AimRayDistance(ctx,world,player);
@@ -2439,7 +2562,9 @@ void VrTick(X86Context& ctx) {
         if(ammo.loaded!=int(clip) || ammo.reserve!=int(reserve)) {
             G<uint16_t>(magazine+0x18)=uint16_t(ammo.loaded);
             G<uint16_t>(player+0x278+type*2)=uint16_t(ammo.reserve);
-            if(ammo.loaded>int(clip)) {
+            // Replacing a fired round must not cancel the shot clip or reset burst timing.
+            bool topping_up=keep_loaded && (clip>0 || R32(weapon+0xD8)==1);
+            if(ammo.loaded>int(clip) && !topping_up) {
                 uint32_t firing=R32(magazine+0xC);
                 W32(magazine+0x14,firing ? R32(firing+0x98) : 1);
                 // A revolver closed with its hammer down keeps its shot clip, held at the hammer's fall
@@ -2451,7 +2576,7 @@ void VrTick(X86Context& ctx) {
         }
         // A launcher loaded by hand is given one shell while it is shut on a live one, and none otherwise, so the game
         // fires it only then; with none it fires nothing (0x1EFDD8).
-        if(launcher && interaction.manual && interaction.profile.underbarrel && ammo.launcher>=0 &&
+        if(launcher && interaction.profile.underbarrel && ammo.launcher>=0 &&
            ammo.launcher!=int(R32(launcher+0x14))) {
             if(vr::DebugLog()) LOGR("VR launcher %s: %u -> %d",name.c_str(),R32(launcher+0x14),ammo.launcher);W32(launcher+0x14,uint32_t(ammo.launcher));
         }

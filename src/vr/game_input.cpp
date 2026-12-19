@@ -1,4 +1,5 @@
 #include "vr/game_input.h"
+#include "vr/slow_motion.h"
 #include "audio/output.h"
 #include "common/options.h"
 #include "vr/types.h"
@@ -101,7 +102,8 @@ bool ApplyPad(int port, input::Pad& pad) {
         if(!weapon.can_fire) pad.analog[7]=0;
     }
     pad.analog[2]=r.secondary ? 255 : 0; // interact (B)
-    pad.analog[1]=turn.stick_click ? 255 : 0; // melee
+    bool melee=turn.stick_click && !slow_motion_quarters.load(std::memory_order_relaxed);
+    pad.analog[1]=melee ? 255 : 0;
     // In left-handed manual mode, bare A stays Confirm/Skip/Notice (hand grenades come from the chest),
     // while R grip + A still triggers the suppressor fallback.
     pad.analog[6]=(LeftHanded() && weapon.manual) ? 0 : (off.primary ? 255 : 0); // grenade
@@ -119,7 +121,7 @@ bool ApplyPad(int port, input::Pad& pad) {
     if(turn.stick_y>.7f) pad.buttons|=1; // firing mode / scope zoom
     if(turn.stick_y<-.7f) pad.buttons|=2; // health pack
     // The turn stick's actions are logged as they start, beside the flick lines: a thumb on the stick can set one off.
-    bool now[3]={turn.stick_click,turn.stick_y>.7f,turn.stick_y<-.7f};
+    bool now[3]={melee,turn.stick_y>.7f,turn.stick_y<-.7f};
     static const char* names[3]={"melee (turn stick click)","firing mode (turn stick up)","health pack (turn stick down)"};
     for(int i=0;i<3;i++) {if(now[i] && !was[i]) LOGR("VR pad: %s",names[i]);was[i]=now[i];}
     return true;
