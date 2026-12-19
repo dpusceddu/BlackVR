@@ -104,6 +104,7 @@ void AfterCreateDevice(X86Context& ctx, uint8_t* base) {
 }
 
 constexpr uint32_t kFrameCount = 0x2F4368;
+static float g_frame_gameplay_rate = 1.f;
 
 // seconds the last frame took, the frame time the game was made for at most
 static float FrameTime() {
@@ -116,7 +117,8 @@ static float FrameTime() {
         dt = std::min(std::chrono::duration<float>(now - last).count(), G<float>(kGameFrameTime));
         // Cache one scaled step for timers, weapons and physics. MenuTick
         // and VR tracking keep using elapsed wall time.
-        dt *= vr::gameplay_rate.load(std::memory_order_relaxed);
+        g_frame_gameplay_rate = vr::gameplay_rate.load(std::memory_order_relaxed);
+        dt *= g_frame_gameplay_rate;
         frame = f;
         last = now;
     }
@@ -301,13 +303,29 @@ void GunEffectStart(X86Context& ctx, uint8_t*) { ctx.edx = Follow(ctx.edx, R32(c
 
 // bullet and its shot
 constexpr uint32_t kBulletShot = 0x70;
+constexpr uint32_t kBulletActive = 0x88;
 constexpr uint32_t kShotWeapon = 4;
+
+static bool PlayerBullet(uint32_t bullet) {
+    uint32_t shot = R32(bullet + kBulletShot);
+    uint32_t weapon = shot ? R32(shot + kShotWeapon) : 0;
+    return weapon && R32(weapon + kWeaponOwner) == Player();
+}
+
+// 1E2903 passes each bullet (EAX) its own copy of the scaled world step.
+// Use the same rate as FrameTime through the ramp, halving the slowdown
+// only for player bullets. The native sweep still handles range and hits.
+X86_EXTERN_FUNC(__imp__sub_001E26E0);
+X86_FUNC(sub_001E26E0) {
+    float rate = g_frame_gameplay_rate;
+    if (rate < 1.f && G<uint8_t>(ctx.eax + kBulletActive) && PlayerBullet(ctx.eax))
+        G<float>(ctx.esp + 4) *= (1.f + rate) / (2.f * rate);
+    __imp__sub_001E26E0(ctx, base);
+}
 
 // esi a bullet that missed, eax where its tracer starts
 void TracerStart(X86Context& ctx, uint8_t*) {
-    uint32_t shot = R32(ctx.esi + kBulletShot);
-    uint32_t weapon = shot ? R32(shot + kShotWeapon) : 0;
-    if (!weapon || R32(weapon + kWeaponOwner) != Player()) return;
+    if (!PlayerBullet(ctx.esi)) return;
     static uint32_t copy = mem::AllocSystem(16, 16);
     std::memcpy(HostPtr(copy), HostPtr(ctx.eax), 16);
     if (game::VrOntoGun(Player(), copy, false)) {ctx.eax = copy;return;}
